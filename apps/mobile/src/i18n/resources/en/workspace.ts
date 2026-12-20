@@ -556,6 +556,8 @@ export const workspace = {
         deletedLines: "{{count}} deleted lines",
         unpushedCommit: "{{count}} unpushed commit",
         unpushedCommits: "{{count}} unpushed commits",
+        superWorkspace:
+          "The worktrees of these projects are removed from disk, together with any uncommitted changes: {{projects}}\n\nCommits already on their branches stay in each repository.",
       },
     },
     diff: {

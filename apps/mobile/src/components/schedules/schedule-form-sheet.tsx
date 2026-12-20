@@ -50,6 +50,7 @@ import { useAggregatedAgents } from "@/hooks/use-aggregated-agents";
 import { useProjects } from "@/hooks/use-projects";
 import { useHosts } from "@/runtime/host-runtime";
 import { useSessionStore } from "@/stores/session-store";
+import { isSuperWorkspaceProject } from "@/projects/workspace-structure";
 import { buildScheduleProjectTargets } from "@/schedules/schedule-project-targets";
 import { useScheduleFormModel } from "@/schedules/use-schedule-form-model";
 import { useScheduleFormProviderSnapshot } from "@/schedules/use-schedule-form-provider-snapshot";
@@ -316,7 +317,7 @@ function ScheduleFormScope(props: ScheduleFormSheetProps & { onDismiss?: () => v
             id: entry.projectId,
             value: entry.projectId,
             label: entry.projectName,
-            description: entry.repoRoot,
+            description: isSuperWorkspaceProject(project) ? undefined : entry.repoRoot,
             testID: `schedule-project-option-${entry.serverId}-${entry.projectId}`,
           })),
       ),

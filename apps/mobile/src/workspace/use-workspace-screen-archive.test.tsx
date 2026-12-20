@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SuperWorkspace } from "@ait/protocol/super-workspace";
 import { buildHostRootRoute, buildNewWorkspaceRoute } from "@/utils/host-routes";
 import { useWorkspaceScreenArchive } from "./use-workspace-screen-archive";
 
@@ -15,6 +16,7 @@ interface TestWorkspace {
   gitRuntime?: { isDirty?: boolean; aheadOfOrigin?: number };
   diffStat?: { additions: number; deletions: number } | null;
   archivingAt?: string | null;
+  superWorkspace?: SuperWorkspace;
 }
 
 const mocks = vi.hoisted(() => ({
@@ -224,6 +226,60 @@ describe("useWorkspaceScreenArchive", () => {
         `${prefix}.unpushedCommit {"count":1}`,
       ].join("\n"),
     );
+  });
+
+  describe("for a super workspace", () => {
+    beforeEach(() => {
+      const member = (name: string) => ({
+        projectId: `project-${name}`,
+        name,
+        worktreeRoot: `/data/worktrees/holy-gorilla/${name}`,
+        branch: "holy-gorilla",
+      });
+      mocks.workspace.current = {
+        id: "ws-1",
+        name: "holy-gorilla",
+        workspaceKind: "directory",
+        workspaceDirectory: "/data/worktrees/holy-gorilla",
+        superWorkspace: { members: [member("app"), member("server")] },
+      };
+      mocks.checkoutStatus.current = { isGit: false };
+    });
+
+    it("always names the projects whose worktrees go away, and archives once confirmed", async () => {
+      const { result } = renderArchive();
+      expect(result.current.canArchive).toBe(true);
+
+      act(() => {
+        result.current.archive();
+      });
+
+      await waitFor(() => expect(mocks.archiveOptimistically).toHaveBeenCalledTimes(1));
+      const prefix = "workspace.git.actions.archiveWarning";
+      expect(mocks.confirmDialog).toHaveBeenCalledExactlyOnceWith({
+        title: `${prefix}.title {"workspaceName":"holy-gorilla"}`,
+        message: `${prefix}.superWorkspace {"projects":"app, server"}`,
+        confirmLabel: `${prefix}.confirm`,
+        cancelLabel: `${prefix}.cancel`,
+        destructive: true,
+      });
+    });
+
+    it("keeps the workspace when the warning is cancelled", async () => {
+      const answer = Promise.resolve(false);
+      mocks.confirmDialog.mockReturnValue(answer);
+      mocks.activeSelection.current = { serverId: "host", workspaceId: "ws-1" };
+      const { result } = renderArchive();
+
+      await act(async () => {
+        result.current.archive();
+        await answer;
+      });
+
+      expect(mocks.confirmDialog).toHaveBeenCalledTimes(1);
+      expect(mocks.archiveOptimistically).not.toHaveBeenCalled();
+      expect(mocks.routerReplace).not.toHaveBeenCalled();
+    });
   });
 
   it("cannot archive a worktree until its archive risk is known", () => {

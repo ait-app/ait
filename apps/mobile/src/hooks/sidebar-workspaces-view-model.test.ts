@@ -66,6 +66,24 @@ describe("createSidebarWorkspaceEntry forge threading", () => {
 });
 
 describe("createSidebarWorkspaceEntry workspace directory label", () => {
+  it("names the member directories of a super workspace", () => {
+    const descriptor = workspaceWithForge(undefined, "https://github.com/acme/repo/pull/42");
+    descriptor.workspaceDirectory = "/data/worktrees/holy-gorilla";
+    descriptor.superWorkspace = {
+      members: ["ait", "ait-server"].map((name) => ({
+        projectId: name,
+        name,
+        worktreeRoot: `/data/worktrees/holy-gorilla/${name}`,
+        branch: "holy-gorilla",
+      })),
+    };
+
+    const entry = createSidebarWorkspaceEntry({ serverId: "srv", workspace: descriptor });
+
+    expect(entry.workspaceDirectoryLabel).toBe("ait, ait-server");
+    expect(entry.workspaceDirectory).toBe("/data/worktrees/holy-gorilla");
+  });
+
   it("uses the daemon-provided slug for a Paseo-owned worktree", () => {
     const descriptor = workspaceWithForge(undefined, "https://github.com/acme/repo/pull/42");
     descriptor.workspaceDirectory = "/worktrees/feature/packages/app";

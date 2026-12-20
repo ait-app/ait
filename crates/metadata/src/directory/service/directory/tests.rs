@@ -26,6 +26,7 @@ mod paseo;
 mod paseo_api;
 mod rpc_failures;
 mod runtime;
+mod super_workspace;
 mod synchronization;
 mod target;
 mod wire_budgets;
@@ -528,6 +529,7 @@ fn workspace() -> PersistedWorkspaceRecord {
         labels: None,
         auto_name: None,
         untrusted_source: None,
+        super_workspace: None,
         sandbox: None,
     }
 }

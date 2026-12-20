@@ -42,11 +42,11 @@ interface NewWorkspaceProjectPickerState {
   handleSelectProjectOption: (id: string) => void;
 }
 
-function projectOptionId(projectId: string): string {
+export function projectOptionId(projectId: string): string {
   return `${PROJECT_OPTION_PREFIX}${projectId}`;
 }
 
-function computeProjectOptionData(projects: readonly HostProjectListItem[]) {
+export function computeProjectOptionData(projects: readonly HostProjectListItem[]) {
   const projectByOptionId = new Map<string, HostProjectListItem>();
   const options = projects.map((project) => {
     const id = projectOptionId(project.viewKey);

@@ -251,6 +251,33 @@ afterEach(() => {
 });
 
 describe("GithubChannelForm", () => {
+  it("does not offer the super workspace project, which is not a repository", () => {
+    projects.current = [
+      {
+        projectKey: "ait-super-workspace",
+        hosts: [
+          {
+            serverId: "host",
+            projectId: "project-super",
+            projectName: "Super Workspaces",
+            projectCustomName: null,
+            repoRoot: "/data/worktrees/.super-workspaces",
+          },
+        ],
+      },
+      ...projects.current,
+    ];
+
+    renderForm();
+
+    const project = screen.getByLabelText<HTMLSelectElement>("bots.githubChannel.project");
+    expect(Array.from(project.options, (option) => option.textContent)).toEqual([
+      "",
+      "Acme API",
+      "web",
+    ]);
+  });
+
   it("offers only this host's projects and preselects the first for a new repository", () => {
     renderForm();
 

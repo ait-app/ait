@@ -6,6 +6,7 @@ export const newWorkspace = {
     local: "Local",
     worktree: "Nuevo worktree",
     sandboxedWorktree: "Worktree aislado",
+    superWorkspace: "Superespacio de trabajo",
     readOnly: "Solo lectura",
     label: "Aislamiento",
     accessibilityLabel: "Aislamiento del espacio de trabajo",
@@ -16,6 +17,7 @@ export const newWorkspace = {
     composerStateRequired: "Se requiere el estado del editor de mensajes",
     selectModel: "Selecciona un modelo",
     chooseProject: "Selecciona un proyecto",
+    chooseProjects: "Selecciona al menos un proyecto",
     chooseAitPlacement:
       "AIT Agent no puede garantizar el aislamiento del espacio de trabajo. Elige una ubicación para continuar.",
     chooseHost: "Selecciona un host para este proyecto",
@@ -29,6 +31,7 @@ export const newWorkspace = {
   },
   projectPicker: {
     title: "Proyecto",
+    multipleTitle: "Proyectos",
     searchPlaceholder: "Buscar proyectos",
     empty: "No hay proyectos disponibles.",
     accessibilityLabel: "Proyecto del espacio de trabajo",

@@ -8,6 +8,7 @@ import {
   WorkspaceDescriptorPayloadSchema,
   WorkspaceScriptPayloadSchema,
 } from "./messages.js";
+import { SUPER_WORKSPACE_MAX_PROJECTS } from "./super-workspace.js";
 
 describe("workspace message schemas", () => {
   test("parses mark-unread request and response", () => {
@@ -1390,6 +1391,62 @@ describe("workspace message schemas", () => {
       }).success;
     expect(parse({ kind: "worktree", cwd: "/tmp/repo", sandbox: "read_only" })).toBe(false);
     expect(parse({ kind: "directory", path: "/tmp/repo", sandbox: "worktree_writes" })).toBe(false);
+  });
+
+  test("workspace.create.request accepts a super workspace of 1 to 16 projects", () => {
+    const parse = (source: Record<string, unknown>) =>
+      WorkspaceCreateRequestSchema.safeParse({
+        type: "workspace.create.request",
+        requestId: "req-super",
+        source: { kind: "super_workspace", ...source },
+      });
+    const source = {
+      kind: "super_workspace",
+      projectIds: ["proj-ait", "proj-server"],
+      worktreeSlug: "holy-gorilla",
+    };
+    expect(parse(source).data?.source).toEqual(source);
+    expect(parse({ projectIds: ["proj-ait"] }).data?.source).toEqual({
+      kind: "super_workspace",
+      projectIds: ["proj-ait"],
+    });
+
+    const projectIds = (count: number) => Array.from({ length: count }, (_, index) => `p${index}`);
+    expect(parse({ projectIds: projectIds(SUPER_WORKSPACE_MAX_PROJECTS) }).success).toBe(true);
+    expect(parse({ projectIds: projectIds(SUPER_WORKSPACE_MAX_PROJECTS + 1) }).success).toBe(false);
+    expect(parse({ projectIds: [] }).success).toBe(false);
+    expect(parse({}).success).toBe(false);
+  });
+
+  test("carries super workspace members on a directory descriptor", () => {
+    const base = {
+      id: "ws-super",
+      projectId: "proj-super",
+      projectDisplayName: "Super Workspaces",
+      projectRootPath: "/data/worktrees/.super-workspaces",
+      workspaceDirectory: "/data/worktrees/holy-gorilla",
+      projectKind: "non_git",
+      workspaceKind: "directory",
+      name: "holy-gorilla",
+      status: "done",
+      activityAt: null,
+      scripts: [],
+    };
+    expect(WorkspaceDescriptorPayloadSchema.parse(base).superWorkspace).toBeUndefined();
+
+    const superWorkspace = {
+      members: [
+        {
+          projectId: "proj-ait",
+          name: "ait",
+          worktreeRoot: "/data/worktrees/holy-gorilla/ait",
+          branch: "holy-gorilla",
+        },
+      ],
+    };
+    const parsed = WorkspaceDescriptorPayloadSchema.parse({ ...base, superWorkspace });
+    expect(parsed.superWorkspace).toEqual(superWorkspace);
+    expect(parsed.workspaceKind).toBe("directory");
   });
 
   test("marks read-only workspaces with readOnly and keeps sandbox closed", () => {

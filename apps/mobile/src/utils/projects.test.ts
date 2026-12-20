@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { SUPER_WORKSPACE_PROJECT_KEY } from "@ait/protocol/super-workspace";
 import { createProjectViewKey } from "@/projects/workspace-structure";
 import type { ProjectDescriptor, WorkspaceDescriptor } from "@/stores/session-store";
 import { buildProjects, getProjectSummaryForHostProject } from "./projects";
@@ -40,6 +41,32 @@ function workspace(id: string, projectId: string, root: string): WorkspaceDescri
 }
 
 describe("buildProjects", () => {
+  test("lists the super workspace project first", () => {
+    const named = (id: string, key: string, name: string) => ({
+      ...descriptor(id, key, `/${id}`),
+      projectDisplayName: name,
+    });
+    const result = buildProjects({
+      hosts: [
+        {
+          serverId: "host-a",
+          serverName: "Host A",
+          isOnline: true,
+          projects: [
+            named("prj_a", "a", "Alpha"),
+            named("prj_super", SUPER_WORKSPACE_PROJECT_KEY, "Super Workspaces"),
+          ],
+          workspaces: [],
+        },
+      ],
+    });
+
+    expect(result.projects.map((project) => project.projectKey)).toEqual([
+      SUPER_WORKSPACE_PROJECT_KEY,
+      "a",
+    ]);
+  });
+
   test("uses the grouped project list while retaining each host project id", () => {
     const key = "remote:github.com/acme/app";
     const result = buildProjects({

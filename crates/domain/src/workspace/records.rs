@@ -93,6 +93,37 @@ pub enum UntrustedWorkspaceSource {
     },
 }
 
+/// Member checkouts of a super workspace: one Workspace whose directory holds a managed
+/// worktree of each of several Git projects.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SuperWorkspace {
+    /// Member worktrees inside the Workspace directory, in creation order.
+    pub members: Vec<SuperWorkspaceMember>,
+}
+
+/// One project's managed worktree inside a super workspace directory.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SuperWorkspaceMember {
+    /// The member's own Git project, distinct from the project that owns the Workspace.
+    pub project_id: String,
+    /// Directory name below the Workspace directory.
+    pub name: String,
+    /// Member checkout root.
+    pub worktree_root: String,
+    /// Directory inside the checkout that corresponds to the project root; it differs from
+    /// `worktree_root` only for a project registered on a repository subdirectory.
+    pub cwd: String,
+    /// Main checkout root of the member's repository.
+    pub main_repo_root: String,
+    /// Branch created for the member.
+    pub branch: String,
+    /// Branch recorded as the member's base, when one was.
+    #[serde(default)]
+    pub base_branch: Option<String>,
+}
+
 /// Persisted workspace identity and placement; several workspaces can share a project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -156,6 +187,14 @@ pub struct PersistedWorkspaceRecord {
         skip_serializing_if = "Option::is_none"
     )]
     pub untrusted_source: Option<UntrustedWorkspaceSource>,
+    /// Member checkouts when this is a super workspace; absent for every other record, and
+    /// null is invalid.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub super_workspace: Option<SuperWorkspace>,
     /// OS-enforced Agent write confinement; absent for every unsandboxed or legacy record.
     /// Stored as the `sandbox` or `readOnly` key (see `sandbox::split`).
     #[serde(flatten, with = "crate::workspace::sandbox::split")]

@@ -161,6 +161,12 @@ async fn project_shares_create_workspaces_and_worktrees_only_in_the_project() {
         ),
         (
             "workspace.create.request",
+            json!({"source": {"kind": "super_workspace",
+                "projectIds": [guest.fixture.project]}}),
+            ErrorCode::Forbidden,
+        ),
+        (
+            "workspace.create.request",
             json!({"source": {"kind": "elsewhere"}}),
             ErrorCode::InvalidMessage,
         ),
@@ -221,6 +227,75 @@ async fn project_shares_open_and_archive_only_project_workspaces() {
                 .await,
             ErrorCode::Forbidden
         );
+    }
+}
+
+#[tokio::test]
+async fn project_shares_archive_nothing_inside_a_super_workspace_of_another_project() {
+    use domain::workspace::records::{
+        PersistedWorkspaceRecord, SuperWorkspace, SuperWorkspaceMember,
+    };
+    let guest = Guest::with(ResourceKind::Project).await;
+    // The sibling Workspace of the shared project is a member checkout of a super workspace
+    // that belongs to another project and is already archived: archiving the sibling would
+    // remove the whole directory.
+    let member = guest.fixture.path("sibling");
+    let directory = member.parent().unwrap().to_string_lossy().into_owned();
+    let members = vec![SuperWorkspaceMember {
+        project_id: guest.fixture.project.clone(),
+        name: "sibling".to_owned(),
+        worktree_root: guest.path("sibling"),
+        cwd: guest.path("sibling"),
+        main_repo_root: guest.root(),
+        branch: "brave-otter".to_owned(),
+        base_branch: None,
+    }];
+    let record = |project_id: &str| {
+        guest
+            .fixture
+            .update_workspace(&guest.fixture.other, &|workspace| {
+                PersistedWorkspaceRecord {
+                    project_id: project_id.to_owned(),
+                    cwd: directory.clone(),
+                    archived_at: Some("2026-12-01T00:00:00Z".to_owned()),
+                    super_workspace: Some(SuperWorkspace {
+                        members: members.clone(),
+                    }),
+                    ..workspace.clone()
+                }
+            });
+    };
+    let requests = [
+        (
+            "workspace.archive.request",
+            json!({"workspaceId": guest.fixture.sibling}),
+        ),
+        (
+            "workspace.worktree.archive.request",
+            json!({"workspaceId": guest.fixture.sibling, "scope": "workspace"}),
+        ),
+        (
+            "workspace.worktree.archive.request",
+            json!({"worktreePath": guest.path("sibling")}),
+        ),
+        // Without a scope the daemon archives the identity and ignores the path beside it.
+        (
+            "workspace.worktree.archive.request",
+            json!({"workspaceId": guest.fixture.sibling, "worktreePath": guest.root()}),
+        ),
+    ];
+    record(&guest.fixture.other_project);
+    for (method, params) in requests.clone() {
+        assert_eq!(
+            guest.refused(method, params).await,
+            ErrorCode::Forbidden,
+            "{method}"
+        );
+    }
+    // A super workspace of the shared project itself is the guest's to archive.
+    record(&guest.fixture.project);
+    for (method, params) in requests {
+        guest.forwarded(method, params).await;
     }
 }
 

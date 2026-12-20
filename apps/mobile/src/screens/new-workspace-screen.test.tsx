@@ -4,6 +4,7 @@ import { act, cleanup, configure, fireEvent, render, within } from "@testing-lib
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentSnapshotPayload, TerminalProfile } from "@ait/protocol/messages";
+import { SUPER_WORKSPACE_PROJECT_KEY } from "@ait/protocol/super-workspace";
 import { i18n } from "@/i18n/i18next";
 import type { HostProjectListItem } from "@/projects/host-projects";
 import type { MessagePayload } from "@/composer/types";
@@ -1791,5 +1792,153 @@ describe("NewWorkspaceScreen host selection", () => {
     const view = renderScreen({ serverId: "" });
     expect(within(view.getByTestId("host-picker-trigger")).getByText("Remote")).toBeTruthy();
     expect(composer().serverId).toBe("remote");
+  });
+});
+
+describe("NewWorkspaceScreen super workspace", () => {
+  function superWorkspacePayload() {
+    return {
+      ...workspacePayload("ws-super", "/data/worktrees/holy-gorilla"),
+      projectId: "super",
+      projectKind: "non_git",
+      workspaceKind: "directory",
+      superWorkspace: { members: [] },
+    };
+  }
+
+  function superProject(): HostProjectListItem {
+    return {
+      ...project("super", "Super Workspaces", "local", "unsupported"),
+      projectKey: SUPER_WORKSPACE_PROJECT_KEY,
+    };
+  }
+
+  beforeEach(() => {
+    h.features = new Map([["local", new Set(["workspaceMultiplicity", "workspaceSuper"])]]);
+    h.projects = [superProject(), project("p1", "Alpha"), project("p2", "Beta")];
+  });
+
+  const projectTrigger = (view: ReturnType<typeof renderScreen>) =>
+    view.getByTestId("new-workspace-project-picker-trigger");
+  const projectOption = (view: ReturnType<typeof renderScreen>, id: string) =>
+    view.getByTestId(`new-workspace-project-picker-option-view-${id}`);
+
+  it("is offered only by a host that supports it and has a Git project", () => {
+    const offered = () => {
+      const view = renderScreen();
+      const trigger = view.queryByTestId("workspace-create-isolation-trigger");
+      if (trigger) fireEvent.click(trigger);
+      const option = view.queryByTestId("workspace-create-isolation-super-workspace");
+      cleanup();
+      return option?.textContent ?? null;
+    };
+    expect(offered()).toBe("Super workspace");
+    h.projects = [superProject(), project("p1", "Plain", "local", "unsupported")];
+    expect(offered()).toBeNull();
+    h.projects = [project("p1", "Alpha")];
+    h.features = new Map([["local", new Set(["workspaceMultiplicity"])]]);
+    expect(offered()).toBeNull();
+  });
+
+  it("creates one workspace from the projects that were picked", async () => {
+    local.createWorkspace.mockResolvedValue({
+      workspace: superWorkspacePayload(),
+      agent: agentPayload(),
+    });
+    const view = renderScreen();
+    fireEvent.click(view.getByTestId("workspace-create-isolation-trigger"));
+    fireEvent.click(view.getByTestId("workspace-create-isolation-super-workspace"));
+    expect(h.updatePreferences).toHaveBeenCalledWith({ isolation: "super-workspace" });
+    expect(view.queryByTestId("new-workspace-ref-picker-trigger")).toBeNull();
+
+    fireEvent.click(projectTrigger(view));
+    expect(view.queryByTestId("new-workspace-project-picker-option-view-super")).toBeNull();
+    expect(projectOption(view, "p1").getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(projectOption(view, "p2"));
+    expect(projectOption(view, "p2").getAttribute("aria-selected")).toBe("true");
+    expect(within(projectTrigger(view)).getByText("Alpha, Beta")).toBeTruthy();
+
+    await submit({ text: "Ship it" });
+    const request = local.createWorkspace.mock.calls[0][0];
+    expect(request.source).toEqual({
+      kind: "super_workspace",
+      projectIds: ["p1", "p2"],
+      worktreeSlug: expect.any(String),
+    });
+    expect(request.agent).toMatchObject({
+      initialPrompt: "Ship it",
+      config: { provider: "codex", cwd: "/work/p1" },
+    });
+    expect(h.ensureCheckoutStatus).not.toHaveBeenCalled();
+  });
+
+  it("keeps the composer on a member when the selected project is removed", () => {
+    h.preferences.current = { isolation: "super-workspace" };
+    const view = renderScreen();
+    fireEvent.click(projectTrigger(view));
+    fireEvent.click(projectOption(view, "p2"));
+    expect(composer().cwd).toBe("/work/p1");
+    fireEvent.click(projectOption(view, "p1"));
+    expect(composer().cwd).toBe("/work/p2");
+    expect(within(projectTrigger(view)).getByText("Beta")).toBeTruthy();
+  });
+
+  it("asks for a project instead of submitting an empty super workspace", async () => {
+    h.preferences.current = { isolation: "super-workspace" };
+    const view = renderScreen();
+    fireEvent.click(projectTrigger(view));
+    fireEvent.click(projectOption(view, "p1"));
+    expect(view.getByRole("alert").textContent).toBe("Choose at least one project");
+    fireEvent.click(view.getByRole("button", { name: "Close Projects" }));
+    await submit();
+    expect(local.createWorkspace).not.toHaveBeenCalled();
+    fireEvent.click(projectOption(view, "p2"));
+    expect(view.queryByRole("alert")).toBeNull();
+  });
+
+  it("opens with the super type from the super project's row, whatever is remembered", async () => {
+    h.preferences.current = { isolation: "local" };
+    const view = renderScreen({
+      projectId: "super",
+      sourceDirectory: "/work/super",
+      displayName: "Super Workspaces",
+    });
+    expect(
+      within(view.getByTestId("workspace-create-isolation-trigger")).getByText("Super workspace"),
+    ).toBeTruthy();
+    expect(within(projectTrigger(view)).getByText("Alpha")).toBeTruthy();
+    await submit();
+    expect(local.createWorkspace.mock.calls[0][0].source).toMatchObject({
+      kind: "super_workspace",
+      projectIds: ["p1"],
+    });
+    expect(h.updatePreferences).not.toHaveBeenCalledWith({ isolation: "super-workspace" });
+  });
+
+  it("starts a forked Agent at the root of the super workspace", async () => {
+    h.preferences.current = { isolation: "super-workspace" };
+    useWorkspaceDraftSubmissionStore.getState().setDraftSetup({
+      draftId: "draft-1",
+      sourceDirectory: "/work/p1",
+      setup: {
+        provider: "codex",
+        cwd: "/work/p1/src",
+        modeId: null,
+        model: null,
+        thinkingOptionId: null,
+        featureValues: {},
+      },
+    });
+    local.createWorkspace.mockImplementation(
+      async (request: { onEvent: (snapshot: unknown) => void }) => {
+        request.onEvent({ workspace: superWorkspacePayload() });
+        return { workspace: superWorkspacePayload(), agent: agentPayload() };
+      },
+    );
+    renderScreen();
+    await submit({ text: "Continue" });
+    expect(h.navigateToWorkspace.mock.calls[0][0].target.setup.cwd).toBe(
+      "/data/worktrees/holy-gorilla",
+    );
   });
 });

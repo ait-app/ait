@@ -29,11 +29,13 @@ export function resolveWorktreeSupport(
 export interface IsolationAvailability {
   canCreateWorktree: boolean;
   canSandboxWorktree: boolean;
+  /** The host can create super workspaces and has a Git project to put in one. */
+  canCreateSuperWorkspace: boolean;
   /** The host can run a local directory read-only; needs no worktree support. */
   canReadOnly: boolean;
 }
 
-/** True for every isolation level that places the workspace in a new Paseo-owned worktree. */
+/** True for every isolation level that places the workspace in one new Paseo-owned worktree. */
 export function createsWorktree(isolation: WorkspaceIsolation): boolean {
   return isolation === "worktree" || isolation === "sandboxed-worktree";
 }
@@ -47,7 +49,9 @@ export function resolveEffectiveIsolation(
   availability: IsolationAvailability,
 ): WorkspaceIsolation {
   if (isolation === "readonly") return availability.canReadOnly ? "readonly" : "local";
+  if (isolation === "super-workspace" && availability.canCreateSuperWorkspace) return isolation;
   if (!availability.canCreateWorktree || isolation === "local") return "local";
+  if (isolation === "super-workspace") return "worktree";
   if (isolation === "sandboxed-worktree" && !availability.canSandboxWorktree) return "worktree";
   return isolation;
 }
@@ -59,11 +63,17 @@ export function availableIsolations(availability: IsolationAvailability): Worksp
   if (availability.canCreateWorktree && availability.canSandboxWorktree) {
     levels.push("sandboxed-worktree");
   }
+  if (availability.canCreateSuperWorkspace) levels.push("super-workspace");
   if (availability.canReadOnly) levels.push("readonly");
   return levels;
 }
 
 /** Map a picker option id back to an isolation level, treating unknown ids as local. */
 export function parseIsolationOptionId(id: string): WorkspaceIsolation {
-  return id === "worktree" || id === "sandboxed-worktree" || id === "readonly" ? id : "local";
+  return id === "worktree" ||
+    id === "sandboxed-worktree" ||
+    id === "super-workspace" ||
+    id === "readonly"
+    ? id
+    : "local";
 }

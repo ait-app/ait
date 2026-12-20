@@ -188,7 +188,7 @@ test.each([
   [
     "project",
     (intent) => {
-      intent.source.projectId = "another-project";
+      if (intent.source.kind === "worktree") intent.source.projectId = "another-project";
     },
   ],
   [

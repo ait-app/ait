@@ -559,6 +559,8 @@ export const workspace = {
         deletedLines: "{{count}} linhas removidas",
         unpushedCommit: "{{count}} commit não enviado",
         unpushedCommits: "{{count}} commits não enviados",
+        superWorkspace:
+          "As árvores de trabalho destes projetos serão removidas do disco, junto com as alterações sem commit: {{projects}}\n\nOs commits que já estão nas branches permanecem em cada repositório.",
       },
     },
     diff: {

@@ -256,7 +256,8 @@ fn project_config_read(
             | DirectoryError::ProjectConfigWriteFailed
             | DirectoryError::InvalidProjectIcon
             | DirectoryError::ProjectIconStorage
-            | DirectoryError::Sandbox(_),
+            | DirectoryError::Sandbox(_)
+            | DirectoryError::SuperProject(_),
         ) => encode(
             ProjectConfigReadResult::Failure {
                 repo_root: request.repo_root,
@@ -461,9 +462,10 @@ fn create_workspace_intent(
 ) -> Result<WorkspaceCreated, ErrorCode> {
     use domain::creation::protocol::{Kind, Phase};
     let mut request: WorkspaceCreateRequest = decode(params.clone())?;
-    let is_worktree = matches!(request.source, WorkspaceCreateSource::Worktree(_));
+    // Worktree and super workspace sources create checkouts, whose setup starts afterwards.
+    let provisions = !matches!(request.source, WorkspaceCreateSource::Directory { .. });
     if (request.agent.is_some() && agent_intent.is_none())
-        || (is_worktree && directory.worktrees().is_none())
+        || (provisions && directory.worktrees().is_none())
     {
         return Err(ErrorCode::UnsupportedCapability);
     }
@@ -536,7 +538,7 @@ fn create_workspace_intent(
                 (has_agent && progress.phase == Phase::WorkspaceReady).then(|| progress.clone());
             value["creation"] =
                 serde_json::to_value(progress).map_err(|_| ErrorCode::RegistryIo)?;
-            let created_worktree_id = is_worktree
+            let created_worktree_id = provisions
                 .then(|| value["workspace"]["id"].as_str().map(str::to_owned))
                 .flatten();
             Ok(WorkspaceCreated {
@@ -572,6 +574,9 @@ fn workspace_create(
         } => (path, project_id, sandbox),
         WorkspaceCreateSource::Worktree(source) => {
             return workspace_create_worktree(directory, request, source);
+        }
+        WorkspaceCreateSource::SuperWorkspace(source) => {
+            return workspace_create_super(directory, request, source);
         }
     };
     let timestamp = now_timestamp();
@@ -663,10 +668,47 @@ fn workspace_create_worktree(
         },
         &now_timestamp(),
     );
+    provisioned_workspace(directory, request.first_agent_context, result)
+}
+
+fn workspace_create_super(
+    directory: &Directory,
+    request: WorkspaceCreateRequest,
+    source: domain::workspace::protocol::directory::SuperWorkspaceSource,
+) -> Result<Value, ErrorCode> {
+    let provisioning = directory
+        .worktrees()
+        .ok_or(ErrorCode::UnsupportedCapability)?;
+    let result = provisioning.create_super(
+        &domain::workspace::worktrees::SuperWorkspaceCreation {
+            project_ids: source.project_ids,
+            workspace_id: request.workspace_id,
+            title: request.title,
+            worktree_slug: source.worktree_slug,
+            first_agent_prompt: request
+                .first_agent_context
+                .as_ref()
+                .and_then(|context| context.prompt.clone()),
+            expects_initial_agent: request.first_agent_context.is_some(),
+        },
+        &now_timestamp(),
+    );
+    provisioned_workspace(directory, request.first_agent_context, result)
+}
+
+/// Encode a provisioning outcome, queueing first-prompt naming for a created Workspace.
+fn provisioned_workspace(
+    directory: &Directory,
+    first_agent_context: Option<domain::workspace::protocol::directory::FirstAgentContext>,
+    result: Result<
+        domain::workspace::worktrees::CreatedWorktreeWorkspace,
+        domain::workspace::worktrees::WorktreeCreationError,
+    >,
+) -> Result<Value, ErrorCode> {
     encode(
         match result {
             Ok(created) => {
-                if let Some(context) = request.first_agent_context
+                if let Some(context) = first_agent_context
                     && let Some(source) = domain::workspace::naming::first_agent_source(
                         context.prompt.as_deref(),
                         &context.attachments,
@@ -755,18 +797,22 @@ fn project_remove(
     request: ProjectRemoveRequest,
 ) -> Result<Value, ErrorCode> {
     let timestamp = now_timestamp();
-    let active_workspace_ids = directory
-        .remove_project(&request.project_id, &timestamp)
-        .map_err(directory_error)?;
-    encode(
-        ProjectRemoveResult {
+    let result = match directory.remove_project(&request.project_id, &timestamp) {
+        Ok(removed_workspace_ids) => ProjectRemoveResult {
             project_id: request.project_id,
             accepted: true,
-            removed_workspace_ids: active_workspace_ids,
+            removed_workspace_ids,
             error: None,
         },
-        ErrorCode::RegistryIo,
-    )
+        Err(DirectoryError::SuperProject(reason)) => ProjectRemoveResult {
+            project_id: request.project_id,
+            accepted: false,
+            removed_workspace_ids: Vec::new(),
+            error: Some(reason.to_owned()),
+        },
+        Err(error) => return Err(directory_error(error)),
+    };
+    encode(result, ErrorCode::RegistryIo)
 }
 
 fn workspace_list(
@@ -956,7 +1002,8 @@ const fn directory_create_error_code(error: &DirectoryError) -> &'static str {
         | DirectoryError::ProjectConfigWriteFailed
         | DirectoryError::InvalidProjectIcon
         | DirectoryError::ProjectIconStorage
-        | DirectoryError::Sandbox(_) => "filesystem_error",
+        | DirectoryError::Sandbox(_)
+        | DirectoryError::SuperProject(_) => "filesystem_error",
     }
 }
 
@@ -967,6 +1014,7 @@ const fn workspace_create_error_code(error: &DirectoryError) -> Option<&'static 
         DirectoryError::ArchivedProject => Some("archived_project"),
         DirectoryError::ProjectMismatch => Some("project_mismatch"),
         DirectoryError::WorkspaceIdConflict => Some("workspace_id_conflict"),
+        DirectoryError::SuperProject(_) => Some("invalid_request"),
         DirectoryError::InvalidDirectoryName
         | DirectoryError::ParentDirectoryNotFound
         | DirectoryError::DirectoryExists

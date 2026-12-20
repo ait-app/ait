@@ -50,6 +50,9 @@ const FEATURES: &[&str] = &[
     "agent-session-events-v1",
     "agent-timeline-cached-reads-v1",
     "creation-lifecycle-v1",
+    // The `super_workspace` creation source: one Workspace holding a worktree of each
+    // selected project (ADR-1160).
+    "workspace-super-v1",
 ];
 
 /// macOS and Linux can confine Agent writes (ADR-215, ADR-340); other hosts reject sandboxed

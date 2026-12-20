@@ -61,6 +61,10 @@ fn uncoordinated_creation_and_list_subscriptions_require_the_owning_capability()
             "workspace.create.request",
             json!({"source":{"kind":"worktree","cwd":"/tmp/alpha"}}),
         ),
+        (
+            "workspace.create.request",
+            json!({"source":{"kind":"super_workspace","projectIds":["prj_a"]}}),
+        ),
     ] {
         assert_eq!(
             execute(&mut directory, &method.into(), params),

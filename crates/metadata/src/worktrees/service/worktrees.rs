@@ -21,7 +21,10 @@ use model::workspace::worktrees::ManagedWorktrees;
 use crate::support::random::random_hex;
 use crate::worktrees::ports::WorktreeArchiveCleanup;
 
+use super_workspace::{EnclosingSuperWorkspace, enclosing_super_workspace, is_super_project};
+
 pub mod provisioning;
+mod super_workspace;
 
 /// Business rejection for sandboxed worktrees on platforms without an OS write sandbox.
 const SANDBOX_UNSUPPORTED: &str =
@@ -29,6 +32,12 @@ const SANDBOX_UNSUPPORTED: &str =
 /// Business rejection for the directory-only read-only level requested on a new worktree.
 const READ_ONLY_NEEDS_DIRECTORY: &str =
     "Read-only isolation applies to an existing directory, not a new worktree";
+/// Business rejection for archiving one member worktree out of a super workspace.
+const MEMBER_OF_SUPER_WORKSPACE: &str =
+    "This worktree belongs to a super workspace; archive that workspace instead";
+/// Business rejection for selecting the super workspace Project as an ordinary owner.
+const SUPER_PROJECT_HOLDS_SUPER_WORKSPACES: &str =
+    "The super workspace project holds super workspaces only";
 
 /// Create action independent of the transport schema.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,8 +128,27 @@ pub struct PendingArchive {
     /// All selected Workspace identities, including archived records requiring cleanup retry.
     pub workspace_ids: Vec<String>,
     archived: ArchivedWorktree,
-    ownership: Option<OwnedWorktree>,
+    ownership: Option<ArchiveOwnership>,
     scope: ArchiveScope,
+}
+
+/// What an archive removes from disk once no active Workspace references it.
+#[derive(Debug)]
+enum ArchiveOwnership {
+    /// One managed worktree.
+    Worktree(OwnedWorktree),
+    /// A super workspace directory with every member worktree in it.
+    SuperWorkspace(EnclosingSuperWorkspace),
+}
+
+impl ArchiveOwnership {
+    /// Directory whose remaining active Workspaces retain it.
+    fn root(&self) -> &str {
+        match self {
+            Self::Worktree(owned) => &owned.path,
+            Self::SuperWorkspace(found) => &found.owned.directory,
+        }
+    }
 }
 
 /// Worktree lifecycle failure.
@@ -412,7 +440,7 @@ impl Worktrees {
                 };
                 let ownership = workspace
                     .as_ref()
-                    .and_then(|workspace| workspace_ownership(&*self.managed, workspace));
+                    .and_then(|workspace| archive_ownership(&*self.managed, &records, workspace));
                 let selected = workspace.into_iter().collect::<Vec<_>>();
                 (selected, ownership)
             }
@@ -421,12 +449,15 @@ impl Worktrees {
                     .managed
                     .owned(&target)
                     .map_err(|_| WorktreeError::NotAllowed)?;
+                if enclosing_super_workspace(&*self.managed, &records, &owned.path).is_some() {
+                    return Err(WorktreeError::Invalid(MEMBER_OF_SUPER_WORKSPACE.to_owned()).into());
+                }
                 let selected = records
                     .iter()
                     .filter(|workspace| references(&*self.managed, workspace, &owned.path))
                     .cloned()
                     .collect::<Vec<_>>();
-                (selected, Some(owned))
+                (selected, Some(ArchiveOwnership::Worktree(owned)))
             }
         };
 
@@ -471,8 +502,8 @@ impl Worktrees {
         if let Some(cleanup) = &self.archive_cleanup {
             cleanup.close_workspaces(&pending.workspace_ids)?;
         }
-        if let Some(owned) = pending.ownership {
-            let remaining_reference = self.actively_referenced(&owned.path)?;
+        if let Some(ownership) = pending.ownership {
+            let remaining_reference = self.actively_referenced(ownership.root())?;
             if remaining_reference && pending.scope == ArchiveScope::Worktree {
                 return Err(WorktreeError::Invalid(
                     "Worktree gained an active Workspace during archive; retry".to_owned(),
@@ -480,7 +511,12 @@ impl Worktrees {
                 .into());
             }
             if !remaining_reference {
-                self.managed.remove(&owned)?;
+                match ownership {
+                    ArchiveOwnership::Worktree(owned) => self.managed.remove(&owned)?,
+                    ArchiveOwnership::SuperWorkspace(found) => {
+                        self.managed.remove_super_directory(&found.owned)?;
+                    }
+                }
             }
         }
         Ok(pending.archived)
@@ -488,9 +524,11 @@ impl Worktrees {
 
     /// Workspace whose checkout `pending` is expected to remove, so its teardown can run first.
     ///
-    /// Prefers the Workspace that created the worktree, then the oldest selected one. Returns
-    /// none when the archive keeps the checkout: it is not Ait-owned or another active Workspace
-    /// still references it. [`Self::finish_archive`] repeats the reference check before removal.
+    /// Prefers the Workspace that created the worktree, then the oldest selected one. A super
+    /// workspace directory yields the super workspace that created it, whose members each run
+    /// their teardown. Returns none when the archive keeps the checkout: it is not Ait-owned or
+    /// another active Workspace still references it. [`Self::finish_archive`] repeats the
+    /// reference check before removal.
     /// Also none when any Workspace on the checkout, archived ones included, still awaits setup
     /// approval: the checkout's teardown is unreviewed code, whichever Workspace archives last.
     /// # Errors
@@ -499,19 +537,27 @@ impl Worktrees {
         &self,
         pending: &PendingArchive,
     ) -> Result<Option<PersistedWorkspaceRecord>, WorktreesError> {
-        let Some(owned) = &pending.ownership else {
+        let Some(ownership) = &pending.ownership else {
             return Ok(None);
         };
-        if self.actively_referenced(&owned.path)? {
+        if self.actively_referenced(ownership.root())? {
             return Ok(None);
         }
         let records = self.workspaces.list().map_err(map_registry)?;
         if records.iter().any(|workspace| {
             workspace.untrusted_source.is_some()
-                && references(&*self.managed, workspace, &owned.path)
+                && references(&*self.managed, workspace, ownership.root())
         }) {
             return Ok(None);
         }
+        let owned = match ownership {
+            ArchiveOwnership::Worktree(owned) => owned,
+            ArchiveOwnership::SuperWorkspace(found) => {
+                return Ok(records
+                    .into_iter()
+                    .find(|workspace| workspace.workspace_id == found.workspace_id));
+            }
+        };
         let mut selected = records
             .into_iter()
             .filter(|workspace| {
@@ -595,6 +641,7 @@ impl Worktrees {
                 }
             }),
             untrusted_source,
+            super_workspace: None,
             sandbox: input.sandbox,
         };
         self.workspaces
@@ -633,6 +680,11 @@ impl Worktrees {
     /// Git, when it lies inside that root.
     fn require_project_source(&self, id: &str, cwd: &str) -> Result<(), WorktreesError> {
         let project = self.active_project(id)?;
+        if is_super_project(&project) {
+            return Err(
+                WorktreeError::Invalid(SUPER_PROJECT_HOLDS_SUPER_WORKSPACES.to_owned()).into(),
+            );
+        }
         let belongs = same_path(&*self.managed, &project.root_path, cwd)
             || match self.managed.repository_root(&project.root_path) {
                 Ok(root) => root == self.managed.repository_root(cwd)?,
@@ -671,6 +723,8 @@ impl Worktrees {
             .map(|workspace| workspace.project_id);
         if let Some(project_id) = source_project_id
             && let Some(project) = self.projects.get(&project_id).map_err(map_registry)?
+            // A repository made inside a super workspace directory is a project of its own.
+            && !is_super_project(&project)
         {
             return self.ensure_git_project(project, timestamp);
         }
@@ -754,6 +808,18 @@ impl Worktrees {
         )
         .into())
     }
+}
+
+/// What archiving `workspace` may remove: the super workspace directory around it when there
+/// is one, otherwise its own managed worktree.
+fn archive_ownership(
+    managed: &dyn ManagedWorktrees,
+    records: &[PersistedWorkspaceRecord],
+    workspace: &PersistedWorkspaceRecord,
+) -> Option<ArchiveOwnership> {
+    enclosing_super_workspace(managed, records, &workspace.cwd)
+        .map(ArchiveOwnership::SuperWorkspace)
+        .or_else(|| workspace_ownership(managed, workspace).map(ArchiveOwnership::Worktree))
 }
 
 fn workspace_ownership(

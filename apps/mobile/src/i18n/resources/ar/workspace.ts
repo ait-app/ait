@@ -558,6 +558,8 @@ export const workspace = {
         deletedLines: "{{count}} أسطر محذوفة",
         unpushedCommit: "{{count}} التزام لم يُدفع",
         unpushedCommits: "{{count}} التزامات لم تُدفع",
+        superWorkspace:
+          "ستُحذف أشجار العمل لهذه المشاريع من القرص مع أي تغييرات غير ملتزم بها: {{projects}}\n\nتبقى الالتزامات الموجودة على فروعها في كل مستودع.",
       },
     },
     diff: {

@@ -7,6 +7,8 @@
 ## 结构
 
 Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout、一个 linked worktree，或一个普通目录。
+super workspace 是其中一种普通目录：daemon 在托管根目录下新建它，并在里面为选中的每个 Project 各建一个
+worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
 它是 [Agent](agent.md)、[终端](terminal.md)、[定时任务](schedule.md)、[Bot](bot.md) 和记事本的归属单位，
 也是侧边栏里的一行。
 
@@ -52,6 +54,8 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 - 信任与隔离：`untrustedSource` 记录需要显式信任决定的来源（目前是来自变更请求的 checkout）；
   操作系统级的写入限制等级记在 `sandbox`（沙箱化 worktree）或 `readOnly`（只读 Workspace）上，
   未沙箱化和历史记录两个字段都没有。
+- 成员：`superWorkspace.members` 只出现在 super workspace 上，每个成员记下所属 Project、目录名和它自己的
+  checkout 事实。此时记录本身的 `kind` 是 `directory`，`worktreeRoot`、`branch` 等字段为空。
 - 时间：`createdAt`、`updatedAt`、`archivedAt`；`autoArchivedChangeRequestUrl` 记录已经触发过自动归档的变更请求。
 
 线路投影 `WorkspaceDescriptorPayload` 在此之上增加：
@@ -60,6 +64,7 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 - `status`、`statusEnteredAt`、`activityAt`：活动状态及其进入时间。
 - `diffStat`、`gitRuntime`、`githubRuntime`、`forge`：来自 checkout 快照。
 - `scripts`：Workspace 脚本与服务的运行状态。
+- `superWorkspace`：成员的 Project、目录名、checkout 根和分支，不含主机上的其他位置信息。
 
 ### 活动状态
 
@@ -75,8 +80,8 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 
 ### 不变量与生命周期
 
-- 创建有两种来源：登记一个已有目录，或新建一个 linked worktree。worktree 先执行 Git 再登记记录，
-  登记失败时移除刚建的 worktree。
+- 创建有三种来源：登记一个已有目录，新建一个 linked worktree，或新建一个 super workspace。
+  后两种先执行 Git 再登记记录，登记失败时移除刚建的 checkout。
 - 归档是软删除：记录保留并写入 `archivedAt`，之后才清理托管 worktree 的 checkout。
   `worktreeRoot`、`baseBranch` 等字段在归档后保留，供恢复时使用。
 - 移除 Project 会归档它名下所有未归档的 Workspace。
@@ -88,6 +93,8 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 - **`kind: worktree` 与 `isPaseoOwnedWorktree`**：前者只说这个目录是一个 linked worktree；后者才说它由本 daemon
   创建和管理。用户自己建好再登记进来的 worktree 是前者而不是后者，归档时不会被清理。
 - **`cwd` 与 `worktreeRoot`**：用户选中的目录和 checkout 的根。选中的是仓库子目录时两者不同。
+- **super workspace 与 `kind`**：super workspace 没有自己的 `kind`，判断依据是记录或描述符上有没有
+  `superWorkspace`。它的 `cwd` 不在任何仓库里，所以没有 checkout 快照；Git 事实在各成员自己的目录里。
 - **`baseBranch` 与 `baseRefName`**：记录上的 `baseBranch` 是创建时定下的比较基准；checkout 快照里变更请求的
   `baseRefName` 是那个变更请求的目标分支。两者可以不同。
 - **Project 的 `kind` 与目录此刻的 Git 状态**：`kind` 是 daemon 创建、打开或恢复该 Project 的 Workspace 时写下的记录，
@@ -144,6 +151,17 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 - 只有首次成功创建 worktree 才启动 metadata `workspace_automation` 中的 setup；setup 失败不撤销创建，
   创建完成也不表示 setup 已完成（[ADR-060](../decisions/workspace/adr-060-workspace-create-worktree.md)、
   [ADR-130](../decisions/workspace/adr-130-workspace-methods-owned-by-metadata.md)）。
+- `source.kind: "super_workspace"` 带 1 到 16 个互不相同的 `projectIds`，Host 以 feature
+  `workspace-super-v1` 声明。目录是 `<data-dir>/worktrees/<name>`，名字必须含连字符，以此与同一层的仓库
+  哈希目录和点开头的内部目录区分；成员在 `<name>/<仓库目录名>`，各自从默认基准新建与目录同名的分支。
+  名字已被目录占用、或在任一成员仓库里不能再建成本地分支时加数字后缀，成员不会接着已有分支继续。
+  未知、已归档、不在 Git 中或指向同一仓库的 Project 在创建目录之前拒绝；任何成员或登记失败时移除整个
+  目录、注销已建成员并删除这次创建新建的分支。同一请求创建的初始 Agent 在这个目录中启动，忽略草稿的
+  `cwd`（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
+- super workspace 的 setup 与 teardown 按成员执行：读每个成员 checkout 里的 `ait.json`，在该成员目录中
+  运行并使用该成员的变量；super workspace 目录自身的 `ait.json` 不执行。某个成员的配置读不出来时两个
+  阶段都只跳过那个成员，结束后报告这个配置错误；运行时一个成员在第一条失败的命令处停止，其余成员继续，
+  报告第一处失败（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
 - `workspace.get.request` 按准确 ID 读取单个 Workspace，返回 `ready`、`archived` 或 `missing`；
   不创建、不恢复，也不枚举完整目录（[ADR-126](../decisions/workspace/adr-126-workspace-target-read.md)）。
 - 打开 Workspace 的目录读取（`project.list`、同步模式 `workspace.list` 的冷读取与续读、`workspace.get`）
@@ -156,6 +174,10 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   删除 checkout 时先把目录改名移入托管根目录下的 `.trash/`，执行 `git worktree prune` 注销后立即返回，
   文件在后台线程删除；大型 checkout 因此不再让归档请求超时，也不会长期占用 worktree 服务与任务额度。
   daemon 启动时清空上次未删完的 `.trash/`；无法改名（跨卷、Windows 上文件被占用）时退回原地同步删除。
+- super workspace 按整个目录清理：`cwd` 在这个目录之内的任何 Workspace 归档时，只有目录内已没有未归档的
+  Workspace 才移除目录并注销每个成员，此时每个成员的 teardown 都会执行，成员分支保留。
+  `workspace.worktree.archive.request` 以 `scope: worktree` 指向目录之内的路径时拒绝；目录移除后，其中的
+  Workspace 都不能恢复（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
 
 ## Git 操作与重置
 

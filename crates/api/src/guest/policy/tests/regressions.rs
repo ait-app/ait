@@ -115,6 +115,20 @@ async fn project_guests_cannot_archive_an_independently_shared_workspace() {
             "workspace.worktree.archive.request",
             json!({"workspaceId": guest.fixture.sibling, "worktreePath": guest.root(), "scope": "worktree"}),
         ),
+        // Without a scope the daemon archives the identity and ignores the path beside it.
+        (
+            "workspace.worktree.archive.request",
+            json!({"workspaceId": guest.fixture.shared, "worktreePath": guest.path("sibling")}),
+        ),
+        // The daemon reads this spelling as the worktree scope and then ignores the identity.
+        (
+            "workspace.worktree.archive.request",
+            json!({"workspaceId": guest.fixture.sibling, "worktreePath": guest.root(), "scope": {"worktree": null}}),
+        ),
+        (
+            "workspace.worktree.archive.request",
+            json!({"workspaceId": guest.fixture.sibling, "scope": {"workspace": null}}),
+        ),
     ] {
         assert_eq!(guest.refused(method, params).await, ErrorCode::Forbidden);
     }
@@ -286,4 +300,67 @@ async fn explicit_forge_identity_requires_a_matching_checkout() {
             ErrorCode::Forbidden
         );
     }
+}
+
+#[tokio::test]
+async fn super_workspace_members_protect_their_own_configuration() {
+    use domain::workspace::records::{
+        PersistedWorkspaceRecord, SuperWorkspace, SuperWorkspaceMember,
+    };
+    let guest = Guest::new().await;
+    let root = guest.fixture.shared_path();
+    let member = root.join("member");
+    std::fs::create_dir_all(member.join("app")).unwrap();
+    let text = |path: &std::path::Path| path.to_string_lossy().into_owned();
+    // The super workspace belongs to another project; the guest reaches the member checkout
+    // through the shared Workspace around it. The member's project lies below its
+    // repository root, so setup and teardown read `member/app`.
+    let record = |archived_at: Option<&str>| {
+        let members = vec![SuperWorkspaceMember {
+            project_id: guest.fixture.project.clone(),
+            name: "member".to_owned(),
+            worktree_root: text(&member),
+            cwd: text(&member.join("app")),
+            main_repo_root: guest.outside(),
+            branch: "brave-otter".to_owned(),
+            base_branch: None,
+        }];
+        let archived_at = archived_at.map(str::to_owned);
+        guest
+            .fixture
+            .update_workspace(&guest.fixture.other, &|workspace| {
+                PersistedWorkspaceRecord {
+                    super_workspace: Some(SuperWorkspace {
+                        members: members.clone(),
+                    }),
+                    archived_at: archived_at.clone(),
+                    ..workspace.clone()
+                }
+            });
+    };
+    // An archived super workspace still runs teardown when its directory is finally removed.
+    for archived_at in [None, Some("2026-12-01T00:00:00Z")] {
+        record(archived_at);
+        for config in ["ait.json", "paseo.json"] {
+            for (cwd, path) in [
+                (guest.root(), format!("member/{config}")),
+                (guest.root(), format!("member/app/{config}")),
+                (text(&member.join("app")), config.to_owned()),
+            ] {
+                assert_eq!(
+                    guest
+                        .refused("fs.file.write.request", json!({"cwd": cwd, "path": path}),)
+                        .await,
+                    ErrorCode::Forbidden,
+                    "{cwd} {path} {archived_at:?}"
+                );
+            }
+        }
+    }
+    guest
+        .forwarded(
+            "fs.file.write.request",
+            json!({"cwd": guest.root(), "path": "member/app/file.txt"}),
+        )
+        .await;
 }

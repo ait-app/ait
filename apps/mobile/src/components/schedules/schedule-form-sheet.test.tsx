@@ -195,7 +195,7 @@ vi.mock("@/components/ui/select-field", () => ({
   }: {
     label: string;
     triggerTestID?: string;
-    options: { id: string; value: string; label: string; testID?: string }[];
+    options: { id: string; value: string; label: string; description?: string; testID?: string }[];
     value: string;
     onChange: (value: string) => void;
     disabled?: boolean;
@@ -211,7 +211,7 @@ vi.mock("@/components/ui/select-field", () => ({
       >
         <option value="">Choose</option>
         {options.map((option) => (
-          <option key={option.id} value={option.value}>
+          <option key={option.id} value={option.value} title={option.description}>
             {option.label}
           </option>
         ))}
@@ -306,6 +306,7 @@ beforeEach(async () => {
   await i18n.changeLanguage("en");
   vi.stubGlobal("React", React);
   hosts.splice(0, hosts.length, { serverId: "host-a", label: "Host A" });
+  projects.splice(0);
   harness.createSchedule.mockImplementation(async () => ({ id: "created" }));
 });
 
@@ -358,6 +359,35 @@ describe("ScheduleFormSheet presentation", () => {
     expect((screen.getByLabelText("Host") as HTMLSelectElement).value).toBe("");
     expect(screen.getByTestId("rendered-schedule-host-option-host-a").textContent).toBe("Host A");
     expect(screen.getByTestId("rendered-schedule-host-option-host-b").textContent).toBe("Host B");
+  });
+
+  it("lists super workspaces without the empty directory they are grouped under", () => {
+    const summary = (projectKey: string, projectName: string, repoRoot: string) => ({
+      viewKey: projectKey,
+      projectKey,
+      projectName,
+      hosts: [
+        {
+          serverId: "host-a",
+          projectId: projectKey,
+          projectName,
+          projectCustomName: null,
+          serverName: "Host A",
+          isOnline: true,
+          repoRoot,
+          workspaces: [],
+        },
+      ],
+    });
+    projects.push(
+      summary("ait-super-workspace", "Super Workspaces", "/data/worktrees/.super-workspaces"),
+      summary("app", "App", "/repo/app"),
+    );
+    render(<ScheduleFormSheet visible mode="create" serverId="host-a" onClose={vi.fn()} />);
+
+    const option = (name: string) => screen.getByRole<HTMLOptionElement>("option", { name });
+    expect(option("App").title).toBe("/repo/app");
+    expect(option("Super Workspaces").title).toBe("");
   });
 
   it("edits a stored task inside its own workspace", () => {

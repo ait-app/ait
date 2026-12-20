@@ -115,6 +115,8 @@ beforeEach(async () => {
 });
 afterEach(cleanup);
 
+const SUPER_WORKSPACE: WorkspaceDescriptor["superWorkspace"] = { members: [] };
+
 describe("workspace settings", () => {
   it.each([
     [{ workspaceKind: "directory" }, "Local", "local"],
@@ -124,6 +126,7 @@ describe("workspace settings", () => {
       "Sandboxed worktree",
       "sandboxedWorktree",
     ],
+    [{ workspaceKind: "directory", superWorkspace: SUPER_WORKSPACE }, "Super workspace", "local"],
     [{ readOnly: true }, "Read-only", "readOnly"],
     [{ readOnly: true, sandbox: "worktree_writes" }, "Read-only", "readOnly"],
   ] as const)(

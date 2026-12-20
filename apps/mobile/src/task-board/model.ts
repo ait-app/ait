@@ -25,6 +25,7 @@ export interface BoardTask {
   hostLabel: string;
   projectKey: string;
   projectName: string;
+  superWorkspace?: boolean;
   workspaceName: string;
   branchName?: string | null;
   projectIconTarget?: ProjectIconTarget;
@@ -107,6 +108,7 @@ export function buildTaskBoard(hosts: readonly TaskBoardHost[]): TaskBoardModel 
         hostLabel: host.label,
         projectKey: taskKey(host.serverId, workspace?.projectId || agent.cwd),
         projectName,
+        superWorkspace: Boolean(workspace?.superWorkspace),
         workspaceName: workspace?.title?.trim() || workspace?.name || pathName(agent.cwd),
         branchName: workspace?.gitRuntime?.currentBranch ?? workspace?.initialBranch ?? null,
         projectIconTarget: workspace

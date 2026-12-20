@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { SUPER_WORKSPACE_PROJECT_KEY } from "@ait/protocol/super-workspace";
 import type { ProjectDescriptor, WorkspaceDescriptor } from "@/stores/session-store";
 import { buildWorkspaceStructureProjects, createProjectViewKey } from "./workspace-structure";
 
@@ -212,5 +213,34 @@ describe("buildWorkspaceStructureProjects edges", () => {
 
     expect(result).toHaveLength(1);
     expect(result[0]?.projectName).toBe("Acme");
+  });
+});
+
+describe("buildWorkspaceStructureProjects super workspaces", () => {
+  test("lists the super workspaces of every host in one group before the other projects", () => {
+    const session = (serverId: string) => ({
+      serverId,
+      projects: [
+        project({ id: "prj_b", key: "b", root: "/b", name: "Beta" }),
+        project({ id: "prj_a", key: "a", root: "/a", name: "Alpha" }),
+        {
+          ...project({
+            id: "prj_super",
+            key: SUPER_WORKSPACE_PROJECT_KEY,
+            root: "/data/worktrees/.super-workspaces",
+            name: "Super Workspaces",
+          }),
+          projectKind: "non_git" as const,
+        },
+      ],
+      workspaces: [workspace(`ws-${serverId}`, "prj_super", "/data/worktrees/holy-gorilla")],
+    });
+
+    const result = buildWorkspaceStructureProjects({
+      sessions: [session("host-a"), session("host-b")],
+    });
+
+    expect(result.map((entry) => entry.projectName)).toEqual(["Super Workspaces", "Alpha", "Beta"]);
+    expect(result[0]?.workspaceKeys).toEqual(["host-a:ws-host-a", "host-b:ws-host-b"]);
   });
 });

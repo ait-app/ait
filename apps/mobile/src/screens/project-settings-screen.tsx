@@ -34,6 +34,7 @@ import { useProjects } from "@/hooks/use-projects";
 import type { ProjectEditFormSnapshot } from "@/projects/edit-form";
 import { useProjectIcons } from "@/projects/icons";
 import { createProjectIconTarget } from "@/projects/icon-target";
+import { isSuperWorkspaceProject } from "@/projects/workspace-structure";
 import { useHostRuntimeClient, useHostRuntimeSnapshot } from "@/runtime/host-runtime";
 import { useHostFeature } from "@/runtime/host-features";
 import { useToast } from "@/contexts/toast-context";
@@ -216,7 +217,10 @@ function ProjectSettingsBody({
     [selectedHost.serverId, selectedHost.repoRoot],
   );
 
+  // The super workspace project has no checkout, so an ait.json saved there would do nothing.
+  const hasConfig = !isSuperWorkspaceProject(project);
   const readQuery = useQuery({
+    enabled: hasConfig,
     queryKey,
     queryFn: () => client.readProjectConfig(selectedHost.repoRoot),
     retry: false,
@@ -224,8 +228,8 @@ function ProjectSettingsBody({
   const refetchProjectConfig = readQuery.refetch;
   useFocusEffect(
     useCallback(() => {
-      void refetchProjectConfig();
-    }, [refetchProjectConfig]),
+      if (hasConfig) void refetchProjectConfig();
+    }, [hasConfig, refetchProjectConfig]),
   );
 
   const data = readQuery.data;
@@ -304,20 +308,22 @@ function ProjectSettingsBody({
         snapshot={editSnapshot}
       />
 
-      {renderContent({
-        readQuery,
-        loadedConfig,
-        loadedRevision,
-        hasUncommittedWorktreeSetupChanges,
-        readError,
-        selectedHost,
-        queryKey,
-        client,
-        onReload: handleReload,
-        isHostGone,
-        onBackToProjects,
-        showBackToProjects,
-      })}
+      {hasConfig
+        ? renderContent({
+            readQuery,
+            loadedConfig,
+            loadedRevision,
+            hasUncommittedWorktreeSetupChanges,
+            readError,
+            selectedHost,
+            queryKey,
+            client,
+            onReload: handleReload,
+            isHostGone,
+            onBackToProjects,
+            showBackToProjects,
+          })
+        : null}
     </View>
   );
 }

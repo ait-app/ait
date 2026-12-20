@@ -33,6 +33,7 @@ export function useWorkspaceScreenArchive({
     id: descriptor.id,
     name: descriptor.name,
     workspaceKind: descriptor.workspaceKind,
+    superWorkspace: descriptor.superWorkspace,
     workspaceDirectory: descriptor.workspaceDirectory ?? null,
     isDirty: descriptor.gitRuntime?.isDirty,
     aheadOfOrigin: descriptor.gitRuntime?.aheadOfOrigin,
@@ -56,6 +57,7 @@ export function useWorkspaceScreenArchive({
     serverId,
     workspaceId: workspace?.id ?? "",
     workspaceKind: workspace?.workspaceKind ?? "directory",
+    superWorkspace: workspace?.superWorkspace,
     name: workspace?.name ?? "",
     isDirty,
     aheadOfOrigin,
@@ -106,5 +108,7 @@ function getWorktreeArchiveWarningLabels(
           : "workspace.git.actions.archiveWarning.unpushedCommits",
         { count },
       ),
+    superWorkspace: (projects) =>
+      t("workspace.git.actions.archiveWarning.superWorkspace", { projects }),
   };
 }

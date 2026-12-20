@@ -7,7 +7,7 @@ use domain::storage::project::{
     ProjectConfigRevision as StoreConfigRevision, ProjectConfigStoreError, ProjectConfigWrite,
     ProjectIconStoreError,
 };
-use domain::workspace::identity::{basename, derive_project_key};
+use domain::workspace::identity::{SUPER_WORKSPACE_PROJECT_KEY, basename, derive_project_key};
 use domain::workspace::lifecycle::WorkspaceCreation;
 use domain::workspace::provisioning::{Checkout, DirectorySourceError};
 use domain::workspace::records::{
@@ -90,7 +90,17 @@ pub enum DirectoryError {
     /// The requested sandbox level cannot be recorded on a directory Workspace of this host.
     #[error("{0}")]
     Sandbox(&'static str),
+    /// The Project that groups super workspaces cannot take part in the requested operation.
+    #[error("{0}")]
+    SuperProject(&'static str),
 }
+
+/// Business rejection for a directory Workspace placed in the super workspace Project.
+const SUPER_PROJECT_HOLDS_SUPER_WORKSPACES: &str =
+    "The super workspace project holds super workspaces only";
+/// Business rejection for removing the super workspace Project while it has open Workspaces:
+/// removal keeps files, so their directories and member worktrees would be left without an owner.
+const SUPER_PROJECT_IN_USE: &str = "Archive the super workspaces before removing their project";
 
 /// Business rejection for read-only Workspaces on platforms without an OS write sandbox.
 const READ_ONLY_UNSUPPORTED: &str =
@@ -456,7 +466,7 @@ impl Directory {
     ///
     /// # Errors
     /// Returns a categorized sandbox, inspection, explicit-project, identity, or registry
-    /// error.
+    /// error, and `SuperProject` when the directory resolves to the super workspace Project.
     pub fn create_workspace(
         &self,
         creation: WorkspaceCreation<'_>,
@@ -488,6 +498,11 @@ impl Directory {
             Some(project_id) => self.require_active_project(project_id, &checkout, timestamp)?,
             None => self.project_for_checkout(&checkout, timestamp)?,
         };
+        if is_super_project(&project) {
+            return Err(DirectoryError::SuperProject(
+                SUPER_PROJECT_HOLDS_SUPER_WORKSPACES,
+            ));
+        }
         let mut workspace = workspace_record(
             workspace_id,
             &project.project_id,
@@ -778,7 +793,9 @@ impl Directory {
     /// an idempotent successful removal.
     ///
     /// # Errors
-    /// Returns `DirectoryError::Registry` after any committed prefix if a later write fails.
+    /// Returns `DirectoryError::Registry` after any committed prefix if a later write fails, and
+    /// `SuperProject` before any change when the super workspace Project still has an active
+    /// Workspace.
     pub(crate) fn remove_project(
         &self,
         project_id: &str,
@@ -792,6 +809,15 @@ impl Directory {
             .filter(|workspace| workspace.project_id == project_id && !workspace.is_archived())
             .map(|workspace| workspace.workspace_id)
             .collect::<Vec<_>>();
+        if !active_workspace_ids.is_empty()
+            && self
+                .projects
+                .get(project_id)
+                .map_err(map_error)?
+                .is_some_and(|project| is_super_project(&project))
+        {
+            return Err(DirectoryError::SuperProject(SUPER_PROJECT_IN_USE));
+        }
         for workspace_id in &active_workspace_ids {
             self.workspaces
                 .archive(
@@ -879,6 +905,9 @@ impl Directory {
         checkout: &Checkout,
         timestamp: &str,
     ) -> Result<PersistedProjectRecord, DirectoryError> {
+        if let Some(project) = self.super_project_at(&checkout.cwd)? {
+            return Ok(project);
+        }
         self.projects
             .get_or_create_active_by_root(&ActiveProjectInput {
                 root_path: checkout.cwd.clone(),
@@ -888,6 +917,24 @@ impl Directory {
                 timestamp: timestamp.to_owned(),
             })
             .map_err(map_error)
+    }
+
+    /// The active super workspace Project rooted at `root`. Registering that directory by its
+    /// root would otherwise turn the Project into an ordinary one and drop its fixed key.
+    fn super_project_at(
+        &self,
+        root: &str,
+    ) -> Result<Option<PersistedProjectRecord>, DirectoryError> {
+        Ok(self
+            .projects
+            .list()
+            .map_err(map_error)?
+            .into_iter()
+            .find(|project| {
+                !project.is_archived()
+                    && is_super_project(project)
+                    && self.source.equivalent(&project.root_path, root)
+            }))
     }
 
     fn require_active_project(
@@ -964,12 +1011,17 @@ impl Directory {
 
     /// Apply the checkout-derived kind and key to the latest project record.
     /// Returns none when the project was removed after it was read.
+    ///
+    /// The super workspace Project is returned unchanged: its key is fixed, not derived.
     fn refresh_project(
         &self,
         project: PersistedProjectRecord,
         checkout: &Checkout,
         timestamp: &str,
     ) -> Result<Option<PersistedProjectRecord>, DirectoryError> {
+        if is_super_project(&project) {
+            return Ok(Some(project));
+        }
         let kind = project_kind(checkout);
         let key = Some(derive_project_key(checkout, &self.server_id));
         if project.kind == kind && project.project_key == key {
@@ -1149,15 +1201,26 @@ fn workspace_record(
         labels: None,
         auto_name: None,
         untrusted_source: None,
+        super_workspace: None,
         sandbox: None,
     }
 }
 
+/// Whether `project` is the one that owns the super workspaces of this host.
+fn is_super_project(project: &PersistedProjectRecord) -> bool {
+    project.project_key.as_deref() == Some(SUPER_WORKSPACE_PROJECT_KEY)
+}
+
+/// Apply the checkout placement to `workspace`. A super workspace is a plain directory
+/// wherever it lies, so its record is returned unchanged.
 fn placement(
     mut workspace: PersistedWorkspaceRecord,
     checkout: &Checkout,
     timestamp: &str,
 ) -> PersistedWorkspaceRecord {
+    if workspace.super_workspace.is_some() {
+        return workspace;
+    }
     let kind = workspace_kind(checkout);
     let branch = normalize_branch(checkout.current_branch.clone());
     let worktree_root = checkout.is_git.then(|| {

@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { HostProjectListItem } from "./host-project-model";
 import {
   canCreateWorkspaceForHostProject,
+  filterWorkspaceProjectsForHost,
   getHostProjectId,
   getHostProjectSourceDirectory,
   getWorktreeSupportForHostProject,
@@ -9,7 +10,9 @@ import {
   hostProjectFromWorkspace,
   resolveEquivalentHostProjectCandidate,
   resolveHostProjectCandidate,
+  resolveInitialWorkspaceProject,
 } from "./host-project-model";
+import { SUPER_WORKSPACE_PROJECT_KEY } from "@ait/protocol/super-workspace";
 import { normalizeWorkspaceDescriptor } from "@/stores/session-store";
 
 function project(): HostProjectListItem {
@@ -192,4 +195,62 @@ test("legacy fork routes resolve grouping keys to the correct Host project ID", 
       serverId: "host-a",
     }),
   ).toBeNull();
+});
+
+describe("the super workspace project", () => {
+  const superProject = { ...project(), projectKey: SUPER_WORKSPACE_PROJECT_KEY };
+
+  test("is never offered as the source of a workspace", () => {
+    const other = project();
+    expect(
+      filterWorkspaceProjectsForHost({
+        projects: [superProject, other],
+        serverId: "host-a",
+        allowAllProjects: true,
+      }),
+    ).toEqual([other]);
+  });
+
+  test("gives way to a real project when a super workspace was open last", () => {
+    const other = project();
+    // Cached workspaces carry no project placement, so the members identify them.
+    const lastActiveProject = hostProjectFromWorkspace({
+      serverId: "host-a",
+      workspace: normalizeWorkspaceDescriptor({
+        id: "ws-super",
+        projectId: "prj_super",
+        projectDisplayName: "Super Workspaces",
+        projectRootPath: "/data/worktrees/.super-workspaces",
+        workspaceDirectory: "/data/worktrees/holy-gorilla",
+        projectKind: "non_git",
+        workspaceKind: "directory",
+        superWorkspace: {
+          members: [
+            {
+              projectId: "prj_a",
+              name: "app",
+              worktreeRoot: "/data/worktrees/holy-gorilla/app",
+              branch: "holy-gorilla",
+            },
+          ],
+        },
+        name: "holy-gorilla",
+        status: "done",
+        statusEnteredAt: null,
+        activityAt: null,
+        archivingAt: null,
+        scripts: [],
+      }),
+    });
+    expect(lastActiveProject?.projectKey).toBe(SUPER_WORKSPACE_PROJECT_KEY);
+    expect(
+      resolveInitialWorkspaceProject({
+        routeProject: superProject,
+        lastActiveProject,
+        projects: [other],
+        serverId: "host-a",
+        allowAllProjects: true,
+      }),
+    ).toBe(other);
+  });
 });

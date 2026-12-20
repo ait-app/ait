@@ -74,6 +74,24 @@ pub struct WorktreeCreation {
     pub sandbox: Option<crate::workspace::sandbox::WorkspaceSandbox>,
 }
 
+/// Super workspace creation intent, including the identity reserved by the creation
+/// coordinator.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SuperWorkspaceCreation {
+    /// Active Git projects that each get one worktree, in member order.
+    pub project_ids: Vec<String>,
+    /// Reserved workspace identity.
+    pub workspace_id: Option<String>,
+    /// Explicit workspace title.
+    pub title: Option<String>,
+    /// Seed of the directory name and of every member's new branch name.
+    pub worktree_slug: Option<String>,
+    /// Provisional title source when no explicit title was supplied.
+    pub first_agent_prompt: Option<String>,
+    /// Whether an initial Agent will follow creation.
+    pub expects_initial_agent: bool,
+}
+
 /// Registered workspace and its owning project.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreatedWorktreeWorkspace {
@@ -177,6 +195,25 @@ pub struct ManagedWorktreeCreate {
     pub slug: String,
     /// Branch creation or checkout behavior.
     pub mode: WorktreeCreateMode,
+}
+
+/// Where a member worktree of a super workspace is placed: `<directory>/<name>` instead of
+/// the repository's own `<repository-hash>/<slug>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SuperWorkspaceSlot {
+    /// Super workspace directory, directly below the managed root.
+    pub directory: String,
+    /// Member directory name inside it: one path component.
+    pub name: String,
+}
+
+/// A super workspace directory and every repository with a worktree in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnedSuperWorkspace {
+    /// Super workspace directory, directly below the managed root.
+    pub directory: String,
+    /// Main repository roots whose worktree registrations the directory holds.
+    pub repo_roots: Vec<String>,
 }
 
 /// Created Git placement before it is recorded in the workspace registry.

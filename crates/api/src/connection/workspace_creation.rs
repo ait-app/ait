@@ -155,14 +155,18 @@ async fn create(
     params: Value,
 ) -> Result<Value, ErrorCode> {
     let intent = input.intent.clone();
+    // Provisioning runs Git once per member of a super workspace. The clone shares every
+    // internally synchronized adapter, so the directory lock is held only while copying the
+    // handle and directory reads do not wait for the checkouts.
     let mut created = composition
         .runtime
-        .run(
+        .run_shared(
             composition.metadata.directory.clone(),
             ErrorCode::RegistryIo,
             move |directory| {
+                let directory = directory.lock().map_err(|_| ErrorCode::RegistryIo)?.clone();
                 metadata::directory::rpc::directory::workspace_creation_with_agent(
-                    directory, params, intent,
+                    &directory, params, intent,
                 )
                 .map_err(Into::into)
             },

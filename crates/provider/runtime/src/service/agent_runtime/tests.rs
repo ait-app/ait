@@ -733,6 +733,7 @@ fn workspace(id: &str, project_id: &str) -> PersistedWorkspaceRecord {
         labels: None,
         auto_name: None,
         untrusted_source: None,
+        super_workspace: None,
         sandbox: None,
     }
 }

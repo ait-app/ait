@@ -26,6 +26,7 @@ import {
   VoiceTimelineItemSchema,
 } from "@ait/protocol/messages";
 import { AgentProviderSchema } from "@ait/protocol/provider-manifest";
+import { SuperWorkspaceSchema } from "@ait/protocol/super-workspace";
 import { z } from "zod";
 import {
   REPLICA_SINGLETON_ROW_ID,
@@ -363,6 +364,7 @@ const StoredWorkspaceSchema = z.strictObject({
   workspaceKind: z.enum(["directory", "local_checkout", "checkout", "worktree"]),
   sandbox: WorkspaceSandboxSchema.optional(),
   readOnly: z.boolean().optional(),
+  superWorkspace: SuperWorkspaceSchema.optional(),
   name: z.string(),
   title: z.string().nullable(),
   pinnedAt: z.string().nullable(),
@@ -794,6 +796,7 @@ function serializeWorkspace(workspace: WorkspaceDescriptor): StoredWorkspace {
     workspaceKind: workspace.workspaceKind,
     sandbox: workspace.sandbox,
     readOnly: workspace.readOnly,
+    superWorkspace: workspace.superWorkspace,
     name: workspace.name,
     title: workspace.title ?? null,
     pinnedAt: workspace.pinnedAt ?? null,

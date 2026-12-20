@@ -20,8 +20,15 @@ export interface ProviderPreferences {
 /**
  * New workspace isolation levels; `sandboxed-worktree` adds OS write confinement (ADR-215) and
  * `readonly` keeps the local directory but makes it and the user's other files read-only.
+ * `super-workspace` is one new directory holding a worktree of each selected Git project.
  */
-const WORKSPACE_ISOLATIONS = ["local", "worktree", "sandboxed-worktree", "readonly"] as const;
+const WORKSPACE_ISOLATIONS = [
+  "local",
+  "worktree",
+  "sandboxed-worktree",
+  "super-workspace",
+  "readonly",
+] as const;
 
 export type WorkspaceIsolation = (typeof WORKSPACE_ISOLATIONS)[number];
 

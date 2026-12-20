@@ -307,6 +307,19 @@ fn placement(workspace: &PersistedWorkspaceRecord) -> WorkspacePlacement {
             .clone()
             .unwrap_or_else(|| workspace.cwd.clone()),
         branch_name: workspace.branch.clone().unwrap_or_default(),
+        members: workspace
+            .super_workspace
+            .iter()
+            .flat_map(|recorded| &recorded.members)
+            .map(|member| WorkspacePlacement {
+                workspace_id: workspace.workspace_id.clone(),
+                cwd: member.cwd.clone(),
+                worktree_path: member.worktree_root.clone(),
+                repo_root: member.main_repo_root.clone(),
+                branch_name: member.branch.clone(),
+                members: Vec::new(),
+            })
+            .collect(),
     }
 }
 

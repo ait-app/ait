@@ -1,3 +1,4 @@
+import { isSuperWorkspaceProject } from "@/projects/workspace-structure";
 import type { ProjectSummary } from "@/utils/projects";
 import { shortenPath } from "@/utils/shorten-path";
 
@@ -27,6 +28,7 @@ export function buildScheduleProjectTargets(
 ): ScheduleProjectTarget[] {
   const targets: ScheduleProjectTarget[] = [];
   for (const project of projects) {
+    if (isSuperWorkspaceProject(project)) continue;
     for (const host of project.hosts) {
       const cwd = host.repoRoot.trim();
       if (!host.isOnline || !cwd) {

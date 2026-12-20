@@ -293,8 +293,32 @@ fn recovery_inspection_distinguishes_unarchive_restore_and_unavailable() {
             archived_at: Some("2026-09-22T09:00:00.000Z".to_owned()),
             ..workspace("missing-directory", false)
         },
+        // A member checkout opened as a Workspace, and the super workspace that held it.
+        PersistedWorkspaceRecord {
+            workspace_id: "member".to_owned(),
+            cwd: "/managed/brave-otter/api".to_owned(),
+            worktree_root: Some("/managed/brave-otter/api".to_owned()),
+            ..workspace("archived", false)
+        },
+        PersistedWorkspaceRecord {
+            workspace_id: "super".to_owned(),
+            kind: PersistedWorkspaceKind::Directory,
+            cwd: "/managed/brave-otter".to_owned(),
+            super_workspace: Some(domain::workspace::records::SuperWorkspace {
+                members: Vec::new(),
+            }),
+            ..workspace("super", false)
+        },
     ]);
 
+    // Its directory went with the super workspace, and one worktree cannot bring that back.
+    assert!(matches!(
+        service.inspect_recovery("member").expect("inspect"),
+        WorkspaceRecoveryState::Unavailable {
+            reason: WorkspaceRecoveryUnavailableReason::WorkspaceDirectoryMissing,
+            ..
+        }
+    ));
     assert!(matches!(
         service.inspect_recovery("existing").expect("inspect"),
         WorkspaceRecoveryState::Recoverable {
@@ -448,6 +472,7 @@ fn workspace(id: &str, active: bool) -> PersistedWorkspaceRecord {
         labels: None,
         auto_name: None,
         untrusted_source: None,
+        super_workspace: None,
         sandbox: None,
     }
 }

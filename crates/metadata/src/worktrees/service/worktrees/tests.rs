@@ -2,12 +2,14 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use domain::workspace::registry::{ProjectMutation, WorkspaceMutation};
+use domain::workspace::worktrees::{OwnedSuperWorkspace, SuperWorkspaceSlot};
 use model::workspace::registry::{MutationListener, MutationSubscription};
 
 use super::*;
 
 mod archive;
 mod provisioning;
+mod super_workspace;
 
 #[test]
 fn rollback_failures_preserve_the_original_transport_error_category() {
@@ -289,6 +291,8 @@ struct Workspaces {
     records: Arc<Mutex<Vec<PersistedWorkspaceRecord>>>,
     contexts: Arc<Mutex<Vec<WorkspaceMutationContext>>>,
     fail_upsert: Arc<Mutex<bool>>,
+    /// Store the record, then report that a mutation listener failed.
+    fail_observer: Arc<Mutex<bool>>,
 }
 
 impl WorkspaceRegistry for Workspaces {
@@ -331,6 +335,9 @@ impl WorkspaceRegistry for Workspaces {
             existing.clone_from(record);
         } else {
             records.push(record.clone());
+        }
+        if *self.fail_observer.lock().expect("observer flag") {
+            return Err(RegistryError::Observer);
         }
         Ok(())
     }
@@ -402,6 +409,19 @@ struct ManagedState {
     created_inputs: Vec<ManagedWorktreeCreate>,
     removed: Vec<String>,
     create_result: CreatedManagedWorktree,
+    /// Names asked of `create_super_directory`, in order.
+    super_directories: Vec<String>,
+    /// Repositories each `create_super_directory` call named, in order.
+    super_repositories: Vec<Vec<String>>,
+    /// Names that are already a branch in some repository.
+    taken_branches: Vec<String>,
+    /// Repository and branch of each `discard_branch` call, in order.
+    discarded: Vec<(String, String)>,
+    /// Members created in super workspace directories, in order.
+    members: Vec<(ManagedWorktreeCreate, SuperWorkspaceSlot)>,
+    /// Member directory name whose creation fails.
+    fail_member: Option<String>,
+    removed_super: Vec<OwnedSuperWorkspace>,
 }
 
 impl Default for Managed {
@@ -418,6 +438,13 @@ impl Default for Managed {
                 }],
                 created_inputs: Vec::new(),
                 removed: Vec::new(),
+                super_directories: Vec::new(),
+                super_repositories: Vec::new(),
+                taken_branches: Vec::new(),
+                discarded: Vec::new(),
+                members: Vec::new(),
+                fail_member: None,
+                removed_super: Vec::new(),
                 create_result: CreatedManagedWorktree {
                     repo_root: "/repo".to_owned(),
                     source_cwd: "/repo/app".to_owned(),
@@ -475,15 +502,99 @@ impl ManagedWorktrees for Managed {
         Ok(state.create_result.clone())
     }
 
+    fn super_project_root(&self) -> Result<String, WorktreeError> {
+        Ok("/managed/.super-workspaces".to_owned())
+    }
+
+    fn create_super_directory(
+        &self,
+        name: &str,
+        repo_roots: &[String],
+    ) -> Result<String, WorktreeError> {
+        let mut state = self.state.lock().expect("managed");
+        state.super_directories.push(name.to_owned());
+        state.super_repositories.push(repo_roots.to_vec());
+        let free = std::iter::once(name.to_owned())
+            .chain((1_u32..=u32::MAX).map(|suffix| format!("{name}-{suffix}")))
+            .find(|candidate| !state.taken_branches.contains(candidate))
+            .expect("a free suffix");
+        Ok(format!("/managed/{free}"))
+    }
+
+    fn discard_branch(&self, repo_root: &str, branch: &str) -> Result<(), WorktreeError> {
+        self.state
+            .lock()
+            .expect("managed")
+            .discarded
+            .push((repo_root.to_owned(), branch.to_owned()));
+        Ok(())
+    }
+
+    fn create_member(
+        &self,
+        input: &ManagedWorktreeCreate,
+        slot: &SuperWorkspaceSlot,
+    ) -> Result<CreatedManagedWorktree, WorktreeError> {
+        let repo_root = self.repository_root(&input.cwd)?;
+        let mut state = self.state.lock().expect("managed");
+        if state.fail_member.as_deref() == Some(slot.name.as_str()) {
+            return Err(WorktreeError::Io("member denied".to_owned()));
+        }
+        state.members.push((input.clone(), slot.clone()));
+        let WorktreeCreateMode::BranchOff { branch_name, .. } = &input.mode else {
+            return Err(WorktreeError::Invalid("members branch off".to_owned()));
+        };
+        let worktree_path = format!("{}/{}", slot.directory, slot.name);
+        let relative = Path::new(&input.cwd)
+            .strip_prefix(&repo_root)
+            .expect("source is in its repository");
+        Ok(CreatedManagedWorktree {
+            // Collecting the components drops the separator an empty `relative` leaves behind.
+            workspace_cwd: Path::new(&worktree_path)
+                .join(relative)
+                .components()
+                .collect::<std::path::PathBuf>()
+                .to_string_lossy()
+                .into_owned(),
+            repo_root,
+            source_cwd: input.cwd.clone(),
+            worktree_path,
+            branch_name: branch_name.clone(),
+            comparison_base_ref: Some("refs/heads/main".to_owned()),
+            base_branch: None,
+            remote_url: None,
+        })
+    }
+
+    fn remove_super_directory(&self, owned: &OwnedSuperWorkspace) -> Result<(), WorktreeError> {
+        let mut state = self.state.lock().expect("managed");
+        if state.fail_remove {
+            return Err(WorktreeError::Io("cleanup denied".into()));
+        }
+        state.removed_super.push(owned.clone());
+        Ok(())
+    }
+
     fn owned(&self, path: &str) -> Result<OwnedWorktree, WorktreeError> {
         if self.contains("/managed/hash/topic", path) {
-            Ok(OwnedWorktree {
+            return Ok(OwnedWorktree {
                 path: "/managed/hash/topic".to_owned(),
                 repo_root: Some("/repo".to_owned()),
-            })
-        } else {
-            Err(WorktreeError::NotAllowed)
+            });
         }
+        // Like the local adapter, any second-level directory of the managed root passes.
+        self.state
+            .lock()
+            .expect("managed")
+            .members
+            .iter()
+            .map(|(_, slot)| format!("{}/{}", slot.directory, slot.name))
+            .find(|member| self.contains(member, path))
+            .map(|path| OwnedWorktree {
+                path,
+                repo_root: None,
+            })
+            .ok_or(WorktreeError::NotAllowed)
     }
 
     fn path_for_slug(&self, _repo_root: &str, slug: &str) -> Result<String, WorktreeError> {
@@ -1042,6 +1153,7 @@ fn workspace(
         labels: None,
         auto_name: None,
         untrusted_source: None,
+        super_workspace: None,
         sandbox: None,
     }
 }

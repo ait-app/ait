@@ -470,6 +470,23 @@ describe("selectRecommendedProjectPaths", () => {
     ]);
   });
 
+  it("leaves out the empty directory that super workspaces are grouped under", () => {
+    initializeWorkspaces([
+      createWorkspace({ id: "workspace-a", projectRootPath: "/repo/a" }),
+      {
+        ...createWorkspace({
+          id: "workspace-super",
+          projectRootPath: "/data/worktrees/.super-workspaces",
+        }),
+        superWorkspace: { members: [] },
+      },
+    ]);
+
+    expect(selectRecommendedProjectPaths(useSessionStore.getState(), SERVER_ID)).toEqual([
+      "/repo/a",
+    ]);
+  });
+
   it("keeps the path list reference under unrelated workspace updates", () => {
     const workspace = createWorkspace({ id: "workspace-a", projectRootPath: "/repo/a" });
     initializeWorkspaces([workspace]);

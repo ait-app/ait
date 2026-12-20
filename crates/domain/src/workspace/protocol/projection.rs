@@ -3,11 +3,13 @@
 use std::path::Path;
 
 use super::workspace::{
-    ProjectKind, WorkspaceDescriptorPayload, WorkspaceKind, WorkspaceProjectDescriptorPayload,
+    ProjectKind, SuperWorkspaceMemberPayload, SuperWorkspacePayload, WorkspaceDescriptorPayload,
+    WorkspaceKind, WorkspaceProjectDescriptorPayload,
 };
 use crate::workspace::activity::WorkspaceStateBucket;
 use crate::workspace::records::{
     PersistedProjectKind, PersistedProjectRecord, PersistedWorkspaceKind, PersistedWorkspaceRecord,
+    SuperWorkspace,
 };
 
 /// Project a stored Project into its public descriptor.
@@ -73,6 +75,7 @@ pub fn workspace_descriptor(
             |project| project_kind(project.kind),
         ),
         workspace_kind: workspace_kind(workspace.kind),
+        super_workspace: workspace.super_workspace.as_ref().map(super_workspace),
         sandbox: workspace.sandbox,
         name: workspace.display_name().to_owned(),
         title: workspace.title.clone(),
@@ -89,6 +92,21 @@ pub fn workspace_descriptor(
         forge: None,
         project: None,
         sync_seq: None,
+    }
+}
+
+fn super_workspace(recorded: &SuperWorkspace) -> SuperWorkspacePayload {
+    SuperWorkspacePayload {
+        members: recorded
+            .members
+            .iter()
+            .map(|member| SuperWorkspaceMemberPayload {
+                project_id: member.project_id.clone(),
+                name: member.name.clone(),
+                worktree_root: member.worktree_root.clone(),
+                branch: member.branch.clone(),
+            })
+            .collect(),
     }
 }
 

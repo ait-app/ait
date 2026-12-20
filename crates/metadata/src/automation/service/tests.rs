@@ -347,6 +347,46 @@ fn teardown_runs_for_archived_trusted_workspaces_but_never_for_blocked_ones() {
     assert_eq!(*runtime.teardowns.lock().unwrap(), ["archived"]);
 }
 
+#[test]
+fn a_super_workspace_hands_its_member_checkouts_to_the_runtime() {
+    use domain::workspace::records::{SuperWorkspace, SuperWorkspaceMember};
+    let (service, workspaces, runtime) = service();
+    workspaces.0.lock().unwrap().push(PersistedWorkspaceRecord {
+        cwd: "/managed/brave-otter".to_owned(),
+        branch: None,
+        super_workspace: Some(SuperWorkspace {
+            members: vec![SuperWorkspaceMember {
+                project_id: "prj_app".to_owned(),
+                name: "repo".to_owned(),
+                worktree_root: "/managed/brave-otter/repo".to_owned(),
+                cwd: "/managed/brave-otter/repo/app".to_owned(),
+                main_repo_root: "/repo".to_owned(),
+                branch: "brave-otter".to_owned(),
+                base_branch: None,
+            }],
+        }),
+        ..workspace("super", false, false)
+    });
+    assert!(service.start_created_setup("super").unwrap());
+    let setups = runtime.setups.lock().unwrap();
+    let placement = setups.last().unwrap();
+    assert_eq!(
+        (placement.cwd.as_str(), placement.branch_name.as_str()),
+        ("/managed/brave-otter", "")
+    );
+    assert_eq!(
+        placement.members,
+        [WorkspacePlacement {
+            workspace_id: "super".to_owned(),
+            cwd: "/managed/brave-otter/repo/app".to_owned(),
+            worktree_path: "/managed/brave-otter/repo".to_owned(),
+            repo_root: "/repo".to_owned(),
+            branch_name: "brave-otter".to_owned(),
+            members: Vec::new(),
+        }]
+    );
+}
+
 fn service() -> (WorkspaceAutomation, Workspaces, Runtime) {
     let workspaces = Workspaces(
         Arc::new(Mutex::new(vec![
@@ -390,6 +430,7 @@ fn workspace(id: &str, blocked: bool, archived: bool) -> PersistedWorkspaceRecor
             number: 42,
             head_repository: "fork/repo".to_owned(),
         }),
+        super_workspace: None,
         sandbox: None,
     }
 }

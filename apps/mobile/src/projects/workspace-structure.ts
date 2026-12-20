@@ -1,5 +1,6 @@
 import type { ProjectDescriptor, WorkspaceDescriptor } from "@/stores/session-store";
 import { projectDisplayNameFromProjectId } from "@/utils/project-display-name";
+import { SUPER_WORKSPACE_PROJECT_KEY } from "@ait/protocol/super-workspace";
 
 export interface WorkspaceStructureHostPlacement {
   serverId: string;
@@ -39,6 +40,24 @@ interface ProjectDraft {
   iconWorkingDir: string;
   hosts: Map<string, WorkspaceStructureHostPlacement>;
   workspaces: Array<{ workspaceId: string; workspaceName: string; workspaceKey: string }>;
+}
+
+interface ProjectKeyed {
+  projectKey?: string | null;
+}
+
+/**
+ * The synthetic project that only groups super workspaces. Its root is a private directory that
+ * stays empty, so it is listed like a project but its root is never opened, configured or offered
+ * as the source of new work. Only the key identifies it.
+ */
+export function isSuperWorkspaceProject(project: ProjectKeyed): boolean {
+  return project.projectKey === SUPER_WORKSPACE_PROJECT_KEY;
+}
+
+/** Lists super workspaces before every other project; other pairs keep their own order. */
+export function compareSuperWorkspaceFirst(left: ProjectKeyed, right: ProjectKeyed): number {
+  return Number(isSuperWorkspaceProject(right)) - Number(isSuperWorkspaceProject(left));
 }
 
 /** The single app boundary that turns host-local projects into grouped display projects. */
@@ -105,10 +124,12 @@ export function buildWorkspaceStructureProjects(input: {
     }))
     .sort(
       (left, right) =>
+        compareSuperWorkspaceFirst(left, right) ||
         left.projectName.localeCompare(right.projectName, undefined, {
           numeric: true,
           sensitivity: "base",
-        }) || left.viewKey.localeCompare(right.viewKey),
+        }) ||
+        left.viewKey.localeCompare(right.viewKey),
     );
 }
 

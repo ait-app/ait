@@ -6,6 +6,7 @@ export const newWorkspace = {
     local: "محلي",
     worktree: "شجرة عمل جديدة",
     sandboxedWorktree: "شجرة عمل معزولة",
+    superWorkspace: "مساحة عمل فائقة",
     readOnly: "للقراءة فقط",
     label: "العزل",
     accessibilityLabel: "عزل مساحة العمل",
@@ -16,6 +17,7 @@ export const newWorkspace = {
     composerStateRequired: "حالة محرر الرسائل مطلوبة",
     selectModel: "اختر نموذجا",
     chooseProject: "اختر مشروعًا",
+    chooseProjects: "اختر مشروعًا واحدًا على الأقل",
     chooseAitPlacement:
       "لا يمكن لـ AIT Agent فرض عزل مساحة العمل. اختر موقعًا لمساحة العمل للمتابعة.",
     chooseHost: "اختر مضيفًا لهذا المشروع",
@@ -29,6 +31,7 @@ export const newWorkspace = {
   },
   projectPicker: {
     title: "المشروع",
+    multipleTitle: "المشاريع",
     searchPlaceholder: "البحث في المشاريع",
     empty: "لا توجد مشاريع متاحة.",
     accessibilityLabel: "مشروع مساحة العمل",

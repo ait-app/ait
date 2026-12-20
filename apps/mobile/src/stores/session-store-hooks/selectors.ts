@@ -174,6 +174,7 @@ export function selectRecommendedProjectPaths(
     return EMPTY_WORKSPACE_KEYS;
   }
   return Array.from(workspaces.values())
+    .filter((workspace) => !workspace.superWorkspace)
     .map((workspace) => workspace.projectRootPath)
     .filter((path) => path.length > 0);
 }

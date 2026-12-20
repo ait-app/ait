@@ -18,6 +18,7 @@ import {
   type SidebarShortcutModel,
   type SidebarShortcutSection,
 } from "@/utils/sidebar-shortcuts";
+import { compareSuperWorkspaceFirst } from "@/projects/workspace-structure";
 import { statusWorkspaceGroups, type SidebarWorkspaceGroup } from "./sidebar-labels";
 import { compareSidebarWorkspaces } from "@/utils/sidebar-workspace-order";
 
@@ -78,8 +79,9 @@ export function buildSidebarProjection(input: SidebarProjectionInput): SidebarPr
   const projectPinRank = new Map((input.pinnedProjectKeys ?? []).map((key, index) => [key, index]));
   pinnedGroups.unpinnedProjects = [...pinnedGroups.unpinnedProjects].sort(
     (a, b) =>
+      compareSuperWorkspaceFirst(a, b) ||
       (projectPinRank.get(a.viewKey) ?? projectPinRank.size) -
-      (projectPinRank.get(b.viewKey) ?? projectPinRank.size),
+        (projectPinRank.get(b.viewKey) ?? projectPinRank.size),
   );
   const pinnedWorkspaceKeys = new Set(input.pinnedKeys.pinnedWorkspaceKeys);
   const unpinnedWorkspaces = Array.from(input.workspaceEntriesByKey.values()).filter(

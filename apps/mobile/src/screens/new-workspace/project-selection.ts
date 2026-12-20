@@ -1,3 +1,4 @@
+import { isSuperWorkspaceProject } from "@/projects/workspace-structure";
 import {
   getHostProjectId,
   resolveEquivalentHostProjectCandidate,
@@ -96,10 +97,11 @@ function resolveSelectedProjectFromInitialInputs(
   project: HostProjectListItem,
   context: ProjectSelectionContext,
 ): HostProjectListItem | null {
-  return (
+  const initialInput =
     (context.routeProject?.viewKey === project.viewKey ? context.routeProject : null) ??
-    (context.lastActiveProject?.viewKey === project.viewKey ? context.lastActiveProject : null)
-  );
+    (context.lastActiveProject?.viewKey === project.viewKey ? context.lastActiveProject : null);
+  // A route names its project before the host's projects load, so only now is the key known.
+  return initialInput && isSuperWorkspaceProject(initialInput) ? null : initialInput;
 }
 
 function refreshSelectionProject(

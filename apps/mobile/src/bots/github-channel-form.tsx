@@ -9,6 +9,7 @@ import { Field, FormTextInput } from "@/components/ui/form-field";
 import { SelectField } from "@/components/ui/select-field";
 import { Switch } from "@/components/ui/switch";
 import { useProjects } from "@/hooks/use-projects";
+import { isSuperWorkspaceProject } from "@/projects/workspace-structure";
 import { useHostFeature } from "@/runtime/host-features";
 import { useHostRuntimeClient } from "@/runtime/host-runtime";
 import {
@@ -157,16 +158,18 @@ export function GithubChannelForm({
   const projectDirectory = useProjects({ enabled: interactive });
   const projects = useMemo<ProjectOption[]>(
     () =>
-      projectDirectory.projects.flatMap((project) =>
-        project.hosts
-          .filter((host) => host.serverId === serverId)
-          .map((host) => ({
-            id: host.projectId,
-            value: host.projectId,
-            label: host.projectCustomName || host.projectName,
-            description: host.repoRoot,
-          })),
-      ),
+      projectDirectory.projects
+        .filter((project) => !isSuperWorkspaceProject(project))
+        .flatMap((project) =>
+          project.hosts
+            .filter((host) => host.serverId === serverId)
+            .map((host) => ({
+              id: host.projectId,
+              value: host.projectId,
+              label: host.projectCustomName || host.projectName,
+              description: host.repoRoot,
+            })),
+        ),
     [projectDirectory.projects, serverId],
   );
   const [draft, setDraft] = useState<GithubChannelDraft>(() =>

@@ -1,4 +1,6 @@
 //! Archived Workspace inspection and exact-placement recovery.
+use std::path::Path;
+
 use domain::workspace::records::{
     PersistedProjectRecord, PersistedWorkspaceKind, PersistedWorkspaceRecord,
 };
@@ -267,7 +269,17 @@ impl WorkspaceRecovery {
         if self.recovery.is_directory(&workspace.cwd) {
             return Ok(Ok(RecoveryPlan::Unarchive { workspace, project }));
         }
-        if workspace.kind != PersistedWorkspaceKind::Worktree {
+        // A member checkout of a super workspace lived in that directory, where a restore
+        // of one worktree cannot put it back.
+        let member_checkout = self
+            .workspaces
+            .list()
+            .map_err(map_workspace_error)?
+            .iter()
+            .any(|other| {
+                other.super_workspace.is_some() && Path::new(&workspace.cwd).starts_with(&other.cwd)
+            });
+        if workspace.kind != PersistedWorkspaceKind::Worktree || member_checkout {
             return Ok(Err(unavailable(
                 WorkspaceRecoveryUnavailableReason::WorkspaceDirectoryMissing,
                 "The archived workspace directory no longer exists and cannot be recreated.",

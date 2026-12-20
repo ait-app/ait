@@ -151,7 +151,7 @@ function TasksScreenContent() {
   const projects = useMemo(() => {
     const options = new Map<
       string,
-      { id: string; value: string; label: string; description: string }
+      { id: string; value: string; label: string; description: string; superWorkspace: boolean }
     >();
     for (const task of byKey.values()) {
       if (hostId !== ALL_HOSTS_OPTION_ID && task.agent.serverId !== hostId) continue;
@@ -160,11 +160,15 @@ function TasksScreenContent() {
         value: task.projectKey,
         label: task.projectName,
         description: task.hostLabel,
+        superWorkspace: Boolean(task.superWorkspace),
       });
     }
     return [
       { id: "all", value: "", label: t("taskBoard.allProjects"), description: "" },
-      ...[...options.values()].sort((a, b) => a.label.localeCompare(b.label)),
+      ...[...options.values()].sort(
+        (a, b) =>
+          Number(b.superWorkspace) - Number(a.superWorkspace) || a.label.localeCompare(b.label),
+      ),
     ];
   }, [byKey, hostId, t]);
   const project = projects.find((option) => option.value === projectKey) ?? projects[0];
