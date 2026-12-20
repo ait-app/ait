@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- In **Host settings → Workspaces**, you can replace `git worktree` with a compatible Git
+  subcommand such as `git cow`. Enter just `cow`. Ait keeps all arguments unchanged.
+
 - After an app update restarts the built-in daemon on the new version, **Settings › About**,
   the Host page and the sidebar version list show the daemon's new version, and features the
   new daemon adds appear without restarting Ait again. They kept the old version until the

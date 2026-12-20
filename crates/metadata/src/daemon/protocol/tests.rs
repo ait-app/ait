@@ -141,7 +141,23 @@ fn config_defaults_and_passthrough_match_paseo_mutable_shape() {
     }))
     .unwrap();
     assert_eq!(parsed.relay.unwrap().extra["future"], 1);
+    assert_eq!(parsed.git_worktree_subcommand.as_str(), "worktree");
     assert_eq!(parsed.extra["futureRoot"], true);
+}
+
+#[test]
+fn worktree_subcommand_accepts_one_name_in_snapshots_and_patches() {
+    let mut config = serde_json::to_value(DaemonConfig::default()).unwrap();
+    assert_eq!(config["gitWorktreeSubcommand"], "worktree");
+    let patch = json!({"gitWorktreeSubcommand":"cow"});
+    let parsed: DaemonConfigPatch = serde_json::from_value(patch.clone()).unwrap();
+    assert_eq!(serde_json::to_value(parsed).unwrap(), patch);
+    config["gitWorktreeSubcommand"] = json!("git cow");
+    assert!(serde_json::from_value::<DaemonConfig>(config).is_err());
+    for invalid in [json!("--help"), json!(null)] {
+        let patch = json!({"gitWorktreeSubcommand": invalid});
+        assert!(serde_json::from_value::<DaemonConfigPatch>(patch).is_err());
+    }
 }
 
 #[test]

@@ -15,6 +15,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use model::storage::daemon_config::DaemonConfigStore;
+
 use crate::git::ports::checkout::{
     AheadBehind, CheckoutBranchResolution, CheckoutBranchSource, CheckoutBranchSuggestion,
     CheckoutCommit, CheckoutCommitFile, CheckoutCommitFileStatus, CheckoutCommits, CheckoutDiff,
@@ -48,6 +50,7 @@ struct GitRunOptions {
 #[derive(Debug, Clone)]
 pub struct LocalCheckout {
     managed_worktrees_root: PathBuf,
+    config: Option<Arc<dyn DaemonConfigStore>>,
     highlighter: Arc<highlight::DiffHighlighter>,
     renames: Arc<renames::RenameCache>,
 }
@@ -58,9 +61,17 @@ impl LocalCheckout {
     pub fn new(managed_worktrees_root: PathBuf) -> Self {
         Self {
             managed_worktrees_root,
+            config: None,
             highlighter: Arc::new(highlight::DiffHighlighter::default()),
             renames: Arc::new(renames::RenameCache::default()),
         }
+    }
+
+    /// Return this adapter with live Host `config` for Git worktree lookups.
+    #[must_use]
+    pub fn with_daemon_config(mut self, config: Arc<dyn DaemonConfigStore>) -> Self {
+        self.config = Some(config);
+        self
     }
 
     fn inspect(&self, cwd: &str) -> Result<CheckoutStatus, CheckoutRuntimeError> {
@@ -424,7 +435,7 @@ impl CheckoutRuntime for LocalCheckout {
         // dirty tree is reported only when it is the one obstacle.
         match resolve_branch(&cwd, branch)? {
             CheckoutBranchResolution::Local(name) => {
-                require_branch_free(&cwd, &name)?;
+                require_branch_free(&cwd, &name, self.config.as_deref())?;
                 require_switchable(&cwd)?;
                 let current = git_optional(&cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
                 if current.as_deref() != Some(name.as_str()) {
@@ -495,7 +506,8 @@ impl CheckoutRuntime for LocalCheckout {
             return Ok(());
         }
         verify_local_branch(&cwd, &base)?;
-        let operation_cwd = worktree_for_branch(&cwd, &base)?.unwrap_or_else(|| cwd.clone());
+        let operation_cwd = worktree_for_branch(&cwd, &base, self.config.as_deref())?
+            .unwrap_or_else(|| cwd.clone());
         let same_checkout = operation_cwd == cwd;
         let original = git_optional(
             &operation_cwd,
@@ -1334,8 +1346,12 @@ fn uncommitted_changes() -> CheckoutRuntimeError {
 
 /// Refuse local `branch` when a worktree other than the checkout containing `cwd` has it
 /// checked out: Git would refuse the checkout only after the user had stashed for it.
-fn require_branch_free(cwd: &Path, branch: &str) -> Result<(), CheckoutRuntimeError> {
-    let Some(holder) = worktree_for_branch(cwd, branch)? else {
+fn require_branch_free(
+    cwd: &Path,
+    branch: &str,
+    config: Option<&dyn DaemonConfigStore>,
+) -> Result<(), CheckoutRuntimeError> {
+    let Some(holder) = worktree_for_branch(cwd, branch, config)? else {
         return Ok(());
     };
     let checkout = canonical_git_path(&git_root_at(cwd)?)?;
@@ -1401,10 +1417,16 @@ fn verify_local_branch(cwd: &Path, branch: &str) -> Result<(), CheckoutRuntimeEr
     }
 }
 
-fn worktree_for_branch(cwd: &Path, branch: &str) -> Result<Option<PathBuf>, CheckoutRuntimeError> {
+fn worktree_for_branch(
+    cwd: &Path,
+    branch: &str,
+    config: Option<&dyn DaemonConfigStore>,
+) -> Result<Option<PathBuf>, CheckoutRuntimeError> {
+    let subcommand = super::worktree_subcommand(config)
+        .map_err(|error| checkout_error(CheckoutFailureKind::Unknown, error.to_string()))?;
     let output = git_required(
         cwd,
-        &["worktree", "list", "--porcelain"],
+        &[subcommand.as_str(), "list", "--porcelain"],
         COMMIT_OUTPUT_LIMIT,
     )?;
     let wanted = format!("refs/heads/{branch}");

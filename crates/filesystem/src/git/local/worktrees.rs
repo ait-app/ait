@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Utc};
+use domain::storage::daemon_config::GitWorktreeSubcommand;
 use domain::workspace::provisioning::{LEGACY_PROJECT_CONFIG_FILE_NAME, PROJECT_CONFIG_FILE_NAME};
 use domain::workspace::records::PersistedWorkspaceRecord;
 use sha2::{Digest, Sha256};
@@ -21,6 +22,7 @@ use domain::workspace::worktrees::{
     ManagedWorktreeCreate, ManagedWorktreeInfo, OwnedWorktree, WorkspaceRecoveryRuntimeError,
     WorktreeChangeRequest, WorktreeCreateMode, WorktreeError,
 };
+use model::storage::daemon_config::DaemonConfigStore;
 use model::workspace::worktrees::{
     ChangeRequestResolver, ManagedWorktrees, WorkspaceRecoveryRuntime,
 };
@@ -36,6 +38,7 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(120);
 #[derive(Debug, Clone)]
 pub struct LocalManagedWorktrees {
     root: PathBuf,
+    config: Option<Arc<dyn DaemonConfigStore>>,
     change_requests: Arc<dyn ChangeRequestResolver>,
 }
 
@@ -46,8 +49,21 @@ impl LocalManagedWorktrees {
     pub fn new(root: PathBuf, change_requests: Arc<dyn ChangeRequestResolver>) -> Self {
         Self {
             root,
+            config: None,
             change_requests,
         }
+    }
+
+    /// Return this adapter with live Host `config` for Git worktree operations.
+    #[must_use]
+    pub fn with_daemon_config(mut self, config: Arc<dyn DaemonConfigStore>) -> Self {
+        self.config = Some(config);
+        self
+    }
+
+    fn subcommand(&self) -> Result<GitWorktreeSubcommand, WorktreeError> {
+        super::worktree_subcommand(self.config.as_deref())
+            .map_err(|error| WorktreeError::Io(error.to_string()))
     }
 
     fn repository(cwd: &str) -> Result<Repository, WorktreeError> {
@@ -175,7 +191,7 @@ impl ManagedWorktrees for LocalManagedWorktrees {
         let project_root = normalized_absolute(&self.project_root(&repository.repo_root))?;
         let output = git(
             &repository.repo_root,
-            &["worktree", "list", "--porcelain"],
+            &[self.subcommand()?.as_str(), "list", "--porcelain"],
             READ_TIMEOUT,
             &[0],
         )?;
@@ -202,26 +218,56 @@ impl ManagedWorktrees for LocalManagedWorktrees {
         &self,
         input: &ManagedWorktreeCreate,
     ) -> Result<CreatedManagedWorktree, WorktreeError> {
+        self.create_worktree(input, self.subcommand()?.as_str())
+    }
+
+    fn owned(&self, path: &str) -> Result<OwnedWorktree, WorktreeError> {
+        self.normalize_owned(path)
+    }
+
+    fn path_for_slug(&self, repo_root: &str, slug: &str) -> Result<String, WorktreeError> {
+        validate_slug(slug)?;
+        let repository = Self::repository(repo_root)?;
+        path_text(&self.project_root(&repository.repo_root).join(slug))
+    }
+
+    fn contains(&self, root: &str, candidate: &str) -> bool {
+        let Ok(root) = normalized_absolute(Path::new(root)) else {
+            return false;
+        };
+        let Ok(candidate) = normalized_absolute(Path::new(candidate)) else {
+            return false;
+        };
+        candidate == root || candidate.starts_with(root)
+    }
+
+    fn remove(&self, worktree: &OwnedWorktree) -> Result<(), WorktreeError> {
+        self.remove_worktree(worktree, self.subcommand()?.as_str())
+    }
+}
+
+impl LocalManagedWorktrees {
+    fn create_worktree(
+        &self,
+        input: &ManagedWorktreeCreate,
+        subcommand: &str,
+    ) -> Result<CreatedManagedWorktree, WorktreeError> {
         validate_slug(&input.slug)?;
         let repository = Self::repository(&input.cwd)?;
         let project_root = self.project_root(&repository.repo_root);
         create_private_directory(&self.root)?;
         create_private_directory(&project_root)?;
 
-        let plan = create_plan(&repository.repo_root, &input.slug, &input.mode)?;
+        let plan = create_plan(&repository.repo_root, &input.slug, &input.mode, subcommand)?;
         let initial_path = project_root.join(&input.slug);
         let target = available_path(&initial_path)?;
         if let Some(parent) = target.parent() {
             create_private_directory(parent)?;
         }
         let target_text = path_text(&target)?;
-        let arguments = plan
-            .arguments
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>();
-        let mut git_arguments = vec!["worktree", "add", target_text.as_str()];
-        git_arguments.extend(arguments);
+        let mut git_arguments = Vec::with_capacity(3 + plan.arguments.len());
+        git_arguments.extend([subcommand, "add", target_text.as_str()]);
+        git_arguments.extend(plan.arguments.iter().map(String::as_str));
         git(&repository.repo_root, &git_arguments, WRITE_TIMEOUT, &[0])?;
 
         let result = (|| {
@@ -261,32 +307,16 @@ impl ManagedWorktrees for LocalManagedWorktrees {
                 path: target_text,
                 repo_root: path_text(&repository.repo_root).ok(),
             };
-            let _ = self.remove(&owned);
+            let _ = self.remove_worktree(&owned, subcommand);
         }
         result
     }
 
-    fn owned(&self, path: &str) -> Result<OwnedWorktree, WorktreeError> {
-        self.normalize_owned(path)
-    }
-
-    fn path_for_slug(&self, repo_root: &str, slug: &str) -> Result<String, WorktreeError> {
-        validate_slug(slug)?;
-        let repository = Self::repository(repo_root)?;
-        path_text(&self.project_root(&repository.repo_root).join(slug))
-    }
-
-    fn contains(&self, root: &str, candidate: &str) -> bool {
-        let Ok(root) = normalized_absolute(Path::new(root)) else {
-            return false;
-        };
-        let Ok(candidate) = normalized_absolute(Path::new(candidate)) else {
-            return false;
-        };
-        candidate == root || candidate.starts_with(root)
-    }
-
-    fn remove(&self, worktree: &OwnedWorktree) -> Result<(), WorktreeError> {
+    fn remove_worktree(
+        &self,
+        worktree: &OwnedWorktree,
+        subcommand: &str,
+    ) -> Result<(), WorktreeError> {
         let owned = self.normalize_owned(&worktree.path)?;
         let path = PathBuf::from(&owned.path);
         let repo_root = worktree
@@ -297,7 +327,7 @@ impl ManagedWorktrees for LocalManagedWorktrees {
         if let Some(trashed) = removal::move_aside(&self.root, &path) {
             // The moved checkout's `.git` pointer no longer leads back, so prune unregisters it.
             if let Some(repo_root) = &repo_root {
-                let _ = git(repo_root, &["worktree", "prune"], READ_TIMEOUT, &[0]);
+                let _ = git(repo_root, &[subcommand, "prune"], READ_TIMEOUT, &[0]);
             }
             removal::delete_in_background(trashed);
             return Ok(());
@@ -305,7 +335,7 @@ impl ManagedWorktrees for LocalManagedWorktrees {
         if let Some(repo_root) = &repo_root {
             let _ = git(
                 repo_root,
-                &["worktree", "remove", &owned.path, "--force"],
+                &[subcommand, "remove", &owned.path, "--force"],
                 WRITE_TIMEOUT,
                 &[0],
             );
@@ -322,7 +352,7 @@ impl ManagedWorktrees for LocalManagedWorktrees {
             )));
         }
         if let Some(repo_root) = repo_root {
-            let _ = git(&repo_root, &["worktree", "prune"], READ_TIMEOUT, &[0]);
+            let _ = git(&repo_root, &[subcommand, "prune"], READ_TIMEOUT, &[0]);
         }
         Ok(())
     }
@@ -368,30 +398,38 @@ impl WorkspaceRecoveryRuntime for LocalManagedWorktrees {
                 )
             })?
             .to_owned();
+        let command = self.subcommand().map_err(map_recovery_error)?;
+        let subcommand = command.as_str();
         let _ = git(
             Path::new(&input.source_repo_root),
-            &["worktree", "prune"],
+            &[subcommand, "prune"],
             READ_TIMEOUT,
             &[0],
         );
         let created = self
-            .create(&ManagedWorktreeCreate {
-                cwd: input.source_repo_root.clone(),
-                slug,
-                mode: WorktreeCreateMode::Restore {
-                    branch_name: input.branch.clone(),
-                    base_ref: input.base_ref.clone(),
+            .create_worktree(
+                &ManagedWorktreeCreate {
+                    cwd: input.source_repo_root.clone(),
+                    slug,
+                    mode: WorktreeCreateMode::Restore {
+                        branch_name: input.branch.clone(),
+                        base_ref: input.base_ref.clone(),
+                    },
                 },
-            })
+                subcommand,
+            )
             .map_err(map_recovery_error)?;
         let created_root =
             normalized_absolute(Path::new(&created.worktree_path)).map_err(map_recovery_error)?;
         let restored_cwd = created_root.join(relative_cwd);
         if created_root != previous_root || !restored_cwd.is_dir() {
-            let _ = self.remove(&OwnedWorktree {
-                path: created.worktree_path,
-                repo_root: Some(created.repo_root),
-            });
+            let _ = self.remove_worktree(
+                &OwnedWorktree {
+                    path: created.worktree_path,
+                    repo_root: Some(created.repo_root),
+                },
+                subcommand,
+            );
             let message = if created_root == previous_root {
                 format!(
                     "Selected project directory is missing from the restored worktree: {}",
@@ -482,6 +520,7 @@ fn create_plan(
     repo_root: &Path,
     slug: &str,
     mode: &WorktreeCreateMode,
+    subcommand: &str,
 ) -> Result<CreatePlan, WorktreeError> {
     match mode {
         WorktreeCreateMode::ChangeRequest(target) => change_request::plan(repo_root, target),
@@ -525,7 +564,7 @@ fn create_plan(
         WorktreeCreateMode::Checkout { branch_name } => {
             validate_branch(repo_root, branch_name)?;
             ensure_local_branch(repo_root, branch_name)?;
-            if branch_checked_out(repo_root, branch_name)? {
+            if branch_checked_out(repo_root, branch_name, subcommand)? {
                 let actual_branch = unique_branch(repo_root, branch_name);
                 return Ok(CreatePlan {
                     branch_name: actual_branch.clone(),
@@ -553,7 +592,7 @@ fn create_plan(
         } => {
             validate_branch(repo_root, branch_name)?;
             ensure_local_branch(repo_root, branch_name)?;
-            if branch_checked_out(repo_root, branch_name)? {
+            if branch_checked_out(repo_root, branch_name, subcommand)? {
                 return Err(WorktreeError::BranchAlreadyCheckedOut(branch_name.clone()));
             }
             let comparison_base_ref = base_ref
@@ -725,10 +764,14 @@ fn unique_branch(repo_root: &Path, candidate: &str) -> String {
         .expect("unbounded branch suffix iterator")
 }
 
-fn branch_checked_out(repo_root: &Path, branch: &str) -> Result<bool, WorktreeError> {
+fn branch_checked_out(
+    repo_root: &Path,
+    branch: &str,
+    subcommand: &str,
+) -> Result<bool, WorktreeError> {
     let output = git(
         repo_root,
-        &["worktree", "list", "--porcelain"],
+        &[subcommand, "list", "--porcelain"],
         READ_TIMEOUT,
         &[0],
     )?;

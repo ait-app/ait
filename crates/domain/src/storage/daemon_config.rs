@@ -1,6 +1,52 @@
 //! Mutable daemon configuration reload values and safe persistence failures.
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+/// One Git subcommand in the position normally occupied by `worktree`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String")]
+pub struct GitWorktreeSubcommand(String);
+
+impl Default for GitWorktreeSubcommand {
+    fn default() -> Self {
+        Self("worktree".to_owned())
+    }
+}
+
+impl TryFrom<String> for GitWorktreeSubcommand {
+    type Error = DaemonConfigStoreError;
+
+    fn try_from(name: String) -> Result<Self, Self::Error> {
+        if !name.starts_with(|c: char| c.is_ascii_alphanumeric())
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+        {
+            return Err(DaemonConfigStoreError::Invalid);
+        }
+        Ok(Self(name))
+    }
+}
+
+impl GitWorktreeSubcommand {
+    /// Read the Host's subcommand from `config`, defaulting to `worktree` for older files.
+    ///
+    /// # Errors
+    /// Returns `Invalid` for a value that is not a single subcommand name.
+    pub fn from_config(config: &Value) -> Result<Self, DaemonConfigStoreError> {
+        match config.get("gitWorktreeSubcommand") {
+            None => Ok(Self::default()),
+            Some(value) => Self::deserialize(value).map_err(|_| DaemonConfigStoreError::Invalid),
+        }
+    }
+
+    /// Return the name to pass to Git as a single argument.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
 
 /// Configuration paths classified while rereading the persisted file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,3 +71,6 @@ pub enum DaemonConfigStoreError {
     #[error("daemon configuration I/O failed")]
     Io,
 }
+
+#[cfg(test)]
+mod tests;

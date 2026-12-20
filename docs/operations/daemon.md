@@ -52,6 +52,16 @@ web_origins = ["http://localhost:8081", "http://127.0.0.1:8081"]
 其余 `AIT_SERVER_*`（监听、数据目录、日志、token 等）仍被剥离，由桌面显式注入自身配置；
 非 `AIT_SERVER_` 前缀的环境不受影响。独立启动的 daemon 直接读取进程环境，不经过该白名单。
 
+### Git 工作树子命令
+
+在「设置 → 对应主机 → 工作区 → Git 工作树子命令」中填写 `cow` 并保存，Host 就会用
+`git cow` 执行工作树操作。例如，`git worktree list --porcelain` 会变为 `git cow list --porcelain`。
+只填子命令名，省略 `git` 和参数。填回 `worktree` 即可恢复默认设置。保存后下一次操作生效，无需重启。
+
+也可以通过 `daemon.config.set.request` 发送 `{"config":{"gitWorktreeSubcommand":"cow"}}`。
+请先确认该主机上的 Git 能找到这个子命令，且它兼容 `worktree` 的参数和 `list --porcelain` 输出格式。
+这项设置只影响 daemon 发起的工作树操作，终端和项目脚本中的命令保持原样。
+
 ### MCP 配置与跨主机接受
 
 `mcp.acceptPeers` 经 `daemon.config.set.request` 修改，即时生效。它缺省为 `false`：打开后同账号其他主机上的 Agent 可以调用本机的部分 MCP 工具，

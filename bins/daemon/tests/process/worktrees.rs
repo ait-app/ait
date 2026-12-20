@@ -11,6 +11,62 @@ use super::{ready, start, terminate};
 mod creation;
 
 #[tokio::test]
+async fn host_worktree_subcommand_applies_live_to_workspace_and_checkout_requests() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = tempfile::tempdir().unwrap();
+    let repository = root.path().join("repository");
+    create_repository(&repository);
+    let cow = root.path().join("git-cow");
+    std::fs::write(
+        &cow,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$HOME/calls\"\nexec git worktree \"$@\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&cow, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut paths = vec![root.path().to_path_buf()];
+    paths.extend(std::env::split_paths(
+        &std::env::var_os("PATH").unwrap_or_default(),
+    ));
+    let path = std::env::join_paths(paths).unwrap();
+    let log = root.path().join("server.log");
+    let mut process = super::start_with_path(&root.path().join("state"), &log, Some(&path));
+    let address = ready(&mut process, &log).await;
+    let mut client = connect(
+        &address,
+        &[
+            "daemon.config.set.request",
+            "workspace.worktree.list.request",
+            "checkout.branch.switch.request",
+        ],
+    )
+    .await;
+    let calls = root.path().join("calls");
+    assert_empty_list_and_required_location(&mut client, &repository).await;
+    assert!(!calls.exists());
+    let changed = request(
+        &mut client,
+        "daemon.config.set.request",
+        json!({"config":{"gitWorktreeSubcommand":"cow"}}),
+    )
+    .await;
+    assert_eq!(changed["result"]["config"]["gitWorktreeSubcommand"], "cow");
+    assert_empty_list_and_required_location(&mut client, &repository).await;
+    let switched = request(
+        &mut client,
+        "checkout.branch.switch.request",
+        json!({"cwd":repository,"branch":"main"}),
+    )
+    .await;
+    assert_eq!(switched["result"]["success"], true, "{switched}");
+    assert_eq!(
+        std::fs::read_to_string(calls).unwrap(),
+        "list\n--porcelain\nlist\n--porcelain\n"
+    );
+    terminate(&mut process).await;
+}
+
+#[tokio::test]
 async fn binary_creates_lists_and_archives_canonical_worktrees() {
     let root = tempfile::tempdir().unwrap();
     let repository = root.path().join("repository");

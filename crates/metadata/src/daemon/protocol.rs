@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use domain::storage::daemon_config::GitWorktreeSubcommand;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -285,6 +286,9 @@ pub(crate) struct DaemonConfig {
     metadata_generation: MutableMetadataGenerationConfig,
     /// Whether merged workspaces are archived automatically.
     auto_archive_after_merge: bool,
+    /// Git subcommand used for worktree operations on this Host.
+    #[serde(default)]
+    git_worktree_subcommand: GitWorktreeSubcommand,
     /// Whether terminal agent hooks are enabled.
     enable_terminal_agent_hooks: bool,
     /// Whether a finished turn of an Agent that another Agent, a schedule or a Bot started
@@ -357,6 +361,7 @@ impl Default for DaemonConfig {
                 extra: Map::new(),
             },
             auto_archive_after_merge: false,
+            git_worktree_subcommand: GitWorktreeSubcommand::default(),
             enable_terminal_agent_hooks: false,
             background_agent_notifications: true,
             prompt_suggestions: true,
@@ -428,6 +433,13 @@ pub(crate) struct DaemonConfigPatch {
     /// Automatic archive setting.
     #[serde(skip_serializing_if = "Option::is_none")]
     auto_archive_after_merge: Option<bool>,
+    /// Replace just the Git worktree subcommand.
+    #[serde(
+        default,
+        deserialize_with = "worktree_subcommand_patch",
+        skip_serializing_if = "Option::is_none"
+    )]
+    git_worktree_subcommand: Option<GitWorktreeSubcommand>,
     /// Terminal hook setting.
     #[serde(skip_serializing_if = "Option::is_none")]
     enable_terminal_agent_hooks: Option<bool>,
@@ -455,6 +467,13 @@ pub(crate) struct DaemonConfigPatch {
     /// Unknown fields accepted by Paseo and ignored by its supported-patch picker.
     #[serde(flatten)]
     extra: Map<String, Value>,
+}
+
+// A patch can omit the name, but an explicit null is not a subcommand.
+fn worktree_subcommand_patch<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<GitWorktreeSubcommand>, D::Error> {
+    GitWorktreeSubcommand::deserialize(deserializer).map(Some)
 }
 
 impl DaemonConfigPatch {

@@ -25,6 +25,46 @@ use crate::git::ports::checkout::{
 };
 
 #[test]
+fn worktree_subcommand_failure_stops_switch_and_merge_without_changing_other_git_calls() {
+    use std::sync::Arc;
+
+    use model::storage::daemon_config::DaemonConfigStore;
+    use persistence::storage::daemon_config::FileDaemonConfigStore;
+    use serde_json::json;
+
+    let fixture = Fixture::new();
+    let root = fixture.temp.path();
+    let cwd = fixture.repo.to_str().unwrap();
+    let config = Arc::new(FileDaemonConfigStore::with_defaults(
+        root.join("config.json"),
+    ));
+    let checkout = LocalCheckout::new(root.join("managed")).with_daemon_config(config.clone());
+    git(&fixture.repo, &["branch", "feature"]);
+    config
+        .patch(&json!({"gitWorktreeSubcommand":"ait-test-missing-cow"}))
+        .unwrap();
+
+    assert_eq!(
+        checkout.status(cwd).unwrap().current_branch.as_deref(),
+        Some("main")
+    );
+    let switch = checkout.switch_branch(cwd, "feature").unwrap_err();
+    let merge = checkout
+        .merge_to_base(cwd, Some("feature"), CheckoutMergeStrategy::Merge, true)
+        .unwrap_err();
+    for error in [switch, merge] {
+        assert!(error.message.contains("ait-test-missing-cow"), "{error}");
+    }
+    config
+        .patch(&json!({"gitWorktreeSubcommand":"worktree"}))
+        .unwrap();
+    assert_eq!(
+        checkout.switch_branch(cwd, "feature").unwrap(),
+        CheckoutBranchSource::Local
+    );
+}
+
+#[test]
 fn managed_checkout_requires_repository_hash_and_slug_components() {
     let root = tempfile::tempdir().unwrap();
     let managed = root.path().join("worktrees");

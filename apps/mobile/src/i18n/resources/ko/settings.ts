@@ -511,6 +511,11 @@ export const settings = {
     },
     workspaces: {
       unavailable: "워크스페이스를 관리하려면 이 호스트에 연결하세요",
+      worktreeSubcommand: {
+        title: "Git 작업 트리 하위 명령",
+        hint: "cow를 입력하면 같은 인수로 git cow를 사용합니다. 기본값으로 되돌리려면 worktree를 입력하세요.",
+        invalid: "cow처럼 하위 명령 이름만 입력하세요.",
+      },
       archiveMergedPr: {
         title: "병합된 PR 워크스페이스 보관",
         hint: "풀 리퀘스트가 병합된 후 깨끗한 Ait 워크스페이스를 자동으로 보관합니다",

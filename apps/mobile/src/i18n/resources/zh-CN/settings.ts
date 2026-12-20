@@ -539,6 +539,11 @@ export const settings = {
     },
     workspaces: {
       unavailable: "连接到这个主机以管理工作区",
+      worktreeSubcommand: {
+        title: "Git 工作树子命令",
+        hint: "填写 cow 即可使用 git cow，其他参数保持不变。填回 worktree 可恢复默认设置。",
+        invalid: "只填写子命令名称，例如 cow。",
+      },
       archiveMergedPr: {
         title: "归档已合并 PR 的工作区",
         hint: "在拉取请求合并后自动归档干净的 Ait 工作区",

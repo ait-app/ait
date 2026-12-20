@@ -510,6 +510,11 @@ export const settings = {
     },
     workspaces: {
       unavailable: "اتصل بهذا المضيف لإدارة مساحات العمل",
+      worktreeSubcommand: {
+        title: "الأمر الفرعي لشجرة عمل Git",
+        hint: "أدخل cow لاستخدام git cow بالوسائط نفسها. أدخل worktree لاستعادة الإعداد الافتراضي.",
+        invalid: "أدخل اسم الأمر الفرعي فقط، مثل cow.",
+      },
       archiveMergedPr: {
         title: "أرشفة مساحات العمل ذات طلبات السحب المدمجة",
         hint: "أرشفة مساحات عمل Ait النظيفة تلقائيًا بعد دمج طلب السحب الخاص بها",

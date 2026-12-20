@@ -73,6 +73,9 @@ export function applyDaemonConfigPatch(
   if (patch.autoArchiveAfterMerge !== undefined) {
     next.autoArchiveAfterMerge = patch.autoArchiveAfterMerge;
   }
+  if (patch.gitWorktreeSubcommand !== undefined) {
+    next.gitWorktreeSubcommand = patch.gitWorktreeSubcommand;
+  }
   if (patch.enableTerminalAgentHooks !== undefined) {
     next.enableTerminalAgentHooks = patch.enableTerminalAgentHooks;
   }

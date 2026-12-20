@@ -219,6 +219,8 @@ const MutableRelayConfigSchema = z
   })
   .passthrough();
 
+export const GitWorktreeSubcommandSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/);
+
 export const MutableDaemonConfigSchema = z
   .object({
     // COMPAT(relayConfig): added in v0.2.6, remove after 2027-01-31 when old daemons are unsupported.
@@ -254,6 +256,8 @@ export const MutableDaemonConfigSchema = z
       providers: [],
     }),
     autoArchiveAfterMerge: z.boolean().default(false),
+    // Older Hosts omit this field and always run git worktree.
+    gitWorktreeSubcommand: GitWorktreeSubcommandSchema.optional(),
     enableTerminalAgentHooks: z.boolean().default(false),
     // Absent on a daemon that does not have the setting, where such turns always notify.
     backgroundAgentNotifications: z.boolean().optional(),
@@ -283,6 +287,7 @@ export const MutableDaemonConfigPatchSchema = z
     removeProviders: z.array(z.string().min(1)).optional(),
     metadataGeneration: MutableMetadataGenerationConfigSchema.partial().optional(),
     autoArchiveAfterMerge: z.boolean().optional(),
+    gitWorktreeSubcommand: GitWorktreeSubcommandSchema.optional(),
     enableTerminalAgentHooks: z.boolean().optional(),
     backgroundAgentNotifications: z.boolean().optional(),
     promptSuggestions: z.boolean().optional(),

@@ -159,6 +159,9 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 
 ## Git 操作与重置
 
+- Host 的[工作树子命令设置](../operations/daemon.md#git-工作树子命令)同时用于托管工作树的创建、列举、
+  归档和恢复，以及切换分支和合并时对分支占用情况的查询。只替换 `git worktree` 中的 `worktree`，
+  参数顺序和输出解析保持不变。单次创建或恢复过程中，清理操作沿用开始时选定的子命令。
 - Workspace 的基础分支是 worktree 的属性，记在该 checkout 私有 Git 目录的 `ait-base` 文件中
   （[ADR-330](../decisions/workspace/adr-330-workspace-base-branch-record.md)）。checkout 状态的 `baseRef`、侧边栏计数、
   提交历史、未指定基准的 diff 与本地合并、未指定目标的 PR 创建和重置都先读它，没有记录、内容不合法或记录的分支在本地和 `origin` 都不存在时才用仓库默认分支

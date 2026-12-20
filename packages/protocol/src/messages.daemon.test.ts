@@ -27,6 +27,28 @@ describe("Daemon pairing offer removal", () => {
   });
 });
 
+describe("Daemon config gitWorktreeSubcommand", () => {
+  test("keeps the setting absent on older hosts and accepts a single subcommand", () => {
+    const config = { mcp: { injectIntoAgents: true } };
+    expect(MutableDaemonConfigSchema.parse(config).gitWorktreeSubcommand).toBeUndefined();
+    for (const gitWorktreeSubcommand of ["worktree", "cow", "cow-v2", "custom_1.2"]) {
+      const patch = { gitWorktreeSubcommand };
+      expect(MutableDaemonConfigPatchSchema.parse(patch)).toEqual(patch);
+      expect(MutableDaemonConfigSchema.parse({ ...config, ...patch })).toMatchObject(patch);
+    }
+  });
+
+  test("rejects commands with arguments, options, paths and empty names", () => {
+    for (const gitWorktreeSubcommand of ["git cow", "cow add", "--help", "../cow", "", null]) {
+      const patch = { gitWorktreeSubcommand };
+      expect(MutableDaemonConfigPatchSchema.safeParse(patch).success).toBe(false);
+      expect(
+        MutableDaemonConfigSchema.safeParse({ mcp: { injectIntoAgents: true }, ...patch }).success,
+      ).toBe(false);
+    }
+  });
+});
+
 describe("Daemon config mcp.acceptPeers", () => {
   test("accepts a daemon config with and without mcp.acceptPeers", () => {
     const without = MutableDaemonConfigSchema.parse({ mcp: { injectIntoAgents: true } });

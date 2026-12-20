@@ -7,6 +7,35 @@ use serde_json::json;
 use super::*;
 
 #[test]
+fn worktree_subcommand_persists_and_reloads_without_replacing_other_settings() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("config.json");
+    let store = store(&root);
+    let mut expected = store.get().unwrap();
+    expected["gitWorktreeSubcommand"] = json!("cow");
+    assert_eq!(
+        store
+            .patch(&json!({"gitWorktreeSubcommand":"cow"}))
+            .unwrap(),
+        expected
+    );
+    let reopened = FileDaemonConfigStore::with_defaults(path.clone());
+    assert_eq!(reopened.get().unwrap(), expected);
+
+    expected["gitWorktreeSubcommand"] = json!("worktree");
+    fs::write(&path, expected.to_string()).unwrap();
+    let reload = reopened.reload().unwrap();
+    assert_eq!(reload.applied_paths, ["daemon.gitWorktreeSubcommand"]);
+    assert!(reload.restart_required_paths.is_empty());
+    assert_eq!(reopened.get().unwrap(), expected);
+
+    expected["gitWorktreeSubcommand"] = json!("--help");
+    fs::write(path, expected.to_string()).unwrap();
+    assert_eq!(reopened.reload(), Err(DaemonConfigStoreError::Invalid));
+    assert_eq!(reopened.get().unwrap()["gitWorktreeSubcommand"], "worktree");
+}
+
+#[test]
 fn new_daemon_enables_injection_and_preserves_explicit_opt_out() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("config.json");
@@ -127,6 +156,7 @@ fn invalid_known_fields_do_not_change_the_persisted_config() {
         json!({"providers":{"codex":false}}),
         json!({"metadataGeneration":{"providers":[{"provider":""}]}}),
         json!({"appendSystemPrompt":false}),
+        json!({"gitWorktreeSubcommand":"cow add"}),
         json!({"relay":{"enabled":1}}),
     ] {
         assert!(

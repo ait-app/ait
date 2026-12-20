@@ -516,6 +516,11 @@ export const settings = {
     },
     workspaces: {
       unavailable: "Conecte-se a este host para gerenciar workspaces",
+      worktreeSubcommand: {
+        title: "Subcomando do Git para árvores de trabalho",
+        hint: "Digite cow para usar git cow com os mesmos argumentos. Digite worktree para restaurar o padrão.",
+        invalid: "Digite apenas o nome do subcomando, como cow.",
+      },
       archiveMergedPr: {
         title: "Arquivar workspaces com PR mesclado",
         hint: "Arquiva automaticamente os workspaces limpos do Ait após o merge do pull request",

@@ -57,6 +57,80 @@ fn managed(root: PathBuf) -> LocalManagedWorktrees {
     )
 }
 
+#[cfg(unix)]
+#[test]
+fn worktree_subcommand_preserves_arguments_through_create_remove_and_restore() {
+    use persistence::storage::daemon_config::FileDaemonConfigStore;
+    use serde_json::json;
+
+    let fixture = Fixture::new();
+    let root = fixture.root.path().canonicalize().unwrap();
+    let managed_root = root.join("managed with spaces");
+    let config = Arc::new(FileDaemonConfigStore::with_defaults(
+        root.join("config.json"),
+    ));
+    let adapter = managed(managed_root.clone()).with_daemon_config(config.clone());
+    run(
+        &fixture.repository,
+        &[
+            "config",
+            "alias.ait-test-cow",
+            r#"!f() { printf '%s\n' "$@" >>.git/calls; git worktree "$@"; }; f"#,
+        ],
+    );
+    config
+        .patch(&json!({"gitWorktreeSubcommand":"ait-test-cow"}))
+        .unwrap();
+    let created = adapter
+        .create(&ManagedWorktreeCreate {
+            cwd: path(&fixture.repository),
+            slug: "topic".to_owned(),
+            mode: WorktreeCreateMode::BranchOff {
+                base_ref: Some("main".to_owned()),
+                branch_name: "topic".to_owned(),
+            },
+        })
+        .unwrap();
+    let target = &created.worktree_path;
+    assert_eq!(adapter.list(&created.repo_root).unwrap().len(), 1);
+    // Force the in-place removal path so both remove and prune are exercised.
+    std::fs::write(managed_root.join(".trash"), "").unwrap();
+    adapter.remove(&adapter.owned(target).unwrap()).unwrap();
+    adapter
+        .restore_worktree(&ArchivedWorktreeRestore {
+            source_repo_root: created.repo_root,
+            previous_worktree_root: target.clone(),
+            workspace_cwd: target.clone(),
+            branch: created.branch_name,
+            base_ref: created.comparison_base_ref,
+        })
+        .unwrap();
+    let calls = std::fs::read_to_string(fixture.repository.join(".git/calls")).unwrap();
+    assert_eq!(
+        calls.lines().collect::<Vec<_>>(),
+        [
+            "add",
+            target,
+            "-b",
+            "topic",
+            "--no-track",
+            "refs/heads/main",
+            "list",
+            "--porcelain",
+            "remove",
+            target,
+            "--force",
+            "prune",
+            "prune",
+            "list",
+            "--porcelain",
+            "add",
+            target,
+            "topic",
+        ],
+    );
+}
+
 #[test]
 fn creates_from_nested_cwd_maps_directory_and_seeds_untracked_config() {
     let fixture = Fixture::new();

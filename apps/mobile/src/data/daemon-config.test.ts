@@ -72,10 +72,12 @@ describe("applyDaemonConfigPatch", () => {
     const next = applyDaemonConfigPatch(base, {
       agentProfiles: profiles,
       appendSystemPrompt: "be terse",
+      gitWorktreeSubcommand: "cow",
     });
 
     expect(next.agentProfiles).toBe(profiles);
     expect(next.appendSystemPrompt).toBe("be terse");
+    expect(next.gitWorktreeSubcommand).toBe("cow");
   });
 
   it("applies false without treating it as an absent field", () => {

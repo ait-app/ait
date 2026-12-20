@@ -4,7 +4,9 @@ use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use domain::storage::daemon_config::{DaemonConfigReload, DaemonConfigStoreError};
+use domain::storage::daemon_config::{
+    DaemonConfigReload, DaemonConfigStoreError, GitWorktreeSubcommand,
+};
 use model::storage::daemon_config::DaemonConfigStore;
 use serde_json::{Map, Value};
 
@@ -16,6 +18,7 @@ const PATCH_FIELDS: &[&str] = &[
     "providers",
     "metadataGeneration",
     "autoArchiveAfterMerge",
+    "gitWorktreeSubcommand",
     "enableTerminalAgentHooks",
     "backgroundAgentNotifications",
     "promptSuggestions",
@@ -47,6 +50,7 @@ impl FileDaemonConfigStore {
                 "providers":{},
                 "metadataGeneration":{"providers":[]},
                 "autoArchiveAfterMerge":false,
+                "gitWorktreeSubcommand":GitWorktreeSubcommand::default(),
                 "enableTerminalAgentHooks":false,
                 "appendSystemPrompt":"",
                 "cors":{"allowedOrigins":[]},
@@ -218,6 +222,7 @@ fn validate_config(value: &Value) -> Result<(), DaemonConfigStoreError> {
         return Err(DaemonConfigStoreError::Invalid);
     }
     boolean_field(config, "autoArchiveAfterMerge", true)?;
+    GitWorktreeSubcommand::from_config(value)?;
     boolean_field(config, "enableTerminalAgentHooks", true)?;
     // Absent in files written before these settings existed; absent means on.
     boolean_field(config, "backgroundAgentNotifications", false)?;
@@ -413,6 +418,7 @@ fn reloadable_path(path: &str) -> Option<String> {
         | "trustedProxies"
         | "git"
         | "autoArchiveAfterMerge"
+        | "gitWorktreeSubcommand"
         | "enableTerminalAgentHooks"
         | "backgroundAgentNotifications"
         | "promptSuggestions"

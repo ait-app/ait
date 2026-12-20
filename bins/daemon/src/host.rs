@@ -397,20 +397,15 @@ fn compose_services(
         names: workspace_names,
         presets: provider_presets,
     } = compose_metadata(&config.data_dir, &storage.workspaces, &providers);
-    let worktrees = Arc::new(Mutex::new(
-        compose_worktrees(config, &storage.projects, &storage.workspaces, &server_id)
-            .with_workspace_names(Arc::new(workspace_names.clone())),
-    ));
     let WorkspaceServices {
         automation: workspace_automation,
         state: workspace_state,
         recovery: workspace_recovery,
-    } = compose_workspace_services(
-        config,
-        &storage.workspaces,
-        &storage.projects,
-        &storage.agents,
-    );
+        worktrees,
+    } = compose_workspace_services(config, &storage, &config_store, &server_id);
+    let worktrees = Arc::new(Mutex::new(
+        worktrees.with_workspace_names(Arc::new(workspace_names.clone())),
+    ));
     let (agent_mcp, scopes) = compose_agent_mcp(address, agent_tokens, &config_store);
     let daemon = compose_daemon(config_store.clone(), address, &server_id)?;
     let workspace_automation = Arc::new(Mutex::new(workspace_automation));
@@ -450,7 +445,7 @@ fn compose_services(
         (&storage.workspaces, &storage.projects, &storage.agents),
         (&directory, &worktrees, scopes, &config_store),
     )?;
-    let filesystem = compose_filesystem(config, &storage, forge);
+    let filesystem = compose_filesystem(config, &storage, forge, config_store);
     let metadata = metadata::Service::new(metadata::Dependencies {
         workspace_names,
         push_tokens: compose_push(&config.data_dir, Arc::new(storage.agents.clone()))?,
@@ -640,8 +635,13 @@ fn compose_agent_notices(
     ))
 }
 
-fn compose_filesystem(config: &Config, storage: &Registries, forge: Forge) -> filesystem::Service {
-    let (checkout, git_fetch) = compose_git(&config.data_dir, &storage.workspaces);
+fn compose_filesystem(
+    config: &Config,
+    storage: &Registries,
+    forge: Forge,
+    config_store: FileDaemonConfigStore,
+) -> filesystem::Service {
+    let (checkout, git_fetch) = compose_git(&config.data_dir, &storage.workspaces, config_store);
     let git_fetch = git_fetch
         .with_agent_turns(Arc::new(storage.agents.clone()))
         .with_checkout_changes(storage.checkout_changes.clone());
@@ -735,9 +735,11 @@ const TERMINAL_HOST_SOCKET: &str = "terminal-host.sock";
 fn compose_git(
     data_dir: &std::path::Path,
     workspace_registry: &FileBackedWorkspaceRegistry,
+    config_store: FileDaemonConfigStore,
 ) -> (Checkout, filesystem::git::service::git_fetch::GitFetch) {
     let root = data_dir.join("worktrees");
-    let checkout = Checkout::new(Box::new(LocalCheckout::new(root.clone())))
+    let local = LocalCheckout::new(root.clone()).with_daemon_config(Arc::new(config_store));
+    let checkout = Checkout::new(Box::new(local))
         .with_workspace_registry(Arc::new(workspace_registry.clone()));
     let fetch = filesystem::git::service::git_fetch::GitFetch::new(Arc::new(
         filesystem::git::local::git_fetch::LocalGitFetch::new(root),
@@ -749,38 +751,48 @@ struct WorkspaceServices {
     automation: WorkspaceAutomation,
     state: WorkspaceState,
     recovery: WorkspaceRecovery,
+    worktrees: Worktrees,
 }
 
 fn compose_workspace_services(
     config: &Config,
-    workspace_registry: &FileBackedWorkspaceRegistry,
-    project_registry: &FileBackedProjectRegistry,
-    agent_runtime_registry: &FileBackedAgentRuntimeRegistry,
+    storage: &Registries,
+    config_store: &FileDaemonConfigStore,
+    server_id: &str,
 ) -> WorkspaceServices {
+    let managed = LocalManagedWorktrees::new(
+        config.data_dir.join("worktrees"),
+        Arc::new(LocalForge::new()),
+    )
+    .with_daemon_config(Arc::new(config_store.clone()));
+    let worktrees = compose_worktrees(
+        managed.clone(),
+        &storage.projects,
+        &storage.workspaces,
+        server_id,
+    );
     let workspace_automation = WorkspaceAutomation::new(
-        Box::new(workspace_registry.clone()),
+        Box::new(storage.workspaces.clone()),
         Box::new(LocalWorkspaceAutomation::new(Arc::new(
             LocalProjectConfigStore,
         ))),
     );
     let workspace_state = WorkspaceState::new(
         Box::new(AgentWorkspaceAttention::new(Box::new(
-            agent_runtime_registry.clone(),
+            storage.agents.clone(),
         ))),
-        Box::new(workspace_registry.clone()),
+        Box::new(storage.workspaces.clone()),
     );
     let workspace_recovery = WorkspaceRecovery::new(
-        Box::new(workspace_registry.clone()),
-        Box::new(project_registry.clone()),
-        Box::new(LocalManagedWorktrees::new(
-            config.data_dir.join("worktrees"),
-            Arc::new(LocalForge::new()),
-        )),
+        Box::new(storage.workspaces.clone()),
+        Box::new(storage.projects.clone()),
+        Box::new(managed),
     );
     WorkspaceServices {
         automation: workspace_automation,
         state: workspace_state,
         recovery: workspace_recovery,
+        worktrees,
     }
 }
 
@@ -852,15 +864,11 @@ fn compose_directory(
 }
 
 fn compose_worktrees(
-    config: &Config,
+    managed: LocalManagedWorktrees,
     projects: &FileBackedProjectRegistry,
     workspaces: &FileBackedWorkspaceRegistry,
     server_id: &str,
 ) -> Worktrees {
-    let managed = LocalManagedWorktrees::new(
-        config.data_dir.join("worktrees"),
-        Arc::new(LocalForge::new()),
-    );
     adopt_saved_bases(&managed, workspaces);
     purge_removed_worktrees(managed.clone());
     Worktrees::new(
