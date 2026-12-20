@@ -53,6 +53,18 @@ pub(super) fn migrate(database: &Connection) -> Result<(), ErrorCode> {
             )
             .map_err(io)?;
     }
+    let has_turn_id: bool = database
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('input_receipts') WHERE name='turn_id')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(io)?;
+    if !has_turn_id {
+        database
+            .execute_batch("ALTER TABLE input_receipts ADD COLUMN turn_id TEXT;")
+            .map_err(io)?;
+    }
     Ok(())
 }
 
@@ -403,6 +415,43 @@ impl Timeline {
             return Err(ErrorCode::IdempotencyConflict);
         }
         Ok(())
+    }
+
+    /// Bind a client input receipt to the native turn identity returned by the provider.
+    pub(crate) fn record_input_turn(
+        &self,
+        agent: &str,
+        message: &str,
+        turn_id: &str,
+    ) -> Result<(), ErrorCode> {
+        self.database
+            .lock()
+            .map_err(io)?
+            .execute(
+                "UPDATE input_receipts SET turn_id=? WHERE agent=? AND message=?",
+                params![turn_id, agent, message],
+            )
+            .map_err(io)?;
+        Ok(())
+    }
+
+    /// Look up the native turn identity recorded for a client input receipt.
+    pub(crate) fn input_turn_id(
+        &self,
+        agent: &str,
+        message: &str,
+    ) -> Result<Option<String>, ErrorCode> {
+        self.database
+            .lock()
+            .map_err(io)?
+            .query_row(
+                "SELECT turn_id FROM input_receipts WHERE agent=? AND message=?",
+                params![agent, message],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()
+            .map_err(io)
+            .map(Option::flatten)
     }
 
     /// A definitive native steering rejection permits fallback delivery of that same input.

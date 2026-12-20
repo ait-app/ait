@@ -432,30 +432,47 @@ impl AgentManager {
 
     /// Read the visible assistant messages produced after a Bot turn's cursor.
     ///
+    /// When native history reconciliation replaces the timeline epoch, resolves the native turn
+    /// identity recorded for `after.client_message_id` and returns an updated cursor for the new
+    /// epoch once that turn's rows appear.
+    ///
     /// # Errors
-    /// Returns missing timeline, storage, or timeline-generation errors.
+    /// Returns missing timeline, storage, or `BotConflict` when the turn's ownership in the new
+    /// epoch cannot be confirmed.
     pub(crate) fn bot_messages(
         &self,
         agent_id: &str,
         after: &TimelineCursor,
-    ) -> Result<Vec<(String, String)>, model::ErrorCode> {
+    ) -> Result<(Vec<(String, String)>, Option<TimelineCursor>), model::ErrorCode> {
         let timeline = self.timeline.as_ref().ok_or(model::ErrorCode::AgentIo)?;
         let (epoch, rows) = timeline.since(agent_id, after.seq)?;
         if epoch == after.epoch {
-            return Ok(crate::timeline_projection::assistant_messages(
-                &rows, after.seq,
+            return Ok((
+                crate::timeline_projection::assistant_messages(&rows, after.seq),
+                None,
             ));
         }
-        let Some(turn_id) = after.turn_id.as_deref() else {
+        let Some(client_message_id) = after.client_message_id.as_deref() else {
             return Err(model::ErrorCode::BotConflict);
         };
-        let (_, all_rows) = timeline.read(agent_id)?;
-        let turn_rows: Vec<_> = all_rows
-            .into_iter()
-            .filter(|row| row.entry.turn_id.as_deref() == Some(turn_id))
-            .collect();
-        Ok(crate::timeline_projection::assistant_messages(
-            &turn_rows, 0,
+        let Some(native_turn_id) = timeline.input_turn_id(agent_id, client_message_id)? else {
+            return Err(model::ErrorCode::BotConflict);
+        };
+        let (turn_epoch, turn_rows) = timeline.turn_rows(agent_id, &native_turn_id)?;
+        if turn_rows.is_empty() {
+            if self.active_turn(agent_id) == Some(native_turn_id.as_str()) {
+                return Ok((Vec::new(), None));
+            }
+            return Err(model::ErrorCode::BotConflict);
+        }
+        let updated = TimelineCursor {
+            epoch: turn_epoch,
+            seq: turn_rows[0].seq.saturating_sub(1),
+            client_message_id: after.client_message_id.clone(),
+        };
+        Ok((
+            crate::timeline_projection::assistant_messages(&turn_rows, 0),
+            Some(updated),
         ))
     }
 
@@ -1158,6 +1175,11 @@ impl AgentManager {
             );
         }
         if let Ok(turn) = admission {
+            if let (Some(timeline), Some(client_id)) =
+                (&self.timeline, prompt.client_message_id.as_deref())
+            {
+                let _ = timeline.record_input_turn(agent_id, client_id, &turn);
+            }
             agent.baseline = baseline;
             let runtime = agent.session.runtime_info().await;
             agent

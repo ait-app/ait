@@ -178,6 +178,19 @@ impl Timeline {
         Ok((epoch, progress::read(&database, agent)?))
     }
 
+    /// Read the immutable generation and ordered rows belonging to `turn_id`.
+    /// # Errors
+    /// Returns storage or invalid persisted-data errors.
+    pub(crate) fn turn_rows(
+        &self,
+        agent: &str,
+        turn_id: &str,
+    ) -> Result<(String, Vec<Row>), ErrorCode> {
+        let database = self.database.lock().map_err(io)?;
+        let epoch = epoch(&database, agent)?;
+        Ok((epoch, progress::read_turn(&database, agent, turn_id)?))
+    }
+
     /// Read the generation without loading or projecting its history rows.
     /// # Errors
     /// Returns storage errors when the generation cannot be read or initialized.

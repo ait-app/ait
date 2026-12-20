@@ -163,6 +163,41 @@ pub(super) fn read_after(
             ))
         })
         .map_err(io)?;
+    collect_rows(rows)
+}
+
+pub(super) fn read_turn(
+    database: &Connection,
+    agent: &str,
+    turn_id: &str,
+) -> Result<Vec<Row>, ErrorCode> {
+    let mut query = database
+        .prepare(
+            "SELECT seq,provider,entry,0 FROM entries
+             WHERE agent=?1 AND json_valid(entry) AND json_extract(entry,'$.turnId')=?2
+             UNION ALL
+             SELECT seq,provider,entry,1 FROM progress
+             WHERE agent=?1 AND json_valid(entry) AND json_extract(entry,'$.turnId')=?2
+             ORDER BY seq",
+        )
+        .map_err(io)?;
+    let rows = query
+        .query_map(params![agent, turn_id], |row| {
+            Ok((
+                row.get::<_, u64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, bool>(3)?,
+            ))
+        })
+        .map_err(io)?;
+    collect_rows(rows)
+}
+
+fn collect_rows<I>(rows: I) -> Result<Vec<Row>, ErrorCode>
+where
+    I: Iterator<Item = Result<(u64, String, String, bool), rusqlite::Error>>,
+{
     let mut prefixes: BTreeMap<String, String> = BTreeMap::new();
     let mut result = Vec::new();
     for row in rows {

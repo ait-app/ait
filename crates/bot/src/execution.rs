@@ -178,13 +178,16 @@ fn review_schema(turn: &Turn, provider: &str) -> Option<serde_json::Value> {
 async fn wait_for_completion(
     bots: &Bots,
     executor: &Arc<dyn Executor>,
-    run: &Run,
+    run: &mut Run,
 ) -> Result<(), model::ErrorCode> {
     loop {
         let status = tokio::select! {
             () = run.cancel.cancelled() => return cancel(bots, executor, run).await,
             result = poll(executor, run) => result?,
         };
+        if let Ok(cursor) = serde_json::from_value(status["cursor"].clone()) {
+            run.output_cursor = Some(cursor);
+        }
         let fallback_id = run.turn.id.to_string();
         let messages = visible_messages(&status, &fallback_id)?;
         if let Some(permissions) = status["final"]["pendingPermissions"].as_array()

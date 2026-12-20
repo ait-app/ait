@@ -114,30 +114,37 @@ async fn bot_stops_when_denial_fails_or_a_request_has_no_identity() {
     }
 }
 
-#[test]
-fn bot_messages_recovers_turn_output_after_epoch_replacement() {
+#[tokio::test]
+async fn bot_messages_recovers_multiple_messages_when_client_and_native_turn_ids_differ() {
+    use crate::protocol::agent_execution::ActiveTurnBehavior;
     use crate::storage::timeline::Timeline;
+    use provider_core::protocol::prompt::AgentPrompt;
     use provider_core::protocol::timeline::NativeItem;
 
     let timeline = Timeline::memory().unwrap();
     let (manager, _, _) = make_manager();
-    let manager = manager.with_timeline(timeline.clone());
+    let mut manager = manager.with_timeline(timeline.clone());
+    manager
+        .create("agent-1", &spec(), registration())
+        .await
+        .unwrap();
+
     let turn1_user = NativeItem {
-        key: "native:opencode:msg_u1:user_message:0".into(),
-        turn_id: Some("turn-1".into()),
+        key: "native:codex:u1:user_message:0".into(),
+        turn_id: Some("native-1".into()),
         timestamp: "2026-12-20T02:00:00Z".into(),
         item: json!({"type":"user_message","text":"first"}),
     };
     let turn1_reply = NativeItem {
-        key: "native:opencode:msg_a1:assistant_message:0".into(),
-        turn_id: Some("turn-1".into()),
+        key: "native:codex:a1:assistant_message:0".into(),
+        turn_id: Some("native-1".into()),
         timestamp: "2026-12-20T02:00:01Z".into(),
         item: json!({"type":"assistant_message","text":"first reply","messageId":"msg_a1"}),
     };
     timeline
         .append(
             "agent-1",
-            "opencode",
+            "codex",
             &[turn1_user.clone(), turn1_reply.clone()],
         )
         .unwrap();
@@ -145,56 +152,214 @@ fn bot_messages_recovers_turn_output_after_epoch_replacement() {
     let cursor = TimelineCursor {
         epoch: old_epoch.clone(),
         seq: old_seq,
-        turn_id: Some("turn-2".into()),
+        client_message_id: Some("client-1".into()),
     };
-    // Simulate OpenCode submitting a provisional user message before native history reconciliation.
+
+    // Deliver with client_message_id = "client-1"; mock adapter returns native turn "native-turn".
+    manager
+        .deliver(
+            "agent-1",
+            &AgentPrompt {
+                text: "second".into(),
+                client_message_id: Some("client-1".into()),
+                ..AgentPrompt::default()
+            },
+            ActiveTurnBehavior::Queue,
+        )
+        .await
+        .unwrap();
+    assert_eq!(manager.active_turn("agent-1"), Some("native-turn"));
+
+    // Simulate provisional input before native reconciliation rotates the timeline epoch.
     timeline
         .append(
             "agent-1",
-            "opencode",
+            "codex",
             &[NativeItem {
-                key: "native:opencode:submitted:turn-2:user_message:0".into(),
-                turn_id: Some("turn-2".into()),
+                key: "native:codex:submitted:client-1:user_message:0".into(),
+                turn_id: Some("native-turn".into()),
                 timestamp: "2026-12-20T02:01:49Z".into(),
                 item: json!({"type":"user_message","text":"second"}),
             }],
         )
         .unwrap();
-    // Native reconciliation replaces the provisional key with the provider-assigned ID, rotating epoch.
-    let new_epoch = timeline
+
+    // Reconcile into a new epoch that does not yet contain rows for "native-turn" while it is active.
+    let mid_epoch = timeline
         .reconcile(
             "agent-1",
-            "opencode",
+            "codex",
             &[
-                turn1_user,
-                turn1_reply,
+                turn1_user.clone(),
+                turn1_reply.clone(),
                 NativeItem {
-                    key: "native:opencode:msg_u2:user_message:0".into(),
-                    turn_id: Some("turn-2".into()),
-                    timestamp: "2026-12-20T02:01:49Z".into(),
-                    item: json!({"type":"user_message","text":"second"}),
-                },
-                NativeItem {
-                    key: "native:opencode:msg_a2:assistant_message:0".into(),
-                    turn_id: Some("turn-2".into()),
-                    timestamp: "2026-12-20T02:01:50Z".into(),
-                    item: json!({"type":"assistant_message","text":"second reply","messageId":"msg_a2"}),
+                    key: "native:codex:other:user_message:0".into(),
+                    turn_id: Some("native-1".into()),
+                    timestamp: "2026-12-20T02:00:02Z".into(),
+                    item: json!({"type":"assistant_message","text":"stale","messageId":"msg_stale"}),
                 },
             ],
         )
         .unwrap();
-    assert_ne!(new_epoch, old_epoch);
+    assert_ne!(mid_epoch, old_epoch);
+    // Confirmed active turn with no rows yet returns empty messages (not BotConflict).
     assert_eq!(
         manager.bot_messages("agent-1", &cursor).unwrap(),
-        vec![("msg_a2".to_owned(), "second reply".to_owned())]
+        (Vec::new(), None)
+    );
+
+    // Reconcile again with two assistant messages under the native turn ID "native-turn".
+    let new_epoch = timeline
+        .reconcile(
+            "agent-1",
+            "codex",
+            &[
+                turn1_user,
+                turn1_reply,
+                NativeItem {
+                    key: "native:codex:u2:user_message:0".into(),
+                    turn_id: Some("native-turn".into()),
+                    timestamp: "2026-12-20T02:01:49Z".into(),
+                    item: json!({"type":"user_message","text":"second"}),
+                },
+                NativeItem {
+                    key: "native:codex:a2_1:assistant_message:0".into(),
+                    turn_id: Some("native-turn".into()),
+                    timestamp: "2026-12-20T02:01:50Z".into(),
+                    item: json!({"type":"assistant_message","text":"part one","messageId":"msg_a2_1"}),
+                },
+                NativeItem {
+                    key: "native:codex:a2_2:assistant_message:0".into(),
+                    turn_id: Some("native-turn".into()),
+                    timestamp: "2026-12-20T02:01:51Z".into(),
+                    item: json!({"type":"assistant_message","text":"part two","messageId":"msg_a2_2"}),
+                },
+            ],
+        )
+        .unwrap();
+    assert_ne!(new_epoch, mid_epoch);
+
+    let (messages, updated_cursor) = manager.bot_messages("agent-1", &cursor).unwrap();
+    assert_eq!(
+        messages,
+        vec![
+            ("msg_a2_1".to_owned(), "part one".to_owned()),
+            ("msg_a2_2".to_owned(), "part two".to_owned()),
+        ]
+    );
+    let updated_cursor = updated_cursor.expect("updated cursor for new epoch");
+    assert_eq!(updated_cursor.epoch, new_epoch);
+    assert_eq!(updated_cursor.seq, 2);
+    assert_eq!(
+        updated_cursor.client_message_id.as_deref(),
+        Some("client-1")
+    );
+
+    // Subsequent polls with the updated cursor stay on the same-epoch incremental path.
+    let (next_messages, next_cursor) = manager.bot_messages("agent-1", &updated_cursor).unwrap();
+    assert_eq!(next_messages, messages);
+    assert_eq!(next_cursor, None);
+
+    // Unmapped client_message_id or legacy cursor must return BotConflict instead of empty.
+    let unmapped_cursor = TimelineCursor {
+        epoch: old_epoch.clone(),
+        seq: old_seq,
+        client_message_id: Some("client-unmapped".into()),
+    };
+    assert_eq!(
+        manager.bot_messages("agent-1", &unmapped_cursor),
+        Err(ErrorCode::BotConflict)
     );
     let legacy_cursor = TimelineCursor {
         epoch: old_epoch,
         seq: old_seq,
-        turn_id: None,
+        client_message_id: None,
     };
     assert_eq!(
         manager.bot_messages("agent-1", &legacy_cursor),
         Err(ErrorCode::BotConflict)
     );
+
+    manager.close_all().await.unwrap();
+}
+
+#[tokio::test]
+async fn bot_messages_conflicts_when_finished_turn_has_no_rows_in_replaced_epoch() {
+    use crate::protocol::agent_execution::ActiveTurnBehavior;
+    use crate::storage::timeline::Timeline;
+    use provider_core::protocol::prompt::AgentPrompt;
+    use provider_core::protocol::timeline::NativeItem;
+
+    let timeline = Timeline::memory().unwrap();
+    let (manager, _, client) = make_manager();
+    let mut manager = manager.with_timeline(timeline.clone());
+    manager
+        .create("agent-1", &spec(), registration())
+        .await
+        .unwrap();
+
+    let (old_epoch, old_seq) = timeline.tip("agent-1").unwrap();
+    let cursor = TimelineCursor {
+        epoch: old_epoch.clone(),
+        seq: old_seq,
+        client_message_id: Some("client-1".into()),
+    };
+
+    manager
+        .deliver(
+            "agent-1",
+            &AgentPrompt {
+                text: "second".into(),
+                client_message_id: Some("client-1".into()),
+                ..AgentPrompt::default()
+            },
+            ActiveTurnBehavior::Queue,
+        )
+        .await
+        .unwrap();
+
+    // Finish the turn so it is no longer active.
+    client
+        .0
+        .lock()
+        .unwrap()
+        .events
+        .push_back(AgentTurnEvent::Completed(None));
+    manager.poll().await.unwrap();
+    assert!(manager.active_turn("agent-1").is_none());
+
+    // Replace the epoch with rows belonging only to an unrelated turn.
+    timeline
+        .append(
+            "agent-1",
+            "codex",
+            &[NativeItem {
+                key: "native:codex:provisional:0".into(),
+                turn_id: Some("native-turn".into()),
+                timestamp: "2026-12-20T02:01:49Z".into(),
+                item: json!({"type":"user_message","text":"second"}),
+            }],
+        )
+        .unwrap();
+    let new_epoch = timeline
+        .reconcile(
+            "agent-1",
+            "codex",
+            &[NativeItem {
+                key: "native:codex:other:assistant:0".into(),
+                turn_id: Some("other-turn".into()),
+                timestamp: "2026-12-20T02:00:01Z".into(),
+                item: json!({"type":"assistant_message","text":"other reply","messageId":"msg_other"}),
+            }],
+        )
+        .unwrap();
+    assert_ne!(new_epoch, old_epoch);
+
+    // Since the turn is finished and has no confirmed rows in the new epoch, fail with BotConflict
+    // rather than returning empty messages and risking a stale lastMessage fallback.
+    assert_eq!(
+        manager.bot_messages("agent-1", &cursor),
+        Err(ErrorCode::BotConflict)
+    );
+    manager.close_all().await.unwrap();
 }
