@@ -518,15 +518,6 @@ export const settings = {
         updateFailed: "워크스페이스를 업데이트할 수 없음",
       },
     },
-    terminalAgents: {
-      title: "터미널 에이전트",
-    },
-    terminalAgentHooks: {
-      title: "터미널 에이전트 훅 사용",
-      hint: "터미널 에이전트에서 알림과 상태를 받습니다. 에이전트 설정 파일에 훅이 설치됩니다.",
-      accessibilityLabel: "터미널 에이전트 훅 사용",
-      updateFailed: "터미널 에이전트 훅을 업데이트할 수 없음",
-    },
     terminalProfiles: {
       unavailable: "터미널 프로필을 관리하려면 이 호스트에 연결하세요",
       sectionTitle: "터미널 프로필",

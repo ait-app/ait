@@ -48,11 +48,16 @@ async fn installed_btw_methods_reach_execution_through_the_complete_request_chai
 async fn dispatch_rpc(api: &Api, method: &str, params: Value) -> Value {
     let (outbound, mut receiver) = Outbound::new();
     let mut subscriptions = ConnectionSubscriptions::default();
-    let mut context = context(method, &api.shared, &outbound);
+    let mut context = context(&api.shared, &outbound);
     context.request.params = params;
-    request(context, &api.shared, &mut subscriptions)
-        .await
-        .unwrap();
+    request(
+        Method::from(method),
+        context,
+        &api.shared,
+        &mut subscriptions,
+    )
+    .await
+    .unwrap();
     let queued = tokio::time::timeout(std::time::Duration::from_secs(3), receiver.recv())
         .await
         .expect("admitted BTW requests must deliver their response")

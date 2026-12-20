@@ -3,13 +3,20 @@ use serde_json::{Value, json};
 
 mod failures;
 
-use super::execute;
+use model::methods::Method;
+
 use crate::forge::ports::{
     ChangeRequestDiffStat, CheckDetails, ForgeAuthState, ForgeRuntime, ForgeRuntimeError,
     ForgeSearch, ForgeSearchItem, ForgeSearchKind, ForgeSearchStates, PullRequestAction,
     PullRequestCreated, PullRequestMergeMethod, PullRequestStatus, PullRequestStatusRead,
     PullRequestTimeline, PullRequestTimelineItem, TimelineReviewState,
 };
+use crate::support::error::ErrorCode;
+
+/// Route a full method name, as the forge dispatcher matches from the root segment.
+fn execute(forge: &Forge, method: &str, params: Value) -> Result<Value, ErrorCode> {
+    super::execute(forge, &Method::from(method), params)
+}
 use crate::forge::service::Forge;
 
 #[test]

@@ -25,26 +25,30 @@ use crate::forge::protocol;
 use crate::forge::service::Forge;
 use crate::git::protocol::{CheckoutError, CheckoutErrorCode};
 use crate::support::error::ErrorCode;
+use model::methods::{Method, split};
 use model::rpc::{decode, encode};
 
 /// Execute a filesystem request.
 ///
 /// # Errors
 /// Rejects invalid parameters, unknown methods, or failed result encoding.
-pub(crate) fn execute(forge: &Forge, method: &str, params: Value) -> Result<Value, ErrorCode> {
-    match method {
-        "forge.search.request" => search(forge, &decode(params)?, false),
-        "github.search.request" => search(forge, &decode(params)?, true),
-        "checkout.pr.create.request" => create(forge, decode(params)?),
-        "checkout.pr.merge.request" => merge(forge, &decode(params)?),
-        "checkout.pr.update.request" => update(forge, &decode(params)?),
-        "checkout.pr.status.request" => status(forge, &decode(params)?),
-        "checkout.pr.timeline.request" => timeline(forge, decode(params)?),
-        "checkout.forge.set_auto_merge.request" | "checkout.github.set_auto_merge.request" => {
-            auto_merge(forge, decode(params)?)
-        }
-        "checkout.forge.get_check_details.request"
-        | "checkout.github.get_check_details.request" => check_details(forge, decode(params)?),
+pub(crate) fn execute(forge: &Forge, method: &Method, params: Value) -> Result<Value, ErrorCode> {
+    match method.split() {
+        ("forge", "search") => search(forge, &decode(params)?, false),
+        ("github", "search") => search(forge, &decode(params)?, true),
+        ("checkout", path) => match split(path) {
+            ("pr", action) => match action {
+                "create" => create(forge, decode(params)?),
+                "merge" => merge(forge, &decode(params)?),
+                "update" => update(forge, &decode(params)?),
+                "status" => status(forge, &decode(params)?),
+                "timeline" => timeline(forge, decode(params)?),
+                _ => Err(ErrorCode::MethodNotFound),
+            },
+            ("forge" | "github", "set_auto_merge") => auto_merge(forge, decode(params)?),
+            ("forge" | "github", "get_check_details") => check_details(forge, decode(params)?),
+            _ => Err(ErrorCode::MethodNotFound),
+        },
         _ => Err(ErrorCode::MethodNotFound),
     }
 }

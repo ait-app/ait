@@ -1,6 +1,7 @@
 //! Native tool display projections. Execution and the complete raw output stay provider-owned.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::fmt::Write as _;
 
 use serde_json::{Value, json};
@@ -19,6 +20,10 @@ const CLAUDE_PATCH_BYTES: usize = 96 * 1024;
 const PERMISSION_INPUT_BYTES: usize = 64 * 1024;
 /// Per-field budget once permission prompt arguments exceed their budget.
 const PERMISSION_FIELD_BYTES: usize = 16 * 1024;
+/// Web search hits shown per Codex search; later hits stay in the native transcript.
+const WEB_RESULTS: usize = 50;
+/// Byte budget for each web search hit's title and URL; longer URLs are dropped, not cut.
+const WEB_RESULT_FIELD_BYTES: usize = 2 * 1024;
 /// Notice ending a shortened display preview whose complete value stays in the native transcript.
 pub const MARKER: &str = "\n[Output truncated; full output remains in the native transcript.]";
 
@@ -314,7 +319,12 @@ pub fn codex(native: &Value) -> Value {
             if let Some(url) = native["action"]["url"].as_str() {
                 json!({"type":"fetch","url":url})
             } else {
-                json!({"type":"search","toolName":"web_search","query":native["query"].as_str().or_else(||native["action"]["query"].as_str()).unwrap_or("")})
+                let mut detail = json!({"type":"search","toolName":"web_search","query":native["query"].as_str().or_else(||native["action"]["query"].as_str()).unwrap_or("")});
+                let results = web_results(&native["results"]);
+                if !results.is_empty() {
+                    detail["webResults"] = Value::Array(results);
+                }
+                detail
             }
         }
         Some("collabAgentToolCall") => {
@@ -408,6 +418,36 @@ fn strip_move_suffix<'a>(diff: &'a str, target: &str) -> &'a str {
     diff.strip_suffix(target)
         .and_then(|rest| rest.strip_suffix("\n\nMoved to: "))
         .unwrap_or(diff)
+}
+
+/// Project Codex web search hits into `{title, url}` rows for the client's result list.
+///
+/// Keeps the first `WEB_RESULTS` distinct http(s) links in native order, bounds each field,
+/// and shows the URL when a hit has no title.
+fn web_results(native: &Value) -> Vec<Value> {
+    let mut results = Vec::new();
+    let mut seen = HashSet::new();
+    for hit in native.as_array().into_iter().flatten() {
+        let Some(url) = hit["url"]
+            .as_str()
+            .filter(|url| url.starts_with("https://") || url.starts_with("http://"))
+        else {
+            continue;
+        };
+        if url.len() > WEB_RESULT_FIELD_BYTES || !seen.insert(url) {
+            continue;
+        }
+        let title = hit["title"]
+            .as_str()
+            .map(str::trim)
+            .filter(|title| !title.is_empty())
+            .unwrap_or(url);
+        results.push(json!({"title":truncate(title, WEB_RESULT_FIELD_BYTES, "..."),"url":url}));
+        if results.len() == WEB_RESULTS {
+            break;
+        }
+    }
+    results
 }
 
 fn unknown(native: &Value) -> Value {

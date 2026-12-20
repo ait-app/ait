@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use model::methods::{GuestTarget, MethodSpec};
+use model::methods::{GuestTarget, Method, MethodSpec};
 use model::{Context, ErrorCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -87,6 +87,7 @@ impl Tunnels {
     /// Admit one bounded operation without blocking the connection's request worker.
     ///
     /// # Arguments
+    /// * `method` - The request's method, positioned after `browser.tunnel`.
     /// * `context` - Validated request with connection output and runtime ownership.
     ///
     /// # Returns
@@ -96,18 +97,15 @@ impl Tunnels {
     /// Returns delivery failures; asynchronous I/O errors use the correlated response.
     pub(crate) fn dispatch(
         &mut self,
+        method: &Method,
         mut context: Context<'_>,
-    ) -> Result<(), model::DispatchError> {
+    ) -> Result<(), model::outbound::QueueError> {
         if context.runtime.cancellation.is_cancelled() {
-            return context
-                .respond(Err(ErrorCode::ServerDraining))
-                .map_err(Into::into);
+            return context.respond(Err(ErrorCode::ServerDraining));
         }
-        let prepared = self.prepare(&mut context);
+        let prepared = self.prepare(method, &mut context);
         let Ok((id, stream, operation)) = prepared else {
-            return context
-                .respond(prepared.map(|_| Value::Null))
-                .map_err(Into::into);
+            return context.respond(prepared.map(|_| Value::Null));
         };
         let outbound = context.outbound.clone();
         let stopped = context.runtime.cancellation.clone();
@@ -133,11 +131,12 @@ impl Tunnels {
 
     fn prepare(
         &mut self,
+        method: &Method,
         context: &mut Context<'_>,
     ) -> Result<(String, Arc<Stream>, Operation), ErrorCode> {
         let params = std::mem::take(&mut context.request.params);
-        match context.request.method.as_str() {
-            "browser.tunnel.open.request" => {
+        match method.split() {
+            ("open", "") => {
                 let input: Open =
                     serde_json::from_value(params).map_err(|_| ErrorCode::InvalidMessage)?;
                 let host = tunnel_host(&input.host)?;
@@ -154,7 +153,7 @@ impl Tunnels {
                 self.0.insert(id.clone(), Lease(stream.clone()));
                 Ok((id, stream, Operation::Open(host, input.port)))
             }
-            "browser.tunnel.read.request" => {
+            ("read", "") => {
                 let input: Read =
                     serde_json::from_value(params).map_err(|_| ErrorCode::InvalidMessage)?;
                 Ok((
@@ -163,7 +162,7 @@ impl Tunnels {
                     Operation::Read,
                 ))
             }
-            "browser.tunnel.write.request" => {
+            ("write", "") => {
                 let input: Write =
                     serde_json::from_value(params).map_err(|_| ErrorCode::InvalidMessage)?;
                 if input.data_base64.len() > MAX_CHUNK_BYTES.div_ceil(3) * 4 {

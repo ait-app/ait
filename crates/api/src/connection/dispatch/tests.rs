@@ -1,7 +1,8 @@
 use std::sync::{Arc, Mutex};
 
+use model::Payload;
+use model::methods::{self, Method};
 use model::outbound::Frame;
-use model::{DispatchError, Request};
 use serde_json::{Value, json};
 
 use super::*;
@@ -96,29 +97,20 @@ async fn provider_handles_host_skills_without_filesystem_or_native_execution() {
     ] {
         let (outbound, mut receiver) = Outbound::new();
         let mut subscriptions = ConnectionSubscriptions::default();
-        let mut context = context(method, &api.shared, &outbound);
+        let mut context = context(&api.shared, &outbound);
         context.request.params = params;
-        let mut pending = Some(context);
-
-        assert!(matches!(
-            filesystem::dispatch::dispatch(
-                &mut pending,
-                &api.shared.filesystem,
-                &mut subscriptions.filesystem,
-            )
-            .await,
-            Err(DispatchError::NotImplemented)
-        ));
-        assert!(pending.is_some(), "{method}");
-        assert!(receiver.try_recv().is_err(), "{method}");
         assert!(
-            provider::dispatch::dispatch(&mut pending, &state, &mut subscriptions.provider)
-                .await
-                .unwrap()
-                .is_none()
+            provider::dispatch::dispatch(
+                Method::from(method),
+                context,
+                &state,
+                &mut subscriptions.provider,
+            )
+            .await
+            .unwrap()
+            .is_none()
         );
 
-        assert!(pending.is_none(), "{method}");
         let response = decode(receiver.try_recv().unwrap().message);
         assert_eq!(response["type"], "response", "{method}: {response}");
         assert_eq!(response["request_id"], "request-1");
@@ -138,11 +130,10 @@ fn api() -> Api {
     .unwrap()
 }
 
-fn context<'a>(method: &str, state: &'a Shared, outbound: &'a Outbound) -> Context<'a> {
+fn context<'a>(state: &'a Shared, outbound: &'a Outbound) -> Context<'a> {
     Context {
-        request: Request {
+        request: Payload {
             id: "request-1".to_owned(),
-            method: method.to_owned(),
             params: json!({"nonce":"alive"}),
         },
         runtime: state,
@@ -150,77 +141,6 @@ fn context<'a>(method: &str, state: &'a Shared, outbound: &'a Outbound) -> Conte
         actor: model::share::Actor::Owner,
         available_subscriptions: 16,
     }
-}
-
-async fn try_handlers(
-    context: &mut Option<Context<'_>>,
-    state: &Shared,
-    subscriptions: &mut ConnectionSubscriptions,
-) -> Result<(), QueueError> {
-    match super::super::workspace_creation::request(context, state).await {
-        Ok(()) => {}
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "api::workspace_creation");
-        }
-        Err(DispatchError::Delivery(error)) => return Err(error),
-    }
-    match super::super::workspace_archive::request(context, state).await {
-        Ok(()) => {}
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "api::workspace_archive");
-        }
-        Err(DispatchError::Delivery(error)) => return Err(error),
-    }
-    match relay::rpc::request(context, &state.relay, Some(state.relay_management())) {
-        Ok(()) => {}
-        Err(DispatchError::NotImplemented) => Context::assert_unhandled(context, "relay"),
-        Err(DispatchError::Delivery(error)) => return Err(error),
-    }
-    match schedule::dispatch::dispatch(context, &state.schedule).await {
-        Ok(()) => {}
-        Err(DispatchError::NotImplemented) => Context::assert_unhandled(context, "schedule"),
-        Err(DispatchError::Delivery(error)) => return Err(error),
-    }
-    match browser::dispatch::dispatch(context, &state.browser, &mut subscriptions.browser) {
-        Ok(()) => {}
-        Err(DispatchError::NotImplemented) => Context::assert_unhandled(context, "browser"),
-        Err(DispatchError::Delivery(error)) => return Err(error),
-    }
-    match voice::dispatch::dispatch(context, &state.voice, &mut subscriptions.voice).await {
-        Ok(()) => {}
-        Err(DispatchError::NotImplemented) => Context::assert_unhandled(context, "voice"),
-        Err(DispatchError::Delivery(error)) => return Err(error),
-    }
-    match metadata::dispatch::dispatch(context, &state.metadata, &mut subscriptions.metadata)
-        .await
-        .map(|completion| assert!(completion.is_none()))
-    {
-        Ok(()) => {}
-        Err(DispatchError::NotImplemented) => Context::assert_unhandled(context, "metadata"),
-        Err(DispatchError::Delivery(error)) => return Err(error),
-    }
-    match filesystem::dispatch::dispatch(context, &state.filesystem, &mut subscriptions.filesystem)
-        .await
-    {
-        Ok(()) => {}
-        Err(DispatchError::NotImplemented) => Context::assert_unhandled(context, "filesystem"),
-        Err(DispatchError::Delivery(error)) => return Err(error),
-    }
-    match provider::dispatch::dispatch(context, &state.provider, &mut subscriptions.provider)
-        .await
-        .map(|completion| assert!(completion.is_none()))
-    {
-        Ok(()) => {}
-        Err(DispatchError::NotImplemented) => Context::assert_unhandled(context, "provider"),
-        Err(DispatchError::Delivery(error)) => return Err(error),
-    }
-    match terminal::dispatch::dispatch(context, &state.terminal, &mut subscriptions.terminals).await
-    {
-        Ok(()) => {}
-        Err(DispatchError::NotImplemented) => Context::assert_unhandled(context, "terminal"),
-        Err(DispatchError::Delivery(error)) => return Err(error),
-    }
-    Ok(())
 }
 
 fn decode(frame: Frame) -> Value {
@@ -231,75 +151,7 @@ fn decode(frame: Frame) -> Value {
 }
 
 #[tokio::test]
-async fn unmatched_context_survives_every_handler_and_empty_context_is_a_noop() {
-    let api = api();
-    let (outbound, mut receiver) = Outbound::new();
-    let mut subscriptions = ConnectionSubscriptions::default();
-    let mut pending = Some(context("unknown.request", &api.shared, &outbound));
-    pending.as_mut().unwrap().available_subscriptions = 0;
-
-    try_handlers(&mut pending, &api.shared, &mut subscriptions)
-        .await
-        .unwrap();
-
-    let context = pending.as_ref().unwrap();
-    assert_eq!(context.request.id, "request-1");
-    assert_eq!(context.request.method, "unknown.request");
-    assert_eq!(context.request.params, json!({"nonce":"alive"}));
-    assert_eq!(context.available_subscriptions, 0);
-    assert_eq!(subscriptions.len(), 0);
-    assert!(receiver.try_recv().is_err());
-
-    try_handlers(&mut None, &api.shared, &mut subscriptions)
-        .await
-        .unwrap();
-    assert!(receiver.try_recv().is_err());
-}
-
-#[tokio::test]
-async fn each_owner_consumes_once_and_later_handlers_leave_the_response_alone() {
-    let api = api();
-    for &method in OWNED_METHODS {
-        let (outbound, mut receiver) = Outbound::new();
-        let mut subscriptions = ConnectionSubscriptions::default();
-        let mut pending = Some(context(method, &api.shared, &outbound));
-
-        try_handlers(&mut pending, &api.shared, &mut subscriptions)
-            .await
-            .unwrap();
-
-        assert!(pending.is_none(), "{method}");
-        let response = decode(receiver.try_recv().unwrap().message);
-        assert_eq!(response["request_id"], "request-1", "{method}");
-        if ["connection.ping", "relay.status.request"].contains(&method) {
-            assert_eq!(response["type"], "response", "{method}");
-        } else if method == "terminal.list.request" {
-            assert_eq!(response["code"], "not_implemented", "{method}");
-        } else {
-            assert_eq!(response["code"], "unsupported_capability", "{method}");
-        }
-        assert!(receiver.try_recv().is_err(), "{method}");
-    }
-}
-
-#[tokio::test]
-async fn response_delivery_failure_consumes_the_request_and_propagates() {
-    let api = api();
-    for &method in OWNED_METHODS {
-        let (outbound, receiver) = Outbound::new();
-        drop(receiver);
-        let mut subscriptions = ConnectionSubscriptions::default();
-        let mut pending = Some(context(method, &api.shared, &outbound));
-
-        let result = try_handlers(&mut pending, &api.shared, &mut subscriptions).await;
-
-        assert!(matches!(result, Err(QueueError::Full)), "{method}");
-        assert!(pending.is_none(), "{method}");
-    }
-}
-
-#[tokio::test]
-async fn request_chain_stops_on_delivery_failure_from_each_owner() {
+async fn request_stops_on_delivery_failure_from_each_owner() {
     let api = api();
     for &method in OWNED_METHODS {
         let (outbound, receiver) = Outbound::new();
@@ -307,7 +159,8 @@ async fn request_chain_stops_on_delivery_failure_from_each_owner() {
         let mut subscriptions = ConnectionSubscriptions::default();
 
         let result = request(
-            context(method, &api.shared, &outbound),
+            Method::from(method),
+            context(&api.shared, &outbound),
             &api.shared,
             &mut subscriptions,
         )
@@ -319,14 +172,15 @@ async fn request_chain_stops_on_delivery_failure_from_each_owner() {
 }
 
 #[tokio::test]
-async fn request_chain_handles_late_owners_and_replies_once_when_nobody_handles_it() {
+async fn request_reaches_each_owner_and_replies_once_for_unknown_namespaces() {
     let api = api();
     for method in OWNED_METHODS.iter().copied().chain(["unknown.request"]) {
         let (outbound, mut receiver) = Outbound::new();
         let mut subscriptions = ConnectionSubscriptions::default();
 
         request(
-            context(method, &api.shared, &outbound),
+            Method::from(method),
+            context(&api.shared, &outbound),
             &api.shared,
             &mut subscriptions,
         )
@@ -353,7 +207,8 @@ async fn status_unsubscribe_and_release_finish_removing_the_consumed_subscriptio
         let (outbound, mut receiver) = Outbound::new();
         let mut subscriptions = ConnectionSubscriptions::default();
         request(
-            context("server.status.subscribe", &api.shared, &outbound),
+            Method::from("server.status.subscribe"),
+            context(&api.shared, &outbound),
             &api.shared,
             &mut subscriptions,
         )
@@ -366,16 +221,21 @@ async fn status_unsubscribe_and_release_finish_removing_the_consumed_subscriptio
             "status"
         );
         assert_eq!(subscriptions.len(), 1);
-        let mut context = context(method, &api.shared, &outbound);
+        let mut context = context(&api.shared, &outbound);
         context.request.params = if method == "server.status.unsubscribe" {
             json!({"subscription_id":id})
         } else {
             json!({"subscriptionId":id})
         };
 
-        request(context, &api.shared, &mut subscriptions)
-            .await
-            .unwrap();
+        request(
+            Method::from(method),
+            context,
+            &api.shared,
+            &mut subscriptions,
+        )
+        .await
+        .unwrap();
 
         assert_eq!(subscriptions.len(), 0);
         assert_eq!(
@@ -387,7 +247,7 @@ async fn status_unsubscribe_and_release_finish_removing_the_consumed_subscriptio
 }
 
 #[tokio::test]
-async fn workspace_composition_consumes_matching_requests_before_capability_handlers() {
+async fn workspace_composition_owns_its_requests_before_metadata() {
     let api = api();
     for (method, params) in [
         ("workspace.create.request", json!({"agent":{}})),
@@ -397,14 +257,23 @@ async fn workspace_composition_consumes_matching_requests_before_capability_hand
     ] {
         let (outbound, mut receiver) = Outbound::new();
         let mut subscriptions = ConnectionSubscriptions::default();
-        let mut pending = Some(context(method, &api.shared, &outbound));
-        pending.as_mut().unwrap().request.params = params;
+        let mut context = context(&api.shared, &outbound);
+        context.request.params = params;
+        assert_ne!(
+            owner(&Method::from(method), &context.request.params, false),
+            Some(Owner::Metadata),
+            "{method}"
+        );
 
-        try_handlers(&mut pending, &api.shared, &mut subscriptions)
-            .await
-            .unwrap();
+        request(
+            Method::from(method),
+            context,
+            &api.shared,
+            &mut subscriptions,
+        )
+        .await
+        .unwrap();
 
-        assert!(pending.is_none(), "{method}");
         let response = decode(receiver.try_recv().unwrap().message);
         assert_eq!(response["request_id"], "request-1");
         assert_eq!(response["type"], "error");
@@ -425,12 +294,17 @@ async fn metadata_followup_finishes_before_the_consumed_request_returns() {
     ] {
         let (outbound, mut receiver) = Outbound::new();
         let mut subscriptions = ConnectionSubscriptions::default();
-        let mut context = context(method, &api.shared, &outbound);
+        let mut context = context(&api.shared, &outbound);
         context.request.params = params;
 
-        request(context, &api.shared, &mut subscriptions)
-            .await
-            .unwrap();
+        request(
+            Method::from(method),
+            context,
+            &api.shared,
+            &mut subscriptions,
+        )
+        .await
+        .unwrap();
 
         let response = decode(receiver.try_recv().unwrap().message);
         assert_eq!(response["type"], expected);
@@ -444,175 +318,107 @@ async fn metadata_followup_finishes_before_the_consumed_request_returns() {
     }
 }
 
-#[tokio::test]
-async fn unmatched_owners_return_not_implemented_without_consuming_or_delivering() {
-    let api = api();
-    let (outbound, mut receiver) = Outbound::new();
-    let mut subscriptions = ConnectionSubscriptions::default();
-    for method in [
-        "unknown.request",
-        "checkout.future.request",
-        "agent.future.request",
-        "workspace.future.request",
-        "push.register",
-        "session.heartbeat",
-        "terminal.input",
-        "browser.automation.execute.response",
-        "voice.audio.chunk",
-        "voice.audio.played",
-        "dictation.stream.chunk",
-    ] {
-        let mut pending = Some(context(method, &api.shared, &outbound));
-        let results = [
-            super::super::workspace_creation::request(&mut pending, &api.shared).await,
-            super::super::workspace_archive::request(&mut pending, &api.shared).await,
-            relay::rpc::request(
-                &mut pending,
-                &api.shared.relay,
-                Some(api.shared.relay_management()),
-            ),
-            schedule::dispatch::dispatch(&mut pending, &api.shared.schedule).await,
-            browser::dispatch::dispatch(
-                &mut pending,
-                &api.shared.browser,
-                &mut subscriptions.browser,
-            ),
-            voice::dispatch::dispatch(&mut pending, &api.shared.voice, &mut subscriptions.voice)
-                .await,
-            metadata::dispatch::dispatch(
-                &mut pending,
-                &api.shared.metadata,
-                &mut subscriptions.metadata,
-            )
-            .await
-            .map(|_| ()),
-            filesystem::dispatch::dispatch(
-                &mut pending,
-                &api.shared.filesystem,
-                &mut subscriptions.filesystem,
-            )
-            .await,
-            provider::dispatch::dispatch(
-                &mut pending,
-                &api.shared.provider,
-                &mut subscriptions.provider,
-            )
-            .await
-            .map(|_| ()),
-            terminal::dispatch::dispatch(
-                &mut pending,
-                &api.shared.terminal,
-                &mut subscriptions.terminals,
-            )
-            .await,
-        ];
-        for result in results {
-            assert!(
-                matches!(result, Err(DispatchError::NotImplemented)),
-                "{method}: {result:?}"
-            );
-        }
-        let context = pending.as_ref().unwrap();
-        assert_eq!(context.request.id, "request-1");
-        assert_eq!(context.request.method, method);
-        assert_eq!(context.request.params, json!({"nonce":"alive"}));
-        assert_eq!(context.available_subscriptions, 16);
-        assert!(receiver.try_recv().is_err());
+#[test]
+fn unknown_namespaces_have_no_owner_and_relay_stop_follows_publication_control() {
+    for method in ["unknown.request", "dictation.stream.chunk", "future"] {
+        assert_eq!(owner_of(method, false), None, "{method}");
     }
+    let stop = "relay.stop.request";
+    assert_eq!(owner_of(stop, false), Some(Owner::Relay));
+    assert_eq!(owner_of(stop, true), Some(Owner::Publication));
+    assert_eq!(owner_of("relay.status.request", true), Some(Owner::Relay));
+}
+
+/// Resolve the owner of a method whose parameters carry no routing facts.
+fn owner_of(method: &str, publication: bool) -> Option<Owner> {
+    owner(&Method::from(method), &json!({}), publication)
 }
 
 #[tokio::test]
-async fn every_declared_request_reaches_its_owners_consuming_branch() {
+async fn every_declared_request_routes_to_the_component_that_declares_it() {
+    fn names(methods: impl Iterator<Item = methods::MethodSpec>) -> Vec<&'static str> {
+        methods.map(|spec| spec.name).collect()
+    }
     let owners = [
-        schedule::capabilities::implemented_methods()
-            .map(|spec| spec.name)
-            .collect::<Vec<_>>(),
-        browser::capabilities::implemented_methods()
-            .map(|spec| spec.name)
-            .collect(),
-        voice::capabilities::implemented_methods()
-            .map(|spec| spec.name)
-            .collect(),
-        metadata::capabilities::implemented_methods()
-            .chain(metadata::capabilities::connection_methods())
-            .map(|spec| spec.name)
+        (
+            names(schedule::capabilities::implemented_methods()),
+            Owner::Schedule,
+        ),
+        (names(bot::capabilities::implemented_methods()), Owner::Bot),
+        (
+            names(browser::capabilities::implemented_methods()),
+            Owner::Browser,
+        ),
+        (
+            names(voice::capabilities::implemented_methods()),
+            Owner::Voice,
+        ),
+        (
+            names(
+                metadata::capabilities::implemented_methods()
+                    .chain(metadata::capabilities::connection_methods()),
+            )
+            .into_iter()
             .chain(["server.status.unsubscribe"])
+            .filter(|method| {
+                !matches!(
+                    *method,
+                    "workspace.archive.request"
+                        | "project.remove.request"
+                        | "workspace.worktree.archive.request"
+                )
+            })
             .collect(),
-        filesystem::capabilities::implemented_methods()
-            .map(|spec| spec.name)
-            .collect(),
-        provider::capabilities::implemented_methods()
-            .map(|spec| spec.name)
-            .collect(),
-        terminal::capabilities::implemented_methods()
-            .map(|spec| spec.name)
-            .collect(),
-        relay::rpc::METHODS.iter().map(|spec| spec.name).collect(),
+            Owner::Metadata,
+        ),
+        (
+            names(filesystem::capabilities::implemented_methods()),
+            Owner::Filesystem,
+        ),
+        (
+            names(provider::capabilities::implemented_methods()),
+            Owner::Provider,
+        ),
+        (
+            names(terminal::capabilities::implemented_methods()),
+            Owner::Terminal,
+        ),
+        (names(relay::rpc::METHODS.iter().copied()), Owner::Relay),
+        (
+            names(crate::shares::rpc::METHODS.iter().copied()),
+            Owner::Shares,
+        ),
+        (
+            names(crate::publication::METHODS.iter().copied()),
+            Owner::Publication,
+        ),
     ];
-    for (owner, methods) in owners.into_iter().enumerate() {
+    for (methods, expected) in owners {
         for method in methods {
             let entry = super::super::validation::lookup(method).unwrap();
-            if entry.spec.kind != model::methods::InboundKind::Request {
+            if entry.spec.kind != methods::InboundKind::Request {
                 continue;
             }
+            assert_eq!(owner_of(method, false), Some(expected), "{method}");
             let api = api();
-            let (outbound, _receiver) = Outbound::new();
+            let (outbound, mut receiver) = Outbound::new();
             let mut subscriptions = ConnectionSubscriptions::default();
-            let mut pending = Some(context(method, &api.shared, &outbound));
-            let result = match owner {
-                0 => schedule::dispatch::dispatch(&mut pending, &api.shared.schedule).await,
-                1 => browser::dispatch::dispatch(
-                    &mut pending,
-                    &api.shared.browser,
-                    &mut subscriptions.browser,
-                ),
-                2 => {
-                    voice::dispatch::dispatch(
-                        &mut pending,
-                        &api.shared.voice,
-                        &mut subscriptions.voice,
-                    )
-                    .await
-                }
-                3 => metadata::dispatch::dispatch(
-                    &mut pending,
-                    &api.shared.metadata,
-                    &mut subscriptions.metadata,
-                )
-                .await
-                .map(|_| ()),
-                4 => {
-                    filesystem::dispatch::dispatch(
-                        &mut pending,
-                        &api.shared.filesystem,
-                        &mut subscriptions.filesystem,
-                    )
-                    .await
-                }
-                5 => provider::dispatch::dispatch(
-                    &mut pending,
-                    &api.shared.provider,
-                    &mut subscriptions.provider,
-                )
-                .await
-                .map(|_| ()),
-                6 => {
-                    terminal::dispatch::dispatch(
-                        &mut pending,
-                        &api.shared.terminal,
-                        &mut subscriptions.terminals,
-                    )
-                    .await
-                }
-                7 => relay::rpc::request(
-                    &mut pending,
-                    &api.shared.relay,
-                    Some(api.shared.relay_management()),
-                ),
-                _ => unreachable!(),
-            };
-            assert!(result.is_ok(), "{method}: {result:?}");
-            assert!(pending.is_none(), "{method} remained unhandled");
+            request(
+                Method::from(method),
+                context(&api.shared, &outbound),
+                &api.shared,
+                &mut subscriptions,
+            )
+            .await
+            .unwrap();
+            // Shared tasks are guest-only: an owner connection reaches the share handler, which
+            // has no owner operation for them.
+            if let Ok(frame) = receiver.try_recv()
+                && !method.starts_with("share.task.")
+            {
+                let response = decode(frame.message);
+                assert_ne!(response["code"], "method_not_found", "{method}: {response}");
+            }
         }
     }
 }
@@ -622,23 +428,24 @@ async fn workspace_creation_without_an_agent_continues_to_metadata() {
     let api = api();
     for agent in [None, Some(Value::Null)] {
         let (outbound, mut receiver) = Outbound::new();
-        let mut pending = Some(context("workspace.create.request", &api.shared, &outbound));
+        let method = "workspace.create.request";
+        let mut context = context(&api.shared, &outbound);
         if let Some(agent) = agent {
-            pending.as_mut().unwrap().request.params["agent"] = agent;
+            context.request.params["agent"] = agent;
         }
-        let params = pending.as_ref().unwrap().request.params.clone();
-        let result = super::super::workspace_creation::request(&mut pending, &api.shared).await;
-        assert!(matches!(result, Err(DispatchError::NotImplemented)));
-        assert_eq!(pending.as_ref().unwrap().request.params, params);
+        assert_eq!(
+            owner(&Method::from(method), &context.request.params, false),
+            Some(Owner::Metadata)
+        );
         let mut subscriptions = ConnectionSubscriptions::default();
-        metadata::dispatch::dispatch(
-            &mut pending,
-            &api.shared.metadata,
-            &mut subscriptions.metadata,
+        request(
+            Method::from(method),
+            context,
+            &api.shared,
+            &mut subscriptions,
         )
         .await
         .unwrap();
-        assert!(pending.is_none());
         assert_eq!(
             decode(receiver.try_recv().unwrap().message)["code"],
             "unsupported_capability"

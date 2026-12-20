@@ -11,6 +11,7 @@ use crate::git::protocol;
 use crate::git::service::checkout::Checkout;
 use crate::support::budget::fits as fits_diff_output_budget;
 use crate::support::error::ErrorCode;
+use model::methods::Method;
 use model::rpc::{decode, encode};
 
 /// Client methods implemented by this component; consumed by capability discovery.
@@ -40,37 +41,46 @@ pub const METHODS: &[MethodSpec] = &[
     MethodSpec::request("checkout.stash.list.request").read(GuestTarget::Git),
 ];
 
-/// Decode and execute a checkout request.
+/// Decode and execute a checkout request; `method` is positioned after `checkout`.
 ///
 /// # Errors
 /// Rejects unknown methods, invalid parameters, or result encoding failures.
 pub(crate) fn execute(
     checkout: &Checkout,
-    method: &str,
+    method: &Method,
     params: Value,
 ) -> Result<Value, ErrorCode> {
-    match method {
-        "checkout.status.get.request" => status(checkout, &decode(params)?),
-        "checkout.refresh.request" => refresh(checkout, &decode(params)?),
-        "checkout.diff.get.request" => diff(checkout, decode(params)?),
-        "checkout.commits.list.request" => commits(checkout, &decode(params)?),
-        "checkout.commits.file_diff.request" => commit_file_diff(checkout, decode(params)?),
-        "checkout.branch.validate.request" => validate_branch(checkout, &decode(params)?),
-        "checkout.branch.suggestions.request" => branch_suggestions(checkout, &decode(params)?),
-        "checkout.branch.switch.request" => switch_branch(checkout, decode(params)?),
-        "checkout.rename_branch.request" => rename_branch(checkout, decode(params)?),
-        "checkout.commit.request" => commit(checkout, decode(params)?),
-        "checkout.merge.request" => merge_to_base(checkout, &decode(params)?),
-        "checkout.merge_from_base.request" => merge_from_base(checkout, &decode(params)?),
-        "checkout.reset_workspace.request" => reset_workspace(checkout, &decode(params)?),
-        "checkout.set_base.request" => set_base(checkout, &decode(params)?),
-        "checkout.pull.request" => mutate_path(checkout, &decode(params)?, Checkout::pull),
-        "checkout.rebase.request" => mutate_path(checkout, &decode(params)?, Checkout::rebase),
-        "checkout.push.request" => mutate_path(checkout, &decode(params)?, Checkout::push),
-        "checkout.discard_changes.request" => discard_changes(checkout, &decode(params)?),
-        "checkout.stash.save.request" => stash_save(checkout, &decode(params)?),
-        "checkout.stash.pop.request" => stash_pop(checkout, &decode(params)?),
-        "checkout.stash.list.request" => stash_list(checkout, decode(params)?),
+    match method.split() {
+        ("status", "get") => status(checkout, &decode(params)?),
+        ("diff", "get") => diff(checkout, decode(params)?),
+        ("commits", "list") => commits(checkout, &decode(params)?),
+        ("commits", "file_diff") => commit_file_diff(checkout, decode(params)?),
+        ("branch", action) => match action {
+            "validate" => validate_branch(checkout, &decode(params)?),
+            "suggestions" => branch_suggestions(checkout, &decode(params)?),
+            "switch" => switch_branch(checkout, decode(params)?),
+            _ => Err(ErrorCode::MethodNotFound),
+        },
+        ("stash", action) => match action {
+            "save" => stash_save(checkout, &decode(params)?),
+            "pop" => stash_pop(checkout, &decode(params)?),
+            "list" => stash_list(checkout, decode(params)?),
+            _ => Err(ErrorCode::MethodNotFound),
+        },
+        (action, "") => match action {
+            "refresh" => refresh(checkout, &decode(params)?),
+            "rename_branch" => rename_branch(checkout, decode(params)?),
+            "commit" => commit(checkout, decode(params)?),
+            "merge" => merge_to_base(checkout, &decode(params)?),
+            "merge_from_base" => merge_from_base(checkout, &decode(params)?),
+            "reset_workspace" => reset_workspace(checkout, &decode(params)?),
+            "set_base" => set_base(checkout, &decode(params)?),
+            "pull" => mutate_path(checkout, &decode(params)?, Checkout::pull),
+            "rebase" => mutate_path(checkout, &decode(params)?, Checkout::rebase),
+            "push" => mutate_path(checkout, &decode(params)?, Checkout::push),
+            "discard_changes" => discard_changes(checkout, &decode(params)?),
+            _ => Err(ErrorCode::MethodNotFound),
+        },
         _ => Err(ErrorCode::MethodNotFound),
     }
 }

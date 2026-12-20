@@ -304,7 +304,7 @@ pub(crate) async fn create_observed(
         session,
         state,
         Creation {
-            method: request.method,
+            method: request.method.into_string(),
             params: request.params,
             private: Private::AgentCreate,
             observer: Some(observer),

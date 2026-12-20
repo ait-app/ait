@@ -63,7 +63,7 @@ impl Fixture {
                 Request {
                     actor: model::share::Actor::Owner,
                     id: "source-request".to_owned(),
-                    method: method.to_owned(),
+                    method: Method::from(method).rest(),
                     params,
                     available,
                 },

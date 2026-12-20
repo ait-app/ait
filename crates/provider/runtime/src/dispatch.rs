@@ -2,7 +2,9 @@
 
 use std::sync::{Arc, Mutex};
 
-use model::{Context, DispatchError, ErrorCode, Runtime};
+use model::methods::{Method, split};
+use model::outbound::QueueError;
+use model::{Context, ErrorCode, Runtime};
 
 pub(crate) mod exports;
 mod requests;
@@ -128,68 +130,50 @@ pub enum Completion {
     },
 }
 
-/// Dispatch an admitted provider request using concrete shared request resources.
-/// Leaves `context` unchanged for other crates; takes it when this crate handles the method.
-/// Returns `DispatchError::NotImplemented` while leaving an unmatched Context available.
+/// Dispatch a request routed to this crate by its `agent` or `provider` namespace.
+/// The leading segments select the owning branch, which receives the method with the
+/// segments it no longer needs consumed.
 /// Returns optional work for the API to finish before ending request processing.
 ///
 /// # Arguments
-/// * `context` - Pending request, consumed only when this crate recognizes its method.
+/// * `method` - The request's method, split on entry, with nothing consumed yet.
+/// * `context` - Request payload whose namespace belongs to this crate.
 /// * `state` - Installed services and resources used to execute the request.
 /// * `connection` - Connection-owned subscriptions and streams for this capability.
 ///
 /// # Errors
-/// Returns `NotImplemented` for an unmatched method and `Delivery` for an outbound failure.
-/// Business failures are sent using the original request ID.
+/// Returns an encoding or queue failure when the response cannot be delivered.
+/// Business failures, including unknown methods, are sent using the original request ID.
 pub async fn dispatch(
-    context: &mut Option<Context<'_>>,
+    method: Method,
+    context: Context<'_>,
     state: &State,
     connection: &mut crate::connection::Connection,
-) -> Result<Option<Completion>, DispatchError> {
-    if context.is_none() {
-        return Ok(None);
-    }
-    match exports::dispatch(context, state).await {
-        Ok(completion) => return Ok(completion),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "provider::exports");
+) -> Result<Option<Completion>, QueueError> {
+    let none = |result: Result<(), QueueError>| result.map(|()| None);
+    let (root, path) = method.split();
+    match (root, split(path)) {
+        ("agent", ("timeline", "export" | "export.cancel")) => {
+            exports::dispatch(method.rest().rest(), context, state).await
         }
-        Err(error) => return Err(error),
-    }
-    match requests::skills(context, state).await {
-        Ok(()) => return Ok(None),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "provider::skills");
+        ("agent", ("timeline", _)) => {
+            none(requests::timeline(method.rest().rest(), context, state, connection).await)
         }
-        Err(error) => return Err(error),
+        ("agent", ("skills", _)) => none(requests::skills(method, context, state).await),
+        (
+            "agent",
+            (
+                "list" | "history" | "get" | "update" | "archive" | "delete" | "detach"
+                | "attention" | "items",
+                _,
+            ),
+        ) => requests::runtime(method.rest(), context, state, connection).await,
+        (
+            "provider",
+            ("usage", "list" | "get")
+            | ("available" | "models" | "modes" | "features" | "snapshot", _),
+        ) => none(catalog::request(&method, context, state)),
+        ("agent" | "provider", _) => none(requests::execution(method, context, state).await),
+        _ => none(context.respond(Err(ErrorCode::MethodNotFound))),
     }
-    match requests::runtime(context, state, connection).await {
-        Ok(completion) => return Ok(completion),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "provider::runtime");
-        }
-        Err(error) => return Err(error),
-    }
-    match requests::execution(context, state).await {
-        Ok(()) => return Ok(None),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "provider::execution");
-        }
-        Err(error) => return Err(error),
-    }
-    match requests::timeline(context, state, connection).await {
-        Ok(()) => return Ok(None),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "provider::timeline");
-        }
-        Err(error) => return Err(error),
-    }
-    match requests::catalog(context, state) {
-        Ok(()) => return Ok(None),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "provider::catalog");
-        }
-        Err(error) => return Err(error),
-    }
-    Err(DispatchError::NotImplemented)
 }

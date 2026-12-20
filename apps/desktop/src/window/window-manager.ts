@@ -389,10 +389,46 @@ export function buildStandardContextMenuItems(
   return items;
 }
 
+/**
+ * Items for the app's own window. Unlike a web page in the browser pane, the app UI has
+ * no use for a native Copy/Paste/Select All menu on every right click: it appears only on
+ * a text field, on selected text, or on a link or image.
+ */
+export function buildAppWindowContextMenuItems(
+  contents: WebContents,
+  params: Electron.ContextMenuParams,
+): MenuItemConstructorOptions[] {
+  if (params.isEditable) {
+    return buildStandardContextMenuItems(contents, params);
+  }
+  const hasSelection = params.selectionText.trim().length > 0;
+  const hasLink = Boolean(params.linkURL) && /^https?:/i.test(params.linkURL);
+  const hasImage = params.hasImageContents && Boolean(params.srcURL);
+  if (!hasSelection && !hasLink && !hasImage) {
+    return [];
+  }
+  const items = buildStandardContextMenuItems(contents, params).filter(
+    (item) => item.role !== "paste" && item.role !== "selectAll",
+  );
+  if (!hasSelection) {
+    const copyIndex = items.findIndex((item) => item.role === "copy");
+    if (copyIndex >= 0) {
+      items.splice(copyIndex, 1);
+    }
+  }
+  while (items.length > 0 && items[items.length - 1]?.type === "separator") {
+    items.pop();
+  }
+  return items;
+}
+
 export function setupDefaultContextMenu(win: BrowserWindow): void {
   win.webContents.on("context-menu", (_event, params) => {
-    const menu = Menu.buildFromTemplate(buildStandardContextMenuItems(win.webContents, params));
-    menu.popup({ window: win });
+    const items = buildAppWindowContextMenuItems(win.webContents, params);
+    if (items.length === 0) {
+      return;
+    }
+    Menu.buildFromTemplate(items).popup({ window: win });
   });
 }
 
