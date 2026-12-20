@@ -196,3 +196,67 @@ async fn empty_replacement_snapshot_clears_retracted_streaming_messages_before_a
     assert!(cancelled["messages"].as_array().unwrap().is_empty());
     bots.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn error_after_epoch_replacement_updates_or_clears_retracted_messages() {
+    use serde_json::json;
+
+    for (replacement, expected_texts) in [
+        (json!([["msg-2", "replacement B"]]), vec!["replacement B"]),
+        (json!([]), Vec::<&str>::new()),
+    ] {
+        let fixture = Fixture::new();
+        let bots = fixture.bots();
+        bots.execute(
+            "bot.setup.request",
+            json!({"workspaceId": WORKSPACE, "execution": {"provider": "opencode"}}),
+        )
+        .await
+        .unwrap();
+        let conversation = bots
+            .execute(
+                "bot.conversation.open.request",
+                json!({"workspaceId": WORKSPACE}),
+            )
+            .await
+            .unwrap()["conversation"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        *fixture.native.status.lock().unwrap() = Some(json!({
+            "status": "running",
+            "messages": [["msg-1", "retracted draft"]],
+        }));
+        let turn_id = bots
+            .execute(
+                "bot.message.send.request",
+                json!({"workspaceId": WORKSPACE, "conversationId": conversation, "messageId": "m1", "text": "hi"}),
+            )
+            .await
+            .unwrap()["turn"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        let streamed = wait_turn(&bots, &turn_id, |t| t["reply"] == "retracted draft").await;
+        assert_eq!(streamed["messages"].as_array().unwrap().len(), 1);
+
+        *fixture.native.status.lock().unwrap() = Some(json!({
+            "status": "error",
+            "messages": replacement,
+            "messagesReplaced": true,
+        }));
+        let failed = wait_turn(&bots, &turn_id, |t| t["status"] == "failed").await;
+        assert!(failed["reply"].is_null());
+        assert_eq!(failed["error"], "Provider execution failed");
+        let texts: Vec<&str> = failed["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["text"].as_str().unwrap())
+            .collect();
+        assert_eq!(texts, expected_texts);
+        bots.shutdown().await.unwrap();
+    }
+}

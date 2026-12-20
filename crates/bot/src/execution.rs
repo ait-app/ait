@@ -218,6 +218,7 @@ async fn wait_for_completion(
             }
             continue;
         }
+        let replaced = status["messagesReplaced"].as_bool().unwrap_or(false);
         match status["status"].as_str() {
             Some("idle") => {
                 let messages = completed_messages(messages, &status, &fallback_id);
@@ -243,29 +244,33 @@ async fn wait_for_completion(
                     .await;
             }
             // The turn was marked running before polling began.
-            Some("running") => {
-                let replaced = status["messagesReplaced"].as_bool().unwrap_or(false);
-                if !messages.is_empty() || replaced {
-                    let reply = messages.last().map(|message| message.text.clone());
-                    bots.progress_with_messages(
-                        run.turn.id,
-                        TurnStatus::Running,
-                        reply,
-                        messages,
-                        None,
-                    )
-                    .await?;
-                }
+            Some("running") if !messages.is_empty() || replaced => {
+                let reply = messages.last().map(|message| message.text.clone());
+                bots.progress_with_messages(
+                    run.turn.id,
+                    TurnStatus::Running,
+                    reply,
+                    messages,
+                    None,
+                )
+                .await?;
             }
+            Some("running") => {}
             Some("error") => {
-                return bots
-                    .progress(
+                let error = Some("Provider execution failed".into());
+                return if replaced {
+                    bots.progress_with_messages(
                         run.turn.id,
                         TurnStatus::Failed,
                         None,
-                        Some("Provider execution failed".into()),
+                        messages,
+                        error,
                     )
-                    .await;
+                    .await
+                } else {
+                    bots.progress(run.turn.id, TurnStatus::Failed, None, error)
+                        .await
+                };
             }
             Some(_) | None => return Err(model::ErrorCode::BotIo),
         }
