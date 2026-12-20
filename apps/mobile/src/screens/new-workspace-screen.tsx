@@ -158,6 +158,8 @@ import {
   createsWorktree,
   parseIsolationOptionId,
   resolveEffectiveIsolation,
+  resolveWorktreeSupport,
+  type WorktreeSupport,
 } from "./new-workspace/isolation";
 import {
   buildWorkspaceCreationRequestKey,
@@ -742,14 +744,14 @@ interface WorkspaceIsolationState {
   showRefPicker: boolean;
 }
 
-// Preserve the user's worktree choice while route metadata is provisional. Once
-// the authoritative placement arrives, unsupported projects fall back to local.
+// Preserve the user's worktree choice while the project's worktree support is still unknown.
+// Once the selected directory has been read, unsupported projects fall back to local.
 function useWorkspaceIsolation(input: {
   embeddedAgent: boolean;
   supportsMultiplicity: boolean;
   supportsSandbox: boolean;
   supportsReadOnly: boolean;
-  worktreeSupport: "supported" | "unsupported" | "unknown";
+  worktreeSupport: WorktreeSupport;
 }): WorkspaceIsolationState {
   const { supportsMultiplicity, supportsSandbox, supportsReadOnly, worktreeSupport } = input;
   // The last isolation choice is remembered alongside the other New Workspace
@@ -1898,13 +1900,20 @@ export function NewWorkspaceScreen({
   const hasSelectedSourceDirectory = selectedSourceDirectory !== null;
   const pickerQueryEnabled = pickerOpen && clientReady && hasSelectedSourceDirectory;
 
-  const { status: checkoutStatus } = useCheckoutStatusQuery({
+  // Opening this screen and selecting a project read the project's directory again: the
+  // isolation levels below depend on what is there now, and the host pushes status only for
+  // directories an open workspace uses.
+  const { status: checkoutStatus, refresh: refreshCheckoutStatus } = useCheckoutStatusQuery({
     serverId: selectedServerId,
     cwd: selectedSourceDirectory ?? "",
+    refreshOnWatch: true,
   });
 
   const worktreeSupport = selectedProject
-    ? getWorktreeSupportForHostProject({ project: selectedProject, serverId: selectedServerId })
+    ? resolveWorktreeSupport(
+        getWorktreeSupportForHostProject({ project: selectedProject, serverId: selectedServerId }),
+        checkoutStatus,
+      )
     : "unsupported";
   const isPending = pendingAction !== null || isDraftHandoffActive;
   // AIT Agent runs inside the daemon. The host cannot confine it as a child process.
@@ -2039,11 +2048,20 @@ export function NewWorkspaceScreen({
       selectProjectOption(id);
       if (id !== selectedProjectOptionId) {
         setErrorMessage(null);
+      } else {
+        // Another project is read because its directory differs; picking the same one again
+        // asks for the same directory, so read it here.
+        void refreshCheckoutStatus();
       }
       setProjectPickerOpen(false);
       clearPickerSelectionForTargetChange(selectedProjectOptionId, id);
     },
-    [clearPickerSelectionForTargetChange, selectProjectOption, selectedProjectOptionId],
+    [
+      clearPickerSelectionForTargetChange,
+      refreshCheckoutStatus,
+      selectProjectOption,
+      selectedProjectOptionId,
+    ],
   );
 
   const handleSelectWorkspaceHost = useCallback(
