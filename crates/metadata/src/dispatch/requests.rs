@@ -350,7 +350,9 @@ pub(super) async fn workspace_recovery(
     let Some(mut context) = pending.take_if(|context| {
         matches!(
             context.request.method.as_str(),
-            "workspace.recovery.inspect.request" | "workspace.recovery.restore.request"
+            "workspace.recovery.inspect.request"
+                | "workspace.recovery.list.request"
+                | "workspace.recovery.restore.request"
         )
     }) else {
         return Err(DispatchError::NotImplemented);

@@ -44,6 +44,13 @@ export const workspace = {
     unavailable: "{{host}} necesita Cua Driver y una sesión de escritorio.",
     pill: "Escritorio · {{host}}",
   },
+  archivedList: {
+    title: "Espacios de trabajo archivados",
+    empty: "No hay espacios de trabajo archivados",
+    loading: "Cargando espacios de trabajo archivados",
+    hostDisconnected: "Conéctate al host para ver sus espacios de trabajo archivados.",
+    needsHostUpgrade: "Actualiza este host para explorar espacios de trabajo archivados.",
+  },
   route: {
     loading: "Cargando espacio de trabajo",
     connecting: "Conectando",

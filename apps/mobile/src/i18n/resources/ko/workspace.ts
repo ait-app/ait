@@ -41,6 +41,13 @@ export const workspace = {
     unavailable: "{{host}}에 Cua Driver와 데스크톱 세션이 필요합니다.",
     pill: "데스크톱 · {{host}}",
   },
+  archivedList: {
+    title: "보관된 워크스페이스",
+    empty: "보관된 워크스페이스가 없습니다",
+    loading: "보관된 워크스페이스 불러오는 중",
+    hostDisconnected: "보관된 워크스페이스를 보려면 호스트에 연결하세요.",
+    needsHostUpgrade: "보관된 워크스페이스를 보려면 이 호스트를 업데이트하세요.",
+  },
   route: {
     loading: "워크스페이스 불러오는 중",
     connecting: "연결 중",

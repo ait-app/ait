@@ -69,6 +69,25 @@ struct WorkspaceRecoveryUnavailable {
     message: String,
 }
 
+/// One recoverable archived Workspace, as listed for browsing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ArchivedWorkspace {
+    /// Workspace identity.
+    pub(crate) workspace_id: String,
+    /// Current stored display name.
+    pub(crate) workspace_name: String,
+    /// Owning Project identity.
+    pub(crate) project_id: String,
+    /// Owning Project display name.
+    pub(crate) project_name: String,
+    /// When the Workspace was archived.
+    pub(crate) archived_at: String,
+    /// Action restore will perform.
+    pub(crate) action: WorkspaceRecoveryAction,
+    /// Saved branch, when present.
+    pub(crate) branch: Option<String>,
+}
+
 /// Successful recovered placement used by the API to publish a Workspace update.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RecoveredWorkspace {
@@ -148,6 +167,50 @@ impl WorkspaceRecovery {
                 message: unavailable.message,
             }),
         }
+    }
+
+    /// List up to `limit` archived Workspaces that can be recovered, most recently archived first.
+    ///
+    /// Unrecoverable records are skipped, so every entry can be passed to [`Self::restore`].
+    ///
+    /// # Errors
+    /// Returns registry failures.
+    pub(crate) fn list_archived(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<ArchivedWorkspace>, WorkspaceRecoveryError> {
+        let mut archived: Vec<_> = self
+            .workspaces
+            .list()
+            .map_err(map_workspace_error)?
+            .into_iter()
+            .filter(PersistedWorkspaceRecord::is_archived)
+            .collect();
+        archived.sort_unstable_by(|left, right| right.archived_at.cmp(&left.archived_at));
+        let mut entries = Vec::with_capacity(limit.min(archived.len()));
+        for workspace in archived {
+            if entries.len() == limit {
+                break;
+            }
+            let archived_at = workspace.archived_at.clone().unwrap_or_default();
+            let Ok(plan) = self.plan(workspace)? else {
+                continue;
+            };
+            let (RecoveryPlan::Unarchive { workspace, project }
+            | RecoveryPlan::Restore {
+                workspace, project, ..
+            }) = &plan;
+            entries.push(ArchivedWorkspace {
+                workspace_id: workspace.workspace_id.clone(),
+                workspace_name: workspace.display_name().to_owned(),
+                project_id: project.project_id.clone(),
+                project_name: project.display_name().to_owned(),
+                archived_at,
+                action: plan_action(&plan),
+                branch: workspace.branch.clone(),
+            });
+        }
+        Ok(entries)
     }
 
     /// Recover one archived Workspace, recreating its exact managed worktree when needed.
@@ -254,6 +317,14 @@ impl WorkspaceRecovery {
                 "This workspace is not archived, but it is unavailable from the host.",
             )));
         }
+        self.plan(workspace)
+    }
+
+    /// Choose how archived `workspace` can be recovered from its Project and placement.
+    fn plan(
+        &self,
+        workspace: PersistedWorkspaceRecord,
+    ) -> Result<Result<RecoveryPlan, WorkspaceRecoveryUnavailable>, WorkspaceRecoveryError> {
         let Some(project) = self
             .projects
             .get(&workspace.project_id)
@@ -307,17 +378,20 @@ fn unavailable(
     }
 }
 
+const fn plan_action(plan: &RecoveryPlan) -> WorkspaceRecoveryAction {
+    match plan {
+        RecoveryPlan::Unarchive { .. } => WorkspaceRecoveryAction::Unarchive,
+        RecoveryPlan::Restore { .. } => WorkspaceRecoveryAction::Restore,
+    }
+}
+
 fn recovery_state(plan: &RecoveryPlan) -> WorkspaceRecoveryState {
-    let (workspace, action) = match plan {
-        RecoveryPlan::Unarchive { workspace, .. } => {
-            (workspace, WorkspaceRecoveryAction::Unarchive)
-        }
-        RecoveryPlan::Restore { workspace, .. } => (workspace, WorkspaceRecoveryAction::Restore),
-    };
+    let (RecoveryPlan::Unarchive { workspace, .. } | RecoveryPlan::Restore { workspace, .. }) =
+        plan;
     WorkspaceRecoveryState::Recoverable {
         workspace_id: workspace.workspace_id.clone(),
         workspace_name: workspace.display_name().to_owned(),
-        action,
+        action: plan_action(plan),
         branch: workspace.branch.clone(),
     }
 }

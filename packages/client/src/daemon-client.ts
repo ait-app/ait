@@ -159,6 +159,7 @@ import type {
   PaseoConfigRevision,
   WorkspaceCreateRequest,
   WorkspaceRecoveryState,
+  ArchivedWorkspaceEntry,
   AgentSkillSelection,
   AgentSkillsStatus,
   AgentSkillsSaveResult,
@@ -3322,6 +3323,21 @@ export class DaemonClient {
         },
       });
     return payload.state;
+  }
+
+  async listArchivedWorkspaces(
+    limit?: number,
+    requestId?: string,
+  ): Promise<ArchivedWorkspaceEntry[]> {
+    const payload =
+      await this.sendNamespacedCorrelatedSessionRequest<"workspace.recovery.list.response">({
+        requestId,
+        message: {
+          type: "workspace.recovery.list.request",
+          ...(limit === undefined ? {} : { limit }),
+        },
+      });
+    return payload.entries;
   }
 
   async restoreWorkspace(workspaceId: string, requestId?: string): Promise<void> {

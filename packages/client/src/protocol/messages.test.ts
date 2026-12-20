@@ -148,6 +148,8 @@ it("advertises the compatibility feature aliases supported by the daemon methods
     "agent.fork_context.request",
     "checkout.github.set_auto_merge.request",
     "checkout.github.get_check_details.request",
+    "workspace.recovery.list.request",
+    "workspace.recovery.list.request",
     "workspace.recovery.restore.request",
     "workspace.script.list.request",
     "workspace.script.start.request",
@@ -181,6 +183,7 @@ it("advertises the compatibility feature aliases supported by the daemon methods
     selectiveAgentTimeline: true,
     canonicalSubmittedPrompts: true,
     agentTurnIdentity: true,
+    workspaceRecoveryList: true,
   });
 });
 describe("Rust daemon software version", () => {

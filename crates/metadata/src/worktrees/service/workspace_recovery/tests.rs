@@ -401,6 +401,84 @@ fn failed_workspace_unarchive_rolls_project_back_to_archived_state() {
     );
 }
 
+#[test]
+fn archived_listing_is_newest_first_bounded_and_only_recoverable() {
+    let (service, workspaces, _, recovery) = service();
+    recovery.directories.lock().expect("directories").extend([
+        "/repo".to_owned(),
+        "/older".to_owned(),
+        "/newest".to_owned(),
+    ]);
+    workspaces.0.lock().expect("workspaces").extend([
+        PersistedWorkspaceRecord {
+            cwd: "/older".to_owned(),
+            archived_at: Some("2026-09-22T08:00:00.000Z".to_owned()),
+            ..workspace("older", false)
+        },
+        PersistedWorkspaceRecord {
+            cwd: "/newest".to_owned(),
+            archived_at: Some("2026-09-23T08:00:00.000Z".to_owned()),
+            ..workspace("newest", false)
+        },
+        PersistedWorkspaceRecord {
+            kind: PersistedWorkspaceKind::Directory,
+            cwd: "/gone".to_owned(),
+            archived_at: Some("2026-09-24T08:00:00.000Z".to_owned()),
+            ..workspace("unrecoverable", false)
+        },
+    ]);
+
+    let listed = service.list_archived(50).expect("list");
+    let ids: Vec<_> = listed
+        .iter()
+        .map(|entry| entry.workspace_id.as_str())
+        .collect();
+    assert_eq!(ids, ["newest", "archived", "older"]);
+    assert_eq!(listed[0].action, WorkspaceRecoveryAction::Unarchive);
+    assert_eq!(listed[1].action, WorkspaceRecoveryAction::Restore);
+    assert_eq!(listed[1].branch.as_deref(), Some("feature"));
+    assert_eq!(listed[1].project_name, "Repo");
+
+    let first = service.list_archived(1).expect("list");
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].workspace_id, "newest");
+}
+
+#[test]
+fn archived_listing_rpc_bounds_the_limit_and_serializes_entries() {
+    let (service, _, _, recovery) = service();
+    recovery
+        .directories
+        .lock()
+        .expect("directories")
+        .insert("/repo".to_owned());
+    let listed = crate::worktrees::rpc::workspace_recovery::execute(
+        &service,
+        "workspace.recovery.list.request",
+        serde_json::json!({}),
+    )
+    .expect("list");
+    assert_eq!(
+        listed.value["entries"],
+        serde_json::json!([{
+            "workspaceId":"archived","workspaceName":"archived","projectId":"project",
+            "projectName":"Repo","archivedAt":"2026-09-22T11:00:00.000Z",
+            "action":"restore","branch":"feature",
+        }])
+    );
+    assert!(listed.event.is_none());
+    for limit in [0, 51] {
+        assert!(
+            crate::worktrees::rpc::workspace_recovery::execute(
+                &service,
+                "workspace.recovery.list.request",
+                serde_json::json!({ "limit": limit }),
+            )
+            .is_err()
+        );
+    }
+}
+
 fn service() -> (WorkspaceRecovery, Workspaces, Projects, Recovery) {
     let workspaces = Workspaces(
         Arc::new(Mutex::new(vec![

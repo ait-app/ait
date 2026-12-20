@@ -42,6 +42,13 @@ export const workspace = {
     unavailable: "يحتاج {{host}} إلى Cua Driver وجلسة سطح مكتب.",
     pill: "سطح المكتب · {{host}}",
   },
+  archivedList: {
+    title: "مساحات العمل المؤرشفة",
+    empty: "لا توجد مساحات عمل مؤرشفة",
+    loading: "جارٍ تحميل مساحات العمل المؤرشفة",
+    hostDisconnected: "اتصل بالمضيف لعرض مساحات العمل المؤرشفة.",
+    needsHostUpgrade: "حدّث هذا المضيف لتصفح مساحات العمل المؤرشفة.",
+  },
   route: {
     loading: "جارٍ تحميل مساحة العمل",
     connecting: "جارٍ الاتصال",
