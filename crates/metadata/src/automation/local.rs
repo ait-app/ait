@@ -866,7 +866,6 @@ fn failed_setup(workspace: &WorkspacePlacement, error: String) -> SetupSnapshot 
 /// A checkout stops at its first failed command and the next checkout still runs, so one
 /// member of a super workspace cannot keep the others from being set up. The first failure
 /// is the one reported. A cancelled setup stops altogether.
-/// Run the setup commands of `steps` in order and publish the outcome.
 ///
 /// `unreadable` is the configuration error of a checkout that was left out of `steps`: the
 /// others still run, and the attempt ends as failed with that error.

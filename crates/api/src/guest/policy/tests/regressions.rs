@@ -120,6 +120,15 @@ async fn project_guests_cannot_archive_an_independently_shared_workspace() {
             "workspace.worktree.archive.request",
             json!({"workspaceId": guest.fixture.shared, "worktreePath": guest.path("sibling")}),
         ),
+        // The daemon reads this spelling as the worktree scope and then ignores the identity.
+        (
+            "workspace.worktree.archive.request",
+            json!({"workspaceId": guest.fixture.sibling, "worktreePath": guest.root(), "scope": {"worktree": null}}),
+        ),
+        (
+            "workspace.worktree.archive.request",
+            json!({"workspaceId": guest.fixture.sibling, "scope": {"workspace": null}}),
+        ),
     ] {
         assert_eq!(guest.refused(method, params).await, ErrorCode::Forbidden);
     }

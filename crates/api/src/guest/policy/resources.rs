@@ -52,9 +52,15 @@ async fn archive(
     let recorded = workspace.and_then(|id| workspaces.iter().find(|item| item.workspace_id == id));
     // The daemon archives by identity unless the scope is the whole worktree, and a request
     // without a scope means the workspace scope: the path it also carries is then ignored.
-    if method == "workspace.archive.request"
-        || (params["scope"] != "worktree" && workspace.is_some())
-    {
+    // It reads other spellings of a scope too, so only the two plain ones are let through.
+    let whole_worktree = match params.get("scope") {
+        _ if method == "workspace.archive.request" => false,
+        None => false,
+        Some(Value::String(scope)) if scope == "workspace" => false,
+        Some(Value::String(scope)) if scope == "worktree" => true,
+        Some(_) => return Err(ErrorCode::Forbidden),
+    };
+    if method == "workspace.archive.request" || (!whole_worktree && workspace.is_some()) {
         if workspace.is_some_and(|id| state.shares.has_settings(ResourceKind::Workspace, id)) {
             return Err(ErrorCode::Forbidden);
         }

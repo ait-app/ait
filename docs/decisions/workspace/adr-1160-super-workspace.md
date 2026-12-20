@@ -50,9 +50,8 @@ paths:
    不能再建成本地分支（同名分支已存在，或存在 `<name>/…` 这样的分支）时，依次尝试数字后缀，直到两处
    都空闲。目录用“创建即占用”分配，两次并发创建不会共用一个目录。
 3. 成员目录名取该 Project 仓库根目录的名字，按不区分大小写比较，重名时加 `-2`、`-3`。每个成员都从各自
-   仓库的默认基准新建一个与目录同名的分支，所以同一个 super workspace 在各仓库里的分支同名。分支已经
-   名字已被占用时该成员创建失败，不会接着已有分支继续：归档保留分支，重用名字不应把旧工作带进新的
-   Workspace。
+   仓库的默认基准新建一个与目录同名的分支，所以同一个 super workspace 在各仓库里的分支同名。名字已被
+   占用时该成员创建失败，不会接着已有分支继续：归档保留分支，重用名字不应把旧工作带进新的 Workspace。
 4. 每台 Host 有一个合成 Project 承载全部 super workspace：`projectKey` 固定为 `ait-super-workspace`，
    `kind: non_git`。它的根目录是托管根目录下专用的空目录 `.super-workspaces`，不是托管根目录本身：
    Project 分享让访客可达 Project 根目录之下的全部路径（[ADR-1048](../daemon/adr-1048-share-permissions.md)），
