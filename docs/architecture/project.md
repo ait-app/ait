@@ -67,5 +67,6 @@ Project 很少单独出现在线路上，更多是被别的结构携带：
 - 合成 Project 在第一次创建 super workspace 时登记，`kind` 为 `non_git`。它的根目录是托管根目录下专用的
   空目录 `.super-workspaces`，不是它名下 Workspace 所在的位置：Project 分享可达根目录之下的全部路径，
   以托管根目录为根会把所有托管 worktree 一起分享出去。因此只能按 `projectKey` 识别它，不能按根路径。
-  按根目录复用或刷新 Project 时保留这个 key，它也不能作为新建 worktree 或 super workspace 成员的来源。
-  客户端把它排在其他 Project 之前。
+  按根目录复用或刷新 Project 时保留这个 key，它也不能作为新建 worktree 或 super workspace 成员的来源，
+  directory 来源解析到它时以 `invalid_request` 拒绝。名下还有未归档的 Workspace 时移除它会被拒绝
+  （`accepted: false`），因为移除不动磁盘文件，会让成员 worktree 失去归属。客户端把它排在其他 Project 之前。

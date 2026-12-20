@@ -20,6 +20,10 @@ fn directory_creation_failures_keep_the_documented_business_error_codes() {
             DirectoryError::WorkspaceIdConflict,
             Some("workspace_id_conflict"),
         ),
+        (
+            DirectoryError::SuperProject("refused"),
+            Some("invalid_request"),
+        ),
         (DirectoryError::ProjectIconStorage, None),
     ] {
         assert_eq!(workspace_create_error_code(&error), code);

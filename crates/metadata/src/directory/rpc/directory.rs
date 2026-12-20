@@ -256,7 +256,8 @@ fn project_config_read(
             | DirectoryError::ProjectConfigWriteFailed
             | DirectoryError::InvalidProjectIcon
             | DirectoryError::ProjectIconStorage
-            | DirectoryError::Sandbox(_),
+            | DirectoryError::Sandbox(_)
+            | DirectoryError::SuperProject(_),
         ) => encode(
             ProjectConfigReadResult::Failure {
                 repo_root: request.repo_root,
@@ -796,18 +797,22 @@ fn project_remove(
     request: ProjectRemoveRequest,
 ) -> Result<Value, ErrorCode> {
     let timestamp = now_timestamp();
-    let active_workspace_ids = directory
-        .remove_project(&request.project_id, &timestamp)
-        .map_err(directory_error)?;
-    encode(
-        ProjectRemoveResult {
+    let result = match directory.remove_project(&request.project_id, &timestamp) {
+        Ok(removed_workspace_ids) => ProjectRemoveResult {
             project_id: request.project_id,
             accepted: true,
-            removed_workspace_ids: active_workspace_ids,
+            removed_workspace_ids,
             error: None,
         },
-        ErrorCode::RegistryIo,
-    )
+        Err(DirectoryError::SuperProject(reason)) => ProjectRemoveResult {
+            project_id: request.project_id,
+            accepted: false,
+            removed_workspace_ids: Vec::new(),
+            error: Some(reason.to_owned()),
+        },
+        Err(error) => return Err(directory_error(error)),
+    };
+    encode(result, ErrorCode::RegistryIo)
 }
 
 fn workspace_list(
@@ -997,7 +1002,8 @@ const fn directory_create_error_code(error: &DirectoryError) -> &'static str {
         | DirectoryError::ProjectConfigWriteFailed
         | DirectoryError::InvalidProjectIcon
         | DirectoryError::ProjectIconStorage
-        | DirectoryError::Sandbox(_) => "filesystem_error",
+        | DirectoryError::Sandbox(_)
+        | DirectoryError::SuperProject(_) => "filesystem_error",
     }
 }
 
@@ -1008,6 +1014,7 @@ const fn workspace_create_error_code(error: &DirectoryError) -> Option<&'static 
         DirectoryError::ArchivedProject => Some("archived_project"),
         DirectoryError::ProjectMismatch => Some("project_mismatch"),
         DirectoryError::WorkspaceIdConflict => Some("workspace_id_conflict"),
+        DirectoryError::SuperProject(_) => Some("invalid_request"),
         DirectoryError::InvalidDirectoryName
         | DirectoryError::ParentDirectoryNotFound
         | DirectoryError::DirectoryExists

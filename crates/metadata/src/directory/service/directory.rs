@@ -90,7 +90,17 @@ pub enum DirectoryError {
     /// The requested sandbox level cannot be recorded on a directory Workspace of this host.
     #[error("{0}")]
     Sandbox(&'static str),
+    /// The Project that groups super workspaces cannot take part in the requested operation.
+    #[error("{0}")]
+    SuperProject(&'static str),
 }
+
+/// Business rejection for a directory Workspace placed in the super workspace Project.
+const SUPER_PROJECT_HOLDS_SUPER_WORKSPACES: &str =
+    "The super workspace project holds super workspaces only";
+/// Business rejection for removing the super workspace Project while it has open Workspaces:
+/// removal keeps files, so their directories and member worktrees would be left without an owner.
+const SUPER_PROJECT_IN_USE: &str = "Archive the super workspaces before removing their project";
 
 /// Business rejection for read-only Workspaces on platforms without an OS write sandbox.
 const READ_ONLY_UNSUPPORTED: &str =
@@ -456,7 +466,7 @@ impl Directory {
     ///
     /// # Errors
     /// Returns a categorized sandbox, inspection, explicit-project, identity, or registry
-    /// error.
+    /// error, and `SuperProject` when the directory resolves to the super workspace Project.
     pub fn create_workspace(
         &self,
         creation: WorkspaceCreation<'_>,
@@ -488,6 +498,11 @@ impl Directory {
             Some(project_id) => self.require_active_project(project_id, &checkout, timestamp)?,
             None => self.project_for_checkout(&checkout, timestamp)?,
         };
+        if is_super_project(&project) {
+            return Err(DirectoryError::SuperProject(
+                SUPER_PROJECT_HOLDS_SUPER_WORKSPACES,
+            ));
+        }
         let mut workspace = workspace_record(
             workspace_id,
             &project.project_id,
@@ -778,7 +793,9 @@ impl Directory {
     /// an idempotent successful removal.
     ///
     /// # Errors
-    /// Returns `DirectoryError::Registry` after any committed prefix if a later write fails.
+    /// Returns `DirectoryError::Registry` after any committed prefix if a later write fails, and
+    /// `SuperProject` before any change when the super workspace Project still has an active
+    /// Workspace.
     pub(crate) fn remove_project(
         &self,
         project_id: &str,
@@ -792,6 +809,15 @@ impl Directory {
             .filter(|workspace| workspace.project_id == project_id && !workspace.is_archived())
             .map(|workspace| workspace.workspace_id)
             .collect::<Vec<_>>();
+        if !active_workspace_ids.is_empty()
+            && self
+                .projects
+                .get(project_id)
+                .map_err(map_error)?
+                .is_some_and(|project| is_super_project(&project))
+        {
+            return Err(DirectoryError::SuperProject(SUPER_PROJECT_IN_USE));
+        }
         for workspace_id in &active_workspace_ids {
             self.workspaces
                 .archive(

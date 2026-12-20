@@ -200,3 +200,29 @@ fn an_unreadable_member_configuration_costs_only_that_member_its_teardown() {
         Err(WorkspaceAutomationError::InvalidConfig(_))
     ));
 }
+
+#[test]
+fn closing_the_workspace_stops_setup_for_every_member() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let workspace = super_workspace(
+        root.path(),
+        "wks_closing",
+        &[
+            (
+                "api",
+                r#"{"worktree":{"setup":["sleep 30","touch later.txt"]}}"#,
+            ),
+            ("web", r#"{"worktree":{"setup":["touch ran.txt"]}}"#),
+        ],
+    );
+    let automation = automation();
+    assert!(automation.start_setup(&workspace).expect("start"));
+    automation
+        .close_workspaces(std::slice::from_ref(&workspace.workspace_id))
+        .expect("close");
+
+    // Closing returns once setup has stopped: no later command ran, in any member.
+    assert!(!root.path().join("api/later.txt").exists());
+    assert!(!root.path().join("web/ran.txt").exists());
+    assert!(automation.setup_snapshot("wks_closing").is_none());
+}

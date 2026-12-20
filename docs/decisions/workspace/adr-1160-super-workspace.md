@@ -57,7 +57,10 @@ paths:
    Project 分享让访客可达 Project 根目录之下的全部路径（[ADR-1048](../daemon/adr-1048-share-permissions.md)），
    以托管根目录为根就等于把这台 Host 的所有托管 worktree 一起分享出去。因此客户端只按 `projectKey` 识别
    这个 Project，不依赖它的根路径。目录服务按根目录复用或刷新 Project 时保留这个 key；
-   这个 Project 不能作为 worktree 或成员的来源。
+   这个 Project 不能作为 worktree 或成员的来源，也不承载目录 Workspace：directory 来源按 `projectId` 选中它、
+   或按它的根目录解析到它时，以 `invalid_request` 拒绝。它名下还有未归档的 Workspace 时，
+   `project.remove.request` 返回 `accepted: false` 并说明原因：移除 Project 只归档记录、不动磁盘文件，
+   会让这些目录和成员 worktree 失去归属。全部归档后可以移除，下一次创建 super workspace 时重新登记。
 
 ### 创建
 
@@ -106,7 +109,8 @@ paths:
 ### 客户端
 
 14. 合成 Project 在侧边栏、设置、命令中心和任务板中排在其他 Project 之前，并且不作为新建 Workspace、
-    定时任务、GitHub Bot 仓库或会话导入的来源。归档 super workspace 每次都要求确认，见下面的缺口。
+    定时任务或 GitHub Bot 仓库的来源。它的根目录是空的内部目录，所以客户端不打开它、不把它列为推荐
+    路径，Project 设置页也不读写其中的 `ait.json`。归档 super workspace 每次都要求确认，见下面的缺口。
 
 ## 已知缺口
 

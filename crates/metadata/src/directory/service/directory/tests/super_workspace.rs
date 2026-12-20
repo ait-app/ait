@@ -10,6 +10,9 @@ use serde_json::json;
 
 use super::*;
 use crate::directory::rpc::directory::{execute, workspace_creation};
+use crate::directory::service::directory::{
+    SUPER_PROJECT_HOLDS_SUPER_WORKSPACES, SUPER_PROJECT_IN_USE,
+};
 
 const SUPER_ROOT: &str = "/tmp/alpha/.super-workspaces";
 const DIRECTORY: &str = "/tmp/alpha/brave-otter";
@@ -80,18 +83,6 @@ fn opening_its_directories_changes_neither_the_super_project_nor_the_workspace()
         directory.add_project(SUPER_ROOT, "later").unwrap(),
         super_project()
     );
-    let attached = directory
-        .create_workspace(domain::workspace::lifecycle::WorkspaceCreation {
-            path: SUPER_ROOT,
-            title: None,
-            project_id: Some("prj_super"),
-            workspace_id: Some("wks_attached".to_owned()),
-            expects_initial_agent: false,
-            timestamp: "later",
-            sandbox: None,
-        })
-        .unwrap();
-    assert_eq!(attached.project_id, "prj_super");
     assert_eq!(stored_project(), super_project());
 
     // An archived super workspace whose directory survived reopens as what it was.
@@ -101,6 +92,74 @@ fn opening_its_directories_changes_neither_the_super_project_nor_the_workspace()
     let restored = directory.open_workspace(DIRECTORY, "restored").unwrap();
     assert_eq!(restored, super_workspace());
     assert_eq!(stored_project(), super_project());
+}
+
+#[test]
+fn the_super_project_takes_no_directory_workspace() {
+    let directory = directory_with_super_workspace();
+    let workspaces_before = directory.list_workspaces().unwrap();
+
+    // Selected by identity, or reached through its root with no project named.
+    for project_id in [Some("prj_super"), None] {
+        let refused = directory.create_workspace(domain::workspace::lifecycle::WorkspaceCreation {
+            path: SUPER_ROOT,
+            title: None,
+            project_id,
+            workspace_id: Some("wks_attached".to_owned()),
+            expects_initial_agent: false,
+            timestamp: "later",
+            sandbox: None,
+        });
+        assert_eq!(
+            refused,
+            Err(holds_super_workspaces_only()),
+            "{project_id:?}"
+        );
+    }
+    assert_eq!(
+        directory.open_workspace(SUPER_ROOT, "later"),
+        Err(holds_super_workspaces_only())
+    );
+
+    assert_eq!(directory.list_workspaces().unwrap(), workspaces_before);
+    assert_eq!(
+        directory.get_project("prj_super").unwrap().unwrap(),
+        super_project()
+    );
+}
+
+fn holds_super_workspaces_only() -> DirectoryError {
+    DirectoryError::SuperProject(SUPER_PROJECT_HOLDS_SUPER_WORKSPACES)
+}
+
+#[test]
+fn the_super_project_is_removed_only_once_its_workspaces_are_archived() {
+    let mut directory = directory_with_super_workspace();
+    let method = "project.remove.request".into();
+    let request = json!({"projectId": "prj_super"});
+
+    let refused = execute(&mut directory, &method, request.clone()).unwrap();
+    assert_eq!(refused["accepted"], false, "{refused}");
+    assert_eq!(refused["error"], SUPER_PROJECT_IN_USE);
+    assert_eq!(refused["removedWorkspaceIds"], json!([]));
+    assert_eq!(
+        directory.get_project("prj_super").unwrap().unwrap(),
+        super_project()
+    );
+    assert!(
+        !directory
+            .list_workspaces()
+            .unwrap()
+            .iter()
+            .any(PersistedWorkspaceRecord::is_archived)
+    );
+
+    directory
+        .archive_workspace("wks_super", "archived")
+        .unwrap();
+    let removed = execute(&mut directory, &method, request).unwrap();
+    assert_eq!(removed["accepted"], true, "{removed}");
+    assert_eq!(directory.get_project("prj_super").unwrap(), None);
 }
 
 /// Provisioning that returns the recorded super workspace for any non-empty selection.
