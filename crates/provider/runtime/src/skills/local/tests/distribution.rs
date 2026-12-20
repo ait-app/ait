@@ -8,7 +8,7 @@ fn embedded_skill_is_distributed_repaired_and_keeps_user_files() {
 
     service.distribute().unwrap();
 
-    let status = call(&mut service, protocol::GET_STATUS, json!({}));
+    let status = call(&mut service, "agent.skills.get_status.request", json!({}));
     assert_eq!(status["available"], json!(["orchestration"]));
     assert_eq!(status["installed"], json!(["orchestration"]));
     assert_eq!(status["state"], "up-to-date");
@@ -45,7 +45,7 @@ fn embedded_skill_is_distributed_repaired_and_keeps_user_files() {
     service.distribute().unwrap();
 
     assert_eq!(
-        call(&mut service, protocol::GET_STATUS, json!({}))["state"],
+        call(&mut service, "agent.skills.get_status.request", json!({}))["state"],
         "up-to-date"
     );
     assert_eq!(
@@ -69,7 +69,7 @@ fn external_bundle_overrides_embedded_skill_and_all_follows_new_entries() {
     put(&root.join("bundle/new-skill/SKILL.md"), "new");
     service.distribute().unwrap();
     assert_eq!(
-        call(&mut service, protocol::GET_STATUS, json!({}))["installed"],
+        call(&mut service, "agent.skills.get_status.request", json!({}))["installed"],
         json!(["new-skill", "orchestration"])
     );
     fs::remove_dir_all(root.join("bundle/orchestration")).unwrap();
@@ -98,19 +98,19 @@ fn startup_respects_custom_selection_and_leaves_pending_removals() {
 
     service.distribute().unwrap();
 
-    let status = call(&mut service, protocol::GET_STATUS, json!({}));
+    let status = call(&mut service, "agent.skills.get_status.request", json!({}));
     assert_eq!(status["installed"], json!(["retired", "selected"]));
     assert_eq!(status["ops"], json!([{"kind":"delete","name":"retired"}]));
     assert!(!root.join("agents/ait-orchestration").exists());
     assert!(root.join("agents/ait-retired/user.txt").exists());
     call(
         &mut service,
-        protocol::SAVE_SELECTION,
+        "agent.skills.save_selection.request",
         json!({"selection":{"mode":"custom","skills":[]},"confirmedRemovals":["retired","selected"]}),
     );
     service.distribute().unwrap();
     assert_eq!(
-        call(&mut service, protocol::GET_STATUS, json!({}))["installed"],
+        call(&mut service, "agent.skills.get_status.request", json!({}))["installed"],
         json!([])
     );
 }
@@ -122,7 +122,7 @@ fn explicit_uninstall_survives_restart_and_manual_actions_resume_distribution() 
         let root = root.path();
         let mut service = Skills::new(Box::new(store(root).with_bundled()));
         service.distribute().unwrap();
-        let removed = call(&mut service, protocol::UNINSTALL, json!({}));
+        let removed = call(&mut service, "agent.skills.uninstall.request", json!({}));
         assert_eq!(removed["selection"], json!({"mode":"all"}));
         drop(service);
         let mut service = Skills::new(Box::new(store(root).with_bundled()));
@@ -131,17 +131,17 @@ fn explicit_uninstall_survives_restart_and_manual_actions_resume_distribution() 
 
         assert!(!root.join("agents/ait-orchestration").exists());
         assert_eq!(
-            call(&mut service, protocol::GET_STATUS, json!({}))["state"],
+            call(&mut service, "agent.skills.get_status.request", json!({}))["state"],
             "not-installed"
         );
         if resume_with_save {
             call(
                 &mut service,
-                protocol::SAVE_SELECTION,
+                "agent.skills.save_selection.request",
                 json!({"selection":{"mode":"all"}}),
             );
         } else {
-            call(&mut service, protocol::RECONCILE, json!({}));
+            call(&mut service, "agent.skills.reconcile.request", json!({}));
         }
         assert!(store(root).automatic().unwrap());
         fs::remove_dir_all(root.join("codex/ait-orchestration")).unwrap();

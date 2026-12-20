@@ -7,6 +7,7 @@ use persistence::storage::daemon_config::FileDaemonConfigStore;
 use serde_json::json;
 
 use super::*;
+use crate::service::presets::Request as PresetRequest;
 use provider_core::ports::agent_session::{
     AgentClient, AgentResumePurpose, AgentSession, AgentSessionError, AgentSessionSpec,
 };
@@ -87,11 +88,7 @@ async fn list_without_an_installed_client_reports_an_empty_ait_store() {
     let root = tempfile::tempdir().unwrap();
     let manager = manager_with_presets(&root);
     let listed = manager
-        .presets(
-            "provider.presets.list.request",
-            "claude",
-            &json!({"provider":"claude"}),
-        )
+        .presets(PresetRequest::List, "claude", &json!({"provider":"claude"}))
         .await
         .unwrap();
     assert_eq!(listed["provider"], "claude");
@@ -105,7 +102,7 @@ async fn a_save_is_rejected_before_storage_when_the_name_is_unusable() {
     let manager = manager_with_presets(&root);
     let saved = manager
         .presets(
-            "provider.presets.save.request",
+            PresetRequest::Save,
             "claude",
             &json!({"provider":"claude","preset":{"name":"","model":"claude-x"}}),
         )
@@ -126,7 +123,7 @@ async fn a_saved_preset_is_listed_back_and_can_be_deleted() {
     let manager = manager_with_presets(&root);
     let saved = manager
         .presets(
-            "provider.presets.save.request",
+            PresetRequest::Save,
             "claude",
             &json!({"provider":"claude","preset":{
                 "name":"fast","model":"claude-sonnet",
@@ -137,11 +134,7 @@ async fn a_saved_preset_is_listed_back_and_can_be_deleted() {
     assert_eq!(saved["saved"], "fast", "{saved}");
 
     let listed = manager
-        .presets(
-            "provider.presets.list.request",
-            "claude",
-            &json!({"provider":"claude"}),
-        )
+        .presets(PresetRequest::List, "claude", &json!({"provider":"claude"}))
         .await
         .unwrap();
     let presets = listed["presets"].as_array().unwrap();
@@ -157,7 +150,7 @@ async fn a_saved_preset_is_listed_back_and_can_be_deleted() {
 
     let deleted = manager
         .presets(
-            "provider.presets.delete.request",
+            PresetRequest::Delete,
             "claude",
             &json!({"provider":"claude","name":"fast"}),
         )
@@ -165,11 +158,7 @@ async fn a_saved_preset_is_listed_back_and_can_be_deleted() {
         .unwrap();
     assert_eq!(deleted["deleted"], "fast", "{deleted}");
     let listed = manager
-        .presets(
-            "provider.presets.list.request",
-            "claude",
-            &json!({"provider":"claude"}),
-        )
+        .presets(PresetRequest::List, "claude", &json!({"provider":"claude"}))
         .await
         .unwrap();
     assert_eq!(listed["presets"], json!([]));
@@ -181,7 +170,7 @@ async fn describe_reports_an_unavailable_store_when_the_provider_is_not_installe
     let manager = manager_with_presets(&root);
     let described = manager
         .presets(
-            "provider.presets.describe.request",
+            PresetRequest::Describe,
             "claude",
             &json!({"provider":"claude"}),
         )
@@ -195,28 +184,10 @@ async fn describe_reports_an_unavailable_store_when_the_provider_is_not_installe
 }
 
 #[tokio::test]
-async fn an_unknown_preset_method_is_not_found_instead_of_silently_succeeding() {
-    let root = tempfile::tempdir().unwrap();
-    let manager = manager_with_presets(&root);
-    let result = manager
-        .presets(
-            "provider.presets.unknown.request",
-            "claude",
-            &json!({"provider":"claude"}),
-        )
-        .await;
-    assert_eq!(result.unwrap_err(), ErrorCode::MethodNotFound);
-}
-
-#[tokio::test]
 async fn a_manager_without_the_service_reports_unsupported_capability() {
     let manager = AgentManager::new(Box::new(MemoryRegistry::default()));
     let result = manager
-        .presets(
-            "provider.presets.list.request",
-            "claude",
-            &json!({"provider":"claude"}),
-        )
+        .presets(PresetRequest::List, "claude", &json!({"provider":"claude"}))
         .await;
     assert_eq!(result.unwrap_err(), ErrorCode::UnsupportedCapability);
 }
@@ -234,7 +205,7 @@ async fn preset_requests_share_the_catalog_home_and_tilde_scope() {
         json!({"provider":"omp","cwd":"~"}),
     ] {
         let answer = manager
-            .presets("provider.presets.describe.request", "omp", &params)
+            .presets(PresetRequest::Describe, "omp", &params)
             .await
             .unwrap();
         assert_eq!(answer["descriptor"]["reason"], home.as_ref());
@@ -250,7 +221,7 @@ async fn preset_requests_reject_missing_directories_and_file_scopes() {
     for cwd in [file, root.path().join("missing")] {
         let result = manager
             .presets(
-                "provider.presets.list.request",
+                PresetRequest::List,
                 "omp",
                 &json!({"provider":"omp","cwd":cwd}),
             )
@@ -260,7 +231,7 @@ async fn preset_requests_reject_missing_directories_and_file_scopes() {
     for cwd in [json!(42), json!(null)] {
         let result = manager
             .presets(
-                "provider.presets.list.request",
+                PresetRequest::List,
                 "omp",
                 &json!({"provider":"omp","cwd":cwd}),
             )
@@ -279,7 +250,7 @@ async fn a_native_store_refuses_rename_before_calling_its_write_port() {
 
     let answer = manager
         .presets(
-            "provider.presets.save.request",
+            PresetRequest::Save,
             "omp",
             &json!({
                 "provider":"omp","original":"Previous","preset":{"name":"Renamed","model":"model"}

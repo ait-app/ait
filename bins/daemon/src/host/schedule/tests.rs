@@ -18,6 +18,7 @@ use persistence::storage::project_config::LocalProjectConfigStore;
 use persistence::storage::project_icon::LocalProjectIconStore;
 use persistence::storage::registry::{FileBackedProjectRegistry, FileBackedWorkspaceRegistry};
 use provider::service::bot_execution::Action;
+use schedule::protocol::Operation;
 use schedule::service::Schedules;
 use secrecy::SecretString;
 use serde_json::{Value, json};
@@ -258,7 +259,7 @@ impl Fixture {
         }
         let created = self
             .schedules
-            .execute("schedule.create.request", params)
+            .execute(Operation::Create, params)
             .await
             .unwrap();
         created["schedule"]["id"].as_str().unwrap().to_owned()
@@ -268,7 +269,7 @@ impl Fixture {
     async fn run(&self, id: &str) -> (Value, Value) {
         let settled = self
             .schedules
-            .execute("schedule.run_once.request", json!({"scheduleId":id}))
+            .execute(Operation::RunOnce, json!({"scheduleId":id}))
             .await
             .unwrap();
         let schedule = &settled["schedule"];
@@ -727,14 +728,14 @@ async fn quota_resume_checks_the_failure_and_delivers_once_to_the_original_agent
     assert!(
         fixture
             .schedules
-            .execute("schedule.create.request", request.clone())
+            .execute(Operation::Create, request.clone())
             .await
             .is_err()
     );
     request["quotaFailureId"] = json!(FAILURE);
     let created = fixture
         .schedules
-        .execute("schedule.create.request", request)
+        .execute(Operation::Create, request)
         .await
         .unwrap();
     let (run, status) = fixture

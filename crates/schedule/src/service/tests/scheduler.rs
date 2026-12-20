@@ -113,10 +113,7 @@ async fn an_unsettled_occurrence_holds_back_only_its_own_schedule() {
     let mut first = input();
     first["cadence"] = json!({"type":"every","everyMs":1_000});
     first["runOnCreate"] = json!(false);
-    let blocked = service
-        .execute("schedule.create.request", first)
-        .await
-        .unwrap()["schedule"]["id"]
+    let blocked = service.execute(Operation::Create, first).await.unwrap()["schedule"]["id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -124,10 +121,7 @@ async fn an_unsettled_occurrence_holds_back_only_its_own_schedule() {
     second["name"] = json!("second");
     second["cadence"] = json!({"type":"every","everyMs":4_000});
     second["runOnCreate"] = json!(false);
-    service
-        .execute("schedule.create.request", second)
-        .await
-        .unwrap();
+    service.execute(Operation::Create, second).await.unwrap();
     *store.failing.lock().unwrap() = blocked;
 
     // The blocked schedule ends its occurrence first; the other one still runs.

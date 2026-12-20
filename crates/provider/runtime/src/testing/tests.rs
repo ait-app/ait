@@ -2,6 +2,7 @@ use persistence::storage::agent_runtime::FileBackedAgentRuntimeRegistry;
 use serde_json::json;
 
 use super::*;
+use crate::service::provider_catalog::Query;
 use provider_codex::CodexClient;
 use provider_core::ports::native_history::CwdLookup;
 
@@ -281,7 +282,7 @@ async fn manager_delegates_subagent_reads_owner_lanes_and_catalog_shutdown() {
     assert_eq!(
         forked
             .0
-            .read_providers("provider.snapshot.get.request", json!({"cwd":cwd}))
+            .read_providers(Query::Snapshot, json!({"cwd":cwd}))
             .await,
         Err(ErrorCode::ServerDraining)
     );

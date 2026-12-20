@@ -1,5 +1,6 @@
 //! Request validation and Paseo result projection independent of transport envelopes.
 
+use model::methods::Method;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -17,16 +18,22 @@ pub(crate) fn decode<T: DeserializeOwned>(params: Value) -> Result<T, Error> {
 
 /// Execute the five stateless RPCs; subscription/input operations belong to the connection.
 ///
+/// # Arguments
+/// * `service` - Terminal registry.
+/// * `method` - The request's method with its `terminal` segment consumed.
+/// * `params` - Request parameters.
+/// * `actor` - Caller; a guest's grant is recorded as a created terminal's author.
+///
 /// # Errors
 /// Returns malformed payloads, unknown methods, registry failures, or process errors.
 pub(crate) fn execute(
     service: &mut Terminals,
-    method: &str,
+    method: &Method,
     params: Value,
     actor: model::share::Actor,
 ) -> Result<Value, Error> {
-    match method {
-        "terminal.list.request" => {
+    match method.split() {
+        ("list", "") => {
             let request: ListRequest = decode(params)?;
             let terminals = service.list(&request)?;
             let mut result = json!({"terminals":terminals});
@@ -35,7 +42,7 @@ pub(crate) fn execute(
             }
             Ok(result)
         }
-        "terminal.create.request" => {
+        ("create", "") => {
             let mut request: CreateRequest = decode(params)?;
             if let model::share::Actor::Guest(author) = actor {
                 request.created_by = Some(author.grant);
@@ -45,19 +52,19 @@ pub(crate) fn execute(
                 Err(error) => json!({"terminal":null,"error":error.to_string()}),
             })
         }
-        "terminal.rename.request" => {
+        ("rename", "") => {
             let request: RenameRequest = decode(params)?;
             Ok(match service.rename(&request.terminal_id, &request.title) {
                 Ok(()) => json!({"success":true,"error":null}),
                 Err(error) => json!({"success":false,"error":error.to_string()}),
             })
         }
-        "terminal.kill.request" => {
+        ("kill", "") => {
             let request: TerminalRequest = decode(params)?;
             let success = service.kill(&request.terminal_id).is_ok();
             Ok(json!({"terminalId":request.terminal_id,"success":success}))
         }
-        "terminal.capture.request" => {
+        ("capture", "") => {
             let request: CaptureRequest = decode(params)?;
             let lines = service.capture(&request.terminal_id)?;
             let total = lines.len();

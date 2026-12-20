@@ -11,6 +11,19 @@ use provider_core::ports::preset::{
     Preset, PresetBackend, PresetDescriptor, PresetEntry, PresetError, PresetSource, editable,
 };
 
+/// A preset editor request, decoded from its method by the worker's operation table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Request {
+    /// `provider.presets.describe`: where a Provider's presets live and what they hold.
+    Describe,
+    /// `provider.presets.list`: a Provider's presets in one scope.
+    List,
+    /// `provider.presets.save`: create a preset, or replace the one named `original`.
+    Save,
+    /// `provider.presets.delete`: remove a preset by name.
+    Delete,
+}
+
 /// Largest accepted provider identifier on a preset request.
 const MAX_PROVIDER: usize = 128;
 

@@ -8,7 +8,7 @@ fn new_tasks_require_workspace_ownership_and_lists_filter_by_it() {
     params.as_object_mut().unwrap().remove("workspaceId");
     assert_eq!(
         engine
-            .request("schedule.create.request", params, now())
+            .request(Operation::Create, params, now())
             .unwrap_err(),
         Error::Invalid
     );
@@ -16,22 +16,16 @@ fn new_tasks_require_workspace_ownership_and_lists_filter_by_it() {
     let first = create(&mut engine);
     let mut params = input();
     params["workspaceId"] = json!("wks-other");
-    engine
-        .request("schedule.create.request", params, now())
-        .unwrap();
+    engine.request(Operation::Create, params, now()).unwrap();
     let listed = engine
-        .request(
-            "schedule.list.request",
-            json!({"workspaceId":"wks-test"}),
-            now(),
-        )
+        .request(Operation::List, json!({"workspaceId":"wks-test"}), now())
         .unwrap();
     assert_eq!(listed["schedules"].as_array().unwrap().len(), 1);
     assert_eq!(listed["schedules"][0]["id"], first);
     assert_eq!(listed["schedules"][0]["workspaceId"], "wks-test");
     assert_eq!(
         engine
-            .request("schedule.list.request", json!({"workspaceId":null}), now())
+            .request(Operation::List, json!({"workspaceId":null}), now())
             .unwrap_err(),
         Error::Invalid
     );
@@ -44,7 +38,7 @@ fn binding_is_immutable_and_legacy_records_can_be_bound_once() {
     assert_eq!(
         engine
             .request(
-                "schedule.update.request",
+                Operation::Update,
                 json!({"scheduleId":id,"workspaceId":"wks-other"}),
                 now()
             )
@@ -59,7 +53,7 @@ fn binding_is_immutable_and_legacy_records_can_be_bound_once() {
     let mut engine = Engine::open(Box::new(store), now()).unwrap();
     engine
         .request(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,"workspaceId":"wks-migrated"}),
             now(),
         )
@@ -71,7 +65,7 @@ fn binding_is_immutable_and_legacy_records_can_be_bound_once() {
     assert_eq!(
         engine
             .request(
-                "schedule.update.request",
+                Operation::Update,
                 json!({"scheduleId":id,"workspaceId":"wks-test"}),
                 now()
             )
@@ -87,7 +81,7 @@ fn targets_can_be_changed_before_execution_but_not_during_it() {
     let target = json!({"type":"new-agent","config":{"provider":"codex"}});
     engine
         .request(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,"target":target}),
             now(),
         )
@@ -100,7 +94,7 @@ fn targets_can_be_changed_before_execution_but_not_during_it() {
     assert_eq!(
         engine
             .request(
-                "schedule.update.request",
+                Operation::Update,
                 json!({"scheduleId":id,"target":input()["target"]}),
                 now()
             )
@@ -112,7 +106,7 @@ fn targets_can_be_changed_before_execution_but_not_during_it() {
         .unwrap();
     engine
         .request(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,"target":input()["target"]}),
             now(),
         )
@@ -129,9 +123,7 @@ fn once_triggers_at_the_requested_time_and_settles_terminally() {
     let at = now() + chrono::Duration::hours(2);
     let mut params = input();
     params["cadence"] = json!({"type":"once","at":at});
-    let id = engine
-        .request("schedule.create.request", params, now())
-        .unwrap()["schedule"]["id"]
+    let id = engine.request(Operation::Create, params, now()).unwrap()["schedule"]["id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -158,9 +150,7 @@ fn restart_runs_a_missed_once_trigger_but_never_repeats_an_interrupted_one() {
     let at = now() + chrono::Duration::minutes(1);
     let mut params = input();
     params["cadence"] = json!({"type":"once","at":at});
-    let id = engine
-        .request("schedule.create.request", params, now())
-        .unwrap()["schedule"]["id"]
+    let id = engine.request(Operation::Create, params, now()).unwrap()["schedule"]["id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -181,18 +171,16 @@ fn interval_first_trigger_and_resume_respect_future_start_time() {
     let start = now() + chrono::Duration::hours(2);
     let mut params = input();
     params["startAt"] = json!(start);
-    let id = engine
-        .request("schedule.create.request", params, now())
-        .unwrap()["schedule"]["id"]
+    let id = engine.request(Operation::Create, params, now()).unwrap()["schedule"]["id"]
         .as_str()
         .unwrap()
         .to_owned();
     assert_eq!(engine.inspect(&id).unwrap().next_run_at, Some(start));
     engine
-        .request("schedule.pause.request", json!({"scheduleId":id}), now())
+        .request(Operation::Pause, json!({"scheduleId":id}), now())
         .unwrap();
     engine
-        .request("schedule.resume.request", json!({"scheduleId":id}), now())
+        .request(Operation::Resume, json!({"scheduleId":id}), now())
         .unwrap();
     assert_eq!(engine.inspect(&id).unwrap().next_run_at, Some(start));
     assert!(
@@ -229,7 +217,7 @@ fn invalid_trigger_combinations_never_publish_records() {
             .extend(patch.as_object().unwrap().clone());
         assert_eq!(
             engine
-                .request("schedule.create.request", params, now())
+                .request(Operation::Create, params, now())
                 .unwrap_err(),
             Error::Invalid
         );
@@ -243,7 +231,7 @@ fn quota_resume_is_unique_persistent_and_retires_on_new_activity() {
     let mut params = input();
     let failure = Uuid::new_v4().to_string();
     params["quotaFailureId"] = json!(failure);
-    let create = "schedule.create.request";
+    let create = Operation::Create;
     assert_eq!(
         engine.request(create, params.clone(), now()),
         Err(Error::Invalid)
@@ -256,7 +244,7 @@ fn quota_resume_is_unique_persistent_and_retires_on_new_activity() {
     assert_eq!(engine.request(create, params, now()), Err(Error::Conflict));
     assert_eq!(
         engine.request(
-            "schedule.update.request",
+            Operation::Update,
             json!({
                 "scheduleId":id,"cadence":{"type":"every","everyMs":1000}
             }),
@@ -293,7 +281,7 @@ fn quota_cleanup_preserves_running_resumes_and_ordinary_once_history() {
     params["cadence"] = json!({"type":"once","at":at});
     params["name"] = json!("定时接力");
     let ordinary = engine
-        .request("schedule.create.request", params.clone(), now())
+        .request(Operation::Create, params.clone(), now())
         .unwrap();
     let ordinary_id = ordinary["schedule"]["id"].as_str().unwrap();
     let (_, run) = engine.begin(ordinary_id, false, at).unwrap();
@@ -304,7 +292,7 @@ fn quota_cleanup_preserves_running_resumes_and_ordinary_once_history() {
     for error in [None, Some("still limited".to_owned())] {
         params["quotaFailureId"] = json!(Uuid::new_v4().to_string());
         let created = engine
-            .request("schedule.create.request", params.clone(), now())
+            .request(Operation::Create, params.clone(), now())
             .unwrap();
         let id = created["schedule"]["id"].as_str().unwrap();
         let (_, run) = engine.begin(id, false, at).unwrap();
@@ -316,9 +304,7 @@ fn quota_cleanup_preserves_running_resumes_and_ordinary_once_history() {
         };
         engine.finish(id, &run, false, outcome, at).unwrap();
         // Never flash the completed continuation between settlement and the next cleanup.
-        let listed = engine
-            .request("schedule.list.request", json!({}), at)
-            .unwrap();
+        let listed = engine.request(Operation::List, json!({}), at).unwrap();
         assert_eq!(listed["schedules"].as_array().unwrap().len(), 1);
         assert_eq!(listed["schedules"][0]["id"], ordinary_id);
         store.0.lock().unwrap().1 = true;
@@ -343,9 +329,7 @@ fn restart_reports_an_interrupted_continuation_before_cleaning_it_up() {
     let mut params = input();
     params["cadence"] = json!({"type":"once","at":at});
     params["quotaFailureId"] = json!(Uuid::new_v4().to_string());
-    let created = engine
-        .request("schedule.create.request", params, now())
-        .unwrap();
+    let created = engine.request(Operation::Create, params, now()).unwrap();
     let id = created["schedule"]["id"].as_str().unwrap();
     let (_, run) = engine.begin(id, false, at).unwrap();
     let mut restarted = Engine::open(Box::new(store.clone()), at).unwrap();
@@ -363,12 +347,12 @@ fn quota_resume_cannot_create_or_retarget_an_agent() {
     params["quotaFailureId"] = json!(Uuid::new_v4().to_string());
     params["cadence"] = json!({"type":"once","at":now() + chrono::TimeDelta::hours(2)});
     let created = engine
-        .request("schedule.create.request", params.clone(), now())
+        .request(Operation::Create, params.clone(), now())
         .unwrap();
     params["target"] = json!({"type":"new-agent","config":{"provider":"codex"}});
     assert_eq!(
         engine.request(
-            "schedule.update.request",
+            Operation::Update,
             json!({
                 "scheduleId":created["schedule"]["id"], "target":params["target"]
             }),
@@ -377,7 +361,7 @@ fn quota_resume_cannot_create_or_retarget_an_agent() {
         Err(Error::Invalid)
     );
     assert_eq!(
-        engine.request("schedule.create.request", params, now()),
+        engine.request(Operation::Create, params, now()),
         Err(Error::Invalid)
     );
 }

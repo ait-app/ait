@@ -52,15 +52,11 @@ async fn automatic_run_persists_output_and_completion() {
     let service = Schedules::spawn(Box::new(Memory::default()), runner.clone()).unwrap();
     let mut params = input();
     params["maxRuns"] = json!(1);
-    let id = service
-        .execute("schedule.create.request", params)
-        .await
-        .unwrap()["schedule"]["id"]
-        .clone();
+    let id = service.execute(Operation::Create, params).await.unwrap()["schedule"]["id"].clone();
     let result = tokio::time::timeout(Duration::from_secs(4), async {
         loop {
             let record = service
-                .execute("schedule.inspect.request", json!({"scheduleId":id}))
+                .execute(Operation::Inspect, json!({"scheduleId":id}))
                 .await
                 .unwrap();
             if record["schedule"]["status"] == "completed" {
@@ -75,12 +71,7 @@ async fn automatic_run_persists_output_and_completion() {
     assert_eq!(runner.calls.load(Ordering::SeqCst), 1);
     service.shutdown().await.unwrap();
     service.shutdown().await.unwrap();
-    assert!(
-        service
-            .execute("schedule.list.request", json!({}))
-            .await
-            .is_err()
-    );
+    assert!(service.execute(Operation::List, json!({})).await.is_err());
 }
 #[tokio::test]
 async fn manual_run_does_not_hold_lane_and_shutdown_cancels_it() {
@@ -92,15 +83,11 @@ async fn manual_run_does_not_hold_lane_and_shutdown_cancels_it() {
     let service = Schedules::spawn(Box::new(store.clone()), runner.clone()).unwrap();
     let mut params = input();
     params["runOnCreate"] = json!(false);
-    let id = service
-        .execute("schedule.create.request", params)
-        .await
-        .unwrap()["schedule"]["id"]
-        .clone();
+    let id = service.execute(Operation::Create, params).await.unwrap()["schedule"]["id"].clone();
     let client = service.clone();
     let run = tokio::spawn(async move {
         client
-            .execute("schedule.run_once.request", json!({"scheduleId":id}))
+            .execute(Operation::RunOnce, json!({"scheduleId":id}))
             .await
     });
     tokio::time::timeout(Duration::from_secs(2), async {
@@ -111,10 +98,7 @@ async fn manual_run_does_not_hold_lane_and_shutdown_cancels_it() {
     .await
     .unwrap();
     assert_eq!(
-        service
-            .execute("schedule.list.request", json!({}))
-            .await
-            .unwrap()["schedules"]
+        service.execute(Operation::List, json!({})).await.unwrap()["schedules"]
             .as_array()
             .unwrap()
             .len(),
@@ -140,13 +124,9 @@ async fn panic_is_recorded_as_failed_instead_of_losing_running_state() {
     .unwrap();
     let mut params = input();
     params["runOnCreate"] = json!(false);
-    let id = service
-        .execute("schedule.create.request", params)
-        .await
-        .unwrap()["schedule"]["id"]
-        .clone();
+    let id = service.execute(Operation::Create, params).await.unwrap()["schedule"]["id"].clone();
     let result = service
-        .execute("schedule.run_once.request", json!({"scheduleId":id}))
+        .execute(Operation::RunOnce, json!({"scheduleId":id}))
         .await
         .unwrap();
     assert_eq!(result["schedule"]["runs"][0]["status"], "failed");

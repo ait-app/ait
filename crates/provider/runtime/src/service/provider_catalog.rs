@@ -130,9 +130,11 @@ impl Catalog {
         }
     }
 
-    /// Run a catalog request and wait for discovery when the method requires a snapshot.
+    /// Run the catalog request named `method` and wait for discovery when it requires a
+    /// snapshot; tests and adapter suites drive the catalog by its wire names.
     /// # Errors
-    /// Rejects invalid scopes, unsupported providers, shutdown and unavailable storage.
+    /// Rejects unknown methods, invalid scopes, unsupported providers, shutdown and unavailable
+    /// storage.
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) async fn execute(
         &self,
@@ -141,7 +143,19 @@ impl Catalog {
         method: &str,
         params: Value,
     ) -> Result<Value, ErrorCode> {
-        self.request(clients, events, method, params, true).await
+        use super::agent_execution::operation::Operation;
+
+        let query = match Operation::parse(method)? {
+            Operation::Available => Query::Available,
+            Operation::KnownAvailable => Query::KnownAvailable,
+            Operation::Models => Query::Models,
+            Operation::Modes => Query::Modes,
+            Operation::Features => Query::Features,
+            Operation::Snapshot => Query::Snapshot,
+            Operation::RefreshSnapshot => Query::RefreshSnapshot,
+            _ => return Err(ErrorCode::MethodNotFound),
+        };
+        self.request(clients, events, query, params, true).await
     }
 
     /// Read current snapshots immediately; legacy list methods wait only for their discovery.
@@ -151,27 +165,27 @@ impl Catalog {
         &self,
         clients: &BTreeMap<String, Arc<dyn AgentClient>>,
         events: &SessionEvents,
-        method: &str,
+        query: Query,
         params: Value,
     ) -> Result<Value, ErrorCode> {
-        self.request(clients, events, method, params, false).await
+        self.request(clients, events, query, params, false).await
     }
 
     async fn request(
         &self,
         clients: &BTreeMap<String, Arc<dyn AgentClient>>,
         events: &SessionEvents,
-        method: &str,
+        query: Query,
         params: Value,
         wait_snapshot: bool,
     ) -> Result<Value, ErrorCode> {
         if self.cancellation.is_cancelled() {
             return Err(ErrorCode::ServerDraining);
         }
-        if method == "provider.features.list.request" && params.get("draftConfig").is_some() {
+        if query == Query::Features && params.get("draftConfig").is_some() {
             return draft::features(clients, decode(params)?).await;
         }
-        let scope = parse(clients, method, params)?;
+        let scope = parse(clients, query, params)?;
         let cwd = scope::discovery_cwd(scope.key.as_deref())?;
         let selected: Vec<_> = scope
             .selected
@@ -185,11 +199,11 @@ impl Catalog {
                 cwd: &cwd,
                 providers: &selected,
                 refresh: scope.refresh,
-                reuse: method == "provider.snapshot.get.request",
-                known: method == "internal.provider.availability",
+                reuse: query == Query::Snapshot,
+                known: query == Query::KnownAvailable,
             },
         )?;
-        let snapshot_method = method.starts_with("provider.snapshot.");
+        let snapshot_method = matches!(query, Query::Snapshot | Query::RefreshSnapshot);
         // A snapshot answers with what the scope holds; only a single-Provider query needs
         // the discovery that the pending bound could not start.
         if started.busy && !snapshot_method {
@@ -211,7 +225,7 @@ impl Catalog {
             .get(&scope.key)
             .cloned()
             .ok_or(ErrorCode::CatalogBusy)?;
-        response(&snapshot, events, method, scope)
+        response(&snapshot, events, query, scope)
     }
 
     /// Cancel discovery and retain ownership until every accepted task has stopped.
@@ -224,23 +238,23 @@ impl Catalog {
 
 fn parse(
     clients: &BTreeMap<String, Arc<dyn AgentClient>>,
-    method: &str,
+    query: Query,
     params: Value,
 ) -> Result<ReplyScope, ErrorCode> {
-    let (cwd, selected, if_none_match, refresh) = match method {
-        "provider.available.list.request" | "internal.provider.availability" => {
+    let (cwd, selected, if_none_match, refresh) = match query {
+        Query::Available | Query::KnownAvailable => {
             crate::rpc::agent_execution::only(&params, &[])?;
             (None, None, None, false)
         }
-        "provider.snapshot.get.request" => {
+        Query::Snapshot => {
             let request: SnapshotRequest = decode(params)?;
             (request.cwd, None, request.if_none_match, false)
         }
-        "provider.snapshot.refresh.request" => {
+        Query::RefreshSnapshot => {
             let request: RefreshRequest = decode(params)?;
             (request.cwd, request.providers, None, true)
         }
-        _ => {
+        Query::Models | Query::Modes | Query::Features => {
             let request: ListRequest = decode(params)?;
             (request.cwd, Some(vec![request.provider]), None, false)
         }
@@ -340,6 +354,25 @@ fn present(entry: &mut Value, presentation: CatalogPresentation) {
 #[cfg(test)]
 mod tests;
 
+/// A catalog read, decoded from its method by the worker's operation table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Query {
+    /// `provider.available.list`: availability of every Provider.
+    Available,
+    /// `internal.provider.availability`: availability from discovered entries, for host status.
+    KnownAvailable,
+    /// `provider.models.list`: one Provider's selectable models.
+    Models,
+    /// `provider.modes.list`: one Provider's modes.
+    Modes,
+    /// `provider.features.list`: one Provider's features, or a draft configuration's.
+    Features,
+    /// `provider.snapshot.get`: the scope's snapshot, or only its hash when unchanged.
+    Snapshot,
+    /// `provider.snapshot.refresh`: rediscover and publish the scope's snapshot.
+    RefreshSnapshot,
+}
+
 struct ReplyScope {
     key: Option<String>,
     selected: Option<Vec<String>>,
@@ -350,70 +383,29 @@ struct ReplyScope {
 fn response(
     snapshot: &Snapshot,
     events: &SessionEvents,
-    method: &str,
+    query: Query,
     scope: ReplyScope,
 ) -> Result<Value, ErrorCode> {
-    let ReplyScope {
-        key,
-        selected,
-        if_none_match,
-        refresh,
-    } = scope;
-
     let entries: Vec<_> = snapshot
         .entries
         .values()
         .map(|entry| entry.value.clone())
         .collect();
     let fetched_at = Utc::now().to_rfc3339();
-    if matches!(
-        method,
-        "provider.available.list.request" | "internal.provider.availability"
-    ) {
-        let providers: Vec<_> = entries.iter().map(|entry|json!({"provider":entry["provider"],"available":entry["status"]=="ready","error":entry.get("error")})).collect();
-        return Ok(json!({"providers":providers,"error":null,"fetchedAt":fetched_at}));
-    }
-    if matches!(
-        method,
-        "provider.snapshot.get.request" | "provider.snapshot.refresh.request"
-    ) {
-        let hashable: Vec<_> = entries
-            .iter()
-            .map(|entry| {
-                let mut entry = entry.clone();
-                if let Some(object) = entry.as_object_mut() {
-                    object.remove("fetchedAt");
-                }
-                entry
-            })
-            .collect();
-        let bytes = serde_json::to_vec(&hashable).map_err(|_| ErrorCode::AgentIo)?;
-        let hash = format!("{:x}", Sha256::digest(bytes));
-        let refreshing: Vec<_> = snapshot
-            .entries
-            .iter()
-            .filter(|(_, entry)| entry.loading.is_some())
-            .map(|(provider, _)| provider.as_str())
-            .collect();
-        let mut payload = json!({"entries":entries,"snapshotHash":hash,"generatedAt":fetched_at,
-            "generation":snapshot.epoch,"revision":snapshot.revision,"refreshing":refreshing});
-        if let Some(key) = key {
-            payload["cwd"] = json!(key);
+    let field = match query {
+        Query::Available | Query::KnownAvailable => {
+            let providers: Vec<_> = entries.iter().map(|entry|json!({"provider":entry["provider"],"available":entry["status"]=="ready","error":entry.get("error")})).collect();
+            return Ok(json!({"providers":providers,"error":null,"fetchedAt":fetched_at}));
         }
-        if refresh {
-            events.publish(SessionEventKind::ProvidersSnapshot, &payload);
-            return Ok(
-                json!({"acknowledged":true,"generation":snapshot.epoch,"revision":snapshot.revision}),
-            );
+        Query::Snapshot | Query::RefreshSnapshot => {
+            return snapshot_payload(snapshot, events, &entries, &fetched_at, scope);
         }
-        let unchanged = if_none_match.as_deref() == Some(&hash);
-        payload["notModified"] = json!(unchanged);
-        if unchanged {
-            payload["entries"] = json!([]);
-        }
-        return crate::rpc::timeline::bounded(payload);
-    }
-    let provider = selected
+        Query::Models => "models",
+        Query::Modes => "modes",
+        Query::Features => "features",
+    };
+    let provider = scope
+        .selected
         .as_ref()
         .and_then(|values| values.first())
         .ok_or(ErrorCode::InvalidMessage)?;
@@ -421,27 +413,75 @@ fn response(
         .entries
         .get(provider)
         .ok_or(ErrorCode::UnsupportedCapability)?;
-    let field = match method {
-        "provider.models.list.request" => "models",
-        "provider.modes.list.request" => "modes",
-        "provider.features.list.request" => "features",
-        _ => return Err(ErrorCode::MethodNotFound),
-    };
-    let values = if field == "features" {
-        json!(entry.features)
-    } else if field == "models" {
-        json!(
+    let values = match query {
+        Query::Features => json!(entry.features),
+        Query::Models => json!(
             entry.value[field]
                 .as_array()
                 .ok_or(ErrorCode::AgentIo)?
                 .iter()
                 .filter(|model| model.get("isSelectable") != Some(&Value::Bool(false)))
                 .collect::<Vec<_>>()
-        )
-    } else {
-        entry.value[field].clone()
+        ),
+        Query::Modes
+        | Query::Available
+        | Query::KnownAvailable
+        | Query::Snapshot
+        | Query::RefreshSnapshot => entry.value[field].clone(),
     };
     crate::rpc::timeline::bounded(
         json!({"provider":provider,(field):values,"error":entry.value.get("error"),"fetchedAt":entry.value["fetchedAt"]}),
     )
+}
+
+/// The scope's whole snapshot, or only its hash when it matches `If-None-Match`; a refresh
+/// publishes the snapshot to subscribers and acknowledges the request.
+fn snapshot_payload(
+    snapshot: &Snapshot,
+    events: &SessionEvents,
+    entries: &[Value],
+    fetched_at: &str,
+    scope: ReplyScope,
+) -> Result<Value, ErrorCode> {
+    let ReplyScope {
+        key,
+        if_none_match,
+        refresh,
+        ..
+    } = scope;
+    let hashable: Vec<_> = entries
+        .iter()
+        .map(|entry| {
+            let mut entry = entry.clone();
+            if let Some(object) = entry.as_object_mut() {
+                object.remove("fetchedAt");
+            }
+            entry
+        })
+        .collect();
+    let bytes = serde_json::to_vec(&hashable).map_err(|_| ErrorCode::AgentIo)?;
+    let hash = format!("{:x}", Sha256::digest(bytes));
+    let refreshing: Vec<_> = snapshot
+        .entries
+        .iter()
+        .filter(|(_, entry)| entry.loading.is_some())
+        .map(|(provider, _)| provider.as_str())
+        .collect();
+    let mut payload = json!({"entries":entries,"snapshotHash":hash,"generatedAt":fetched_at,
+        "generation":snapshot.epoch,"revision":snapshot.revision,"refreshing":refreshing});
+    if let Some(key) = key {
+        payload["cwd"] = json!(key);
+    }
+    if refresh {
+        events.publish(SessionEventKind::ProvidersSnapshot, &payload);
+        return Ok(
+            json!({"acknowledged":true,"generation":snapshot.epoch,"revision":snapshot.revision}),
+        );
+    }
+    let unchanged = if_none_match.as_deref() == Some(&hash);
+    payload["notModified"] = json!(unchanged);
+    if unchanged {
+        payload["entries"] = json!([]);
+    }
+    crate::rpc::timeline::bounded(payload)
 }

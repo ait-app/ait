@@ -107,7 +107,11 @@ async fn abort_during_synthesis_suppresses_output_and_releases_job_capacity() {
     assert_eq!(fixture.engine.synthesis_calls.load(Ordering::SeqCst), 1);
     fixture
         .connection
-        .request("voice.abort.request", json!({}), &fixture.service)
+        .request(
+            &Method::from("voice.abort.request").rest(),
+            json!({}),
+            &fixture.service,
+        )
         .await
         .unwrap();
     idle(&mut fixture).await;
@@ -230,7 +234,7 @@ async fn malformed_abort_does_not_cancel_the_current_turn() {
         fixture
             .connection
             .request(
-                "voice.abort.request",
+                &Method::from("voice.abort.request").rest(),
                 json!({"extra":true}),
                 &fixture.service
             )

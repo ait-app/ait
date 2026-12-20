@@ -7,7 +7,7 @@ fn missing_bundle_is_a_read_only_empty_catalog_and_keeps_personal_skills() {
     let root = tempfile::tempdir().unwrap();
     put(&root.path().join("agents/personal/SKILL.md"), "personal");
     let mut service = Skills::new(Box::new(store(root.path())));
-    let status = call(&mut service, protocol::GET_STATUS, json!({}));
+    let status = call(&mut service, "agent.skills.get_status.request", json!({}));
     assert_eq!(status["state"], "not-installed");
     assert_eq!(status["available"], json!([]));
     assert_eq!(status["installed"], json!([]));
@@ -30,7 +30,7 @@ fn clean_custom_selection_installs_only_selected_skills_in_every_target() {
     let mut service = Skills::new(Box::new(store(root.path())));
     let result = call(
         &mut service,
-        protocol::SAVE_SELECTION,
+        "agent.skills.save_selection.request",
         json!({"selection":{"mode":"custom","skills":["alpha"]}}),
     );
     assert_eq!(result["state"], "up-to-date");
@@ -68,7 +68,7 @@ fn mixed_operations_ignore_paseo_skills() {
         );
     }
     let mut service = Skills::new(Box::new(store(root.path())));
-    let status = call(&mut service, protocol::GET_STATUS, json!({}));
+    let status = call(&mut service, "agent.skills.get_status.request", json!({}));
     assert_eq!(status["state"], "drift");
     assert_eq!(
         status["ops"],
@@ -84,11 +84,11 @@ fn no_op_resync_keeps_installed_file_revision_and_user_extras() {
     let root = tempfile::tempdir().unwrap();
     put(&root.path().join("bundle/alpha/SKILL.md"), "current");
     let mut service = Skills::new(Box::new(store(root.path())));
-    call(&mut service, protocol::RECONCILE, json!({}));
+    call(&mut service, "agent.skills.reconcile.request", json!({}));
     let path = root.path().join("agents/ait-alpha/SKILL.md");
     let before = fs::metadata(&path).unwrap().modified().unwrap();
     put(&root.path().join("agents/ait-alpha/personal"), "keep");
-    let result = call(&mut service, protocol::RECONCILE, json!({}));
+    let result = call(&mut service, "agent.skills.reconcile.request", json!({}));
     assert_eq!(result["state"], "up-to-date");
     assert_eq!(result["ops"], json!([]));
     assert_eq!(fs::metadata(path).unwrap().modified().unwrap(), before);
@@ -103,12 +103,12 @@ fn all_selection_picks_up_a_new_bundle_skill_on_the_next_reconcile() {
     let root = tempfile::tempdir().unwrap();
     put(&root.path().join("bundle/alpha/SKILL.md"), "alpha");
     let mut service = Skills::new(Box::new(store(root.path())));
-    call(&mut service, protocol::RECONCILE, json!({}));
+    call(&mut service, "agent.skills.reconcile.request", json!({}));
     put(&root.path().join("bundle/beta/SKILL.md"), "beta");
-    let pending = call(&mut service, protocol::GET_STATUS, json!({}));
+    let pending = call(&mut service, "agent.skills.get_status.request", json!({}));
     assert_eq!(pending["ops"], json!([{"kind":"add","name":"beta"}]));
     assert_eq!(
-        call(&mut service, protocol::RECONCILE, json!({}))["installed"],
+        call(&mut service, "agent.skills.reconcile.request", json!({}))["installed"],
         json!(["alpha", "beta"])
     );
     assert_eq!(
@@ -125,14 +125,14 @@ fn unshipped_custom_names_are_preserved_until_the_bundle_ships_them() {
     let selection = json!({"mode":"custom","skills":["future"]});
     let result = call(
         &mut service,
-        protocol::SAVE_SELECTION,
+        "agent.skills.save_selection.request",
         json!({"selection":selection}),
     );
     assert_eq!(result["selection"], selection);
     assert_eq!(result["installed"], json!([]));
     assert_eq!(result["ops"], json!([]));
     put(&root.path().join("bundle/future/SKILL.md"), "future");
-    let result = call(&mut service, protocol::RECONCILE, json!({}));
+    let result = call(&mut service, "agent.skills.reconcile.request", json!({}));
     assert_eq!(result["installed"], json!(["future"]));
     assert!(!root.path().join("agents/ait-alpha").exists());
 }
@@ -147,10 +147,10 @@ fn incomplete_deletion_confirmation_keeps_all_targets_and_previous_selection() {
         );
     }
     let mut service = Skills::new(Box::new(store(root.path())));
-    call(&mut service, protocol::RECONCILE, json!({}));
+    call(&mut service, "agent.skills.reconcile.request", json!({}));
     let result = call(
         &mut service,
-        protocol::SAVE_SELECTION,
+        "agent.skills.save_selection.request",
         json!({
             "selection":{"mode":"custom","skills":[]},"confirmedRemovals":["alpha"]
         }),
@@ -177,11 +177,11 @@ fn removed_bundle_skill_remains_owned_and_can_be_uninstalled() {
     let root = tempfile::tempdir().unwrap();
     put(&root.path().join("bundle/alpha/SKILL.md"), "original");
     let mut service = Skills::new(Box::new(store(root.path())));
-    call(&mut service, protocol::RECONCILE, json!({}));
+    call(&mut service, "agent.skills.reconcile.request", json!({}));
     fs::remove_dir_all(root.path().join("bundle/alpha")).unwrap();
-    call(&mut service, protocol::RECONCILE, json!({}));
+    call(&mut service, "agent.skills.reconcile.request", json!({}));
     assert!(root.path().join("agents/ait-alpha/SKILL.md").exists());
-    call(&mut service, protocol::UNINSTALL, json!({}));
+    call(&mut service, "agent.skills.uninstall.request", json!({}));
     for target in ["agents", "claude", "codex"] {
         assert!(!root.path().join(target).join("ait-alpha").exists());
     }
@@ -195,11 +195,11 @@ fn uninstall_is_idempotent_with_missing_targets_and_unrelated_user_skills() {
     put(&root.path().join("codex/personal/SKILL.md"), "personal");
     let mut service = Skills::new(Box::new(store(root.path())));
     assert_eq!(
-        call(&mut service, protocol::UNINSTALL, json!({}))["state"],
+        call(&mut service, "agent.skills.uninstall.request", json!({}))["state"],
         "not-installed"
     );
     assert_eq!(
-        call(&mut service, protocol::UNINSTALL, json!({}))["state"],
+        call(&mut service, "agent.skills.uninstall.request", json!({}))["state"],
         "not-installed"
     );
     assert!(root.path().join("claude/paseo-chat").exists());

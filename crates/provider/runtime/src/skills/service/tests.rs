@@ -38,13 +38,13 @@ fn requests_are_strict_and_io_failures_propagate() {
     let mut service = Skills::new(Box::new(FailingStore));
     assert_eq!(service.distribute(), Err(ErrorCode::RegistryIo));
     for method in [
-        protocol::GET_STATUS,
-        protocol::RECONCILE,
-        protocol::UNINSTALL,
+        "agent.skills.get_status.request",
+        "agent.skills.reconcile.request",
+        "agent.skills.uninstall.request",
     ] {
         for params in [Value::Null, json!({"unexpected":true})] {
             assert_eq!(
-                service.execute(method, params),
+                service.execute(&Method::from(method), params),
                 Err(ErrorCode::InvalidMessage)
             );
         }
@@ -56,30 +56,30 @@ fn requests_are_strict_and_io_failures_propagate() {
         json!({"selection":{"mode":"all"},"confirmedRemovals":7}),
     ] {
         assert_eq!(
-            service.execute(protocol::SAVE_SELECTION, params),
+            service.execute(&Method::from("agent.skills.save_selection.request"), params),
             Err(ErrorCode::InvalidMessage)
         );
     }
     assert_eq!(
-        service.execute("unknown", json!({})),
+        service.execute(&Method::from("unknown"), json!({})),
         Err(ErrorCode::MethodNotFound)
     );
     assert_eq!(
         service.execute(
-            protocol::IMPORT_LEGACY_SELECTION,
+            &Method::from("agent.skills.import_legacy_selection.request"),
             json!({"selection":{"mode":"all"}})
         ),
         Err(ErrorCode::RegistryIo)
     );
     assert_eq!(
         service.execute(
-            protocol::SAVE_SELECTION,
+            &Method::from("agent.skills.save_selection.request"),
             json!({"selection":{"mode":"all"}})
         ),
         Err(ErrorCode::RegistryIo)
     );
     assert_eq!(
-        service.execute(protocol::RECONCILE, json!({})),
+        service.execute(&Method::from("agent.skills.reconcile.request"), json!({})),
         Err(ErrorCode::RegistryIo)
     );
 }

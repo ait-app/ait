@@ -286,7 +286,7 @@ async fn run(catalog: Catalog, load: Load, events: SessionEvents) {
         let _ = response(
             &snapshot,
             &events,
-            "provider.snapshot.refresh.request",
+            super::Query::RefreshSnapshot,
             super::ReplyScope {
                 key: load.key.clone(),
                 selected: None,

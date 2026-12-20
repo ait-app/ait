@@ -60,7 +60,7 @@ async fn validation_canonicalizes_placement_and_rejects_missing_owner_without_wr
     params["workspaceId"] = json!("missing");
     assert_eq!(
         service
-            .execute("schedule.create.request", params.clone())
+            .execute(Operation::Create, params.clone())
             .await
             .unwrap_err(),
         Error::Invalid
@@ -68,10 +68,7 @@ async fn validation_canonicalizes_placement_and_rejects_missing_owner_without_wr
     assert!(store.0.lock().unwrap().0.is_empty());
     params["workspaceId"] = json!("wks-test");
     params["target"] = json!({"type":"new-agent","config":{"provider":"codex"}});
-    let response = service
-        .execute("schedule.create.request", params)
-        .await
-        .unwrap();
+    let response = service.execute(Operation::Create, params).await.unwrap();
     assert_eq!(
         response["schedule"]["target"]["config"]["cwd"],
         "/canonical/workspace"
@@ -86,25 +83,24 @@ async fn slow_validation_does_not_block_queries_checkpoints_or_settlement() {
     let mut params = input();
     params["runOnCreate"] = json!(false);
     let id = service
-        .execute("schedule.create.request", params.clone())
+        .execute(Operation::Create, params.clone())
         .await
         .unwrap()["schedule"]["id"]
         .clone();
     let client = service.clone();
     let running = tokio::spawn(async move {
         client
-            .execute("schedule.run_once.request", json!({"scheduleId":id}))
+            .execute(Operation::RunOnce, json!({"scheduleId":id}))
             .await
     });
     runner.running.notified().await;
     params["target"] = slow_target();
     let client = service.clone();
-    let validating =
-        tokio::spawn(async move { client.execute("schedule.create.request", params).await });
+    let validating = tokio::spawn(async move { client.execute(Operation::Create, params).await });
     runner.validating.notified().await;
     tokio::time::timeout(
         Duration::from_secs(1),
-        service.execute("schedule.list.request", json!({})),
+        service.execute(Operation::List, json!({})),
     )
     .await
     .unwrap()
@@ -131,17 +127,13 @@ async fn validated_target_update_cannot_overwrite_a_newer_revision() {
     let service = Schedules::spawn(Box::new(Memory::default()), runner.clone()).unwrap();
     let mut params = input();
     params["runOnCreate"] = json!(false);
-    let id = service
-        .execute("schedule.create.request", params)
-        .await
-        .unwrap()["schedule"]["id"]
-        .clone();
+    let id = service.execute(Operation::Create, params).await.unwrap()["schedule"]["id"].clone();
     let client = service.clone();
     let key = id.clone();
     let editing = tokio::spawn(async move {
         client
             .execute(
-                "schedule.update.request",
+                Operation::Update,
                 json!({"scheduleId":key,"target":slow_target()}),
             )
             .await
@@ -149,7 +141,7 @@ async fn validated_target_update_cannot_overwrite_a_newer_revision() {
     runner.validating.notified().await;
     service
         .execute(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,"name":"newer name"}),
         )
         .await
@@ -157,7 +149,7 @@ async fn validated_target_update_cannot_overwrite_a_newer_revision() {
     runner.validated.notify_one();
     assert_eq!(editing.await.unwrap().unwrap_err(), Error::Conflict);
     let record = service
-        .execute("schedule.inspect.request", json!({"scheduleId":id}))
+        .execute(Operation::Inspect, json!({"scheduleId":id}))
         .await
         .unwrap();
     assert_eq!(record["schedule"]["name"], "newer name");

@@ -2,17 +2,6 @@
 //!
 //! Skill selection, installation status and canonical requests.
 
-/// Canonical get status request.
-pub(crate) const GET_STATUS: &str = "agent.skills.get_status.request";
-/// Canonical reconcile request.
-pub(crate) const RECONCILE: &str = "agent.skills.reconcile.request";
-/// Canonical uninstall request.
-pub(crate) const UNINSTALL: &str = "agent.skills.uninstall.request";
-/// Canonical save selection request.
-pub(crate) const SAVE_SELECTION: &str = "agent.skills.save_selection.request";
-/// Canonical import legacy selection request.
-pub(crate) const IMPORT_LEGACY_SELECTION: &str = "agent.skills.import_legacy_selection.request";
-
 /// Desired bundle membership; unknown custom names are retained but not installed.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "mode", rename_all = "lowercase", deny_unknown_fields)]

@@ -82,11 +82,11 @@ async fn concurrent_field_updates_during_execution_keep_checkpoint_and_outcome()
         .unwrap();
     let (name, prompt) = tokio::join!(
         service.execute(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,"name":"updated name"})
         ),
         service.execute(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,"prompt":"updated prompt"})
         )
     );
@@ -133,7 +133,7 @@ async fn dropped_manual_rpc_waiter_does_not_cancel_an_admitted_run() {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let result = service
-                .execute("schedule.inspect.request", json!({"scheduleId":id}))
+                .execute(Operation::Inspect, json!({"scheduleId":id}))
                 .await
                 .unwrap();
             if result["schedule"]["runs"][0]["status"] == "succeeded" {
@@ -161,7 +161,7 @@ async fn deletion_waits_for_inflight_schedule_to_settle() {
     let accepted = started(&mut receive).await;
     assert_eq!(
         service
-            .execute("schedule.delete.request", json!({"scheduleId":id}))
+            .execute(Operation::Delete, json!({"scheduleId":id}))
             .await
             .unwrap_err(),
         Error::Conflict
@@ -169,7 +169,7 @@ async fn deletion_waits_for_inflight_schedule_to_settle() {
     accepted.complete.send(Outcome::default()).unwrap();
     assert!(settled(pending).await.is_ok());
     service
-        .execute("schedule.delete.request", json!({"scheduleId":id}))
+        .execute(Operation::Delete, json!({"scheduleId":id}))
         .await
         .unwrap();
     assert!(store.0.lock().unwrap().0.is_empty());
@@ -188,7 +188,7 @@ async fn shutdown_settles_all_accepted_runs_and_preserves_a_concurrent_pause() {
     let second_run = run(&service, &second);
     let _second_started = started(&mut receive).await;
     service
-        .execute("schedule.pause.request", json!({"scheduleId":first}))
+        .execute(Operation::Pause, json!({"scheduleId":first}))
         .await
         .unwrap();
     service.shutdown().await.unwrap();

@@ -83,11 +83,11 @@ impl AgentManager {
     /// Returns invalid scopes, unsupported providers and discovery admission failures.
     pub(crate) async fn read_providers(
         &self,
-        method: &str,
+        query: crate::service::provider_catalog::Query,
         params: Value,
     ) -> Result<Value, ErrorCode> {
         self.catalog
-            .read(&self.clients, &self.events, method, params)
+            .read(&self.clients, &self.events, query, params)
             .await
     }
 

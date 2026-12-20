@@ -4,6 +4,7 @@ use model::methods::Method;
 use model::outbound::QueueError;
 use model::{Context, ErrorCode};
 
+use crate::protocol::Operation;
 use crate::service::Schedules;
 
 /// Host-composed schedule service.
@@ -31,6 +32,9 @@ pub async fn dispatch(
     let Some(schedules) = &state.schedules else {
         return context.respond(Err(ErrorCode::UnsupportedCapability));
     };
+    let Some(operation) = Operation::parse(&method) else {
+        return context.respond(Err(ErrorCode::MethodNotFound));
+    };
     let runtime = std::sync::Arc::clone(&context.runtime);
     let admission = runtime
         .admission
@@ -39,7 +43,7 @@ pub async fn dispatch(
     if runtime.cancellation.is_cancelled() {
         return context.respond(Err(ErrorCode::ServerDraining));
     }
-    if method.split() == ("run_once", "") {
+    if operation == Operation::RunOnce {
         let Ok(permit) = runtime.execution_waits.clone().try_acquire_owned() else {
             return context.respond(Err(ErrorCode::ResourceExhausted));
         };
@@ -54,7 +58,7 @@ pub async fn dispatch(
             tokio::select! {
                 () = cancel.cancelled() => {},
                 () = failure.cancelled() => {},
-                result = schedules.execute(method.as_str(), request.params) => {
+                result = schedules.execute(operation, request.params) => {
                     let _ = outbound.respond(request.id, result.map_err(error_code));
                 }
             }
@@ -64,7 +68,7 @@ pub async fn dispatch(
     }
     drop(admission);
     let params = std::mem::take(&mut context.request.params);
-    let result = schedules.execute(method.as_str(), params).await;
+    let result = schedules.execute(operation, params).await;
     context.respond(result.map_err(error_code))
 }
 

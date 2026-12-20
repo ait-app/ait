@@ -6,9 +6,7 @@ fn interval_opt_out_waits_the_full_interval_before_first_run() {
     let (mut engine, _) = fixture();
     let mut params = input();
     params["runOnCreate"] = json!(false);
-    let id = engine
-        .request("schedule.create.request", params, now())
-        .unwrap()["schedule"]["id"]
+    let id = engine.request(Operation::Create, params, now()).unwrap()["schedule"]["id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -30,7 +28,7 @@ fn manual_active_run_completes_at_count_limit() {
     let id = create(&mut engine);
     engine
         .request(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,"maxRuns":1}),
             now(),
         )
@@ -128,11 +126,11 @@ fn completing_after_pause_clears_pause_metadata_when_expired() {
     let id = create(&mut engine);
     let (_, run) = engine.begin(&id, false, now()).unwrap();
     engine
-        .request("schedule.pause.request", json!({"scheduleId":id}), now())
+        .request(Operation::Pause, json!({"scheduleId":id}), now())
         .unwrap();
     engine
         .request(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,"expiresAt":now()}),
             now(),
         )
@@ -146,7 +144,7 @@ fn completing_after_pause_clears_pause_metadata_when_expired() {
     assert_eq!(record.paused_at, None);
     assert_eq!(
         engine
-            .request("schedule.pause.request", json!({"scheduleId":id}), now())
+            .request(Operation::Pause, json!({"scheduleId":id}), now())
             .unwrap_err(),
         Error::Conflict
     );
@@ -235,7 +233,7 @@ fn due_scan_is_read_only_until_an_expired_schedule_must_complete() {
     let ongoing = create(&mut engine);
     engine
         .request(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":expiring,"expiresAt":now() + chrono::Duration::seconds(30)}),
             now(),
         )

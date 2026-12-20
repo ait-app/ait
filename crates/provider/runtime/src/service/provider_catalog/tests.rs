@@ -279,7 +279,7 @@ async fn a_new_scope_never_borrows_a_failed_entry() {
         .read(
             &clients,
             &events,
-            "provider.snapshot.get.request",
+            Query::Snapshot,
             json!({"cwd":cwd.path()}),
         )
         .await
@@ -318,7 +318,7 @@ async fn borrowed_disk_entries_refresh_static_adapter_capabilities() {
         .read(
             &clients,
             &SessionEvents::default(),
-            "provider.snapshot.get.request",
+            Query::Snapshot,
             json!({}),
         )
         .await

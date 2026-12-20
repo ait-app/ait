@@ -86,7 +86,7 @@ async fn provider_specific_budget_keeps_a_cold_catalog_loading() {
         .read(
             &clients,
             &events,
-            "provider.snapshot.get.request",
+            Query::Snapshot,
             json!({"cwd":root.path()}),
         )
         .await
@@ -99,7 +99,7 @@ async fn provider_specific_budget_keeps_a_cold_catalog_loading() {
         .read(
             &clients,
             &events,
-            "provider.snapshot.get.request",
+            Query::Snapshot,
             json!({"cwd":root.path()}),
         )
         .await
@@ -149,7 +149,7 @@ async fn background_snapshot_returns_loading_and_other_provider_commits_while_on
         .read(
             &clients,
             &events,
-            "provider.snapshot.get.request",
+            Query::Snapshot,
             json!({"cwd":root.path()}),
         )
         .await
@@ -167,7 +167,7 @@ async fn background_snapshot_returns_loading_and_other_provider_commits_while_on
         catalog.read(
             &clients,
             &events,
-            "provider.models.list.request",
+            Query::Models,
             json!({"provider":"claude","cwd":root.path()}),
         ),
     )
@@ -179,7 +179,7 @@ async fn background_snapshot_returns_loading_and_other_provider_commits_while_on
         .read(
             &clients,
             &events,
-            "provider.snapshot.get.request",
+            Query::Snapshot,
             json!({"cwd":root.path()}),
         )
         .await
@@ -201,7 +201,7 @@ async fn repeated_reads_share_a_probe_and_refreshes_coalesce_to_one_followup() {
         .read(
             &clients,
             &events,
-            "provider.snapshot.get.request",
+            Query::Snapshot,
             json!({"cwd":root.path()}),
         )
         .await
@@ -212,7 +212,7 @@ async fn repeated_reads_share_a_probe_and_refreshes_coalesce_to_one_followup() {
             .read(
                 &clients,
                 &events,
-                "provider.snapshot.get.request",
+                Query::Snapshot,
                 json!({"cwd":root.path()}),
             )
             .await
@@ -221,7 +221,7 @@ async fn repeated_reads_share_a_probe_and_refreshes_coalesce_to_one_followup() {
             .read(
                 &clients,
                 &events,
-                "provider.snapshot.refresh.request",
+                Query::RefreshSnapshot,
                 json!({"cwd":root.path(),"providers":["codex"]}),
             )
             .await
@@ -260,7 +260,7 @@ async fn one_provider_has_at_most_four_concurrent_scopes() {
             .read(
                 &clients,
                 &events,
-                "provider.snapshot.get.request",
+                Query::Snapshot,
                 json!({"cwd":root.path()}),
             )
             .await
@@ -307,7 +307,7 @@ async fn new_scope_answers_with_home_entries_while_it_discovers_its_own() {
         .read(
             &clients,
             &events,
-            "provider.snapshot.get.request",
+            Query::Snapshot,
             json!({"cwd":root.path()}),
         )
         .await
@@ -348,18 +348,13 @@ async fn restarted_catalog_answers_with_saved_entries_while_it_rediscovers() {
         .read(
             &clients,
             &events,
-            "provider.snapshot.get.request",
+            Query::Snapshot,
             json!({"ifNoneMatch":discovered["snapshotHash"]}),
         )
         .await
         .unwrap();
     let saved = restarted
-        .read(
-            &clients,
-            &events,
-            "provider.snapshot.get.request",
-            json!({}),
-        )
+        .read(&clients, &events, Query::Snapshot, json!({}))
         .await
         .unwrap();
 
@@ -399,12 +394,7 @@ async fn failed_discovery_keeps_the_saved_entry() {
     let restarted = Catalog::persistent(path);
 
     let saved = restarted
-        .read(
-            &clients,
-            &events,
-            "provider.snapshot.get.request",
-            json!({}),
-        )
+        .read(&clients, &events, Query::Snapshot, json!({}))
         .await
         .unwrap();
 
@@ -429,19 +419,14 @@ async fn a_full_pending_bound_still_answers_snapshots_and_starts_the_rest_later(
     let cwd = json!({"cwd":root.path()});
 
     let snapshot = catalog
-        .read(
-            &clients,
-            &events,
-            "provider.snapshot.get.request",
-            cwd.clone(),
-        )
+        .read(&clients, &events, Query::Snapshot, cwd.clone())
         .await
         .unwrap();
     let refreshed = catalog
         .read(
             &clients,
             &events,
-            "provider.snapshot.refresh.request",
+            Query::RefreshSnapshot,
             json!({"cwd":root.path(),"providers":["codex"]}),
         )
         .await
@@ -450,7 +435,7 @@ async fn a_full_pending_bound_still_answers_snapshots_and_starts_the_rest_later(
         .read(
             &clients,
             &events,
-            "provider.models.list.request",
+            Query::Models,
             json!({"provider":"codex","cwd":root.path()}),
         )
         .await;
@@ -500,7 +485,7 @@ async fn waiting_behind_other_discoveries_does_not_count_toward_the_timeout() {
         .read(
             &clients,
             &events,
-            "provider.snapshot.get.request",
+            Query::Snapshot,
             json!({"cwd":root.path()}),
         )
         .await
@@ -524,7 +509,7 @@ async fn waiting_behind_other_discoveries_does_not_count_toward_the_timeout() {
         .read(
             &clients,
             &events,
-            "provider.models.list.request",
+            Query::Models,
             json!({"provider":"alpha","cwd":root.path()}),
         )
         .await
@@ -546,12 +531,7 @@ async fn known_availability_waits_for_a_first_discovery_but_not_for_a_refresh() 
     let events = SessionEvents::default();
 
     let first = catalog
-        .read(
-            &clients,
-            &events,
-            "internal.provider.availability",
-            json!({}),
-        )
+        .read(&clients, &events, Query::KnownAvailable, json!({}))
         .await
         .unwrap();
     assert_eq!(
@@ -574,12 +554,7 @@ async fn known_availability_waits_for_a_first_discovery_but_not_for_a_refresh() 
     // The stale entry answers at once; its rediscovery is still held at the gate.
     let known = tokio::time::timeout(
         Duration::from_secs(5),
-        catalog.read(
-            &clients,
-            &events,
-            "internal.provider.availability",
-            json!({}),
-        ),
+        catalog.read(&clients, &events, Query::KnownAvailable, json!({})),
     )
     .await
     .unwrap()
@@ -590,12 +565,7 @@ async fn known_availability_waits_for_a_first_discovery_but_not_for_a_refresh() 
 
     gate.release.add_permits(1);
     let listed = catalog
-        .read(
-            &clients,
-            &events,
-            "provider.available.list.request",
-            json!({}),
-        )
+        .read(&clients, &events, Query::Available, json!({}))
         .await
         .unwrap();
     assert_eq!(listed["providers"], first["providers"]);

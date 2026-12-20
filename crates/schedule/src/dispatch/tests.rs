@@ -8,19 +8,18 @@ use crate::engine::{
     Engine,
     tests::{Memory, input},
 };
+use crate::protocol::Operation;
 
 #[test]
 fn running_target_updates_report_a_distinct_rpc_error() {
     let now: DateTime<Utc> = "2026-10-19T14:00:00Z".parse().unwrap();
     let mut engine = Engine::open(Box::new(Memory::default()), now).unwrap();
-    let created = engine
-        .request("schedule.create.request", input(), now)
-        .unwrap();
+    let created = engine.request(Operation::Create, input(), now).unwrap();
     let id = created["schedule"]["id"].as_str().unwrap();
     let _ = engine.begin(id, true, now).unwrap();
     let failure = engine
         .request(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,"prompt":"Updated instructions","target":input()["target"]}),
             now,
         )

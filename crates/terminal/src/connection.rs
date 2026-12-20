@@ -124,7 +124,7 @@ impl TerminalConnection {
                 .map_err(Into::into),
             _ => {
                 run(state, move |service| {
-                    crate::rpc::execute(service, method.as_str(), params, actor)
+                    crate::rpc::execute(service, &method, params, actor)
                 })
                 .await
             }

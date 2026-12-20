@@ -9,7 +9,7 @@ fn finishing_a_run_preserves_a_future_slot_created_by_cadence_update() {
     let updated_at = now() + chrono::Duration::seconds(10);
     engine
         .request(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,"cadence":{"type":"every","everyMs":120_000}}),
             updated_at,
         )
@@ -29,9 +29,7 @@ fn new_agent(engine: &mut Engine) -> String {
     params["target"] = json!({"type":"new-agent","config":{
         "provider":"codex","cwd":"/not/created/yet","model":"first","modeId":"read-only",
         "thinkingOptionId":"low","archiveOnFinish":true,"isolation":"local"}});
-    engine
-        .request("schedule.create.request", params, now())
-        .unwrap()["schedule"]["id"]
+    engine.request(Operation::Create, params, now()).unwrap()["schedule"]["id"]
         .as_str()
         .unwrap()
         .to_owned()
@@ -57,7 +55,7 @@ fn prompt_only_update_preserves_next_slot_last_run_and_history() {
     let before = engine.inspect(&id).unwrap();
     let after = engine
         .request(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,"prompt":" updated "}),
             now() + chrono::Duration::seconds(30),
         )
@@ -77,7 +75,7 @@ fn changing_cadence_switches_every_to_cron_and_back_from_update_time() {
     let later = now() + chrono::Duration::seconds(30);
     let cron = engine
         .request(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,
         "cadence":{"type":"cron","expression":"15 9 * * *"}}),
             later,
@@ -86,7 +84,7 @@ fn changing_cadence_switches_every_to_cron_and_back_from_update_time() {
     assert_eq!(cron["schedule"]["nextRunAt"], "2026-01-01T09:15:00Z");
     let every = engine
         .request(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,
         "cadence":{"type":"every","everyMs":120_000}}),
             later,
@@ -101,11 +99,11 @@ fn cadence_update_on_paused_schedule_does_not_resume_it() {
     let (mut engine, _) = fixture();
     let id = create(&mut engine);
     engine
-        .request("schedule.pause.request", json!({"scheduleId":id}), now())
+        .request(Operation::Pause, json!({"scheduleId":id}), now())
         .unwrap();
     engine
         .request(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,
         "cadence":{"type":"cron","expression":"0 9 * * *"}}),
             now(),
@@ -124,7 +122,7 @@ fn name_can_be_cleared_by_empty_or_whitespace_and_then_renamed() {
     for name in [json!(""), json!(" \t\n "), Value::Null] {
         let record = engine
             .request(
-                "schedule.update.request",
+                Operation::Update,
                 json!({"scheduleId":id,"name":name}),
                 now(),
             )
@@ -132,7 +130,7 @@ fn name_can_be_cleared_by_empty_or_whitespace_and_then_renamed() {
         assert_eq!(record["schedule"]["name"], Value::Null);
         let renamed = engine
             .request(
-                "schedule.update.request",
+                Operation::Update,
                 json!({"scheduleId":id,"name":" new name "}),
                 now(),
             )
@@ -147,7 +145,7 @@ fn new_agent_fields_update_independently_and_nullable_options_clear() {
     let id = new_agent(&mut engine);
     let updated = engine
         .request(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,
         "newAgentConfig":{"modeId":"full-access","archiveOnFinish":false}}),
             now(),
@@ -162,7 +160,7 @@ fn new_agent_fields_update_independently_and_nullable_options_clear() {
     assert_eq!(config["archiveOnFinish"], false);
     let cleared = engine
         .request(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,
         "newAgentConfig":{"model":null,"modeId":" ","thinkingOptionId":""}}),
             now(),
@@ -183,7 +181,7 @@ fn new_agent_fields_on_existing_agent_are_rejected_atomically() {
     assert_eq!(
         engine
             .request(
-                "schedule.update.request",
+                Operation::Update,
                 json!({"scheduleId":id,
         "prompt":"changed","newAgentConfig":{"model":"new"}}),
                 now()
@@ -211,7 +209,7 @@ fn invalid_new_agent_edits_reject_the_entire_mutation_atomically() {
         assert_eq!(
             engine
                 .request(
-                    "schedule.update.request",
+                    Operation::Update,
                     json!({"scheduleId":id,
             "name":"not committed","newAgentConfig":patch}),
                     now()
@@ -229,12 +227,12 @@ fn repeated_pause_and_resume_are_idempotent_without_storage_writes() {
     let (mut engine, store) = fixture();
     let id = create(&mut engine);
     engine
-        .request("schedule.pause.request", json!({"scheduleId":id}), now())
+        .request(Operation::Pause, json!({"scheduleId":id}), now())
         .unwrap();
     store.0.lock().unwrap().1 = true;
     engine
         .request(
-            "schedule.pause.request",
+            Operation::Pause,
             json!({"scheduleId":id}),
             now() + chrono::Duration::seconds(10),
         )
@@ -242,12 +240,12 @@ fn repeated_pause_and_resume_are_idempotent_without_storage_writes() {
     assert_eq!(engine.inspect(&id).unwrap().paused_at, Some(now()));
     store.0.lock().unwrap().1 = false;
     engine
-        .request("schedule.resume.request", json!({"scheduleId":id}), now())
+        .request(Operation::Resume, json!({"scheduleId":id}), now())
         .unwrap();
     store.0.lock().unwrap().1 = true;
     engine
         .request(
-            "schedule.resume.request",
+            Operation::Resume,
             json!({"scheduleId":id}),
             now() + chrono::Duration::seconds(20),
         )
@@ -264,16 +262,14 @@ fn list_sorts_newest_first_without_leaking_occurrence_history() {
     let first = create(&mut engine);
     let second = engine
         .request(
-            "schedule.create.request",
+            Operation::Create,
             input(),
             now() + chrono::Duration::seconds(1),
         )
         .unwrap()["schedule"]["id"]
         .clone();
     engine.begin(&first, true, now()).unwrap();
-    let list = engine
-        .request("schedule.list.request", json!({}), now())
-        .unwrap();
+    let list = engine.request(Operation::List, json!({}), now()).unwrap();
     assert_eq!(list["schedules"][0]["id"], second);
     assert_eq!(list["schedules"][1]["id"], first);
     assert!(
@@ -292,9 +288,7 @@ fn bot_scope_and_conversation_are_persisted_and_immutable() {
     let mut params = input();
     params["botScope"] = json!("wks_a");
     params["botConversation"] = json!(conversation);
-    let created = engine
-        .request("schedule.create.request", params, now())
-        .unwrap();
+    let created = engine.request(Operation::Create, params, now()).unwrap();
     assert_eq!(created["schedule"]["botScope"], "wks_a");
     assert_eq!(
         created["schedule"]["botConversation"],
@@ -302,7 +296,7 @@ fn bot_scope_and_conversation_are_persisted_and_immutable() {
     );
     let id = created["schedule"]["id"].as_str().unwrap().to_owned();
     let inspected = engine
-        .request("schedule.inspect.request", json!({"scheduleId":id}), now())
+        .request(Operation::Inspect, json!({"scheduleId":id}), now())
         .unwrap();
     assert_eq!(inspected["schedule"]["botScope"], "wks_a");
 
@@ -313,7 +307,7 @@ fn bot_scope_and_conversation_are_persisted_and_immutable() {
         json!({"scheduleId":id,"botConversation":null}),
     ] {
         assert!(matches!(
-            engine.request("schedule.update.request", patch, now()),
+            engine.request(Operation::Update, patch, now()),
             Err(Error::Invalid)
         ));
     }
@@ -326,7 +320,7 @@ fn bot_scope_and_conversation_are_persisted_and_immutable() {
         invalid[field] = json!(value);
         assert!(
             matches!(
-                engine.request("schedule.create.request", invalid, now()),
+                engine.request(Operation::Create, invalid, now()),
                 Err(Error::Invalid)
             ),
             "{field} {value}"
@@ -341,9 +335,7 @@ fn bot_scope_and_conversation_are_persisted_and_immutable() {
         Some(conversation)
     );
     let plain = create(&mut engine);
-    let listed = engine
-        .request("schedule.list.request", json!({}), now())
-        .unwrap();
+    let listed = engine.request(Operation::List, json!({}), now()).unwrap();
     let unscoped = listed["schedules"]
         .as_array()
         .unwrap()

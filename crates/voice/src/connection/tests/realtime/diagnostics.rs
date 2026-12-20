@@ -88,7 +88,11 @@ async fn logs_distinguish_client_stop_abort_and_connection_drop_without_transcri
             "client_abort" => {
                 fixture
                     .connection
-                    .request("voice.abort.request", json!({}), &fixture.service)
+                    .request(
+                        &Method::from("voice.abort.request").rest(),
+                        json!({}),
+                        &fixture.service,
+                    )
                     .await
                     .unwrap();
                 drop(fixture.connection);

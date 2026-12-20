@@ -13,6 +13,7 @@ use std::{
 };
 
 use base64::{Engine as Base64Engine, engine::general_purpose::STANDARD};
+use model::methods::Method;
 use model::{
     Lifecycle, Limits, ServerInfo, VERSION,
     outbound::{Frame, Queued},
@@ -39,7 +40,7 @@ fn unavailable_and_draining_servers_reject_speech_events_without_allocating_stre
         fixture
             .connection
             .event(
-                "dictation.stream.start",
+                &Method::from("dictation.stream.start"),
                 serde_json::json!({"id":"stream","format":"pcm;rate=16000"}),
                 &state,
                 &fixture.outbound,
@@ -79,7 +80,7 @@ async fn unavailable_speech_requests_keep_correlation_and_do_not_emit_success_ev
             available_subscriptions: 0,
         };
         crate::dispatch::dispatch(
-            model::methods::Method::from("voice.abort.request").rest(),
+            Method::from("voice.abort.request").rest(),
             context,
             &state,
             &mut fixture.connection,
@@ -258,7 +259,7 @@ impl Fixture {
             speech: Some(self.service.clone()),
         };
         self.connection
-            .event(method, params, &state, &self.outbound)
+            .event(&Method::from(method), params, &state, &self.outbound)
             .unwrap();
         self.drain();
     }
@@ -308,7 +309,7 @@ impl Fixture {
     async fn mode(&mut self, enabled: bool) -> Value {
         self.connection
             .request(
-                "voice.mode.set.request",
+                &Method::from("voice.mode.set.request").rest(),
                 json!({"enabled":enabled,"agentId":"agent"}),
                 &self.service,
             )

@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 use super::{ErrorCode, ExecutionState, only};
+use crate::service::agent_execution::operation::Operation;
 use crate::service::agent_manager::preset_selection::PreparedPreset;
 
 pub(crate) struct Pending {
@@ -25,7 +26,7 @@ impl ExecutionState {
             only(params, &["agentId", "name", "source"])?;
             let id = self.resolve_field(params, "agentId")?;
             self.active_workspace(&id)?;
-            self.guard_observed_request("agent.model_preset.select.request", params)?;
+            self.guard_observed_request(Operation::ModelPreset, params)?;
             let name = params["name"].as_str().ok_or(ErrorCode::InvalidMessage)?;
             let source = params["source"].as_str().ok_or(ErrorCode::InvalidMessage)?;
             if self.preset_lookups.len() >= 4 {

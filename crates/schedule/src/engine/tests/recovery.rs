@@ -64,7 +64,7 @@ fn failed_due_completion_write_keeps_active_state_and_retries() {
     let id = create(&mut engine);
     engine
         .request(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,"expiresAt":now()}),
             now(),
         )
@@ -120,7 +120,7 @@ fn restart_keeps_paused_state_and_preserves_previously_finished_history() {
         )
         .unwrap();
     engine
-        .request("schedule.pause.request", json!({"scheduleId":id}), now())
+        .request(Operation::Pause, json!({"scheduleId":id}), now())
         .unwrap();
     engine.begin(&id, true, now()).unwrap();
     let recovered = Engine::open(Box::new(store), now() + chrono::Duration::hours(1)).unwrap();
@@ -141,7 +141,7 @@ fn clean_restart_does_not_require_a_write_or_change_future_slots() {
     let (mut engine, store) = fixture();
     let id = create(&mut engine);
     engine
-        .request("schedule.resume.request", json!({"scheduleId":id}), now())
+        .request(Operation::Resume, json!({"scheduleId":id}), now())
         .unwrap();
     let mut record = engine.inspect(&id).unwrap();
     record.next_run_at = Some(now() + chrono::Duration::minutes(10));
@@ -204,9 +204,7 @@ fn far_future_cron_slot_advances_after_a_run() {
     let (mut engine, _) = fixture();
     let mut params = input();
     params["cadence"] = json!({"type":"cron","expression":"0 9 29 2 1"});
-    let id = engine
-        .request("schedule.create.request", params, now())
-        .unwrap()["schedule"]["id"]
+    let id = engine.request(Operation::Create, params, now()).unwrap()["schedule"]["id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -240,8 +238,7 @@ fn schedule_capacity_refuses_new_admission_without_overwriting_existing_records(
     store.0.lock().unwrap().0.clone_from(&records);
     let mut full = Engine::open(Box::new(store.clone()), now()).unwrap();
     assert_eq!(
-        full.request("schedule.create.request", input(), now())
-            .unwrap_err(),
+        full.request(Operation::Create, input(), now()).unwrap_err(),
         Error::Conflict
     );
     assert_eq!(store.0.lock().unwrap().0.len(), 1024);

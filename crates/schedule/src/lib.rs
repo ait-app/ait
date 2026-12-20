@@ -3,7 +3,7 @@
 mod cadence;
 mod engine;
 pub mod ports;
-pub(crate) mod protocol;
+pub mod protocol;
 pub mod service;
 
 pub mod capabilities;

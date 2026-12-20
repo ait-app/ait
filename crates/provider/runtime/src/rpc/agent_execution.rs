@@ -33,6 +33,8 @@ use crate::service::agent_execution::waiters::Delivery;
 use crate::service::agent_manager::ownership::RUNTIME_OVERLAY_FIELDS;
 use crate::service::agent_manager::{AgentManager, AgentManagerError, AgentRegistration};
 use crate::service::agent_runtime::{AgentRuntimeDirectory, PARENT_AGENT_ID_LABEL};
+use crate::service::presets::Request as Preset;
+use crate::service::provider_catalog::Query;
 use crate::support::rpc::decode;
 use provider_core::ports::agent_session::AgentSessionSpec;
 
@@ -126,24 +128,25 @@ impl ExecutionState {
 }
 
 impl ExecutionState {
-    fn guard_observed_request(&self, method: &str, params: &Value) -> Result<(), ErrorCode> {
-        if matches!(
-            method,
-            "agent.commands.list.request" | "agent.commands.list.v2.request"
-        ) && params.get("draftConfig").is_some()
+    /// Refuse to drive an observed Agent: only reads, metadata updates and archive reach one.
+    fn guard_observed_request(&self, method: Operation, params: &Value) -> Result<(), ErrorCode> {
+        if matches!(method, Operation::Commands | Operation::CommandsV2)
+            && params.get("draftConfig").is_some()
         {
             return Ok(());
         }
         if let Some(id) = params["agentId"].as_str()
             && !matches!(
                 method,
-                "agent.create.request"
-                    | "agent.get.request"
-                    | "agent.update.request"
-                    | "agent.archive.request"
-                    | "agent.attention.clear.request"
+                Operation::Create
+                    | Operation::Get
+                    | Operation::Update
+                    | Operation::Archive
+                    | Operation::ClearAttention
+                    | Operation::Timeline
+                    | Operation::SearchTimeline
+                    | Operation::Prompts
             )
-            && !method.starts_with("agent.timeline.")
         {
             let id = self.resolve(id)?;
             if self
@@ -163,7 +166,7 @@ impl ExecutionState {
         method: Operation,
         params: Value,
     ) -> Result<Value, ErrorCode> {
-        self.guard_observed_request(method.as_str(), &params)?;
+        self.guard_observed_request(method, &params)?;
         match method {
             Operation::ChildGuide | Operation::ChildStop => Err(ErrorCode::AgentIo),
             Operation::UnifiedSubagents => self.unified_subagents(params).await,
@@ -186,10 +189,10 @@ impl ExecutionState {
             Operation::Connection => self.model_connections(params).await,
             Operation::Diagnostic => self.diagnostic(params).await,
             Operation::McpServers => self.mcp_servers(params).await,
-            Operation::PresetDescribe
-            | Operation::PresetList
-            | Operation::PresetSave
-            | Operation::PresetDelete => self.presets(method.as_str(), &params).await,
+            Operation::PresetDescribe => self.presets(Preset::Describe, &params).await,
+            Operation::PresetList => self.presets(Preset::List, &params).await,
+            Operation::PresetSave => self.presets(Preset::Save, &params).await,
+            Operation::PresetDelete => self.presets(Preset::Delete, &params).await,
             Operation::Usage => self.usage(params).await,
             Operation::UsageGet => self.usage_get(params).await,
             Operation::UsageLedger => self.usage_ledger(params).await,
@@ -203,17 +206,13 @@ impl ExecutionState {
             | Operation::SideHistory
             | Operation::SideTransfer => self.side_operation(method, params).await,
             Operation::Create => Box::pin(self.create(params)).await,
-            Operation::Available
-            | Operation::KnownAvailable
-            | Operation::Models
-            | Operation::Modes
-            | Operation::Features
-            | Operation::Snapshot
-            | Operation::RefreshSnapshot => self
-                .manager
-                .read_providers(method.as_str(), params)
-                .await
-                .map_err(Into::into),
+            Operation::Available => self.read_providers(Query::Available, params).await,
+            Operation::KnownAvailable => self.read_providers(Query::KnownAvailable, params).await,
+            Operation::Models => self.read_providers(Query::Models, params).await,
+            Operation::Modes => self.read_providers(Query::Modes, params).await,
+            Operation::Features => self.read_providers(Query::Features, params).await,
+            Operation::Snapshot => self.read_providers(Query::Snapshot, params).await,
+            Operation::RefreshSnapshot => self.read_providers(Query::RefreshSnapshot, params).await,
             Operation::Timeline => self.timeline_get(params).await,
             Operation::SearchTimeline => self.timeline_search(params).await,
             Operation::Prompts => self.timeline_prompts(params).await,

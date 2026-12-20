@@ -26,9 +26,7 @@ pub(crate) fn input() -> Value {
     json!({"workspaceId":"wks-test","name":" test ","prompt":" hello ","cadence":{"type":"every","everyMs":60_000},"target":{"type":"self","agentId":"11111111-1111-4111-8111-111111111111"}})
 }
 fn create(engine: &mut Engine) -> String {
-    engine
-        .request("schedule.create.request", input(), now())
-        .unwrap()["schedule"]["id"]
+    engine.request(Operation::Create, input(), now()).unwrap()["schedule"]["id"]
         .as_str()
         .unwrap()
         .to_owned()
@@ -37,14 +35,12 @@ fn create(engine: &mut Engine) -> String {
 fn crud_summary_logs_pause_resume_and_delete() {
     let (mut engine, _) = fixture();
     let id = create(&mut engine);
-    let listed = engine
-        .request("schedule.list.request", json!({}), now())
-        .unwrap();
+    let listed = engine.request(Operation::List, json!({}), now()).unwrap();
     assert_eq!(listed["schedules"][0]["name"], "test");
     assert!(listed["schedules"][0].get("runs").is_none());
     assert_eq!(listed["schedules"][0]["target"]["type"], "agent");
     let inspect = engine
-        .request("schedule.inspect.request", json!({"scheduleId":id}), now())
+        .request(Operation::Inspect, json!({"scheduleId":id}), now())
         .unwrap();
     assert_eq!(inspect["schedule"]["runs"], json!([]));
     let mut full = inspect["schedule"].clone();
@@ -52,27 +48,27 @@ fn crud_summary_logs_pause_resume_and_delete() {
     assert_eq!(listed["schedules"][0], full);
     assert_eq!(
         engine
-            .request("schedule.logs.request", json!({"scheduleId":id}), now())
+            .request(Operation::Logs, json!({"scheduleId":id}), now())
             .unwrap()["runs"],
         json!([])
     );
     engine
-        .request("schedule.pause.request", json!({"scheduleId":id}), now())
+        .request(Operation::Pause, json!({"scheduleId":id}), now())
         .unwrap();
     assert!(engine.due(now()).unwrap().is_empty());
     engine
-        .request("schedule.resume.request", json!({"scheduleId":id}), now())
+        .request(Operation::Resume, json!({"scheduleId":id}), now())
         .unwrap();
     assert_eq!(
         engine.inspect(&id).unwrap().next_run_at,
         Some(now() + chrono::Duration::minutes(1))
     );
     engine
-        .request("schedule.delete.request", json!({"scheduleId":id}), now())
+        .request(Operation::Delete, json!({"scheduleId":id}), now())
         .unwrap();
     assert!(matches!(engine.inspect(&id), Err(Error::NotFound)));
     engine
-        .request("schedule.delete.request", json!({"scheduleId":id}), now())
+        .request(Operation::Delete, json!({"scheduleId":id}), now())
         .unwrap();
 }
 #[test]
@@ -83,7 +79,7 @@ fn failed_writes_do_not_publish_mutation() {
     assert_eq!(
         engine
             .request(
-                "schedule.update.request",
+                Operation::Update,
                 json!({"scheduleId":id,"prompt":"changed"}),
                 now()
             )
@@ -99,11 +95,11 @@ fn manual_paused_execution_obeys_run_limits_and_expiry() {
     let (mut engine, _) = fixture();
     let id = create(&mut engine);
     engine
-        .request("schedule.pause.request", json!({"scheduleId":id}), now())
+        .request(Operation::Pause, json!({"scheduleId":id}), now())
         .unwrap();
     engine
         .request(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,"maxRuns":1}),
             now(),
         )
@@ -118,15 +114,11 @@ fn manual_paused_execution_obeys_run_limits_and_expiry() {
     assert_eq!(engine.begin(&id, true, now()).unwrap_err(), Error::Conflict);
     let expired = create(&mut engine);
     engine
-        .request(
-            "schedule.pause.request",
-            json!({"scheduleId":expired}),
-            now(),
-        )
+        .request(Operation::Pause, json!({"scheduleId":expired}), now())
         .unwrap();
     engine
         .request(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":expired,"expiresAt":now()}),
             now(),
         )
@@ -143,7 +135,7 @@ fn failures_count_towards_max_runs_and_target_gone_completes() {
     let id = create(&mut engine);
     engine
         .request(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,"maxRuns":1}),
             now(),
         )
@@ -165,7 +157,7 @@ fn failures_count_towards_max_runs_and_target_gone_completes() {
     assert!(engine.begin(&id, true, now()).is_err());
     assert!(
         engine
-            .request("schedule.resume.request", json!({"scheduleId":id}), now())
+            .request(Operation::Resume, json!({"scheduleId":id}), now())
             .is_err()
     );
     let id = create(&mut engine);
@@ -192,7 +184,7 @@ fn expiry_and_cron_defaults() {
     params["expiresAt"] = json!(now());
     assert_eq!(
         engine
-            .request("schedule.create.request", params, now())
+            .request(Operation::Create, params, now())
             .unwrap_err(),
         Error::Invalid
     );
@@ -200,16 +192,14 @@ fn expiry_and_cron_defaults() {
     let mut params = input();
     params["cadence"] = json!({"type":"cron","expression":"* * * * *"});
     let created = engine
-        .request("schedule.create.request", params.clone(), now())
+        .request(Operation::Create, params.clone(), now())
         .unwrap();
     assert_eq!(
         created["schedule"]["nextRunAt"],
         json!(now() + chrono::Duration::minutes(1))
     );
     params["runOnCreate"] = json!(true);
-    let created = engine
-        .request("schedule.create.request", params, now())
-        .unwrap();
+    let created = engine.request(Operation::Create, params, now()).unwrap();
     assert_eq!(created["schedule"]["nextRunAt"], json!(now()));
 }
 #[test]
@@ -218,11 +208,11 @@ fn in_flight_edits_and_pause_survive_completion_and_deletion_waits() {
     let id = create(&mut engine);
     let (_, run) = engine.begin(&id, false, now()).unwrap();
     engine
-        .request("schedule.pause.request", json!({"scheduleId":id}), now())
+        .request(Operation::Pause, json!({"scheduleId":id}), now())
         .unwrap();
     engine
         .request(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,"name":"new"}),
             now(),
         )
@@ -235,7 +225,7 @@ fn in_flight_edits_and_pause_survive_completion_and_deletion_waits() {
     let (_, run) = engine.begin(&id, true, now()).unwrap();
     assert_eq!(
         engine
-            .request("schedule.delete.request", json!({"scheduleId":id}), now())
+            .request(Operation::Delete, json!({"scheduleId":id}), now())
             .unwrap_err(),
         Error::Conflict
     );
@@ -243,7 +233,7 @@ fn in_flight_edits_and_pause_survive_completion_and_deletion_waits() {
         .finish(&id, &run, true, Outcome::default(), now())
         .unwrap();
     engine
-        .request("schedule.delete.request", json!({"scheduleId":id}), now())
+        .request(Operation::Delete, json!({"scheduleId":id}), now())
         .unwrap();
     assert!(engine.records.is_empty());
 }
@@ -280,13 +270,11 @@ fn update_inherits_cron_zone_and_clears_nullable_fields() {
     params["target"] =
         json!({"type":"new-agent","config":{"provider":"codex","cwd":"/tmp","model":"old"}});
     params["cadence"] = json!({"type":"cron","expression":"0 9 * * *","timezone":"Asia/Shanghai"});
-    let id = engine
-        .request("schedule.create.request", params, now())
-        .unwrap()["schedule"]["id"]
+    let id = engine.request(Operation::Create, params, now()).unwrap()["schedule"]["id"]
         .as_str()
         .unwrap()
         .to_owned();
-    let updated=engine.request("schedule.update.request",json!({"scheduleId":id,"name":null,"maxRuns":null,"expiresAt":null,"cadence":{"type":"cron","expression":"0 10 * * *"},"newAgentConfig":{"model":null,"modeId":"plan"}}),now()).unwrap();
+    let updated=engine.request(Operation::Update,json!({"scheduleId":id,"name":null,"maxRuns":null,"expiresAt":null,"cadence":{"type":"cron","expression":"0 10 * * *"},"newAgentConfig":{"model":null,"modeId":"plan"}}),now()).unwrap();
     assert_eq!(updated["schedule"]["cadence"]["timezone"], "Asia/Shanghai");
     assert!(
         updated["schedule"]["target"]["config"]
@@ -310,16 +298,12 @@ fn invalid_inputs_never_write() {
             .as_object_mut()
             .unwrap()
             .extend(patch.as_object().unwrap().clone());
-        assert!(
-            engine
-                .request("schedule.create.request", params, now())
-                .is_err()
-        );
+        assert!(engine.request(Operation::Create, params, now()).is_err());
     }
     assert!(engine.records.is_empty());
     assert!(
         engine
-            .request("schedule.list.request", json!({"extra":true}), now())
+            .request(Operation::List, json!({"extra":true}), now())
             .is_err()
     );
 }

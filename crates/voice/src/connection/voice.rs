@@ -5,6 +5,7 @@ use std::{
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
+use model::methods::Method;
 use model::{
     Runtime,
     outbound::{Outbound, QueueError},
@@ -167,14 +168,15 @@ impl Voice {
 }
 
 impl Connection {
+    /// Execute a voice request whose `voice` segment was already consumed.
     pub(crate) async fn request(
         &mut self,
-        method: &str,
+        method: &Method,
         params: Value,
         service: &Speech,
     ) -> Result<Value, Error> {
-        match method {
-            "voice.abort.request" => {
+        match method.split() {
+            ("abort", "") => {
                 if params != json!({}) {
                     return Err(Error::Invalid);
                 }
@@ -185,7 +187,7 @@ impl Connection {
                 self.voice.abort();
                 Ok(json!({"accepted":true}))
             }
-            "voice.mode.set.request" => {
+            ("mode", "set") => {
                 let request: protocol::Mode = protocol::decode(params)?;
                 if request.enabled {
                     let id = request

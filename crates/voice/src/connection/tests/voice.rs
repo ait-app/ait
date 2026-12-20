@@ -113,7 +113,11 @@ async fn speech_start_interrupts_old_work_and_explicit_abort_suppresses_stale_ou
     assert_ne!(fixture.connection.voice.generation, old);
     let result = fixture
         .connection
-        .request("voice.abort.request", json!({}), &fixture.service)
+        .request(
+            &Method::from("voice.abort.request").rest(),
+            json!({}),
+            &fixture.service,
+        )
         .await
         .unwrap();
     assert_eq!(result["accepted"], true);
@@ -136,14 +140,22 @@ async fn same_agent_cannot_be_owned_by_two_sockets_and_unavailable_backends_are_
     let mut second = Connection::default();
     let params = json!({"enabled":true,"agentId":"agent"});
     let denied = second
-        .request("voice.mode.set.request", params.clone(), &fixture.service)
+        .request(
+            &Method::from("voice.mode.set.request").rest(),
+            params.clone(),
+            &fixture.service,
+        )
         .await
         .unwrap();
     assert_eq!(denied["accepted"], false);
     fixture.mode(false).await;
     assert_eq!(
         second
-            .request("voice.mode.set.request", params, &fixture.service)
+            .request(
+                &Method::from("voice.mode.set.request").rest(),
+                params,
+                &fixture.service
+            )
             .await
             .unwrap()["accepted"],
         true
@@ -202,7 +214,7 @@ async fn unacknowledged_playback_expires_and_invalid_modes_preserve_current_targ
     let rejected = fixture
         .connection
         .request(
-            "voice.mode.set.request",
+            &Method::from("voice.mode.set.request").rest(),
             json!({"enabled":true,"agentId":"bad"}),
             &fixture.service,
         )

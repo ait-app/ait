@@ -13,6 +13,8 @@ use crate::protocol::timeline::{FetchRequest, Projection};
 use crate::service::agent_execution::operation::Operation;
 use crate::service::agent_manager::native_sessions::canonical;
 use crate::service::agent_runtime::PARENT_AGENT_ID_LABEL;
+use crate::service::presets::Request as Preset;
+use crate::service::provider_catalog::Query;
 use model::rpc::encode;
 use provider_core::ports::agent_session::AgentSessionSpec;
 use provider_core::protocol::agent_config::ConfigPatch;
@@ -166,13 +168,29 @@ impl ExecutionState {
     }
 
     /// One editor over two stores: route each preset request to its owning backend.
-    pub(super) async fn presets(&self, method: &str, params: &Value) -> Result<Value, ErrorCode> {
+    /// Read the Provider catalog without holding the worker for discovery it does not need.
+    pub(super) async fn read_providers(
+        &self,
+        query: Query,
+        params: Value,
+    ) -> Result<Value, ErrorCode> {
+        self.manager
+            .read_providers(query, params)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub(super) async fn presets(
+        &self,
+        request: Preset,
+        params: &Value,
+    ) -> Result<Value, ErrorCode> {
         let provider = params["provider"]
             .as_str()
             .filter(|provider| crate::service::presets::valid_provider(provider))
             .ok_or(ErrorCode::InvalidMessage)?;
         self.manager
-            .presets(method, provider, params)
+            .presets(request, provider, params)
             .await
             .map_err(Into::into)
     }

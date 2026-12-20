@@ -12,12 +12,12 @@ pub(crate) const METHODS: &[MethodSpec] = &[
 ];
 
 use model::ErrorCode;
-use model::methods::{GuestTarget, MethodSpec};
+use model::methods::{GuestTarget, Method, MethodSpec, split};
 use model::rpc::{decode, encode};
 use serde_json::{Value, json};
 
 use crate::skills::ports::{ApplyMode, SkillStore};
-use crate::skills::protocol::{self, ImportRequest, Kind, Operation, SaveRequest, Selection};
+use crate::skills::protocol::{ImportRequest, Kind, Operation, SaveRequest, Selection};
 
 /// Provider-owned skill coordinator; the host serializes access under its shared service lock.
 #[derive(Debug)]
@@ -46,47 +46,55 @@ impl Skills {
     }
 
     /// Handle the canonical skill operations using fresh scans and explicit deletion consent.
+    ///
+    /// # Arguments
+    /// * `method` - The request's method, unconsumed: `agent.skills.<operation>`.
+    /// * `params` - Request parameters.
+    ///
     /// # Errors
     /// Returns validation or safe filesystem errors; partial mutations remain recoverable.
-    pub(crate) fn execute(&mut self, method: &str, params: Value) -> Result<Value, ErrorCode> {
+    pub(crate) fn execute(&mut self, method: &Method, params: Value) -> Result<Value, ErrorCode> {
+        let (root, path) = method.split();
+        let ("agent", ("skills", operation)) = (root, split(path)) else {
+            return Err(ErrorCode::MethodNotFound);
+        };
         self.store.recover()?;
-        match method {
-            protocol::SAVE_SELECTION => self.save(decode(params)?),
-            protocol::IMPORT_LEGACY_SELECTION => {
-                let mut request: ImportRequest = decode(params)?;
-                request.selection.normalize();
-                if let Some(selection) = self.store.selection()? {
-                    return Ok(json!({"imported":false,"selection":selection}));
-                }
-                self.store.import(&request.selection)?;
-                Ok(json!({"imported":true,"selection":request.selection}))
-            }
-            protocol::GET_STATUS | protocol::RECONCILE | protocol::UNINSTALL => {
+        match operation {
+            "save_selection" => self.save(decode(params)?),
+            "import_legacy_selection" => self.import_legacy(decode(params)?),
+            "get_status" | "reconcile" | "uninstall" => {
                 if !params.as_object().is_some_and(serde_json::Map::is_empty) {
                     return Err(ErrorCode::InvalidMessage);
                 }
                 let selection = self.store.selection()?.unwrap_or_default();
-                match method {
-                    protocol::UNINSTALL => {
-                        let ops: Vec<Operation> = self
-                            .store
-                            .scan(&selection)?
-                            .installed
-                            .into_iter()
-                            .map(|name| Operation {
-                                kind: Kind::Delete,
-                                name,
-                            })
-                            .collect();
-                        self.store.apply(&selection, &ops, ApplyMode::Uninstall)?;
-                    }
-                    protocol::RECONCILE => self.reconcile(&selection, ApplyMode::Reconcile)?,
-                    _ => {}
+                if operation == "uninstall" {
+                    let ops: Vec<Operation> = self
+                        .store
+                        .scan(&selection)?
+                        .installed
+                        .into_iter()
+                        .map(|name| Operation {
+                            kind: Kind::Delete,
+                            name,
+                        })
+                        .collect();
+                    self.store.apply(&selection, &ops, ApplyMode::Uninstall)?;
+                } else if operation == "reconcile" {
+                    self.reconcile(&selection, ApplyMode::Reconcile)?;
                 }
                 encode(self.store.scan(&selection)?, ErrorCode::RegistryIo)
             }
             _ => Err(ErrorCode::MethodNotFound),
         }
+    }
+
+    fn import_legacy(&mut self, mut request: ImportRequest) -> Result<Value, ErrorCode> {
+        request.selection.normalize();
+        if let Some(selection) = self.store.selection()? {
+            return Ok(json!({"imported":false,"selection":selection}));
+        }
+        self.store.import(&request.selection)?;
+        Ok(json!({"imported":true,"selection":request.selection}))
     }
 
     fn reconcile(&mut self, selection: &Selection, mode: ApplyMode) -> Result<(), ErrorCode> {

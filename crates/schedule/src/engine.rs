@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::cadence;
 use crate::ports::Outcome;
-use crate::protocol::Create;
+use crate::protocol::{Create, Operation};
 
 pub(crate) struct Engine {
     store: Box<dyn Store>,
@@ -103,90 +103,95 @@ impl Engine {
     pub(crate) fn inspect(&self, id: &str) -> Result<Schedule, Error> {
         self.find(id).cloned()
     }
+    /// Execute one admitted schedule operation against the persisted records.
+    ///
+    /// # Arguments
+    /// * `operation` - The decoded request; `RunOnce` belongs to the worker and is rejected here.
+    /// * `params` - Request parameters, with any Agent target already resolved.
+    /// * `now` - Admission time.
+    ///
+    /// # Errors
+    /// Returns validation, missing-schedule, conflict or storage failures.
     pub(crate) fn request(
         &mut self,
-        method: &str,
+        operation: Operation,
         params: Value,
         now: DateTime<Utc>,
     ) -> Result<Value, Error> {
-        if method == "schedule.create.request" {
-            return self.create(params, now);
-        }
-        if method == "schedule.list.request" {
-            only(&params, &["workspaceId"])?;
-            let workspace_id = params
-                .get("workspaceId")
-                .map(|value| value.as_str().ok_or(Error::Invalid))
-                .transpose()?;
-            if let Some(id) = workspace_id {
-                validate_workspace_id(id)?;
+        match operation {
+            Operation::Create => self.create(params, now),
+            Operation::List => self.list(&params),
+            Operation::Update => self.update(&params, now),
+            Operation::Inspect => {
+                Ok(json!({"schedule":self.find(scheduled(&params)?)?,"error":null}))
             }
-            let mut records: Vec<_> = self
-                .records
-                .iter()
-                // Settlement and its notifications precede cleanup on the next worker tick.
-                .filter(|record| !completed_resume(record))
-                .filter(|record| {
-                    workspace_id.is_none_or(|id| record.workspace_id.as_deref() == Some(id))
-                })
-                .collect();
-            records.sort_by_key(|s| std::cmp::Reverse(s.created_at));
-            let schedules: Vec<_> = records.into_iter().map(summary).collect();
-            return Ok(json!({"schedules":schedules,"error":null}));
-        }
-        if method == "schedule.update.request" {
-            return self.update(&params, now);
-        }
-        only(&params, &["scheduleId"])?;
-        let id = params["scheduleId"].as_str().ok_or(Error::Invalid)?;
-        if method == "schedule.delete.request" {
-            if self.records.iter().any(|record| {
-                record.id == id
-                    && record
-                        .runs
-                        .iter()
-                        .any(|run| run.status == RunStatus::Running)
-            }) {
-                return Err(Error::Conflict);
+            Operation::Logs => {
+                Ok(json!({"runs":self.find(scheduled(&params)?)?.runs,"error":null}))
             }
-            if let Some(index) = self.records.iter().position(|s| s.id == id) {
-                let removed = self.records.remove(index);
-                self.commit(|records| records.insert(index, removed))?;
-            }
-            return Ok(json!({"scheduleId":id,"error":null}));
+            Operation::Delete => self.delete(scheduled(&params)?),
+            Operation::Pause => self.set_paused(scheduled(&params)?, true, now),
+            Operation::Resume => self.set_paused(scheduled(&params)?, false, now),
+            Operation::RunOnce => Err(Error::Invalid),
         }
-        match method {
-            "schedule.inspect.request" => Ok(json!({"schedule":self.find(id)?,"error":null})),
-            "schedule.logs.request" => Ok(json!({"runs":self.find(id)?.runs,"error":null})),
-            "schedule.pause.request" | "schedule.resume.request" => {
-                let mut record = self.inspect(id)?;
-                if record.status == Status::Completed {
-                    return Err(Error::Conflict);
-                }
-                let desired = if method == "schedule.pause.request" {
-                    Status::Paused
-                } else {
-                    Status::Active
-                };
-                if record.status != desired {
-                    record.status = desired;
-                    record.updated_at = now;
-                    record.paused_at = if desired == Status::Paused {
-                        Some(now)
-                    } else {
-                        None
-                    };
-                    record.next_run_at = if desired == Status::Paused {
-                        None
-                    } else {
-                        Some(first_trigger(&record.cadence, record.start_at, now)?.max(now))
-                    };
-                    self.replace(record.clone())?;
-                }
-                Ok(json!({"schedule":summary(&record),"error":null}))
-            }
-            _ => Err(Error::Invalid),
+    }
+    fn list(&self, params: &Value) -> Result<Value, Error> {
+        only(params, &["workspaceId"])?;
+        let workspace_id = params
+            .get("workspaceId")
+            .map(|value| value.as_str().ok_or(Error::Invalid))
+            .transpose()?;
+        if let Some(id) = workspace_id {
+            validate_workspace_id(id)?;
         }
+        let mut records: Vec<_> = self
+            .records
+            .iter()
+            // Settlement and its notifications precede cleanup on the next worker tick.
+            .filter(|record| !completed_resume(record))
+            .filter(|record| workspace_id.is_none_or(|id| record.workspace_id.as_deref() == Some(id)))
+            .collect();
+        records.sort_by_key(|s| std::cmp::Reverse(s.created_at));
+        let schedules: Vec<_> = records.into_iter().map(summary).collect();
+        Ok(json!({"schedules":schedules,"error":null}))
+    }
+    fn delete(&mut self, id: &str) -> Result<Value, Error> {
+        if self.records.iter().any(|record| {
+            record.id == id
+                && record
+                    .runs
+                    .iter()
+                    .any(|run| run.status == RunStatus::Running)
+        }) {
+            return Err(Error::Conflict);
+        }
+        if let Some(index) = self.records.iter().position(|s| s.id == id) {
+            let removed = self.records.remove(index);
+            self.commit(|records| records.insert(index, removed))?;
+        }
+        Ok(json!({"scheduleId":id,"error":null}))
+    }
+    fn set_paused(&mut self, id: &str, paused: bool, now: DateTime<Utc>) -> Result<Value, Error> {
+        let mut record = self.inspect(id)?;
+        if record.status == Status::Completed {
+            return Err(Error::Conflict);
+        }
+        let desired = if paused {
+            Status::Paused
+        } else {
+            Status::Active
+        };
+        if record.status != desired {
+            record.status = desired;
+            record.updated_at = now;
+            record.paused_at = paused.then_some(now);
+            record.next_run_at = if paused {
+                None
+            } else {
+                Some(first_trigger(&record.cadence, record.start_at, now)?.max(now))
+            };
+            self.replace(record.clone())?;
+        }
+        Ok(json!({"schedule":summary(&record),"error":null}))
     }
     fn create(&mut self, params: Value, now: DateTime<Utc>) -> Result<Value, Error> {
         let request: Create = serde_json::from_value(params).map_err(|_| Error::Invalid)?;
@@ -620,6 +625,14 @@ fn complete(schedule: &mut Schedule, now: DateTime<Utc>) {
     schedule.next_run_at = None;
     schedule.paused_at = None;
     schedule.updated_at = now;
+}
+/// The `scheduleId` of a request that names one schedule and nothing else.
+///
+/// # Errors
+/// Returns `Error::Invalid` for other fields or a missing or non-string id.
+pub(crate) fn scheduled(params: &Value) -> Result<&str, Error> {
+    only(params, &["scheduleId"])?;
+    params["scheduleId"].as_str().ok_or(Error::Invalid)
 }
 pub(crate) fn only(value: &Value, fields: &[&str]) -> Result<(), Error> {
     if !value

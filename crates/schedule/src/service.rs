@@ -31,9 +31,9 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::engine::{Engine, only};
+use crate::engine::{Engine, scheduled};
 use crate::ports::{Checkpoint, Outcome, Progress, Runner};
-use crate::protocol::Create;
+use crate::protocol::{Create, Operation};
 
 type Reply = oneshot::Sender<Result<Value, Error>>;
 
@@ -44,7 +44,7 @@ type Reply = oneshot::Sender<Result<Value, Error>>;
 /// notifications replay Agent attention over the same 15 minutes and dedupe by run id.
 const REOFFER_WINDOW: chrono::TimeDelta = chrono::TimeDelta::minutes(15);
 enum Command {
-    Request(String, Value, Reply),
+    Request(Operation, Value, Reply),
 }
 struct Worker {
     sender: mpsc::Sender<Command>,
@@ -92,19 +92,24 @@ impl Schedules {
             thread: Mutex::new(Some(thread)),
         })))
     }
-    /// Execute one canonical schedule request without holding the scheduler lane during a run.
+    /// Execute one schedule request without holding the scheduler lane during a run.
     ///
-    /// `schedule.run_once.request` resolves once the occurrence has settled.
+    /// [`Operation::RunOnce`] resolves once the occurrence has settled.
+    ///
+    /// # Arguments
+    /// * `operation` - The decoded request.
+    /// * `params` - Request parameters.
+    ///
     /// # Errors
     /// Returns admission, validation, storage, or missing-schedule errors.
-    pub async fn execute(&self, method: &str, params: Value) -> Result<Value, Error> {
+    pub async fn execute(&self, operation: Operation, params: Value) -> Result<Value, Error> {
         if self.0.cancel.is_cancelled() {
             return Err(Error::Conflict);
         }
         let (reply, receive) = oneshot::channel();
         self.0
             .sender
-            .try_send(Command::Request(method.into(), params, reply))
+            .try_send(Command::Request(operation, params, reply))
             .map_err(|_| Error::Conflict)?;
         receive.await.map_err(|_| Error::Storage)?
     }
@@ -223,23 +228,23 @@ fn settle(
     Ok(())
 }
 struct PreparedRequest {
-    method: String,
+    operation: Operation,
     params: Result<Value, Error>,
     reply: Reply,
     revision: Option<(String, chrono::DateTime<Utc>)>,
 }
 fn prepare_binding(
     engine: &Engine,
-    method: &str,
+    operation: Operation,
     params: &Value,
 ) -> Result<Option<(String, domain::schedule::Target)>, Error> {
-    match method {
-        "schedule.create.request" => {
+    match operation {
+        Operation::Create => {
             let request: Create =
                 serde_json::from_value(params.clone()).map_err(|_| Error::Invalid)?;
             Ok(Some((request.workspace_id, request.target)))
         }
-        "schedule.update.request" => {
+        Operation::Update => {
             let record = engine.preview_update(params, Utc::now())?;
             if ["target", "newAgentConfig", "workspaceId"]
                 .iter()
@@ -250,7 +255,13 @@ fn prepare_binding(
                 Ok(None)
             }
         }
-        _ => Ok(None),
+        Operation::List
+        | Operation::Inspect
+        | Operation::Logs
+        | Operation::Pause
+        | Operation::Resume
+        | Operation::Delete
+        | Operation::RunOnce => Ok(None),
     }
 }
 async fn resolve_params(
@@ -280,12 +291,12 @@ fn accept_request(
     engine: &mut Engine,
     runner: &Arc<dyn Runner>,
     validations: &mut JoinSet<PreparedRequest>,
-    request: (String, Value, Reply),
+    request: (Operation, Value, Reply),
 ) {
-    let (method, params, reply) = request;
-    match prepare_binding(engine, &method, &params) {
+    let (operation, params, reply) = request;
+    match prepare_binding(engine, operation, &params) {
         Ok(Some(binding)) if validations.len() < 8 => {
-            let revision = if method == "schedule.update.request" {
+            let revision = if operation == Operation::Update {
                 match params["scheduleId"]
                     .as_str()
                     .ok_or(Error::Invalid)
@@ -303,7 +314,7 @@ fn accept_request(
             let runner = runner.clone();
             validations.spawn(async move {
                 PreparedRequest {
-                    method,
+                    operation,
                     params: resolve_params(&runner, params, binding).await,
                     reply,
                     revision,
@@ -314,7 +325,7 @@ fn accept_request(
             let _ = reply.send(Err(Error::Conflict));
         }
         Ok(None) => {
-            let _ = reply.send(engine.request(&method, params, Utc::now()));
+            let _ = reply.send(engine.request(operation, params, Utc::now()));
         }
         Err(error) => {
             let _ = reply.send(Err(error));
@@ -328,7 +339,7 @@ fn apply_prepared(engine: &mut Engine, prepared: PreparedRequest) {
         {
             return Err(Error::Conflict);
         }
-        engine.request(&prepared.method, params, Utc::now())
+        engine.request(prepared.operation, params, Utc::now())
     });
     let _ = prepared.reply.send(result);
 }
@@ -349,17 +360,15 @@ async fn serve(
             ()=cancel.cancelled()=>break,
             Some(update)=updates.recv()=>{let result=engine.checkpoint(&update);let _=update.reply.send(result);},
             command=receiver.recv()=>match command {
-                Some(Command::Request(method,params,reply))=>{
-                    if method=="schedule.run_once.request" {
-                        let id=only(&params,&["scheduleId"]).and_then(|()|params["scheduleId"].as_str().map(str::to_owned).ok_or(Error::Invalid));
-                        match id {
-                            Ok(id) if pending.iter().any(|finished: &Finished| finished.id == id) => { let _ = reply.send(Err(Error::Storage)); },
-                            Ok(id)=>launch(&mut engine,&mut jobs,&runner,&cancel,&progress,(id,true,Some(reply))),
-                            Err(error)=>{let _=reply.send(Err(error));}
-                        }
-                    } else {
-                        accept_request(&mut engine, &runner, &mut validations, (method, params, reply));
+                Some(Command::Request(Operation::RunOnce,params,reply))=>{
+                    match scheduled(&params).map(str::to_owned) {
+                        Ok(id) if pending.iter().any(|finished: &Finished| finished.id == id) => { let _ = reply.send(Err(Error::Storage)); },
+                        Ok(id)=>launch(&mut engine,&mut jobs,&runner,&cancel,&progress,(id,true,Some(reply))),
+                        Err(error)=>{let _=reply.send(Err(error));}
                     }
+                },
+                Some(Command::Request(operation,params,reply))=>{
+                    accept_request(&mut engine, &runner, &mut validations, (operation, params, reply));
                 },
                 None=>break,
             },

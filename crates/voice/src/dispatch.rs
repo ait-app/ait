@@ -42,11 +42,7 @@ pub async fn dispatch(
     let native_stopped = abort && connection.has_native_voice();
     let result = match &state.speech {
         Some(speech) if !state.runtime.cancellation.is_cancelled() => connection
-            .request(
-                method.as_str(),
-                std::mem::take(&mut context.request.params),
-                speech,
-            )
+            .request(&method, std::mem::take(&mut context.request.params), speech)
             .await
             .map_err(Into::into),
         Some(_) => Err(ErrorCode::ServerDraining),

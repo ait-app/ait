@@ -61,11 +61,7 @@ impl Runner for Controlled {
 pub(super) async fn create(service: &Schedules) -> Value {
     let mut params = input();
     params["runOnCreate"] = json!(false);
-    service
-        .execute("schedule.create.request", params)
-        .await
-        .unwrap()["schedule"]["id"]
-        .clone()
+    service.execute(Operation::Create, params).await.unwrap()["schedule"]["id"].clone()
 }
 
 pub(super) fn run(
@@ -76,7 +72,7 @@ pub(super) fn run(
     let id = id.clone();
     tokio::spawn(async move {
         service
-            .execute("schedule.run_once.request", json!({"scheduleId":id}))
+            .execute(Operation::RunOnce, json!({"scheduleId":id}))
             .await
     })
 }

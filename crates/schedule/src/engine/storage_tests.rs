@@ -6,6 +6,7 @@ use model::storage::schedule::Store;
 use persistence::storage::schedule::FileStore;
 use serde_json::json;
 
+use crate::protocol::Operation;
 use crate::{engine::Engine, engine::tests::input, ports::Outcome};
 
 fn time() -> chrono::DateTime<chrono::Utc> {
@@ -22,9 +23,7 @@ fn path(root: &tempfile::TempDir) -> PathBuf {
 fn create(engine: &mut Engine) -> String {
     let mut params = input();
     params["runOnCreate"] = json!(false);
-    engine
-        .request("schedule.create.request", params, time())
-        .unwrap()["schedule"]["id"]
+    engine.request(Operation::Create, params, time()).unwrap()["schedule"]["id"]
         .as_str()
         .unwrap()
         .to_owned()
@@ -53,7 +52,7 @@ fn real_store_roundtrips_updated_configuration_and_occurrence_history() {
         .unwrap();
     let updated = engine
         .request(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,
         "name":"renamed","prompt":"next prompt","maxRuns":3,
         "cadence":{"type":"cron","expression":"0 9 * * *","timezone":"Asia/Shanghai"}}),
@@ -75,11 +74,7 @@ fn deleting_one_schedule_removes_it_from_disk_without_changing_its_sibling() {
     let second = create(&mut engine);
     let sibling = json!(engine.inspect(&second).unwrap());
     engine
-        .request(
-            "schedule.delete.request",
-            json!({"scheduleId":first}),
-            time(),
-        )
+        .request(Operation::Delete, json!({"scheduleId":first}), time())
         .unwrap();
     let reloaded = FileStore::new(file).load().unwrap();
     assert_eq!(reloaded.len(), 1);

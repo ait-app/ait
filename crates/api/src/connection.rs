@@ -6,7 +6,7 @@ use axum::extract::ws::{CloseFrame, Message, close_code};
 use futures_util::stream::BoxStream;
 use futures_util::{Sink, SinkExt, Stream, StreamExt};
 use model::methods::InboundKind;
-use model::methods::Method;
+use model::methods::{Method, split};
 use model::outbound::{Frame, Outbound, QueueError};
 use model::server::{ClientMessage, ErrorCode, Hello, ServerMessage, valid_id};
 use model::{Context, Request};
@@ -573,71 +573,75 @@ async fn process_event(
             }
         }
     }
-    if validation::lookup(&method).is_some_and(|metadata| metadata.spec.kind == InboundKind::Event)
-        && voice::capabilities::implemented_methods().any(|spec| spec.name == method)
-        && capabilities.iter().any(|capability| capability == &method)
-        && state.voice.speech.is_some()
-    {
-        subscriptions
-            .voice
-            .event(&method, params, &state.voice, outbound)?;
-        return Ok(());
-    }
-    if method == "push.register"
-        && state.metadata.push_tokens.is_some()
-        && capabilities.iter().any(|capability| capability == &method)
-    {
-        if let Err(code) = metadata::push::connection::register(
-            params,
-            &state.metadata,
-            &mut subscriptions.metadata,
-        )
-        .await
-        {
-            error(outbound, None, code)?;
+    let method = Method::new(method);
+    let admitted = validation::lookup(method.as_str())
+        .is_some_and(|metadata| metadata.spec.kind == InboundKind::Event)
+        && capabilities
+            .iter()
+            .any(|capability| capability == method.as_str());
+    if admitted {
+        let (root, path) = method.split();
+        match (root, split(path)) {
+            ("dictation" | "voice", _) if state.voice.speech.is_some() => {
+                return subscriptions
+                    .voice
+                    .event(&method, params, &state.voice, outbound);
+            }
+            ("push", ("register", "")) if state.metadata.push_tokens.is_some() => {
+                if let Err(code) = metadata::push::connection::register(
+                    params,
+                    &state.metadata,
+                    &mut subscriptions.metadata,
+                )
+                .await
+                {
+                    error(outbound, None, code)?;
+                }
+                return Ok(());
+            }
+            ("session", ("heartbeat", "")) => {
+                return heartbeat(params, state, outbound, &subscriptions.metadata).await;
+            }
+            ("terminal", ("input", "")) if state.terminal.terminals.is_some() => {
+                if let Err(code) = subscriptions.terminals.event(params, &state.terminal).await {
+                    error(outbound, None, code)?;
+                }
+                return Ok(());
+            }
+            _ => {}
         }
-        return Ok(());
     }
-    if method == metadata::server::protocol::HEARTBEAT_METHOD
-        && capabilities.iter().any(|capability| capability == &method)
-    {
-        let focused_terminal = params["appVisible"]
-            .as_bool()
-            .filter(|visible| *visible)
-            .and_then(|_| params["focusedTerminalId"].as_str())
-            .map(str::trim)
-            .filter(|id| !id.is_empty())
-            .map(str::to_owned);
-        if let Err(code) =
-            metadata::server::connection::session::heartbeat(params, &subscriptions.metadata)
-        {
-            error(outbound, None, code)?;
-            return Ok(());
-        } else if let Err(code) =
-            metadata::push::connection::heartbeat(&state.metadata, &subscriptions.metadata).await
-        {
-            error(outbound, None, code)?;
-            return Ok(());
-        }
-        if let Some(terminal_id) = focused_terminal
-            && let Err(code) =
-                terminal::dispatch::clear_attention(&state.terminal, terminal_id).await
-        {
-            error(outbound, None, code)?;
-        }
-        return Ok(());
-    }
-    if method == "terminal.input"
-        && state.terminal.terminals.is_some()
-        && capabilities.iter().any(|capability| capability == &method)
-    {
-        if let Err(code) = subscriptions.terminals.event(params, &state.terminal).await {
-            error(outbound, None, code)?;
-        }
-        return Ok(());
-    }
-    let code = validation::placeholder(&method, InboundKind::Event, capabilities);
+    let code = validation::placeholder(method.as_str(), InboundKind::Event, capabilities);
     error(outbound, None, code)?;
+    Ok(())
+}
+
+/// Record a client heartbeat: session liveness, push presence, and the focused terminal's
+/// attention, which a visible app clears.
+async fn heartbeat(
+    params: serde_json::Value,
+    state: &Shared,
+    outbound: &Outbound,
+    connection: &metadata::connection::Connection,
+) -> Result<(), QueueError> {
+    let focused_terminal = params["appVisible"]
+        .as_bool()
+        .filter(|visible| *visible)
+        .and_then(|_| params["focusedTerminalId"].as_str())
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned);
+    if let Err(code) = metadata::server::connection::session::heartbeat(params, connection) {
+        return error(outbound, None, code);
+    }
+    if let Err(code) = metadata::push::connection::heartbeat(&state.metadata, connection).await {
+        return error(outbound, None, code);
+    }
+    if let Some(terminal_id) = focused_terminal
+        && let Err(code) = terminal::dispatch::clear_attention(&state.terminal, terminal_id).await
+    {
+        error(outbound, None, code)?;
+    }
     Ok(())
 }
 

@@ -68,7 +68,7 @@ async fn failed_settlement_retries_persistence_without_repeating_runner_side_eff
         RunStatus::Running
     );
     let visible = service
-        .execute("schedule.inspect.request", json!({"scheduleId":id}))
+        .execute(Operation::Inspect, json!({"scheduleId":id}))
         .await
         .unwrap();
     assert_eq!(visible["schedule"]["runs"][0]["status"], "running");
@@ -107,12 +107,12 @@ async fn settlement_retry_merges_edits_made_after_the_first_failed_write() {
         .await
         .unwrap();
     service
-        .execute("schedule.pause.request", json!({"scheduleId":id}))
+        .execute(Operation::Pause, json!({"scheduleId":id}))
         .await
         .unwrap();
     service
         .execute(
-            "schedule.update.request",
+            Operation::Update,
             json!({"scheduleId":id,"prompt":"new prompt"}),
         )
         .await
@@ -210,7 +210,7 @@ async fn shutdown_with_failed_settlement_leaves_running_record_for_restart_recov
     store.failing.store(false, Ordering::SeqCst);
     let restarted = Schedules::spawn(Box::new(store.clone()), runner.clone()).unwrap();
     let recovered = restarted
-        .execute("schedule.inspect.request", json!({"scheduleId":id}))
+        .execute(Operation::Inspect, json!({"scheduleId":id}))
         .await
         .unwrap();
     assert_eq!(recovered["schedule"]["runs"][0]["status"], "failed");

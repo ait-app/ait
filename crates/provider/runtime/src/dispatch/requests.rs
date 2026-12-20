@@ -20,7 +20,7 @@ pub(super) async fn skills(
             method,
             state.skills.clone(),
             ErrorCode::RegistryIo,
-            |skills, method, params| skills.execute(method.as_str(), params),
+            crate::skills::service::Skills::execute,
         )
         .await
 }

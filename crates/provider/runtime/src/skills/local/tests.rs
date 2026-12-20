@@ -1,5 +1,7 @@
 use super::*;
-use crate::skills::protocol::{self, Selection};
+use model::methods::Method;
+
+use crate::skills::protocol::Selection;
 use crate::skills::service::Skills;
 use serde_json::{Value, json};
 
@@ -28,7 +30,7 @@ fn mark_owned(path: &Path) {
 }
 
 fn call(service: &mut Skills, method: &str, params: Value) -> Value {
-    service.execute(method, params).unwrap()
+    service.execute(&Method::from(method), params).unwrap()
 }
 
 #[test]
@@ -39,7 +41,7 @@ fn install_repairs_all_targets_preserves_extras_and_requires_deletion_consent() 
     put(&root.join("bundle/beta/SKILL.md"), "two");
     put(&root.join("agents/personal/note"), "user");
     let mut service = Skills::new(Box::new(store(root)));
-    let initial = call(&mut service, protocol::GET_STATUS, json!({}));
+    let initial = call(&mut service, "agent.skills.get_status.request", json!({}));
     assert_eq!(initial["state"], "not-installed");
     assert_eq!(initial["available"], json!(["alpha", "beta"]));
     assert_eq!(
@@ -47,7 +49,7 @@ fn install_repairs_all_targets_preserves_extras_and_requires_deletion_consent() 
         json!([{"kind":"add","name":"alpha"},{"kind":"add","name":"beta"}])
     );
     assert!(!root.join("state").exists());
-    let installed = call(&mut service, protocol::RECONCILE, json!({}));
+    let installed = call(&mut service, "agent.skills.reconcile.request", json!({}));
     assert_eq!(installed["state"], "up-to-date");
     for target in ["agents", "claude", "codex"] {
         put(
@@ -60,20 +62,24 @@ fn install_repairs_all_targets_preserves_extras_and_requires_deletion_consent() 
         );
     }
     assert_eq!(
-        call(&mut service, protocol::GET_STATUS, json!({}))["state"],
+        call(&mut service, "agent.skills.get_status.request", json!({}))["state"],
         "up-to-date"
     );
     put(&root.join("codex/ait-alpha/SKILL.md"), "drift");
     put(&root.join("agents/paseo-chat/extra"), "legacy");
     assert_eq!(
-        call(&mut service, protocol::GET_STATUS, json!({}))["ops"],
+        call(&mut service, "agent.skills.get_status.request", json!({}))["ops"],
         json!([{"kind":"update","name":"alpha"}])
     );
-    call(&mut service, protocol::RECONCILE, json!({}));
+    call(&mut service, "agent.skills.reconcile.request", json!({}));
     assert!(root.join("agents/paseo-chat/extra").exists());
     let request =
         json!({"selection":{"mode":"custom","skills":[" alpha ", "unknown", "alpha", ""]}});
-    let pending = call(&mut service, protocol::SAVE_SELECTION, request.clone());
+    let pending = call(
+        &mut service,
+        "agent.skills.save_selection.request",
+        request.clone(),
+    );
     assert_eq!(pending["selection"], json!({"mode":"all"}));
     assert_eq!(
         pending["confirmationRequired"],
@@ -82,7 +88,11 @@ fn install_repairs_all_targets_preserves_extras_and_requires_deletion_consent() 
     assert!(!root.join("state/selection.json").exists());
     let mut confirmed = request;
     confirmed["confirmedRemovals"] = json!(["beta"]);
-    let saved = call(&mut service, protocol::SAVE_SELECTION, confirmed);
+    let saved = call(
+        &mut service,
+        "agent.skills.save_selection.request",
+        confirmed,
+    );
     assert!(saved["confirmationRequired"].is_null());
     assert_eq!(
         saved["selection"],
@@ -99,15 +109,15 @@ fn install_repairs_all_targets_preserves_extras_and_requires_deletion_consent() 
     drop(service);
     let mut service = Skills::new(Box::new(store(root)));
     assert_eq!(
-        call(&mut service, protocol::GET_STATUS, json!({}))["selection"],
+        call(&mut service, "agent.skills.get_status.request", json!({}))["selection"],
         saved["selection"]
     );
-    let removed = call(&mut service, protocol::UNINSTALL, json!({}));
+    let removed = call(&mut service, "agent.skills.uninstall.request", json!({}));
     assert_eq!(removed["state"], "not-installed");
     assert_eq!(removed["selection"], saved["selection"]);
     assert!(root.join("agents/personal/note").exists());
     assert_eq!(
-        call(&mut service, protocol::RECONCILE, json!({}))["installed"],
+        call(&mut service, "agent.skills.reconcile.request", json!({}))["installed"],
         json!(["alpha"])
     );
     assert!(!root.join("state/transaction.json").exists());
@@ -121,13 +131,13 @@ fn managed_file_manifest_prunes_only_unmodified_obsolete_files() {
         put(&root.join("bundle/alpha").join(name), "v1");
     }
     let mut service = Skills::new(Box::new(store(root)));
-    call(&mut service, protocol::RECONCILE, json!({}));
+    call(&mut service, "agent.skills.reconcile.request", json!({}));
     put(&root.join("agents/ait-alpha/modified"), "user changed");
     put(&root.join("agents/ait-alpha/extra"), "personal");
     fs::remove_file(root.join("bundle/alpha/obsolete")).unwrap();
     fs::remove_file(root.join("bundle/alpha/modified")).unwrap();
     put(&root.join("bundle/alpha/SKILL.md"), "v2");
-    call(&mut service, protocol::RECONCILE, json!({}));
+    call(&mut service, "agent.skills.reconcile.request", json!({}));
     assert!(!root.join("agents/ait-alpha/obsolete").exists());
     assert_eq!(
         fs::read_to_string(root.join("agents/ait-alpha/modified")).unwrap(),
@@ -136,7 +146,7 @@ fn managed_file_manifest_prunes_only_unmodified_obsolete_files() {
     assert!(root.join("agents/ait-alpha/extra").exists());
     assert!(!root.join("codex/ait-alpha/modified").exists());
     assert_eq!(
-        call(&mut service, protocol::RECONCILE, json!({}))["state"],
+        call(&mut service, "agent.skills.reconcile.request", json!({}))["state"],
         "up-to-date"
     );
 }
@@ -148,7 +158,7 @@ fn legacy_import_is_normalized_once_and_does_not_install() {
     let mut service = Skills::new(Box::new(store(root.path())));
     let first = call(
         &mut service,
-        protocol::IMPORT_LEGACY_SELECTION,
+        "agent.skills.import_legacy_selection.request",
         json!({"selection":{"mode":"custom","skills":["z", " alpha ", "alpha", ""]}}),
     );
     assert_eq!(
@@ -161,14 +171,14 @@ fn legacy_import_is_normalized_once_and_does_not_install() {
     assert_eq!(
         call(
             &mut service,
-            protocol::IMPORT_LEGACY_SELECTION,
+            "agent.skills.import_legacy_selection.request",
             json!({"selection":{"mode":"all"}})
         )["imported"],
         false
     );
     let empty = call(
         &mut service,
-        protocol::SAVE_SELECTION,
+        "agent.skills.save_selection.request",
         json!({"selection":{"mode":"custom","skills":[]}}),
     );
     assert_eq!(empty["state"], "not-installed");
@@ -176,7 +186,7 @@ fn legacy_import_is_normalized_once_and_does_not_install() {
     assert_eq!(
         call(
             &mut service,
-            protocol::SAVE_SELECTION,
+            "agent.skills.save_selection.request",
             json!({"selection":{"mode":"all"}})
         )["installed"],
         json!(["alpha"])
@@ -233,7 +243,11 @@ fn symlinks_and_hostile_manifest_are_rejected_without_mutating_targets() {
         r#"{"version":1,"owner":"ait","files":{"../outside":"abc"}}"#,
     );
     let mut service = Skills::new(Box::new(store(root)));
-    assert!(service.execute(protocol::RECONCILE, json!({})).is_err());
+    assert!(
+        service
+            .execute(&Method::from("agent.skills.reconcile.request"), json!({}))
+            .is_err()
+    );
     assert_eq!(
         fs::read_to_string(root.join("agents/ait-alpha/SKILL.md")).unwrap(),
         "old"
@@ -251,7 +265,11 @@ fn symlinks_and_hostile_manifest_are_rejected_without_mutating_targets() {
         root.join("agents/ait-alpha/link"),
     )
     .unwrap();
-    assert!(service.execute(protocol::GET_STATUS, json!({})).is_err());
+    assert!(
+        service
+            .execute(&Method::from("agent.skills.get_status.request"), json!({}))
+            .is_err()
+    );
 }
 
 #[cfg(unix)]
@@ -280,7 +298,7 @@ fn updates_preserve_user_file_and_directory_permissions() {
     )
     .unwrap();
     let mut service = Skills::new(Box::new(store(root)));
-    call(&mut service, protocol::RECONCILE, json!({}));
+    call(&mut service, "agent.skills.reconcile.request", json!({}));
     for name in [
         "agents/ait-alpha",
         "agents/ait-alpha/private",
@@ -318,16 +336,16 @@ fn paseo_and_same_named_foreign_skills_survive_install_save_and_uninstall() {
     }
     let mut service = Skills::new(Box::new(store(root)));
     assert_eq!(
-        call(&mut service, protocol::GET_STATUS, json!({}))["installed"],
+        call(&mut service, "agent.skills.get_status.request", json!({}))["installed"],
         json!([])
     );
-    call(&mut service, protocol::RECONCILE, json!({}));
+    call(&mut service, "agent.skills.reconcile.request", json!({}));
     call(
         &mut service,
-        protocol::SAVE_SELECTION,
+        "agent.skills.save_selection.request",
         json!({"selection":{"mode":"custom","skills":[]},"confirmedRemovals":["alpha"]}),
     );
-    call(&mut service, protocol::UNINSTALL, json!({}));
+    call(&mut service, "agent.skills.uninstall.request", json!({}));
     for target in ["agents", "claude", "codex"] {
         for name in [
             "alpha",
@@ -359,8 +377,11 @@ fn unowned_namespaced_collision_is_never_adopted_or_deleted() {
             );
         }
         let mut service = Skills::new(Box::new(store(root)));
-        for method in [protocol::RECONCILE, protocol::UNINSTALL] {
-            assert!(service.execute(method, json!({})).is_err());
+        for method in [
+            "agent.skills.reconcile.request",
+            "agent.skills.uninstall.request",
+        ] {
+            assert!(service.execute(&Method::from(method), json!({})).is_err());
         }
         assert_eq!(
             fs::read_to_string(root.join("agents/ait-alpha/SKILL.md")).unwrap(),

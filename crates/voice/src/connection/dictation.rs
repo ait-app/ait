@@ -118,6 +118,8 @@ impl Dictation {
 }
 
 impl Connection {
+    /// Apply one `dictation.stream.*` event; `input` holds the segment after `stream` and the
+    /// event's parameters.
     pub(super) fn dictation_event(
         &mut self,
         input: (&str, Value),
@@ -125,7 +127,7 @@ impl Connection {
         runtime: &Arc<Runtime>,
         outbound: &Outbound,
     ) -> Result<(), QueueError> {
-        let (method, params) = input;
+        let (operation, params) = input;
         let Some(id) = params
             .get("dictationId")
             .and_then(Value::as_str)
@@ -134,27 +136,21 @@ impl Connection {
         else {
             return protocol_error(outbound, model::ErrorCode::InvalidMessage);
         };
-        let result = match method {
-            "dictation.stream.start" => {
-                protocol::decode(params).and_then(|request| self.start(request, service))
-            }
-            "dictation.stream.chunk" => {
-                protocol::decode(params).and_then(|request: protocol::Chunk| {
-                    self.dictations
-                        .get_mut(&id)
-                        .ok_or(Error::Invalid)?
-                        .chunk(&request)
-                })
-            }
-            "dictation.stream.finish" => {
-                protocol::decode(params).and_then(|request: protocol::Finish| {
-                    self.dictations
-                        .get_mut(&id)
-                        .ok_or(Error::Invalid)?
-                        .finish(request.final_seq)
-                })
-            }
-            "dictation.stream.cancel" => protocol::decode::<protocol::Cancel>(params).map(|_| {
+        let result = match operation {
+            "start" => protocol::decode(params).and_then(|request| self.start(request, service)),
+            "chunk" => protocol::decode(params).and_then(|request: protocol::Chunk| {
+                self.dictations
+                    .get_mut(&id)
+                    .ok_or(Error::Invalid)?
+                    .chunk(&request)
+            }),
+            "finish" => protocol::decode(params).and_then(|request: protocol::Finish| {
+                self.dictations
+                    .get_mut(&id)
+                    .ok_or(Error::Invalid)?
+                    .finish(request.final_seq)
+            }),
+            "cancel" => protocol::decode::<protocol::Cancel>(params).map(|_| {
                 self.dictations.remove(&id);
             }),
             _ => Err(Error::Invalid),
@@ -166,7 +162,7 @@ impl Connection {
         let Some(stream) = self.dictations.get(&id) else {
             return Ok(());
         };
-        if method == "dictation.stream.finish" {
+        if operation == "finish" {
             emit(
                 outbound,
                 "dictation.stream.finish.accepted",

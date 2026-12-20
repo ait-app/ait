@@ -50,20 +50,17 @@ async fn each_settled_run_is_reported_once_after_it_is_saved() {
     let service = Schedules::spawn(Box::new(store.clone()), runner.clone()).unwrap();
     let mut params = input();
     params["runOnCreate"] = json!(false);
-    let id = service
-        .execute("schedule.create.request", params)
-        .await
-        .unwrap()["schedule"]["id"]
+    let id = service.execute(Operation::Create, params).await.unwrap()["schedule"]["id"]
         .as_str()
         .unwrap()
         .to_owned();
 
     let first = service
-        .execute("schedule.run_once.request", json!({"scheduleId":id}))
+        .execute(Operation::RunOnce, json!({"scheduleId":id}))
         .await
         .unwrap();
     let second = service
-        .execute("schedule.run_once.request", json!({"scheduleId":id}))
+        .execute(Operation::RunOnce, json!({"scheduleId":id}))
         .await
         .unwrap();
     service.shutdown().await.unwrap();
@@ -97,10 +94,7 @@ async fn runs_that_ended_recently_are_reported_again_whenever_the_worker_opens()
     let service = Schedules::spawn(Box::new(store.clone()), Arc::new(Observed::default())).unwrap();
     let mut params = input();
     params["runOnCreate"] = json!(false);
-    service
-        .execute("schedule.create.request", params)
-        .await
-        .unwrap();
+    service.execute(Operation::Create, params).await.unwrap();
     service.shutdown().await.unwrap();
     let run = |id: &str, status: RunStatus, ended: Option<chrono::DateTime<Utc>>| Run {
         id: id.into(),

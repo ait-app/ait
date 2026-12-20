@@ -165,7 +165,11 @@ async fn native_abort_cancels_audio_and_does_not_enable_generic_fallback() {
     fixture.mode(true).await;
     fixture
         .connection
-        .request("voice.abort.request", json!({}), &fixture.service)
+        .request(
+            &Method::from("voice.abort.request").rest(),
+            json!({}),
+            &fixture.service,
+        )
         .await
         .unwrap();
     assert!(endpoint.cancel.is_cancelled());
@@ -184,7 +188,7 @@ async fn upstream_sdp_is_rejected_at_the_client_boundary() {
         fixture
             .connection
             .request(
-                "voice.mode.set.request",
+                &Method::from("voice.mode.set.request").rest(),
                 json!({"enabled":true,"agentId":"agent","sdp":"client-offer"}),
                 &fixture.service
             )
