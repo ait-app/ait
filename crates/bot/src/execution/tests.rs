@@ -123,7 +123,7 @@ async fn wait_turn(
             if predicate(&turn) {
                 return turn;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            tokio::task::yield_now().await;
         }
     })
     .await
