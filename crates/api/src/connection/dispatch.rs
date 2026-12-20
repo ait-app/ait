@@ -42,6 +42,7 @@ fn owner(method: &Method, params: &serde_json::Value, publication: bool) -> Opti
             Owner::WorkspaceArchive
         }
         ("share" | "rules", _) => Owner::Shares,
+        // Retired with the other Relay control methods in 0.4.0 (see `relay::rpc::METHODS`).
         ("relay", ("stop", "")) if publication => Owner::Publication,
         ("publication", _) => Owner::Publication,
         ("relay", _) => Owner::Relay,

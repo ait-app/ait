@@ -8,16 +8,4 @@ export const RELAY_METHODS: Readonly<Record<string, MethodSpec>> = {
     channel: 1,
     response: "relay.status.response",
   },
-  "relay.start.request": {
-    method: "relay.start.request",
-    kind: "request",
-    channel: 1,
-    response: "relay.start.response",
-  },
-  "relay.stop.request": {
-    method: "relay.stop.request",
-    kind: "request",
-    channel: 1,
-    response: "relay.stop.response",
-  },
 };

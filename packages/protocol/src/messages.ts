@@ -24,14 +24,7 @@ export {
 import { TerminalProfileSchema } from "./terminal-profile.js";
 export { TerminalProfileSchema, type TerminalProfile } from "./terminal-profile.js";
 import { z } from "zod";
-import {
-  RelayStatusRequestSchema,
-  RelayStartRequestSchema,
-  RelayStopRequestSchema,
-  RelayStatusResponseSchema,
-  RelayStartResponseSchema,
-  RelayStopResponseSchema,
-} from "./relay.js";
+import { RelayStatusRequestSchema, RelayStatusResponseSchema } from "./relay.js";
 import { TerminalActivitySchema } from "./terminal-activity.js";
 import { AGENT_LIFECYCLE_STATUSES } from "./agent-lifecycle.js";
 import { MAX_EXPLICIT_AGENT_TITLE_CHARS } from "./agent-title-limits.js";
@@ -3768,8 +3761,6 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   WorkspaceNotepadWriteRequestSchema,
   DaemonGetStatusRequestSchema,
   RelayStatusRequestSchema,
-  RelayStartRequestSchema,
-  RelayStopRequestSchema,
   PublicationStatusRequestSchema,
   PublicationAuthorizeRequestSchema,
   PublicationStopRequestSchema,
@@ -7633,8 +7624,6 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   WorkspaceNotepadWriteResponseSchema,
   DaemonGetStatusResponseSchema,
   RelayStatusResponseSchema,
-  RelayStartResponseSchema,
-  RelayStopResponseSchema,
   PublicationStatusResponseSchema,
   PublicationAuthorizeResponseSchema,
   PublicationStopResponseSchema,

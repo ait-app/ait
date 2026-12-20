@@ -191,11 +191,7 @@ export function serverInfo(
     forgeSearch: has("forge.search.request"),
     daemonStatusRpc: has("daemon.get_status.request"),
     hostStats: !scopedGuest && has("daemon.host_stats.request"),
-    onlineServiceSync: supports([
-      "relay.status.request",
-      "relay.start.request",
-      "relay.stop.request",
-    ]),
+    onlineServiceSync: has("relay.status.request"),
     daemonConfigReload: has("daemon.config.reload.request"),
     relayConfig: supports(["daemon.config.get.request", "daemon.config.set.request"]),
     pushTokenRevocation: has("push.unregister.request"),

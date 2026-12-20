@@ -11,6 +11,11 @@ use serde_json::{Value, json};
 use crate::{Connector, Status};
 
 /// Relay request names and directions for host negotiation and envelope validation.
+///
+/// Clients stopped proposing `relay.start.request` and `relay.stop.request`;
+/// they stay here only for released clients whose online-service flag still
+/// requires all three. Remove every retired Relay control method in 0.4.0,
+/// together with the `relay.stop` takeover in `api`'s dispatch.
 pub const METHODS: &[MethodSpec] = &[
     MethodSpec::request("relay.status.request"),
     MethodSpec::request("relay.start.request"),

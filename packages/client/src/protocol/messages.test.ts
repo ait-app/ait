@@ -259,6 +259,10 @@ describe("Ait host capabilities", () => {
       providerUsageLedger: false,
     });
   });
+  it("enables online-service sync with only the relay status method", () => {
+    expect(info(["relay.status.request"])?.features?.onlineServiceSync).toBe(true);
+    expect(info([])?.features?.onlineServiceSync).toBe(false);
+  });
   it("enables cached timeline reads only with the versioned feature and timeline method", () => {
     for (const supported of [false, true]) {
       for (const implemented of [false, true]) {

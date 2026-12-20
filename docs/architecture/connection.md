@@ -184,6 +184,8 @@
   （托管时 `relay_managed`/409，否则 `not_implemented`/410），stop 在自主发布的 daemon 上执行完整断开
   （[ADR-218](../decisions/clients/adr-218-hub-feature-negotiation.md)、
   [ADR-201](../decisions/daemon/adr-201-daemon-owned-publication.md)）。
+  客户端只提议 `relay.status.request`，`onlineServiceSync` 也只看它；daemon 为仍要求三者齐全的
+  已发布客户端保留 start/stop，计划在 0.4.0 移除全部退役的 Relay control 方法。
 
 ## 跨主机 peer 会话
 
