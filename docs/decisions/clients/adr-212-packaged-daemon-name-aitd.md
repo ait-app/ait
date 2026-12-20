@@ -14,6 +14,7 @@ paths:
 # ADR-212：打包的 daemon 可执行文件统一命名为 aitd
 
 - 修订：[ADR-158](adr-158-standalone-daemon-release.md)、[ADR-163](adr-163-nightly-standalone-daemon.md)（归档内可执行文件名）
+- 后续修订：[ADR-1159](adr-1159-cargo-daemon-binary-aitd.md) 将 Cargo bin target 与构建产物也改名为 `aitd`。
 
 ## 背景
 
