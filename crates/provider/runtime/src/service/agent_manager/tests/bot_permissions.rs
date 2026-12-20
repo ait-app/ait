@@ -135,7 +135,11 @@ fn bot_messages_recovers_turn_output_after_epoch_replacement() {
         item: json!({"type":"assistant_message","text":"first reply","messageId":"msg_a1"}),
     };
     timeline
-        .append("agent-1", "opencode", &[turn1_user.clone(), turn1_reply.clone()])
+        .append(
+            "agent-1",
+            "opencode",
+            &[turn1_user.clone(), turn1_reply.clone()],
+        )
         .unwrap();
     let (old_epoch, old_seq) = timeline.tip("agent-1").unwrap();
     let cursor = TimelineCursor {
