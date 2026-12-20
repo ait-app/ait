@@ -30,8 +30,8 @@ async fn admitted_rpc_waits_for_the_shared_job_instead_of_rejecting_another_lane
     let (outbound, mut receiver) = Outbound::new();
     let context = Context {
         request: request(),
-        runtime: &runtime,
-        outbound: &outbound,
+        runtime: runtime.clone(),
+        outbound: outbound.clone(),
         actor: crate::share::Actor::Owner,
         available_subscriptions: 16,
     };
@@ -68,8 +68,8 @@ async fn shutdown_cancels_an_admitted_rpc_waiting_for_the_shared_job() {
     let (outbound, mut receiver) = Outbound::new();
     let context = Context {
         request: request(),
-        runtime: &runtime,
-        outbound: &outbound,
+        runtime: runtime.clone(),
+        outbound: outbound.clone(),
         actor: crate::share::Actor::Owner,
         available_subscriptions: 16,
     };
@@ -100,8 +100,8 @@ async fn rpc_runs_the_selected_operation_with_the_owned_request() {
     let (outbound, mut receiver) = Outbound::new();
     let context = Context {
         request: request(),
-        runtime: &runtime,
-        outbound: &outbound,
+        runtime: runtime.clone(),
+        outbound: outbound.clone(),
         actor: crate::share::Actor::Owner,
         available_subscriptions: 16,
     };
@@ -133,8 +133,8 @@ async fn missing_services_and_business_failures_use_one_error_envelope() {
         let (outbound, mut receiver) = Outbound::new();
         let context = Context {
             request: request(),
-            runtime: &runtime,
-            outbound: &outbound,
+            runtime: runtime.clone(),
+            outbound: outbound.clone(),
             actor: crate::share::Actor::Owner,
             available_subscriptions: 16,
         };
@@ -159,8 +159,8 @@ fn workspace_events_follow_the_response_and_absent_events_stay_absent() {
         let (outbound, mut receiver) = Outbound::new();
         let context = Context {
             request: request(),
-            runtime: &runtime,
-            outbound: &outbound,
+            runtime: runtime.clone(),
+            outbound: outbound.clone(),
             actor: crate::share::Actor::Owner,
             available_subscriptions: 16,
         };
@@ -186,8 +186,8 @@ fn failed_response_prevents_the_workspace_event() {
     drop(receiver);
     let context = Context {
         request: request(),
-        runtime: &runtime,
-        outbound: &outbound,
+        runtime: runtime.clone(),
+        outbound: outbound.clone(),
         actor: crate::share::Actor::Owner,
         available_subscriptions: 16,
     };

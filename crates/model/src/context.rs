@@ -44,20 +44,20 @@ pub struct Payload {
 ///
 /// Business services and connection subscriptions are passed separately to their owning crate.
 #[derive(Debug)]
-pub struct Context<'a> {
+pub struct Context {
     /// Authenticated caller, also retained by private dispatch on behalf of a visitor.
     pub actor: crate::share::Actor,
     /// Admitted request payload consumed exactly once; its method travels beside the Context.
     pub request: Payload,
     /// Shared Tokio task, admission and budget resources.
-    pub runtime: &'a Runtime,
-    /// Connection-owned, bounded response delivery queue.
-    pub outbound: &'a Outbound,
+    pub runtime: Arc<Runtime>,
+    /// Handle to the connection's bounded response delivery queue.
+    pub outbound: Outbound,
     /// Remaining capacity across every subscription kind on this connection.
     pub available_subscriptions: usize,
 }
 
-impl Context<'_> {
+impl Context {
     /// Execute an admitted `operation` after preceding shared-budget work completes.
     /// The API bounds pending requests; waiting here avoids rejecting a concurrent capability lane.
     ///
@@ -119,10 +119,9 @@ impl Context<'_> {
     /// # Errors
     /// Returns the first encoding or queue failure.
     pub fn workspace(self, value: Value, event: Option<Value>) -> Result<(), QueueError> {
-        let outbound = self.outbound;
-        self.respond(Ok(value))?;
+        self.outbound.respond(self.request.id, Ok(value))?;
         if let Some(params) = event {
-            outbound.send(&ServerMessage::Event {
+            self.outbound.send(&ServerMessage::Event {
                 method: "workspace.update".to_owned(),
                 params,
             })?;

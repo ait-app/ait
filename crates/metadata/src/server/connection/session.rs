@@ -25,7 +25,7 @@ pub fn heartbeat(params: Value, subscriptions: &Connection) -> Result<(), ErrorC
 }
 
 pub(crate) fn subscribe(
-    context: Context<'_>,
+    context: Context,
     state: &Shared,
     subscriptions: &mut Connection,
 ) -> Result<(), QueueError> {

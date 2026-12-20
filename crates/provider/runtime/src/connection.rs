@@ -84,7 +84,7 @@ impl Connection {
 
     pub(crate) async fn create(
         method: &Method,
-        mut context: Context<'_>,
+        mut context: Context,
         state: &State,
     ) -> Result<(), QueueError> {
         if !context.request.params.is_object() {
@@ -149,7 +149,7 @@ impl Connection {
 
     pub(crate) async fn subscribe(
         &mut self,
-        context: Context<'_>,
+        context: Context,
         state: &State,
     ) -> Result<(), QueueError> {
         let prepared = async {

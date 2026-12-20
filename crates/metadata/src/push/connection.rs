@@ -78,7 +78,7 @@ async fn renew(state: &State, token: String) -> Result<(), ErrorCode> {
 }
 
 pub(crate) async fn unregister(
-    context: Context<'_>,
+    context: Context,
     state: &State,
     connection: &mut Connection,
 ) -> Result<(), QueueError> {

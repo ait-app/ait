@@ -37,7 +37,7 @@ impl std::ops::Deref for State {
 /// Terminal errors are sent as protocol responses.
 pub async fn dispatch(
     method: Method,
-    context: Context<'_>,
+    context: Context,
     state: &State,
     connection: &mut crate::connection::TerminalConnection,
 ) -> Result<(), QueueError> {
@@ -51,7 +51,7 @@ pub async fn dispatch(
                 available: context.available_subscriptions,
             },
             state,
-            context.outbound,
+            &context.outbound,
         )
         .await
 }

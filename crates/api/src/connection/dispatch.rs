@@ -75,7 +75,7 @@ fn owner(method: &Method, params: &serde_json::Value, publication: bool) -> Opti
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn request(
     method: Method,
-    context: Context<'_>,
+    context: Context,
     state: &Shared,
     subscriptions: &mut ConnectionSubscriptions,
 ) -> Result<(), QueueError> {
@@ -92,7 +92,6 @@ pub(super) async fn request(
     {
         return context.respond(Err(error));
     }
-    let outbound = context.outbound;
     match owner {
         Owner::WorkspaceCreation => super::workspace_creation::request(context, state).await,
         Owner::WorkspaceArchive => super::workspace_archive::request(method, context, state).await,
@@ -133,6 +132,7 @@ pub(super) async fn request(
             .await
         }
         Owner::Provider => {
+            let outbound = context.outbound.clone();
             match provider::dispatch::dispatch(
                 method,
                 context,
@@ -141,7 +141,7 @@ pub(super) async fn request(
             )
             .await?
             {
-                Some(completion) => complete_provider(completion, state, outbound).await,
+                Some(completion) => complete_provider(completion, state, &outbound).await,
                 None => Ok(()),
             }
         }
@@ -155,6 +155,7 @@ pub(super) async fn request(
             .await
         }
         Owner::Metadata => {
+            let outbound = context.outbound.clone();
             match metadata::dispatch::dispatch(
                 method,
                 context,
@@ -164,7 +165,7 @@ pub(super) async fn request(
             .await?
             {
                 Some(completion) => {
-                    complete_metadata(completion, state, subscriptions, outbound).await
+                    complete_metadata(completion, state, subscriptions, &outbound).await
                 }
                 None => Ok(()),
             }

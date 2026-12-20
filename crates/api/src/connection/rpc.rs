@@ -45,8 +45,8 @@ pub(crate) async fn execute_observed(
         Context {
             actor,
             request,
-            runtime: state,
-            outbound: &outbound,
+            runtime: state.runtime.clone(),
+            outbound: outbound.clone(),
             available_subscriptions: observer.as_ref().map_or(0, |(_, available)| *available),
         },
         state,

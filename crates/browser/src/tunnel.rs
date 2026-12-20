@@ -98,7 +98,7 @@ impl Tunnels {
     pub(crate) fn dispatch(
         &mut self,
         method: &Method,
-        mut context: Context<'_>,
+        mut context: Context,
     ) -> Result<(), model::outbound::QueueError> {
         if context.runtime.cancellation.is_cancelled() {
             return context.respond(Err(ErrorCode::ServerDraining));
@@ -107,7 +107,7 @@ impl Tunnels {
         let Ok((id, stream, operation)) = prepared else {
             return context.respond(prepared.map(|_| Value::Null));
         };
-        let outbound = context.outbound.clone();
+        let outbound = context.outbound;
         let stopped = context.runtime.cancellation.clone();
         let request_id = context.request.id;
         context.runtime.tasks.spawn(async move {
@@ -132,7 +132,7 @@ impl Tunnels {
     fn prepare(
         &mut self,
         method: &Method,
-        context: &mut Context<'_>,
+        context: &mut Context,
     ) -> Result<(String, Arc<Stream>, Operation), ErrorCode> {
         let params = std::mem::take(&mut context.request.params);
         match method.split() {

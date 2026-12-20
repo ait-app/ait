@@ -134,7 +134,7 @@ impl State {
 /// Business errors, including unknown methods, are sent using the request's correlation ID.
 pub async fn dispatch(
     method: Method,
-    context: Context<'_>,
+    context: Context,
     state: &State,
     connection: &mut Connection,
 ) -> Result<Option<Completion>, QueueError> {
@@ -175,7 +175,7 @@ pub async fn dispatch(
 /// Run a Workspace label request.
 async fn labels(
     method: Method,
-    mut context: Context<'_>,
+    mut context: Context,
     state: &State,
     connection: &mut Connection,
 ) -> Result<(), QueueError> {
@@ -210,7 +210,7 @@ async fn labels(
 
 fn base(
     method: &Method,
-    context: Context<'_>,
+    context: Context,
     state: &State,
     connection: &mut Connection,
 ) -> Result<Option<Completion>, QueueError> {
@@ -262,10 +262,9 @@ fn base(
             _ => return Err(ErrorCode::MethodNotFound),
         })
     })();
-    let outbound = context.outbound;
-    context.respond(result)?;
+    context.outbound.respond(context.request.id, result)?;
     if let Some(subscription_id) = status {
-        outbound.send(&ServerMessage::Status {
+        context.outbound.send(&ServerMessage::Status {
             subscription_id,
             lifecycle: state.info().lifecycle,
         })?;

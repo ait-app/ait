@@ -16,7 +16,7 @@ use crate::Shared;
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn request(
     method: Method,
-    mut context: Context<'_>,
+    mut context: Context,
     state: &Shared,
 ) -> Result<(), QueueError> {
     let result = if method.split() == ("workspace", "worktree.archive") {
@@ -30,7 +30,7 @@ pub(super) async fn request(
 async fn metadata(
     state: &Shared,
     method: Method,
-    context: &mut Context<'_>,
+    context: &mut Context,
 ) -> Result<Value, ErrorCode> {
     let removes_project = method.split().0 == "project";
     let params = std::mem::take(&mut context.request.params);

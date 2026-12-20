@@ -17,8 +17,8 @@ impl Peer {
                 id: id.to_owned(),
                 params,
             },
-            runtime: &self.state.runtime,
-            outbound: &self.outbound,
+            runtime: self.state.runtime.clone(),
+            outbound: self.outbound.clone(),
             actor: model::share::Actor::Owner,
             available_subscriptions: 8,
         };

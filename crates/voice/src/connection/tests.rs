@@ -73,8 +73,8 @@ async fn unavailable_speech_requests_keep_correlation_and_do_not_emit_success_ev
                 id: "speech-request".to_owned(),
                 params: json!({}),
             },
-            runtime: &fixture.runtime,
-            outbound: &fixture.outbound,
+            runtime: fixture.runtime.clone(),
+            outbound: fixture.outbound.clone(),
             actor: model::share::Actor::Owner,
             available_subscriptions: 0,
         };

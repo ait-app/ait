@@ -24,7 +24,7 @@ pub(super) fn launches_agent(params: &Value) -> bool {
 ///
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
-pub(super) async fn request(mut context: Context<'_>, state: &Shared) -> Result<(), QueueError> {
+pub(super) async fn request(mut context: Context, state: &Shared) -> Result<(), QueueError> {
     let input = match prepare(&mut context, state).await {
         Ok(input) => input,
         Err(error) => return context.respond(Err(error)),
@@ -82,7 +82,7 @@ struct Input {
     subscription: Option<Subscription>,
 }
 
-async fn prepare(context: &mut Context<'_>, state: &Shared) -> Result<Input, ErrorCode> {
+async fn prepare(context: &mut Context, state: &Shared) -> Result<Input, ErrorCode> {
     if state.provider.agent_execution.is_none() {
         return Err(ErrorCode::UnsupportedCapability);
     }

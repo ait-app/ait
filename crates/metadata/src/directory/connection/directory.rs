@@ -9,7 +9,7 @@ use model::{Context, ErrorCode};
 use crate::dispatch::State;
 
 pub(crate) async fn subscribe(
-    mut context: Context<'_>,
+    mut context: Context,
     state: &State,
     connection: &mut crate::connection::Connection,
 ) -> Result<(), QueueError> {

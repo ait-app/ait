@@ -19,7 +19,7 @@ use crate::dispatch::State;
 ///
 /// # Errors
 /// Returns a queue failure when an immediate refusal cannot be delivered.
-pub(crate) fn wait(context: Context<'_>, state: &State) -> Result<(), QueueError> {
+pub(crate) fn wait(context: Context, state: &State) -> Result<(), QueueError> {
     let runtime = state.runtime.clone();
     let admission = runtime
         .admission
@@ -52,7 +52,7 @@ pub(crate) fn wait(context: Context<'_>, state: &State) -> Result<(), QueueError
             return context.respond(Err(code));
         }
     };
-    let outbound = context.outbound.clone();
+    let outbound = context.outbound;
     let request_id = context.request.id;
     let task_runtime = runtime.clone();
     runtime.tasks.spawn(async move {
@@ -95,7 +95,7 @@ async fn wait_for_run(
 }
 
 pub(crate) async fn subscribe(
-    mut context: Context<'_>,
+    mut context: Context,
     state: &State,
     connection: &mut Connection,
 ) -> Result<(), QueueError> {
@@ -146,10 +146,9 @@ pub(crate) async fn subscribe(
     };
     let id = subscription.id().to_owned();
     snapshot["subscriptionId"] = json!(id);
-    let outbound = context.outbound;
-    context.respond(Ok(snapshot))?;
+    context.outbound.respond(context.request.id, Ok(snapshot))?;
     if subscription.activate().is_err() {
-        outbound.failure().cancel();
+        context.outbound.failure().cancel();
         return Err(QueueError::Full);
     }
     connection.events.insert(id, subscription);

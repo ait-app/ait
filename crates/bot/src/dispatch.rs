@@ -24,7 +24,7 @@ pub struct State {
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub async fn dispatch(
     method: Method,
-    mut context: Context<'_>,
+    mut context: Context,
     state: &State,
 ) -> Result<(), QueueError> {
     let result = if context.runtime.cancellation.is_cancelled() {

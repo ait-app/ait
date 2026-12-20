@@ -54,8 +54,8 @@ async fn workspace_subscription_waits_for_busy_jobs_before_publishing_its_snapsh
                 id: "directory-request".to_owned(),
                 params: json!({"subscribe":{}}),
             },
-            runtime: &runtime,
-            outbound: &outbound,
+            runtime: runtime.clone(),
+            outbound: outbound.clone(),
             actor: model::share::Actor::Owner,
             available_subscriptions: 16,
         };
@@ -138,8 +138,8 @@ async fn worktree_creation_does_not_hold_the_directory_lock_while_provisioning()
             id: "create-request".to_owned(),
             params: json!({"source":{"kind":"worktree","cwd":"/tmp/alpha"}}),
         },
-        runtime: &runtime,
-        outbound: &outbound,
+        runtime: runtime.clone(),
+        outbound: outbound.clone(),
         actor: model::share::Actor::Owner,
         available_subscriptions: 16,
     };

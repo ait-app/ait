@@ -58,11 +58,7 @@ use model::outbound::{Outbound, QueueError};
 /// Response ownership and task tracking remain bounded until delivery.
 /// # Errors
 /// Returns delivery failure; admission and execution errors use the original request ID.
-pub(super) fn request(
-    method: &Method,
-    context: Context<'_>,
-    state: &Shared,
-) -> Result<(), QueueError> {
+pub(super) fn request(method: &Method, context: Context, state: &Shared) -> Result<(), QueueError> {
     respond_admitted(method, context, state, AgentExecution::admit_request, ())
 }
 
@@ -72,7 +68,7 @@ pub(super) fn request(
 /// Returns delivery failure; admission and execution errors use the original request ID.
 pub(super) fn request_projected(
     method: &Method,
-    context: Context<'_>,
+    context: Context,
     state: &Shared,
     project: fn(&mut Value),
 ) -> Result<(), QueueError> {
@@ -101,7 +97,7 @@ pub(super) fn request_projected(
 /// Returns delivery failure; admission and execution errors use the original request ID.
 pub(crate) fn respond_admitted<R: Send + 'static>(
     method: &Method,
-    context: Context<'_>,
+    context: Context,
     state: &Shared,
     admit: fn(&AgentExecution, &str, Value) -> Result<AdmittedResponse, crate::rpc::ErrorCode>,
     retained: R,
@@ -112,7 +108,7 @@ pub(crate) fn respond_admitted<R: Send + 'static>(
 /// [`respond_admitted`] that applies `project`, when given, to a successful result before delivery.
 fn respond_projected<R: Send + 'static>(
     method: &Method,
-    context: Context<'_>,
+    context: Context,
     state: &Shared,
     admit: fn(&AgentExecution, &str, Value) -> Result<AdmittedResponse, crate::rpc::ErrorCode>,
     project: Option<fn(&mut Value)>,
@@ -136,7 +132,7 @@ fn respond_projected<R: Send + 'static>(
                 .respond(context.request.id, Err(error.into()));
         }
     };
-    let outbound = context.outbound.clone();
+    let outbound = context.outbound;
     let request_id = context.request.id;
     // Admission happens before spawn, and the response owner retains its permit until
     // outbound delivery. Dropping the socket cannot cancel accepted work, such as a catalog

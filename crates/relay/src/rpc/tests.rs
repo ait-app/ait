@@ -1,15 +1,17 @@
+use std::sync::Arc;
+
 use model::outbound::{Frame, Outbound};
 use model::{Lifecycle, Limits, Payload, Runtime, ServerInfo};
 
 use super::*;
 
-fn resources() -> (Connector, Runtime) {
+fn resources() -> (Connector, Arc<Runtime>) {
     let connector = Connector::new(
         "127.0.0.1:7316".parse().unwrap(),
         "relay-server".to_owned(),
         "relay-instance".to_owned(),
     );
-    let runtime = Runtime::new(ServerInfo {
+    let runtime = Arc::new(Runtime::new(ServerInfo {
         server_id: "other-server".to_owned(),
         version: None,
         instance_id: "other-instance".to_owned(),
@@ -20,18 +22,18 @@ fn resources() -> (Connector, Runtime) {
         implemented_capabilities: Vec::new(),
         features: Vec::new(),
         limits: Limits::default(),
-    });
+    }));
     (connector, runtime)
 }
 
-fn context<'a>(params: Value, runtime: &'a Runtime, outbound: &'a Outbound) -> Context<'a> {
+fn context(params: Value, runtime: &Arc<Runtime>, outbound: &Outbound) -> Context {
     Context {
         request: Payload {
             id: "relay-request".to_owned(),
             params,
         },
-        runtime,
-        outbound,
+        runtime: runtime.clone(),
+        outbound: outbound.clone(),
         actor: model::share::Actor::Owner,
         available_subscriptions: 0,
     }

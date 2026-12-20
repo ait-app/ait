@@ -12,7 +12,7 @@ use super::{Completion, State};
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn skills(
     method: Method,
-    context: Context<'_>,
+    context: Context,
     state: &State,
 ) -> Result<(), QueueError> {
     context
@@ -31,7 +31,7 @@ pub(super) async fn skills(
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn runtime(
     method: Method,
-    mut context: Context<'_>,
+    mut context: Context,
     state: &State,
     connection: &mut crate::connection::Connection,
 ) -> Result<Option<Completion>, QueueError> {
@@ -77,7 +77,7 @@ pub(super) async fn runtime(
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn execution(
     method: Method,
-    mut context: Context<'_>,
+    mut context: Context,
     state: &State,
 ) -> Result<(), QueueError> {
     if matches!(method.split(), ("agent", "create" | "message.send"))
@@ -94,7 +94,7 @@ pub(super) async fn execution(
             context.request.id,
             context.request.params,
             state,
-            context.outbound,
+            &context.outbound,
         ),
         ("agent", "context.compact") => {
             let params = std::mem::take(&mut context.request.params);
@@ -111,7 +111,7 @@ pub(super) async fn execution(
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn timeline(
     method: Method,
-    mut context: Context<'_>,
+    mut context: Context,
     state: &State,
     connection: &mut crate::connection::Connection,
 ) -> Result<(), QueueError> {

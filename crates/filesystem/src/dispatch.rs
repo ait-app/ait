@@ -52,7 +52,7 @@ use serde_json::{Value, json};
 /// Business failures, including unknown methods, use the request's error envelope.
 pub async fn dispatch(
     method: Method,
-    context: Context<'_>,
+    context: Context,
     state: &State,
     connection: &mut Connection,
 ) -> Result<(), QueueError> {
@@ -72,7 +72,7 @@ pub async fn dispatch(
 /// Run a checkout request; `method` is positioned after `checkout`.
 async fn checkout(
     method: Method,
-    mut context: Context<'_>,
+    mut context: Context,
     state: &State,
     connection: &mut Connection,
 ) -> Result<(), QueueError> {
@@ -120,7 +120,7 @@ async fn checkout(
 }
 
 fn unsubscribe_diff(
-    context: Context<'_>,
+    context: Context,
     params: Value,
     connection: &mut Connection,
 ) -> Result<(), QueueError> {

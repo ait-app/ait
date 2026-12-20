@@ -18,7 +18,7 @@ use crate::connection::Connection;
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn forge(
     method: Method,
-    mut context: Context<'_>,
+    mut context: Context,
     state: &State,
 ) -> Result<(), QueueError> {
     let (root, path) = method.split();
@@ -54,7 +54,7 @@ pub(super) async fn forge(
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn files(
     method: Method,
-    context: Context<'_>,
+    context: Context,
     state: &State,
     connection: &mut Connection,
 ) -> Result<(), QueueError> {
@@ -68,7 +68,7 @@ pub(super) async fn files(
                 available_subscriptions: context.available_subscriptions,
             },
             state,
-            context.outbound,
+            &context.outbound,
         )
         .await
 }

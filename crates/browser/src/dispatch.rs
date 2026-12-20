@@ -23,7 +23,7 @@ pub struct State {
 /// Business errors are delivered in the response.
 pub fn dispatch(
     method: Method,
-    mut context: Context<'_>,
+    mut context: Context,
     state: &State,
     connection: &mut Connection,
 ) -> Result<(), QueueError> {

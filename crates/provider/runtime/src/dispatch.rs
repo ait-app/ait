@@ -146,7 +146,7 @@ pub enum Completion {
 /// Business failures, including unknown methods, are sent using the original request ID.
 pub async fn dispatch(
     method: Method,
-    context: Context<'_>,
+    context: Context,
     state: &State,
     connection: &mut crate::connection::Connection,
 ) -> Result<Option<Completion>, QueueError> {

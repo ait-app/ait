@@ -89,7 +89,7 @@ fn classify(error: host_link::Error) -> (StatusCode, ErrorCode) {
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn request(
     method: &Method,
-    context: Context<'_>,
+    context: Context,
     state: &Shared,
 ) -> Result<(), QueueError> {
     let result = execute(method, &context.request, state).await;

@@ -55,8 +55,8 @@ async fn setup_observation_bootstraps_then_filters_and_releases_with_its_physica
             id: "request".to_owned(),
             params: json!({"workspaceId":"snapshot"}),
         },
-        runtime: &state.runtime,
-        outbound: &outbound,
+        runtime: state.runtime.clone(),
+        outbound: outbound.clone(),
         actor: model::share::Actor::Owner,
         available_subscriptions: 1,
     };
@@ -99,8 +99,8 @@ async fn setup_observation_respects_the_shared_subscription_budget() {
             id: "request".to_owned(),
             params: json!({"workspaceId":"snapshot"}),
         },
-        runtime: &state.runtime,
-        outbound: &outbound,
+        runtime: state.runtime.clone(),
+        outbound: outbound.clone(),
         actor: model::share::Actor::Owner,
         available_subscriptions: 0,
     };

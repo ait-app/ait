@@ -52,14 +52,14 @@ impl Fixture {
         }
     }
 
-    fn context<'a>(&'a self, outbound: &'a Outbound) -> Context<'a> {
+    fn context(&self, outbound: &Outbound) -> Context {
         Context {
             request: Payload {
                 id: "archive".into(),
                 params: json!({"workspaceId":self.workspace}),
             },
-            runtime: &self.api.shared,
-            outbound,
+            runtime: self.api.shared.runtime.clone(),
+            outbound: outbound.clone(),
             actor: model::share::Actor::Owner,
             available_subscriptions: 16,
         }

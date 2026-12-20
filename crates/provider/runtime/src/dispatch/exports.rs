@@ -17,7 +17,7 @@ pub(crate) const METHODS: &[MethodSpec] = &[
 /// `agent.timeline`.
 pub(super) async fn dispatch(
     method: Method,
-    mut context: Context<'_>,
+    mut context: Context,
     state: &State,
 ) -> Result<Option<Completion>, QueueError> {
     let params = std::mem::take(&mut context.request.params);

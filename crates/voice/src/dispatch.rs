@@ -30,7 +30,7 @@ pub struct State {
 /// Business errors are delivered in the correlated response.
 pub async fn dispatch(
     method: Method,
-    mut context: Context<'_>,
+    mut context: Context,
     state: &State,
     connection: &mut Connection,
 ) -> Result<(), QueueError> {
@@ -53,16 +53,15 @@ pub async fn dispatch(
         None => Err(ErrorCode::UnsupportedCapability),
     };
     let notify = stopped && result.is_ok();
-    let outbound = context.outbound;
-    context.respond(result)?;
+    context.outbound.respond(context.request.id, result)?;
     if notify && native_stopped {
-        outbound.send(&model::ServerMessage::Event {
+        context.outbound.send(&model::ServerMessage::Event {
             method: "voice.session.closed".to_owned(),
             params: serde_json::json!({}),
         })?;
     }
     if notify {
-        outbound.send(&model::ServerMessage::Event {
+        context.outbound.send(&model::ServerMessage::Event {
             method: "voice.input.state".to_owned(),
             params: serde_json::json!({"isSpeaking":false}),
         })?;

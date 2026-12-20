@@ -130,14 +130,14 @@ fn api() -> Api {
     .unwrap()
 }
 
-fn context<'a>(state: &'a Shared, outbound: &'a Outbound) -> Context<'a> {
+fn context(state: &Shared, outbound: &Outbound) -> Context {
     Context {
         request: Payload {
             id: "request-1".to_owned(),
             params: json!({"nonce":"alive"}),
         },
-        runtime: state,
-        outbound,
+        runtime: state.runtime.clone(),
+        outbound: outbound.clone(),
         actor: model::share::Actor::Owner,
         available_subscriptions: 16,
     }

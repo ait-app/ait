@@ -30,7 +30,7 @@ pub(crate) const METHODS: &[MethodSpec] = &[
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(crate) async fn request(
     method: &Method,
-    context: Context<'_>,
+    context: Context,
     state: &Shared,
 ) -> Result<(), QueueError> {
     let result = execute(method, &context.request, state).await;

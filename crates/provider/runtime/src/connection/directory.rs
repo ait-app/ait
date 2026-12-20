@@ -51,7 +51,7 @@ struct Observation {
 }
 
 pub(crate) async fn subscribe(
-    mut context: Context<'_>,
+    mut context: Context,
     state: &State,
     connection: &mut super::Connection,
 ) -> Result<(), QueueError> {

@@ -10,7 +10,7 @@ use crate::connection::Connection;
 use crate::dispatch::State;
 
 pub(crate) async fn dispatch(
-    context: Context<'_>,
+    context: Context,
     state: &State,
     connection: &mut Connection,
 ) -> Result<(), QueueError> {
@@ -52,7 +52,7 @@ pub(crate) async fn dispatch(
 }
 
 fn deliver(
-    context: Context<'_>,
+    context: Context,
     result: Result<(Value, Option<Subscription>), ErrorCode>,
     connection: &mut Connection,
 ) -> Result<(), QueueError> {

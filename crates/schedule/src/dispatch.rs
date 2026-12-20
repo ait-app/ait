@@ -25,30 +25,31 @@ pub struct State {
 /// Business failures use the stable schedule RPC error code.
 pub async fn dispatch(
     method: Method,
-    mut context: Context<'_>,
+    mut context: Context,
     state: &State,
 ) -> Result<(), QueueError> {
     let Some(schedules) = &state.schedules else {
         return context.respond(Err(ErrorCode::UnsupportedCapability));
     };
-    let admission = context
-        .runtime
+    let runtime = std::sync::Arc::clone(&context.runtime);
+    let admission = runtime
         .admission
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if context.runtime.cancellation.is_cancelled() {
+    if runtime.cancellation.is_cancelled() {
         return context.respond(Err(ErrorCode::ServerDraining));
     }
     if method.split() == ("run_once", "") {
-        let Ok(permit) = context.runtime.execution_waits.clone().try_acquire_owned() else {
+        let Ok(permit) = runtime.execution_waits.clone().try_acquire_owned() else {
             return context.respond(Err(ErrorCode::ResourceExhausted));
         };
         let schedules = schedules.clone();
-        let outbound = context.outbound.clone();
+        let Context {
+            outbound, request, ..
+        } = context;
         let failure = outbound.failure();
-        let cancel = context.runtime.cancellation.clone();
-        let request = context.request;
-        context.runtime.tasks.spawn(async move {
+        let cancel = runtime.cancellation.clone();
+        runtime.tasks.spawn(async move {
             let _permit = permit;
             tokio::select! {
                 () = cancel.cancelled() => {},

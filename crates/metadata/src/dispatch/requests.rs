@@ -11,7 +11,7 @@ use crate::connection::Connection;
 /// Execute a routed editor request and send its response.
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
-pub(super) fn editor(method: &Method, mut context: Context<'_>) -> Result<(), QueueError> {
+pub(super) fn editor(method: &Method, mut context: Context) -> Result<(), QueueError> {
     let result =
         crate::server::rpc::editor::execute(method, std::mem::take(&mut context.request.params));
     context.respond(result)
@@ -23,7 +23,7 @@ pub(super) fn editor(method: &Method, mut context: Context<'_>) -> Result<(), Qu
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn directory(
     method: Method,
-    context: Context<'_>,
+    context: Context,
     state: &State,
     connection: &mut Connection,
 ) -> Result<(), QueueError> {
@@ -61,7 +61,7 @@ pub(super) async fn directory(
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn daemon(
     method: Method,
-    mut context: Context<'_>,
+    mut context: Context,
     state: &State,
 ) -> Result<Option<Completion>, QueueError> {
     if matches!(
@@ -90,7 +90,7 @@ pub(super) async fn daemon(
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn automation(
     method: Method,
-    context: Context<'_>,
+    context: Context,
     state: &State,
     connection: &mut Connection,
 ) -> Result<(), QueueError> {
@@ -118,7 +118,7 @@ pub(super) async fn automation(
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn notepad(
     method: Method,
-    context: Context<'_>,
+    context: Context,
     state: &State,
 ) -> Result<(), QueueError> {
     context
@@ -136,7 +136,7 @@ pub(super) async fn notepad(
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn workspace_state(
     method: Method,
-    context: Context<'_>,
+    context: Context,
     state: &State,
 ) -> Result<(), QueueError> {
     context
@@ -157,7 +157,7 @@ pub(super) async fn workspace_state(
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn worktrees(
     method: Method,
-    mut context: Context<'_>,
+    mut context: Context,
     state: &State,
 ) -> Result<(), QueueError> {
     let result = context
@@ -197,7 +197,7 @@ pub(super) async fn worktrees(
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn workspace_recovery(
     method: Method,
-    mut context: Context<'_>,
+    mut context: Context,
     state: &State,
 ) -> Result<(), QueueError> {
     let result = context
@@ -221,7 +221,7 @@ pub(super) async fn workspace_recovery(
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn github_projects(
     method: Method,
-    context: Context<'_>,
+    context: Context,
     state: &State,
 ) -> Result<(), QueueError> {
     if method.split() == ("project", "github.clone") {
@@ -242,7 +242,7 @@ pub(super) async fn github_projects(
 /// Run one clone on the shared blocking budget and relay its opt-in progress events.
 async fn clone_github_project(
     method: Method,
-    mut context: Context<'_>,
+    mut context: Context,
     state: &State,
 ) -> Result<(), QueueError> {
     let outbound = context.outbound.clone();

@@ -3,8 +3,8 @@ use model::outbound::{Frame, Outbound};
 use model::{Lifecycle, Payload, Runtime, ServerInfo};
 use tokio::net::TcpListener;
 
-fn runtime() -> Runtime {
-    Runtime::new(ServerInfo {
+fn runtime() -> Arc<Runtime> {
+    Arc::new(Runtime::new(ServerInfo {
         server_id: "host".into(),
         version: None,
         instance_id: "instance".into(),
@@ -15,10 +15,15 @@ fn runtime() -> Runtime {
         implemented_capabilities: vec![],
         features: vec![],
         limits: model::server::Limits::default(),
-    })
+    }))
 }
 
-async fn request(tunnels: &mut Tunnels, runtime: &Runtime, method: &str, params: Value) -> Value {
+async fn request(
+    tunnels: &mut Tunnels,
+    runtime: &Arc<Runtime>,
+    method: &str,
+    params: Value,
+) -> Value {
     let (outbound, mut receiver) = Outbound::new();
     tunnels
         .dispatch(
@@ -28,8 +33,8 @@ async fn request(tunnels: &mut Tunnels, runtime: &Runtime, method: &str, params:
                     id: "request".into(),
                     params,
                 },
-                runtime,
-                outbound: &outbound,
+                runtime: runtime.clone(),
+                outbound: outbound.clone(),
                 actor: model::share::Actor::Owner,
                 available_subscriptions: 16 - tunnels.len(),
             },
@@ -207,8 +212,8 @@ async fn validation_capacity_and_ownership_are_enforced() {
                     id: "full".into(),
                     params: json!({"host":"127.0.0.1","port":80}),
                 },
-                runtime: &runtime,
-                outbound: &outbound,
+                runtime: runtime.clone(),
+                outbound: outbound.clone(),
                 actor: model::share::Actor::Owner,
                 available_subscriptions: 0,
             },
@@ -247,8 +252,8 @@ async fn releasing_a_tunnel_cancels_pending_reads_and_closes_the_remote_socket()
                     id: "read".into(),
                     params: json!({"subscriptionId":id}),
                 },
-                runtime: &runtime,
-                outbound: &outbound,
+                runtime: runtime.clone(),
+                outbound: outbound.clone(),
                 actor: model::share::Actor::Owner,
                 available_subscriptions: 15,
             },

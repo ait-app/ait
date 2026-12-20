@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::dispatch::State;
 
-pub(crate) async fn create(mut context: Context<'_>, state: &State) -> Result<(), QueueError> {
+pub(crate) async fn create(mut context: Context, state: &State) -> Result<(), QueueError> {
     if !context.request.params.is_object() {
         return context.respond(Err(ErrorCode::InvalidMessage));
     }
