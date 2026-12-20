@@ -4,8 +4,9 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use host_link::control::{Authorization, AuthorizationMode};
-use model::methods::MethodSpec;
-use model::{Context, DispatchError, ErrorCode};
+use model::methods::{Method, MethodSpec};
+use model::outbound::QueueError;
+use model::{Context, ErrorCode};
 use serde_json::{Value, json};
 
 use crate::{ApiError, Shared};
@@ -82,30 +83,31 @@ fn classify(error: host_link::Error) -> (StatusCode, ErrorCode) {
     }
 }
 
+/// Execute a publication request, or `relay.stop` while publication control is installed.
+///
+/// # Errors
+/// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn request(
-    context: &mut Option<Context<'_>>,
+    method: &Method,
+    context: Context<'_>,
     state: &Shared,
-) -> Result<(), DispatchError> {
-    let Some(context) = context.take_if(|context| {
-        METHODS
-            .iter()
-            .any(|method| method.name == context.request.method)
-            || (context.request.method == "relay.stop.request"
-                && state.publication_control.is_some())
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
-    let result = execute(&context.request, state).await;
-    context.respond(result).map_err(Into::into)
+) -> Result<(), QueueError> {
+    let result = execute(method, &context.request, state).await;
+    context.respond(result)
 }
 
-async fn execute(request: &model::Request, state: &Shared) -> Result<Value, ErrorCode> {
+async fn execute(
+    method: &Method,
+    request: &model::Payload,
+    state: &Shared,
+) -> Result<Value, ErrorCode> {
     let control = state
         .publication_control
         .as_ref()
         .ok_or(ErrorCode::RelayManaged)?;
-    let result = match request.method.as_str() {
-        "publication.authorize.request" => {
+    let (root, path) = method.split();
+    let result = match (root, path) {
+        ("publication", "authorize") => {
             let authorization = serde_json::from_value(request.params["authorization"].clone())
                 .map_err(|_| ErrorCode::InvalidMessage)?;
             let mode = request
@@ -116,12 +118,12 @@ async fn execute(request: &model::Request, state: &Shared) -> Result<Value, Erro
                 })?;
             control.authorize(authorization, mode).await
         }
-        "publication.stop.request" | "relay.stop.request" => control.disconnect().await,
-        "publication.status.request" => Ok(()),
+        ("publication" | "relay", "stop") => control.disconnect().await,
+        ("publication", "status") => Ok(()),
         _ => return Err(ErrorCode::MethodNotFound),
     };
     result.map_err(|error| classify(error).1)?;
-    if request.method == "relay.stop.request" {
+    if root == "relay" {
         return Ok(json!({
             "serverId": state.info.server_id,
             "instanceId": state.info.instance_id,

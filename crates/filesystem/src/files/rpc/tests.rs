@@ -2,6 +2,11 @@ use serde_json::json;
 
 use super::*;
 
+/// Route a full method name, as the files dispatcher matches from the root segment.
+fn dispatch(files: &mut Files, method: &str, params: Value) -> Result<Value, ErrorCode> {
+    super::dispatch(files, &Method::from(method), params)
+}
+
 #[test]
 fn oversized_directory_returns_an_inline_error_and_small_reads_still_succeed() {
     use crate::files::local::LocalFiles;

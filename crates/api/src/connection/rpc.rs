@@ -1,7 +1,8 @@
 //! One-shot transport adapter for the existing capability dispatch chain.
 
+use model::methods::Method;
 use model::outbound::{Frame, Outbound, Queued};
-use model::{Context, ErrorCode, Request, ServerMessage};
+use model::{Context, ErrorCode, Payload, ServerMessage};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
@@ -34,13 +35,13 @@ pub(crate) async fn execute_observed(
     let (outbound, mut receiver) = Outbound::new();
     let _lifetime = OutputLifetime(outbound.clone());
     let id = uuid::Uuid::new_v4().to_string();
-    let request = Request {
+    let request = Payload {
         id: id.clone(),
-        method: method.to_owned(),
         params,
     };
     let mut subscriptions = ConnectionSubscriptions::default();
     let dispatch = super::dispatch::request(
+        Method::from(method),
         Context {
             actor,
             request,

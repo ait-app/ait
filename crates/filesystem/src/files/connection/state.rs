@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::dispatch::State as Shared;
+use model::methods::{Method, split};
 use model::outbound::{Outbound, QueueError};
 
 #[derive(Default)]
@@ -66,13 +67,14 @@ impl FileConnection {
             params,
             available_subscriptions,
         } = request;
-        let result = match method.as_str() {
-            "fs.file.subscribe.request" => {
+        let (root, path) = method.split();
+        let result = match (root, split(path)) {
+            ("fs", ("file", "subscribe")) => {
                 return self
                     .subscribe((id, params, available_subscriptions), state, outbound)
                     .await;
             }
-            "fs.file.unsubscribe.request" => {
+            ("fs", ("file", "unsubscribe")) => {
                 decode::<wire::UnsubscribeRequest>(params).and_then(|request| {
                     if !valid_id(&request.subscription_id) {
                         return Err(ErrorCode::InvalidMessage);
@@ -81,11 +83,11 @@ impl FileConnection {
                     Ok(json!({"subscriptionId":request.subscription_id}))
                 })
             }
-            "file.upload.request" => match self.uploads.begin(&id, params).map_err(Into::into) {
+            ("file", ("upload", "")) => match self.uploads.begin(&id, params).map_err(Into::into) {
                 Ok(()) => return Ok(()),
                 Err(error) => Err(error),
             },
-            "fs.explorer.request"
+            ("fs", ("explorer", ""))
                 if params.get("acceptBinary") == Some(&Value::Bool(true))
                     && params.get("mode").and_then(Value::as_str) == Some("file") =>
             {
@@ -217,7 +219,7 @@ impl FileConnection {
 
 pub(crate) struct FileRequest {
     pub(crate) id: String,
-    pub(crate) method: String,
+    pub(crate) method: Method,
     pub(crate) params: Value,
     pub(crate) available_subscriptions: usize,
 }

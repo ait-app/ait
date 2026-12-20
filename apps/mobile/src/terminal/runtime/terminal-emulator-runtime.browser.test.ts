@@ -657,6 +657,41 @@ describe("terminal emulator runtime in a real browser", () => {
     ]);
   });
 
+  it("leaves ANSI palette queries to the daemon so late replies cannot reach app input", async () => {
+    const mounted = createTerminalHost({ width: 720, height: 360 });
+    // Pi asks for all 16 ANSI colors, then sends DA1 as a sentinel that the daemon answers at once.
+    const queries = Array.from({ length: 16 }, (_, index) => `\x1b]4;${index};?\x07`).join("");
+    await new Promise<void>((resolve) => {
+      mounted.runtime.write({
+        data: terminalOutput(`${queries}\x1b]4;1;?;2;?\x1b\\\x1b[c`),
+        onCommitted: resolve,
+      });
+    });
+    expect(mounted.inputs).toEqual([]);
+  });
+
+  it("still applies ANSI palette changes written by applications", async () => {
+    const mounted = createTerminalHost({ width: 720, height: 360 });
+    await new Promise<void>((resolve) => {
+      mounted.runtime.write({
+        data: terminalOutput(
+          "\x1b]4;1;rgb:12/34/56\x07\x1b]4;1;?\x07\x1b]4;2;rgb:65/43/21;3;?\x07",
+        ),
+        onCommitted: resolve,
+      });
+    });
+    expect(mounted.inputs).toEqual([]);
+    const terminal = (window as unknown as { __paseoTerminal?: { _core?: unknown } })
+      .__paseoTerminal as unknown as {
+      _core: { _themeService: { colors: { ansi: { css: string }[] } } };
+    };
+    await waitFor({
+      predicate: () => terminal._core._themeService.colors.ansi[2]?.css === "#654321",
+    });
+    expect(terminal._core._themeService.colors.ansi[1]?.css).toBe("#123456");
+    expect(mounted.inputs).toEqual([]);
+  });
+
   it("does not reply to color queries replayed from historical output", async () => {
     const mounted = createTerminalHost({ width: 720, height: 360 });
     await new Promise<void>((resolve) => {

@@ -1,7 +1,7 @@
 use domain::workspace::worktrees::{
     CreatedWorktreeWorkspace, DirectoryGit, WorktreeCreation, WorktreeCreationError,
 };
-use model::{Context, Lifecycle, Limits, Request, Runtime, ServerInfo, VERSION};
+use model::{Context, Lifecycle, Limits, Payload, Runtime, ServerInfo, VERSION};
 
 use super::*;
 
@@ -50,9 +50,8 @@ async fn workspace_subscription_waits_for_busy_jobs_before_publishing_its_snapsh
     let mut connection = crate::connection::Connection::default();
     {
         let context = Context {
-            request: Request {
+            request: Payload {
                 id: "directory-request".to_owned(),
-                method: "workspace.list.request".to_owned(),
                 params: json!({"subscribe":{}}),
             },
             runtime: &runtime,
@@ -135,9 +134,8 @@ async fn worktree_creation_does_not_hold_the_directory_lock_while_provisioning()
     let state = state(runtime.clone(), directory);
     let (outbound, mut receiver) = model::outbound::Outbound::new();
     let context = Context {
-        request: Request {
+        request: Payload {
             id: "create-request".to_owned(),
-            method: "workspace.create.request".to_owned(),
             params: json!({"source":{"kind":"worktree","cwd":"/tmp/alpha"}}),
         },
         runtime: &runtime,

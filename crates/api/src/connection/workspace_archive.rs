@@ -8,8 +8,9 @@ use domain::workspace::protocol::directory::{
 use metadata::worktrees::service::worktrees::{
     ArchiveScope, ArchiveWorktree, PendingArchive, WorktreesError,
 };
-use model::methods::{GuestTarget, MethodSpec};
-use model::{Context, DispatchError, ErrorCode};
+use model::methods::{GuestTarget, Method, MethodSpec};
+use model::outbound::QueueError;
+use model::{Context, ErrorCode};
 use serde_json::{Value, json};
 
 use crate::Shared;
@@ -20,30 +21,21 @@ mod guard;
 pub(crate) const METHODS: &[MethodSpec] =
     &[MethodSpec::request("workspace.archive.inspect.request").read(GuestTarget::WorkspaceManage)];
 
+/// Inspect or archive a Workspace, Project or worktree, closing resources before removal.
+///
+/// # Errors
+/// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn request(
-    context: &mut Option<Context<'_>>,
+    method: Method,
+    mut context: Context<'_>,
     state: &Shared,
-) -> Result<(), DispatchError> {
-    if context.is_none() {
-        return Ok(());
-    }
-    let Some(mut context) = context.take_if(|context| {
-        matches!(
-            context.request.method.as_str(),
-            "workspace.archive.request"
-                | "project.remove.request"
-                | "workspace.worktree.archive.request"
-                | "workspace.archive.inspect.request"
-        )
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
+) -> Result<(), QueueError> {
     let except_agent = match &context.actor {
         model::share::Actor::Agent(id) => Some(id.clone()),
         _ => None,
     };
-    let result = match context.request.method.as_str() {
-        "workspace.worktree.archive.request" => {
+    let result = match method.split() {
+        ("workspace", "worktree.archive") => {
             worktree(
                 state,
                 std::mem::take(&mut context.request.params),
@@ -51,7 +43,7 @@ pub(super) async fn request(
             )
             .await
         }
-        "workspace.archive.inspect.request" => {
+        ("workspace", "archive.inspect") => {
             inspect(
                 state,
                 std::mem::take(&mut context.request.params),
@@ -59,14 +51,17 @@ pub(super) async fn request(
             )
             .await
         }
-        _ => metadata(state, &mut context).await,
+        _ => metadata(state, method, &mut context).await,
     };
-    context.respond(result).map_err(Into::into)
+    context.respond(result)
 }
 
-async fn metadata(state: &Shared, context: &mut Context<'_>) -> Result<Value, ErrorCode> {
-    let method = context.request.method.clone();
-    let removes_project = method == "project.remove.request";
+async fn metadata(
+    state: &Shared,
+    method: Method,
+    context: &mut Context<'_>,
+) -> Result<Value, ErrorCode> {
+    let removes_project = method.split().0 == "project";
     let except_agent = match &context.actor {
         model::share::Actor::Agent(id) => Some(id.clone()),
         _ => None,
@@ -124,11 +119,11 @@ async fn metadata(state: &Shared, context: &mut Context<'_>) -> Result<Value, Er
 
 async fn guard_metadata(
     state: &Shared,
-    method: &str,
+    method: &Method,
     params: &Value,
     except_agent: Option<String>,
 ) -> Result<Option<Value>, ErrorCode> {
-    if method == "workspace.archive.request"
+    if method.split() == ("workspace", "archive")
         && let Ok(request) = serde_json::from_value::<WorkspaceArchiveRequest>(params.clone())
     {
         let report = guard::report(
@@ -153,7 +148,7 @@ async fn guard_metadata(
                 .map(Some)
                 .map_err(|_| ErrorCode::RegistryIo);
         }
-    } else if method == "project.remove.request" {
+    } else if method.split().0 == "project" {
         let request: ProjectRemoveRequest =
             serde_json::from_value(params.clone()).map_err(|_| ErrorCode::InvalidMessage)?;
         let project_id = request.project_id.clone();
@@ -227,10 +222,10 @@ async fn inspect(
 
 fn prepare_metadata(
     directory: &mut metadata::directory::service::directory::Directory,
-    method: &str,
+    method: &Method,
     params: Value,
 ) -> Result<(Value, Vec<String>), ErrorCode> {
-    let mut ids = if method == "project.remove.request" {
+    let mut ids = if method.split().0 == "project" {
         let project = params["projectId"]
             .as_str()
             .ok_or(ErrorCode::InvalidMessage)?;
@@ -245,8 +240,8 @@ fn prepare_metadata(
     } else {
         Vec::new()
     };
-    let value = metadata::directory::rpc::directory::execute(directory, method, params)?;
-    if method == "workspace.archive.request"
+    let value = metadata::directory::rpc::directory::execute(directory, method.as_str(), params)?;
+    if method.split() == ("workspace", "archive")
         && value["archivedAt"].is_string()
         && let Some(id) = value["workspaceId"].as_str()
     {

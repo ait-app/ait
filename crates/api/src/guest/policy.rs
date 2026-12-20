@@ -53,7 +53,7 @@ pub(crate) enum EventDecision {
 pub(crate) async fn request(session: &Session, state: &Shared, request: Request) -> Decision {
     let decision = decide(session, state, request).await;
     if let Decision::Refuse(request, ErrorCode::Forbidden) = &decision {
-        record_denial(session, state, &request.method);
+        record_denial(session, state, request.method.as_str());
     }
     decision
 }
@@ -145,7 +145,9 @@ async fn decide(session: &Session, state: &Shared, mut request: Request) -> Deci
     {
         return node::request(session, state, request).await;
     }
-    if let Err(code) = resources::check(session, state, &request.method, &request.params).await {
+    if let Err(code) =
+        resources::check(session, state, request.method.as_str(), &request.params).await
+    {
         return Decision::Refuse(request, code);
     }
     if request.method == "agent.attention.clear.request" && request.params["agentId"].is_array() {
@@ -156,7 +158,7 @@ async fn decide(session: &Session, state: &Shared, mut request: Request) -> Deci
     }
     let params = std::mem::take(&mut request.params);
     match confine(session, state, spec, params).await {
-        Ok(Confined::Forward(params)) if attention::handles(&request.method) => {
+        Ok(Confined::Forward(params)) if attention::handles(request.method.as_str()) => {
             Decision::Private(Request { params, ..request }, Private::Personal)
         }
         Ok(Confined::Forward(params)) => Decision::Forward(Request { params, ..request }),

@@ -1,190 +1,74 @@
-//! Request branches tried in order by this crate; each owns recognition and consumption.
+//! Branches entered after `dispatch` routes a method namespace to them; each matches the
+//! remaining segments it owns.
 
-use model::{Context, DispatchError, ErrorCode, ServerMessage};
+use model::methods::Method;
+use model::outbound::QueueError;
+use model::{Context, ErrorCode, ServerMessage};
 
 use super::{Completion, State};
 use crate::connection::Connection;
 
-/// Try the push request branch and consume `pending` only on a match.
-/// `state` supplies installed services; any `connection` argument owns subscriptions.
-/// Returns the branch's completion after execution or response admission.
+/// Execute a routed editor request and send its response.
 /// # Errors
-/// Returns `NotImplemented` without consuming the request, or propagates delivery failure.
-pub(super) async fn push(
-    pending: &mut Option<Context<'_>>,
-    state: &State,
-    connection: &mut Connection,
-) -> Result<(), DispatchError> {
-    let Some(context) = pending
-        .take_if(|context| matches!(context.request.method.as_str(), "push.unregister.request"))
-    else {
-        return Err(DispatchError::NotImplemented);
-    };
-    crate::push::connection::unregister(context, state, connection)
-        .await
-        .map_err(Into::into)
-}
-
-/// Try the editor request branch and consume `pending` only on a match.
-/// `state` supplies installed services; any `connection` argument owns subscriptions.
-/// Returns the branch's completion after execution or response admission.
-/// # Errors
-/// Returns `NotImplemented` without consuming the request, or propagates delivery failure.
-pub(super) fn editor(
-    pending: &mut Option<Context<'_>>,
-    _state: &State,
-) -> Result<(), DispatchError> {
-    let Some(mut context) = pending.take_if(|context| {
-        matches!(
-            context.request.method.as_str(),
-            "editor.available.list.request" | "editor.open.request"
-        )
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
+/// Returns an encoding or queue failure when the response cannot be delivered.
+pub(super) fn editor(method: &Method, mut context: Context<'_>) -> Result<(), QueueError> {
     let result = crate::server::rpc::editor::execute(
-        &context.request.method,
+        method.as_str(),
         std::mem::take(&mut context.request.params),
     );
-    context.respond(result).map_err(Into::into)
+    context.respond(result)
 }
 
-/// Try the creation request branch and consume `pending` only on a match.
-/// `state` supplies installed services; any `connection` argument owns subscriptions.
-/// Returns the branch's completion after execution or response admission.
+/// Execute a routed Project or Workspace directory request.
+/// `state` supplies installed services; `connection` owns Workspace list subscriptions.
 /// # Errors
-/// Returns `NotImplemented` without consuming the request, or propagates delivery failure.
-pub(super) async fn creation(
-    pending: &mut Option<Context<'_>>,
-    state: &State,
-    connection: &mut Connection,
-) -> Result<(), DispatchError> {
-    let Some(context) = pending.take_if(|context| {
-        matches!(
-            context.request.method.as_str(),
-            "creation.subscribe.request"
-        )
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
-    crate::server::connection::creation::dispatch(context, state, connection)
-        .await
-        .map_err(Into::into)
-}
-
-/// Try the session request branch and consume `pending` only on a match.
-/// `state` supplies installed services; any `connection` argument owns subscriptions.
-/// Returns the branch's completion after execution or response admission.
-/// # Errors
-/// Returns `NotImplemented` without consuming the request, or propagates delivery failure.
-pub(super) async fn session(
-    pending: &mut Option<Context<'_>>,
-    state: &State,
-    connection: &mut Connection,
-) -> Result<(), DispatchError> {
-    let Some(context) = pending.take_if(|context| {
-        matches!(
-            context.request.method.as_str(),
-            "session.events.set_subscription.request" | "workspace.setup.subscribe.request"
-        )
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
-    if context.request.method == "workspace.setup.subscribe.request" {
-        return crate::automation::connection::subscribe(context, state, connection)
-            .await
-            .map_err(Into::into);
-    }
-    crate::server::connection::session::subscribe(context, state, connection).map_err(Into::into)
-}
-
-/// Try the directory request branch and consume `pending` only on a match.
-/// `state` supplies installed services; any `connection` argument owns subscriptions.
-/// Returns the branch's completion after execution or response admission.
-/// # Errors
-/// Returns `NotImplemented` without consuming the request, or propagates delivery failure.
+/// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn directory(
-    pending: &mut Option<Context<'_>>,
+    method: Method,
+    context: Context<'_>,
     state: &State,
     connection: &mut Connection,
-) -> Result<(), DispatchError> {
-    let Some(context) = pending.take_if(|context| {
-        matches!(
-            context.request.method.as_str(),
-            "project.add.request"
-                | "project.create_directory.request"
-                | "project.list.request"
-                | "project.rename.request"
-                | "project.remove.request"
-                | "workspace.open.request"
-                | "workspace.create.request"
-                | "workspace.list.request"
-                | "workspace.get.request"
-                | "workspace.archive.request"
-                | "workspace.title.set.request"
-                | "workspace.pin.set.request"
-                | "project.config.read.request"
-                | "project.config.write.request"
-                | "project.icon.set.request"
-                | "project.icon.get.request"
-        )
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
-    if context.request.method == "workspace.create.request" {
-        return crate::directory::connection::workspace_creation::create(context, state)
-            .await
-            .map_err(Into::into);
-    }
-    if context.request.method == "workspace.list.request"
-        && context
-            .request
-            .params
-            .get("subscribe")
-            .is_some_and(|value| !value.is_null())
-    {
-        return crate::directory::connection::directory::subscribe(context, state, connection)
-            .await
-            .map_err(Into::into);
+) -> Result<(), QueueError> {
+    match method.split() {
+        ("workspace", "create") => {
+            return crate::directory::connection::workspace_creation::create(context, state).await;
+        }
+        ("workspace", "list")
+            if context
+                .request
+                .params
+                .get("subscribe")
+                .is_some_and(|value| !value.is_null()) =>
+        {
+            return crate::directory::connection::directory::subscribe(context, state, connection)
+                .await;
+        }
+        _ => {}
     }
     context
         .rpc(
+            method,
             state.directory.clone(),
             ErrorCode::RegistryIo,
-            crate::directory::rpc::directory::execute,
+            |directory, method, params| {
+                crate::directory::rpc::directory::execute(directory, method.as_str(), params)
+            },
         )
         .await
-        .map_err(Into::into)
 }
 
-/// Try the daemon request branch and consume `pending` only on a match.
-/// `state` supplies installed services; any `connection` argument owns subscriptions.
-/// Returns the branch's completion after execution or response admission.
+/// Execute a routed daemon, diagnostics or server lifecycle request.
+/// Status and diagnostics snapshots return work for the API to finish.
 /// # Errors
-/// Returns `NotImplemented` without consuming the request, or propagates delivery failure.
+/// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn daemon(
-    pending: &mut Option<Context<'_>>,
+    method: Method,
+    mut context: Context<'_>,
     state: &State,
-) -> Result<Option<Completion>, DispatchError> {
-    let Some(mut context) = pending.take_if(|context| {
-        matches!(
-            context.request.method.as_str(),
-            "daemon.get_status.request"
-                | "daemon.host_stats.request"
-                | "daemon.config.reload.request"
-                | "daemon.update.request"
-                | "diagnostics.request"
-                | "daemon.config.get.request"
-                | "daemon.config.set.request"
-                | "server.restart.request"
-                | "server.shutdown.request"
-        )
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
+) -> Result<Option<Completion>, QueueError> {
     if matches!(
-        context.request.method.as_str(),
-        "daemon.get_status.request" | "diagnostics.request"
+        method.split(),
+        ("daemon", "get_status") | ("diagnostics", "")
     ) {
         if !context.request.params.is_object() {
             context.respond(Err(ErrorCode::InvalidMessage))?;
@@ -192,129 +76,102 @@ pub(super) async fn daemon(
         }
         return Ok(Some(Completion::DaemonSnapshot {
             request_id: context.request.id,
-            method: context.request.method,
+            method: method.into_string(),
             params: context.request.params,
         }));
     }
     let params = std::mem::take(&mut context.request.params);
-    let result = crate::daemon::connection::dispatch(&context.request.method, params, state).await;
+    let result = crate::daemon::connection::dispatch(method.as_str(), params, state).await;
     context.respond(result)?;
     Ok(None)
 }
 
-/// Try the automation request branch and consume `pending` only on a match.
-/// `state` supplies installed services; any `connection` argument owns subscriptions.
-/// Returns the branch's completion after execution or response admission.
+/// Execute a routed Workspace setup or script request; `method` is positioned after `workspace`.
+/// `connection` owns setup subscriptions.
 /// # Errors
-/// Returns `NotImplemented` without consuming the request, or propagates delivery failure.
+/// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn automation(
-    pending: &mut Option<Context<'_>>,
+    method: Method,
+    context: Context<'_>,
     state: &State,
-) -> Result<(), DispatchError> {
-    let Some(context) = pending.take_if(|context| {
-        matches!(
-            context.request.method.as_str(),
-            "workspace.setup.status.request"
-                | "workspace.setup.summary.request"
-                | "workspace.setup.run.request"
-                | "workspace.script.list.request"
-                | "workspace.script.start.request"
-                | "workspace.script.stop.request"
-                | "workspace.script.run.get.request"
-                | "workspace.script.run.wait.request"
-        )
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
-    if context.request.method == "workspace.script.run.wait.request" {
-        return crate::automation::connection::wait(context, state).map_err(Into::into);
+    connection: &mut Connection,
+) -> Result<(), QueueError> {
+    match method.split() {
+        ("setup", "subscribe") => {
+            return crate::automation::connection::subscribe(context, state, connection).await;
+        }
+        ("script", "run.wait") => return crate::automation::connection::wait(context, state),
+        _ => {}
     }
     context
         .rpc(
+            method,
             state.workspace_automation.clone(),
             ErrorCode::RegistryIo,
-            |service, method, params| crate::automation::rpc::execute(service, method, params),
+            |service, method, params| {
+                crate::automation::rpc::execute(service, method.as_str(), params)
+            },
         )
         .await
-        .map_err(Into::into)
 }
 
-/// Try the workspace notepad request branch and consume `pending` only on a match.
-/// `state` supplies installed services.
-/// Returns after the response was admitted.
+/// Execute a routed Workspace notepad request.
 /// # Errors
-/// Returns `NotImplemented` without consuming the request, or propagates delivery failure.
+/// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn notepad(
-    pending: &mut Option<Context<'_>>,
+    method: Method,
+    context: Context<'_>,
     state: &State,
-) -> Result<(), DispatchError> {
-    let Some(context) = pending.take_if(|context| {
-        crate::notepad::rpc::METHODS
-            .iter()
-            .any(|method| method.name == context.request.method)
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
+) -> Result<(), QueueError> {
     context
         .rpc(
+            method,
             state.workspace_notepads.clone(),
             ErrorCode::RegistryIo,
-            |service, method, params| crate::notepad::rpc::execute(service, method, params),
+            |service, method, params| {
+                crate::notepad::rpc::execute(service, method.as_str(), params)
+            },
         )
         .await
-        .map_err(Into::into)
 }
 
-/// Try the workspace state request branch and consume `pending` only on a match.
-/// `state` supplies installed services; any `connection` argument owns subscriptions.
-/// Returns the branch's completion after execution or response admission.
+/// Execute a routed Workspace attention or unread request.
 /// # Errors
-/// Returns `NotImplemented` without consuming the request, or propagates delivery failure.
+/// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn workspace_state(
-    pending: &mut Option<Context<'_>>,
+    method: Method,
+    context: Context<'_>,
     state: &State,
-) -> Result<(), DispatchError> {
-    let Some(context) = pending.take_if(|context| {
-        matches!(
-            context.request.method.as_str(),
-            "workspace.clear_attention.request" | "workspace.mark_unread.request"
-        )
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
+) -> Result<(), QueueError> {
     context
         .rpc(
+            method,
             state.workspace_state.clone(),
             ErrorCode::RegistryIo,
-            crate::directory::rpc::workspace_state::execute,
+            |service, method, params| {
+                crate::directory::rpc::workspace_state::execute(service, method.as_str(), params)
+            },
         )
         .await
-        .map_err(Into::into)
 }
 
-/// Try the managed worktree request branch and consume `pending` only on a match.
+/// Execute a routed managed worktree request.
 /// A successful creation starts Workspace setup before the response and update are sent.
 /// # Errors
-/// Returns `NotImplemented` without consuming the request, or propagates delivery failure.
+/// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn worktrees(
-    pending: &mut Option<Context<'_>>,
+    method: Method,
+    mut context: Context<'_>,
     state: &State,
-) -> Result<(), DispatchError> {
-    let Some(mut context) = pending.take_if(|context| {
-        matches!(
-            context.request.method.as_str(),
-            "workspace.worktree.list.request"
-                | "workspace.worktree.create.request"
-                | "workspace.worktree.archive.request"
-        )
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
+) -> Result<(), QueueError> {
     let result = context
         .call(
+            method,
             state.worktrees.clone(),
             ErrorCode::RegistryIo,
-            crate::worktrees::rpc::worktrees::execute,
+            |service, method, params| {
+                crate::worktrees::rpc::worktrees::execute(service, method.as_str(), params)
+            },
         )
         .await;
     if let Ok(reply) = &result
@@ -337,30 +194,23 @@ pub(super) async fn worktrees(
         Ok(reply) => context.workspace(reply.value, reply.event),
         Err(error) => context.respond(Err(error)),
     }
-    .map_err(Into::into)
 }
 
-/// Try the archived Workspace recovery request branch and consume `pending` only on a match.
+/// Execute a routed archived Workspace recovery request.
 /// # Errors
-/// Returns `NotImplemented` without consuming the request, or propagates delivery failure.
+/// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn workspace_recovery(
-    pending: &mut Option<Context<'_>>,
+    method: Method,
+    mut context: Context<'_>,
     state: &State,
-) -> Result<(), DispatchError> {
-    let Some(mut context) = pending.take_if(|context| {
-        matches!(
-            context.request.method.as_str(),
-            "workspace.recovery.inspect.request" | "workspace.recovery.restore.request"
-        )
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
+) -> Result<(), QueueError> {
     let result = context
         .call(
+            method,
             state.workspace_recovery.clone(),
             ErrorCode::RegistryIo,
             |service, method, params| {
-                crate::worktrees::rpc::workspace_recovery::execute(service, method, params)
+                crate::worktrees::rpc::workspace_recovery::execute(service, method.as_str(), params)
             },
         )
         .await;
@@ -368,47 +218,39 @@ pub(super) async fn workspace_recovery(
         Ok(reply) => context.workspace(reply.value, reply.event),
         Err(error) => context.respond(Err(error)),
     }
-    .map_err(Into::into)
 }
 
-/// Try the GitHub project request branch and consume `pending` only on a match.
+/// Execute a routed GitHub repository search or Project clone request.
 /// # Errors
-/// Returns `NotImplemented` without consuming the request, or propagates delivery failure.
+/// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn github_projects(
-    pending: &mut Option<Context<'_>>,
+    method: Method,
+    context: Context<'_>,
     state: &State,
-) -> Result<(), DispatchError> {
-    let Some(context) = pending.take_if(|context| {
-        matches!(
-            context.request.method.as_str(),
-            "workspace.github.search_repositories.request" | "project.github.clone.request"
-        )
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
-    if context.request.method == "project.github.clone.request" {
-        return clone_github_project(context, state).await;
+) -> Result<(), QueueError> {
+    if method.split() == ("project", "github.clone") {
+        return clone_github_project(method, context, state).await;
     }
     context
         .rpc(
+            method,
             state.github_projects.clone(),
             ErrorCode::RegistryIo,
             |service, method, params| {
-                crate::directory::rpc::github_projects::execute(service, method, params)
+                crate::directory::rpc::github_projects::execute(service, method.as_str(), params)
             },
         )
         .await
-        .map_err(Into::into)
 }
 
 /// Run one clone on the shared blocking budget and relay its opt-in progress events.
 async fn clone_github_project(
+    method: Method,
     mut context: Context<'_>,
     state: &State,
-) -> Result<(), DispatchError> {
+) -> Result<(), QueueError> {
     let outbound = context.outbound.clone();
     let request_id = context.request.id.clone();
-    let method = std::mem::take(&mut context.request.method);
     let params = std::mem::take(&mut context.request.params);
     let result = state
         .runtime
@@ -418,7 +260,7 @@ async fn clone_github_project(
             move |service| {
                 crate::directory::rpc::github_projects::execute_with_progress(
                     service,
-                    &method,
+                    method.as_str(),
                     params,
                     &mut |repo, progress| {
                         let params = crate::directory::rpc::github_projects::progress_payload(
@@ -442,5 +284,5 @@ async fn clone_github_project(
             },
         )
         .await;
-    context.respond(result).map_err(Into::into)
+    context.respond(result)
 }

@@ -6,6 +6,7 @@ use axum::extract::ws::{CloseFrame, Message, close_code};
 use futures_util::stream::BoxStream;
 use futures_util::{Sink, SinkExt, Stream, StreamExt};
 use model::methods::InboundKind;
+use model::methods::Method;
 use model::outbound::{Frame, Outbound, QueueError};
 use model::server::{ClientMessage, ErrorCode, Hello, ServerMessage, valid_id};
 use model::{Context, Request};
@@ -450,7 +451,7 @@ async fn process_message(
             process_request(
                 Request {
                     id: request_id,
-                    method,
+                    method: Method::new(method),
                     params,
                 },
                 state,
@@ -689,7 +690,7 @@ async fn process_request(
             Decision::Private(request, private) => {
                 let request_id = request.id.clone();
                 let result = match validation::request(
-                    &request.method,
+                    request.method.as_str(),
                     &state.info.implemented_capabilities,
                     peer.capabilities,
                 ) {
@@ -710,7 +711,7 @@ async fn process_request(
                             policy::private::execute(
                                 guest,
                                 state,
-                                &request.method,
+                                request.method.as_str(),
                                 request.params,
                                 private,
                             )
@@ -726,13 +727,15 @@ async fn process_request(
         None => request,
     };
     if let Err(code) = validation::request(
-        &request.method,
+        request.method.as_str(),
         &state.info.implemented_capabilities,
         peer.capabilities,
     ) {
         return span.in_scope(|| error(outbound, Some(request.id), code));
     }
+    let (method, request) = request.into_parts();
     dispatch::request(
+        method,
         Context {
             actor: match peer.guest {
                 Some(guest) => guest.actor(),

@@ -7,6 +7,11 @@
   the risks so you can confirm them before retrying. Agents using the MCP
   `workspace_archive` tool see the same refusal and warnings by default, and a new
   `workspace.archive.inspect.request` method reports the risks without changing anything.
+- Codex web searches now list the pages they found under the search row, with title
+  and link, instead of showing only the query. Older transcripts keep their saved
+  output.
+- Host settings no longer show **Enable terminal agent hooks**. The switch installed no hooks
+  and had no effect; existing `config.json` files with `enableTerminalAgentHooks` still load.
 
 - **MiniMax Code** can now steer a running turn with a text message. If the installed
   `mcode` lacks native steering, Ait queues the message until the turn finishes.

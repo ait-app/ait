@@ -12,6 +12,9 @@ paths:
 
 # ADR-093：以可消费 Context 逐级处理请求
 
+> 后续修订：[ADR-1135](adr-1135-segmented-method-routing.md) 改为按方法名分段路由到唯一所属组件，
+> 删除 `Option<Context>` 处理链、`DispatchError` 与 `Context::assert_unhandled`。
+
 - 背景：API 先从全局路由表选出 crate 和能力组，再调用同一处维护的执行分支，重复表达了
   请求归属。用户要求使用 `Option<Context>` 逐级处理，处理后直接结束流程。
 - 范围：修订 ADR-036、ADR-037 的请求分发方式；不改变 crate 依赖方向及传输协议。

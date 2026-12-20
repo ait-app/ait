@@ -1,7 +1,8 @@
 //! Provider-owned observations from Paseo's owned-subscriptions.e2e.test.ts.
 
+use model::methods::Method;
 use model::outbound::{Frame, Outbound, Queued};
-use model::{Context, Lifecycle, Limits, Request, Runtime, ServerInfo, VERSION};
+use model::{Context, Lifecycle, Limits, Payload, Runtime, ServerInfo, VERSION};
 use tokio::sync::mpsc;
 
 use crate::connection::Connection;
@@ -94,9 +95,8 @@ impl Peer {
         self.connection
             .subscribe(
                 Context {
-                    request: Request {
+                    request: Payload {
                         id: "source-request".to_owned(),
-                        method: "agent.timeline.set_subscription.request".to_owned(),
                         params,
                     },
                     runtime: &self.state.runtime,
@@ -292,9 +292,8 @@ async fn failed_subscription_response_delivery_does_not_activate_the_observer() 
         peer.connection
             .subscribe(
                 Context {
-                    request: Request {
+                    request: Payload {
                         id: "closed".to_owned(),
-                        method: "agent.timeline.set_subscription.request".to_owned(),
                         params: json!({"agentIds":[id]})
                     },
                     runtime: &peer.state.runtime,
