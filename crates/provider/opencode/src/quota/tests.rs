@@ -13,8 +13,8 @@ use tempfile::tempdir;
 use tokio::net::TcpListener;
 
 use super::{
-    MAX_RESPONSE_BYTES, fetch_from, login_key, parse_auth_export, parse_auth_file, prepare,
-    project, retry_after_timestamp,
+    MAX_RESPONSE_BYTES, fetch_from, is_go_plan_window, login_key, parse_auth_export,
+    parse_auth_file, prepare, project, retry_after_timestamp,
 };
 use crate::client::OpenCodeClient;
 use provider_core::ports::agent_session::AgentSessionError;
@@ -715,5 +715,189 @@ exit 1
         providers[0]["error"]
             .as_str()
             .is_some_and(|msg| msg.contains("opencode auth login"))
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn in_place_upgrade_from_v1_to_v2_uses_auth_export_on_force_refresh() {
+    use domain::agent_runtime::registry::AgentRuntimeRegistry;
+    use persistence::storage::agent_runtime::FileBackedAgentRuntimeRegistry;
+    use provider::service::agent_manager::AgentManager;
+    use provider::testing::Manager;
+
+    let dir = tempdir().expect("tempdir");
+    let opencode_dir = dir.path().join("opencode");
+    tokio::fs::create_dir_all(&opencode_dir)
+        .await
+        .expect("create opencode dir");
+    tokio::fs::write(
+        opencode_dir.join("auth.json"),
+        serde_json::to_vec(&json!({
+            "opencode": {
+                "type": "oauth",
+                "access": "st_legacy_b",
+                "metadata": { "email": "b@example.com" }
+            }
+        }))
+        .expect("serialize"),
+    )
+    .await
+    .expect("write legacy auth.json");
+
+    let fake_bin = dir.path().join("opencode-cli");
+    write_executable(
+        &fake_bin,
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"1.4.0\"; exit 0; fi\nexit 1\n",
+    );
+
+    let app = Router::new().route(
+        "/zen/go/v1/usage",
+        get(|headers: HeaderMap| async move {
+            let auth = headers
+                .get("authorization")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default();
+            let pct = match auth {
+                "Bearer st_upgraded_a" => 15,
+                "Bearer st_legacy_b" => 88,
+                _ => return (StatusCode::UNAUTHORIZED, "unauthorized".to_owned()),
+            };
+            (
+                StatusCode::OK,
+                json!({
+                    "usage": {
+                        "rolling": {"status": "ok", "percent": pct, "resetsAt": "2026-12-20T20:00:00Z"}
+                    }
+                })
+                .to_string(),
+            )
+        }),
+    );
+    let url = spawn_mock_server(app).await;
+
+    let registry = FileBackedAgentRuntimeRegistry::new(dir.path().join("agents.json"));
+    registry.initialize().expect("init registry");
+    let mut manager = Manager::new(AgentManager::new(Box::new(registry)));
+    manager
+        .register(Box::new(isolated_client(
+            fake_bin.clone(),
+            dir.path(),
+            Some(url),
+        )))
+        .expect("register client");
+
+    // 1st force refresh under 1.x reads legacy account B and caches version 1.4.0.
+    let before = manager
+        .usage(None, Some("opencode"), true)
+        .await
+        .expect("before upgrade");
+    assert_eq!(before["providers"][0]["accountLabel"], "b@example.com");
+    assert_eq!(before["providers"][0]["windows"][0]["usedPct"], 88.0);
+
+    // Upgrade the same binary in place to 2.x logged in as account A while legacy auth.json stays.
+    write_executable(
+        &fake_bin,
+        r#"#!/bin/sh
+if [ "$1" = "--version" ]; then echo "2.6.5"; exit 0; fi
+if [ "$1" = "auth" ] && [ "$2" = "export" ]; then
+  printf '%s' '[{"integrationID":"opencode","active":true,"value":{"type":"oauth","access":"st_upgraded_a","metadata":{"email":"a@example.com"}}}]'
+  exit 0
+fi
+exit 1
+"#,
+    );
+
+    // 2nd force refresh on the same client must re-verify version and return only account A.
+    let after = manager
+        .usage(None, Some("opencode"), true)
+        .await
+        .expect("after upgrade");
+    assert_eq!(after["providers"][0]["status"], "available");
+    assert_eq!(after["providers"][0]["accountLabel"], "a@example.com");
+    assert_eq!(after["providers"][0]["windows"][0]["usedPct"], 15.0);
+    assert!(!after.to_string().contains("b@example.com"));
+}
+
+#[test]
+fn is_go_plan_window_scopes_quota_resume_to_opencode_go_models_and_all_go_windows() {
+    let now = fixed_now();
+    let rolling_reset = now + chrono::TimeDelta::hours(2);
+    let weekly_reset = now + chrono::TimeDelta::days(3);
+    let monthly_reset = now + chrono::TimeDelta::days(20);
+
+    let latest_exhausted = |report: &serde_json::Value, model: Option<&str>| {
+        report["windows"]
+            .as_array()
+            .expect("windows")
+            .iter()
+            .filter(|window| {
+                is_go_plan_window(model, window)
+                    && (window["usedPct"].as_f64().is_some_and(|u| u >= 100.0)
+                        || window["remainingPct"].as_f64() == Some(0.0))
+            })
+            .filter_map(|window| {
+                window["resetsAt"]
+                    .as_str()
+                    .and_then(|ts| ts.parse::<DateTime<Utc>>().ok())
+                    .filter(|at| *at > now)
+                    .map(|at| (at, window["id"].as_str().expect("id").to_owned()))
+            })
+            .max_by_key(|(at, _)| *at)
+    };
+
+    // Non-Go or unknown models must never borrow Go windows even when rolling is 100%.
+    let rolling_full = project(
+        &json!({
+            "usage": {
+                "rolling": {"status": "limited", "percent": 100, "resetsAt": rolling_reset.to_rfc3339()},
+                "weekly": {"status": "ok", "percent": 20, "resetsAt": weekly_reset.to_rfc3339()},
+                "monthly": {"status": "ok", "percent": 10, "resetsAt": monthly_reset.to_rfc3339()}
+            }
+        }),
+        None,
+    )
+    .expect("project rolling full");
+    for model in [
+        None,
+        Some("anthropic/claude-sonnet-4"),
+        Some("magpie/opencode-go/glm-5.3"),
+        Some("opencode/free-model"),
+    ] {
+        assert_eq!(latest_exhausted(&rolling_full, model), None);
+    }
+
+    // Go model with rolling 20% and weekly 100% recognizes the exhausted weekly window.
+    let weekly_full = project(
+        &json!({
+            "usage": {
+                "rolling": {"status": "ok", "percent": 20, "resetsAt": rolling_reset.to_rfc3339()},
+                "weekly": {"status": "limited", "percent": 100, "resetsAt": weekly_reset.to_rfc3339()},
+                "monthly": {"status": "ok", "percent": 30, "resetsAt": monthly_reset.to_rfc3339()}
+            }
+        }),
+        None,
+    )
+    .expect("project weekly full");
+    assert_eq!(
+        latest_exhausted(&weekly_full, Some("opencode-go/glm-5.3")),
+        Some((weekly_reset, "weekly".to_owned()))
+    );
+
+    // Go model with multiple exhausted windows picks the latest reset time.
+    let all_full = project(
+        &json!({
+            "usage": {
+                "rolling": {"status": "limited", "percent": 100, "resetsAt": rolling_reset.to_rfc3339()},
+                "weekly": {"status": "limited", "percent": 100, "resetsAt": weekly_reset.to_rfc3339()},
+                "monthly": {"status": "limited", "percent": 100, "resetsAt": monthly_reset.to_rfc3339()}
+            }
+        }),
+        None,
+    )
+    .expect("project all full");
+    assert_eq!(
+        latest_exhausted(&all_full, Some("opencode-go/glm-5.3")),
+        Some((monthly_reset, "monthly".to_owned()))
     );
 }

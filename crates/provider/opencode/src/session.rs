@@ -1200,6 +1200,9 @@ impl AgentSession for Session {
     fn provider(&self) -> &'static str {
         PROVIDER
     }
+    fn is_plan_window(&self, window: &Value) -> bool {
+        quota::is_go_plan_window(self.info.model.as_deref(), window)
+    }
     async fn prepare_account_usage(&self) -> Result<PreparedUsage<'_>, AgentSessionError> {
         quota::prepare(&self.client, Some(&self.spec.cwd)).await
     }

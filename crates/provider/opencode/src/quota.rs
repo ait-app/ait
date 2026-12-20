@@ -49,6 +49,18 @@ pub(super) fn login_key(client: &OpenCodeClient) -> Option<UsageIdentity> {
     credential_from_env(client).map(|cred| cred.identity())
 }
 
+/// Whether an `OpenCode Go` usage window applies to a session running `model`.
+///
+/// Only confirmed `opencode-go/...` models are backed by the Go rolling, weekly and monthly pools;
+/// unknown or third-party models return `false` so unrelated rate limits never borrow Go resets.
+pub(super) fn is_go_plan_window(model: Option<&str>, window: &Value) -> bool {
+    model.is_some_and(|id| id.starts_with("opencode-go/"))
+        && matches!(
+            window["id"].as_str(),
+            Some("rolling" | "weekly" | "monthly")
+        )
+}
+
 /// Prepare a lazy `OpenCode Go` usage read bound to the current `OpenCode` credential context.
 ///
 /// Only queries the fixed official HTTPS endpoint and never follows redirects.
@@ -111,9 +123,14 @@ async fn resolve_credential(
     };
     let version = launcher::version(client, &resolved_cwd).await?;
     if version.starts_with("1.") {
-        return credential_from_auth_file(client)
-            .await
-            .ok_or(AgentSessionError::Unavailable);
+        // Re-verify the live binary before trusting legacy `auth.json`, so an in-place upgrade
+        // from 1.x to 2.x immediately switches to `opencode auth export` on the next refresh.
+        let confirmed = launcher::refresh_version(client, &resolved_cwd).await?;
+        if confirmed.starts_with("1.") {
+            return credential_from_auth_file(client)
+                .await
+                .ok_or(AgentSessionError::Unavailable);
+        }
     }
     // OpenCode 2.x owns credentials via `opencode auth export`. Never fall back to a
     // potentially stale legacy `auth.json` when export fails or returns no active entry.
