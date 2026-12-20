@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -34,6 +34,32 @@ async fn spawn_mock_server(app: Router) -> String {
         let _ = axum::serve(listener, app).await;
     });
     format!("http://{addr}/zen/go/v1/usage")
+}
+
+#[cfg(unix)]
+fn write_executable(path: &Path, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+
+    std::fs::write(path, body).expect("write script");
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("chmod script");
+}
+
+#[cfg(unix)]
+fn isolated_client(program: PathBuf, home: &Path, endpoint: Option<String>) -> OpenCodeClient {
+    let mut client = OpenCodeClient::new(program);
+    let home_str = home.to_string_lossy().into_owned();
+    client
+        .environment
+        .insert("XDG_DATA_HOME".to_owned(), home_str.clone());
+    client.environment.insert("HOME".to_owned(), home_str);
+    client
+        .environment
+        .insert("OPENCODE_GO_API_KEY".to_owned(), String::new());
+    client
+        .environment
+        .insert("OPENCODE_API_KEY".to_owned(), String::new());
+    client.usage_endpoint = endpoint;
+    client
 }
 
 #[test]
@@ -96,6 +122,19 @@ fn parse_auth_export_marks_expired_oauth_token() {
     let cred = parse_auth_export(&raw, now).expect("should resolve expired credential");
     assert_eq!(cred.token.expose_secret(), "st_expired");
     assert_eq!(cred.expired_at.as_deref(), Some("2026-12-20T11:55:00Z"));
+}
+
+#[test]
+fn parse_auth_export_distinguishes_malformed_from_missing_credentials() {
+    let now = fixed_now();
+    assert_eq!(
+        parse_auth_export("not json", now).err(),
+        Some(AgentSessionError::Failed)
+    );
+    assert_eq!(
+        parse_auth_export("[]", now).err(),
+        Some(AgentSessionError::Unavailable)
+    );
 }
 
 #[test]
@@ -180,7 +219,10 @@ fn parse_auth_export_rejects_control_characters_in_token() {
         }
     ])
     .to_string();
-    assert!(parse_auth_export(&raw, now).is_none());
+    assert_eq!(
+        parse_auth_export(&raw, now).err(),
+        Some(AgentSessionError::Unavailable)
+    );
 }
 
 #[test]
@@ -336,10 +378,15 @@ async fn fetch_from_maps_auth_rejection_not_found_and_rate_limit() {
         false,
     )
     .await
-    .expect("401 returns structured unavailable report");
-    assert_eq!(rejected["status"], "unavailable");
+    .expect("401 returns visible error report");
+    assert_eq!(rejected["status"], "error");
     assert_eq!(rejected["problem"]["kind"], "rejected");
     assert_eq!(rejected["problem"]["status"], 401);
+    assert!(
+        rejected["error"]
+            .as_str()
+            .is_some_and(|msg| msg.contains("opencode auth login"))
+    );
     assert!(!rejected.to_string().contains("secret upstream error body"));
 
     let not_found = fetch_from(
@@ -385,9 +432,15 @@ async fn fetch_from_maps_auth_rejection_not_found_and_rate_limit() {
     assert_eq!(oversized, Err(AgentSessionError::Failed));
 }
 
+#[cfg(unix)]
 #[tokio::test]
-async fn prepare_reads_auth_file_fallback_and_short_circuits_expired_oauth() {
+async fn prepare_reads_auth_file_for_opencode_v1_and_short_circuits_expired_oauth() {
     let dir = tempdir().expect("tempdir");
+    let fake_bin = dir.path().join("opencode-v1");
+    write_executable(
+        &fake_bin,
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"1.4.0\"; exit 0; fi\nexit 1\n",
+    );
     let opencode_dir = dir.path().join("opencode");
     tokio::fs::create_dir_all(&opencode_dir)
         .await
@@ -408,25 +461,13 @@ async fn prepare_reads_auth_file_fallback_and_short_circuits_expired_oauth() {
     .await
     .expect("write auth.json");
 
-    let mut client = OpenCodeClient::new(PathBuf::from("/nonexistent-opencode-bin"));
-    client.environment.insert(
-        "XDG_DATA_HOME".to_owned(),
-        dir.path().to_string_lossy().into_owned(),
-    );
-    client
-        .environment
-        .insert("OPENCODE_GO_API_KEY".to_owned(), String::new());
-    client
-        .environment
-        .insert("OPENCODE_API_KEY".to_owned(), String::new());
-
-    let key = login_key(&client, None).await;
-    assert!(key.is_some());
+    let client = isolated_client(fake_bin, dir.path(), None);
+    assert!(login_key(&client).is_none());
 
     let prepared = prepare(&client, None).await.expect("prepare succeeds");
-    assert_eq!(prepared.identity, key);
+    assert!(prepared.identity.is_some());
     let report = prepared.report.await.expect("expired report");
-    assert_eq!(report["status"], "unavailable");
+    assert_eq!(report["status"], "error");
     assert_eq!(report["problem"]["kind"], "expired");
     assert_eq!(report["accountLabel"], "expired@example.com");
 }
@@ -449,7 +490,230 @@ async fn prepare_returns_unavailable_when_no_credentials_exist() {
         .environment
         .insert("OPENCODE_API_KEY".to_owned(), String::new());
 
-    assert!(login_key(&client, None).await.is_none());
+    assert!(login_key(&client).is_none());
     let err = prepare(&client, None).await.unwrap_err();
     assert_eq!(err, AgentSessionError::Unavailable);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn transient_v2_export_failure_never_falls_back_to_stale_auth_file() {
+    use domain::agent_runtime::registry::AgentRuntimeRegistry;
+    use persistence::storage::agent_runtime::FileBackedAgentRuntimeRegistry;
+    use provider::service::agent_manager::AgentManager;
+    use provider::testing::Manager;
+
+    let dir = tempdir().expect("tempdir");
+    // Place stale account B in legacy auth.json.
+    let opencode_dir = dir.path().join("opencode");
+    tokio::fs::create_dir_all(&opencode_dir)
+        .await
+        .expect("create opencode dir");
+    tokio::fs::write(
+        opencode_dir.join("auth.json"),
+        serde_json::to_vec(&json!({
+            "opencode": {
+                "type": "oauth",
+                "access": "st_account_b",
+                "metadata": { "email": "b@example.com" }
+            }
+        }))
+        .expect("serialize"),
+    )
+    .await
+    .expect("write stale auth.json");
+
+    // Fake OpenCode 2.x CLI whose `auth export` returns account A, then fails, then returns A.
+    let counter_file = dir.path().join("export-count");
+    let fake_bin = dir.path().join("opencode-v2");
+    let script = format!(
+        r#"#!/bin/sh
+if [ "$1" = "--version" ]; then echo "2.6.5"; exit 0; fi
+if [ "$1" = "auth" ] && [ "$2" = "export" ]; then
+  count=0
+  if [ -f "{counter}" ]; then count=$(cat "{counter}"); fi
+  count=$((count + 1))
+  echo "$count" > "{counter}"
+  if [ "$count" -eq 2 ]; then exit 1; fi
+  printf '%s' '[{{"integrationID":"opencode","active":true,"value":{{"type":"oauth","access":"st_account_a","metadata":{{"email":"a@example.com"}}}}}}]'
+  exit 0
+fi
+exit 1
+"#,
+        counter = counter_file.display(),
+    );
+    write_executable(&fake_bin, &script);
+
+    let app = Router::new().route(
+        "/zen/go/v1/usage",
+        get(|headers: HeaderMap| async move {
+            let auth = headers
+                .get("authorization")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default();
+            let pct = match auth {
+                "Bearer st_account_a" => 15,
+                "Bearer st_account_b" => 88,
+                _ => return (StatusCode::UNAUTHORIZED, "unauthorized".to_owned()),
+            };
+            (
+                StatusCode::OK,
+                json!({
+                    "usage": {
+                        "rolling": {"status": "ok", "percent": pct, "resetsAt": "2026-12-20T20:00:00Z"}
+                    }
+                })
+                .to_string(),
+            )
+        }),
+    );
+    let url = spawn_mock_server(app).await;
+
+    let registry = FileBackedAgentRuntimeRegistry::new(dir.path().join("agents.json"));
+    registry.initialize().expect("init registry");
+    let mut manager = Manager::new(AgentManager::new(Box::new(registry)));
+    manager
+        .register(Box::new(isolated_client(fake_bin, dir.path(), Some(url))))
+        .expect("register client");
+
+    // 1st call: account A succeeds, and only 1 export invocation happened (not 3).
+    let first = manager
+        .usage(None, Some("opencode"), true)
+        .await
+        .expect("first usage");
+    assert_eq!(first["providers"][0]["status"], "available");
+    assert_eq!(first["providers"][0]["accountLabel"], "a@example.com");
+    assert_eq!(first["providers"][0]["windows"][0]["usedPct"], 15.0);
+    assert_eq!(
+        std::fs::read_to_string(&counter_file)
+            .expect("count")
+            .trim(),
+        "1"
+    );
+
+    // 2nd call: export fails transiently; must report error and never leak stale account B.
+    let second = manager
+        .usage(None, Some("opencode"), true)
+        .await
+        .expect("second usage");
+    assert_eq!(second["providers"][0]["status"], "error");
+    assert!(!second.to_string().contains("b@example.com"));
+    assert_ne!(second["providers"][0]["windows"][0]["usedPct"], 88.0);
+
+    // 3rd call: export recovers to account A; still never serves stale account B.
+    let third = manager
+        .usage(None, Some("opencode"), true)
+        .await
+        .expect("third usage");
+    assert_eq!(third["providers"][0]["status"], "available");
+    assert_eq!(third["providers"][0]["accountLabel"], "a@example.com");
+    assert_eq!(third["providers"][0]["windows"][0]["usedPct"], 15.0);
+}
+
+#[cfg(unix)]
+async fn query_host_usage(dir: &Path, client: OpenCodeClient) -> serde_json::Value {
+    use domain::agent_runtime::registry::AgentRuntimeRegistry;
+    use persistence::storage::agent_runtime::FileBackedAgentRuntimeRegistry;
+    use provider::service::agent_manager::AgentManager;
+    use provider::testing::Manager;
+
+    let registry = FileBackedAgentRuntimeRegistry::new(dir.join("agents.json"));
+    registry.initialize().expect("init registry");
+    let mut manager = Manager::new(AgentManager::new(Box::new(registry)));
+    manager.register(Box::new(client)).expect("register");
+    manager
+        .usage(None, Some("opencode"), true)
+        .await
+        .expect("usage list")
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn host_usage_list_distinguishes_hidden_404_from_visible_auth_errors() {
+    let app = Router::new()
+        .route(
+            "/404",
+            get(|| async { (StatusCode::NOT_FOUND, "not subscribed") }),
+        )
+        .route(
+            "/401",
+            get(|| async { (StatusCode::UNAUTHORIZED, "upstream secret details") }),
+        );
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind loopback");
+    let addr = listener.local_addr().expect("local addr");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    let base = format!("http://{addr}");
+
+    // 404 (not subscribed) is filtered out by provider.usage.list.
+    let dir_404 = tempdir().expect("tempdir");
+    let mut client_404 = isolated_client(
+        PathBuf::from("/nonexistent"),
+        dir_404.path(),
+        Some(format!("{base}/404")),
+    );
+    client_404.environment.insert(
+        "OPENCODE_GO_API_KEY".to_owned(),
+        "sk_unsubscribed".to_owned(),
+    );
+    let hidden = query_host_usage(dir_404.path(), client_404).await;
+    assert!(
+        hidden["providers"]
+            .as_array()
+            .expect("providers array")
+            .is_empty()
+    );
+
+    // 401 (rejected credentials) surfaces as visible error with safe login hint.
+    let dir_401 = tempdir().expect("tempdir");
+    let mut client_401 = isolated_client(
+        PathBuf::from("/nonexistent"),
+        dir_401.path(),
+        Some(format!("{base}/401")),
+    );
+    client_401
+        .environment
+        .insert("OPENCODE_GO_API_KEY".to_owned(), "sk_rejected".to_owned());
+    let rejected = query_host_usage(dir_401.path(), client_401).await;
+    let providers = rejected["providers"].as_array().expect("providers array");
+    assert_eq!(providers.len(), 1);
+    assert_eq!(providers[0]["status"], "error");
+    assert_eq!(providers[0]["problem"]["kind"], "rejected");
+    assert!(
+        providers[0]["error"]
+            .as_str()
+            .is_some_and(|msg| msg.contains("opencode auth login"))
+    );
+    assert!(!rejected.to_string().contains("upstream secret details"));
+
+    // Expired OAuth surfaces as visible error with safe login hint.
+    let dir_exp = tempdir().expect("tempdir");
+    let past_ms = (Utc::now() - chrono::TimeDelta::hours(1)).timestamp_millis();
+    let fake_bin = dir_exp.path().join("opencode-v2-expired");
+    let script = format!(
+        r#"#!/bin/sh
+if [ "$1" = "--version" ]; then echo "2.6.5"; exit 0; fi
+if [ "$1" = "auth" ] && [ "$2" = "export" ]; then
+  printf '%s' '[{{"integrationID":"opencode","active":true,"value":{{"type":"oauth","access":"st_expired","expires":{past_ms},"metadata":{{"email":"expired@example.com"}}}}}}]'
+  exit 0
+fi
+exit 1
+"#
+    );
+    write_executable(&fake_bin, &script);
+    let client_exp = isolated_client(fake_bin, dir_exp.path(), Some(format!("{base}/401")));
+    let expired = query_host_usage(dir_exp.path(), client_exp).await;
+    let providers = expired["providers"].as_array().expect("providers array");
+    assert_eq!(providers.len(), 1);
+    assert_eq!(providers[0]["status"], "error");
+    assert_eq!(providers[0]["problem"]["kind"], "expired");
+    assert_eq!(providers[0]["accountLabel"], "expired@example.com");
+    assert!(
+        providers[0]["error"]
+            .as_str()
+            .is_some_and(|msg| msg.contains("opencode auth login"))
+    );
 }

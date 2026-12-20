@@ -8,7 +8,7 @@ use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Value, json};
 use tokio::io::AsyncReadExt;
 
-use super::{PROVIDER, client::OpenCodeClient};
+use super::{PROVIDER, client::OpenCodeClient, launcher};
 use provider_core::ports::account_usage::{PreparedUsage, UsageIdentity};
 use provider_core::ports::agent_session::AgentSessionError;
 use provider_native::metadata_process::Process;
@@ -41,11 +41,12 @@ impl ResolvedCredential {
     }
 }
 
-/// Resolve the active `OpenCode` account fingerprint without querying upstream quotas.
-pub(super) async fn login_key(client: &OpenCodeClient, cwd: Option<&str>) -> Option<UsageIdentity> {
-    resolve_credential(client, cwd)
-        .await
-        .map(|cred| cred.identity())
+/// Cheap local credential fingerprint without spawning processes or reading remote state.
+///
+/// Returns `Some` only when explicit environment API keys determine the active account;
+/// CLI-managed credentials return `None` so `prepare` performs one authoritative inspection.
+pub(super) fn login_key(client: &OpenCodeClient) -> Option<UsageIdentity> {
+    credential_from_env(client).map(|cred| cred.identity())
 }
 
 /// Prepare a lazy `OpenCode Go` usage read bound to the current `OpenCode` credential context.
@@ -54,15 +55,15 @@ pub(super) async fn login_key(client: &OpenCodeClient, cwd: Option<&str>) -> Opt
 ///
 /// # Errors
 ///
-/// Returns [`AgentSessionError::Unavailable`] when no `OpenCode` credential is configured.
+/// Returns [`AgentSessionError::Unavailable`] when no `OpenCode` credential is configured, or
+/// [`AgentSessionError::Failed`] when reading native `OpenCode` 2.x credentials fails.
 pub(super) async fn prepare<'a>(
     client: &'a OpenCodeClient,
     cwd: Option<&str>,
 ) -> Result<PreparedUsage<'a>, AgentSessionError> {
-    let credential = resolve_credential(client, cwd)
-        .await
-        .ok_or(AgentSessionError::Unavailable)?;
+    let credential = resolve_credential(client, cwd).await?;
     let identity = Some(credential.identity());
+    let (endpoint, https_only) = usage_endpoint(client);
     Ok(PreparedUsage {
         identity,
         report: Box::pin(async move {
@@ -75,26 +76,48 @@ pub(super) async fn prepare<'a>(
             fetch_from(
                 &credential.token,
                 credential.account_label.as_deref(),
-                DEFAULT_USAGE_ENDPOINT,
+                &endpoint,
                 HTTP_TIMEOUT,
-                true,
+                https_only,
             )
             .await
         }),
     })
 }
 
+fn usage_endpoint(client: &OpenCodeClient) -> (String, bool) {
+    #[cfg(test)]
+    if let Some(endpoint) = &client.usage_endpoint {
+        return (endpoint.clone(), false);
+    }
+    let _ = client;
+    (DEFAULT_USAGE_ENDPOINT.to_owned(), true)
+}
+
 async fn resolve_credential(
     client: &OpenCodeClient,
     cwd: Option<&str>,
-) -> Option<ResolvedCredential> {
+) -> Result<ResolvedCredential, AgentSessionError> {
     if let Some(cred) = credential_from_env(client) {
-        return Some(cred);
+        return Ok(cred);
     }
-    if let Some(cred) = credential_from_auth_export(client, cwd).await {
-        return Some(cred);
+    let resolved_cwd = match cwd {
+        Some(dir) if Path::new(dir).is_dir() => dir.to_owned(),
+        Some(_) => return Err(AgentSessionError::Rejected),
+        None => std::env::current_dir()
+            .map_err(|_| AgentSessionError::Unavailable)?
+            .to_string_lossy()
+            .into_owned(),
+    };
+    let version = launcher::version(client, &resolved_cwd).await?;
+    if version.starts_with("1.") {
+        return credential_from_auth_file(client)
+            .await
+            .ok_or(AgentSessionError::Unavailable);
     }
-    credential_from_auth_file(client).await
+    // OpenCode 2.x owns credentials via `opencode auth export`. Never fall back to a
+    // potentially stale legacy `auth.json` when export fails or returns no active entry.
+    credential_from_auth_export(client, &resolved_cwd).await
 }
 
 fn env_var(client: &OpenCodeClient, key: &str) -> Option<String> {
@@ -123,25 +146,27 @@ fn credential_from_env(client: &OpenCodeClient) -> Option<ResolvedCredential> {
 
 async fn credential_from_auth_export(
     client: &OpenCodeClient,
-    cwd: Option<&str>,
-) -> Option<ResolvedCredential> {
+    cwd: &str,
+) -> Result<ResolvedCredential, AgentSessionError> {
     let mut command = tokio::process::Command::new(&client.program);
-    command.args(["auth", "export"]).envs(&client.environment);
-    if let Some(dir) = cwd.filter(|dir| Path::new(dir).is_dir()) {
-        command.current_dir(dir);
-    }
-    let process = Process::spawn(&mut command).ok()?;
+    command
+        .args(["auth", "export"])
+        .envs(&client.environment)
+        .current_dir(cwd);
+    let process = Process::spawn(&mut command).map_err(|_| AgentSessionError::Failed)?;
     let output = tokio::time::timeout(AUTH_EXPORT_TIMEOUT, process.output(MAX_AUTH_EXPORT_BYTES))
         .await
-        .ok()?
-        .ok()?;
+        .map_err(|_| AgentSessionError::Failed)??;
     let raw = SecretString::from(output);
     parse_auth_export(raw.expose_secret(), Utc::now())
 }
 
-fn parse_auth_export(raw: &str, now: DateTime<Utc>) -> Option<ResolvedCredential> {
-    let entries: Value = serde_json::from_str(raw).ok()?;
-    let items = entries.as_array()?;
+fn parse_auth_export(
+    raw: &str,
+    now: DateTime<Utc>,
+) -> Result<ResolvedCredential, AgentSessionError> {
+    let entries: Value = serde_json::from_str(raw).map_err(|_| AgentSessionError::Failed)?;
+    let items = entries.as_array().ok_or(AgentSessionError::Failed)?;
     for target in ["opencode-go", "opencode"] {
         for item in items {
             if item["integrationID"].as_str() != Some(target) {
@@ -151,11 +176,11 @@ fn parse_auth_export(raw: &str, now: DateTime<Utc>) -> Option<ResolvedCredential
                 continue;
             }
             if let Some(cred) = extract_credential_value(&item["value"], now) {
-                return Some(cred);
+                return Ok(cred);
             }
         }
     }
-    None
+    Err(AgentSessionError::Unavailable)
 }
 
 async fn credential_from_auth_file(client: &OpenCodeClient) -> Option<ResolvedCredential> {
@@ -403,7 +428,10 @@ fn base_report(status: &str, account_label: Option<&str>) -> Value {
 }
 
 fn rejected_report(account_label: Option<&str>, status: u16) -> Value {
-    let mut report = base_report("unavailable", account_label);
+    let mut report = base_report("error", account_label);
+    report["error"] = json!(
+        "OpenCode Go rejected the stored credentials. Run `opencode auth login` and refresh."
+    );
     report["problem"] = json!({
         "kind": "rejected",
         "status": status,
@@ -413,7 +441,9 @@ fn rejected_report(account_label: Option<&str>, status: u16) -> Value {
 }
 
 fn expired_report(account_label: Option<&str>, expires_at: &str) -> Value {
-    let mut report = base_report("unavailable", account_label);
+    let mut report = base_report("error", account_label);
+    report["error"] =
+        json!("OpenCode Go authentication expired. Run `opencode auth login` and refresh.");
     report["problem"] = json!({
         "kind": "expired",
         "expiresAt": expires_at,

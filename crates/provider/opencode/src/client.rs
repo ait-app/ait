@@ -34,6 +34,8 @@ pub struct OpenCodeClient {
     /// Validated CLI versions by launch directory, shared by clones; launches reuse them.
     /// Availability and diagnostics probe again and reset this cache.
     pub(super) versions: Arc<Mutex<HashMap<String, String>>>,
+    #[cfg(test)]
+    pub(super) usage_endpoint: Option<String>,
 }
 
 /// Session methods actually advertised by the installed native ACP process.
@@ -63,6 +65,8 @@ impl OpenCodeClient {
             capabilities: Arc::new(RwLock::new(None)),
             startup: Arc::default(),
             versions: Arc::default(),
+            #[cfg(test)]
+            usage_endpoint: None,
         }
     }
 
@@ -237,10 +241,10 @@ impl AgentClient for OpenCodeClient {
             .is_ok_and(|version| launcher::supported(&version)))
     }
     async fn usage_cache_key(&self) -> Option<UsageIdentity> {
-        quota::login_key(self, None).await
+        quota::login_key(self)
     }
-    async fn usage_cache_key_in(&self, cwd: &str) -> Option<UsageIdentity> {
-        quota::login_key(self, Some(cwd)).await
+    async fn usage_cache_key_in(&self, _cwd: &str) -> Option<UsageIdentity> {
+        quota::login_key(self)
     }
     async fn prepare_usage(&self) -> Result<PreparedUsage<'_>, AgentSessionError> {
         quota::prepare(self, None).await
