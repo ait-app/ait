@@ -874,10 +874,15 @@ export class AccountSessionManager {
       (user.expires_at !== null && !Number.isFinite(Date.parse(user.expires_at ?? "")))
     )
       throw new Error("The service returned invalid account information.");
-    return {
-      loginName: loginName.trim(),
-      expiresAt: user.expires_at ?? null,
-    };
+    const expiresAt = user.expires_at ?? null;
+    // Sign-in only saw the expiry of that moment. Keep the saved account and the snapshot on the
+    // service's answer, so every view of the account's Pro agrees and a restart starts from it.
+    if (account.accountExpiresAt !== expiresAt) {
+      account.accountExpiresAt = expiresAt;
+      void this.saveActiveAccount(account);
+      this.update({ accountExpiresAt: expiresAt });
+    }
+    return { loginName: loginName.trim(), expiresAt };
   }
 
   private shareAccount(center: string, shareId: string) {

@@ -1,8 +1,9 @@
 import { Text } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
+import { useAccountInfoRefresh, useResolvedAccountPro } from "@/hooks/use-account-pro";
+import { useAccountState } from "@/runtime/account-state";
 import { SettingsRow } from "./settings";
-import { resolveAccountPro } from "./sidebar/account-pro";
 import { Button } from "./ui/button";
 import { StatusBadge } from "./ui/status-badge";
 
@@ -20,7 +21,7 @@ export function AccountProRow({
 }) {
   const { t, i18n } = useTranslation();
   const label = t("onlineService.pro");
-  const { pro } = resolveAccountPro(expiresAt, Date.now());
+  const pro = useResolvedAccountPro(expiresAt);
 
   if (pro === "unknown") {
     return (
@@ -52,6 +53,14 @@ export function AccountProRow({
         {t("onlineService.activatePro")}
       </Button>
     </SettingsRow>
+  );
+}
+
+/** The signed-in account's Pro row, kept current from the service while it is shown. */
+export function CurrentAccountProRow({ testID }: { testID?: string }) {
+  useAccountInfoRefresh();
+  return (
+    <AccountProRow expiresAt={useAccountState((state) => state.accountExpiresAt)} testID={testID} />
   );
 }
 

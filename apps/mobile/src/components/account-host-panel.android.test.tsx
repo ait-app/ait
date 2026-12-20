@@ -23,8 +23,10 @@ vi.mock("react-native", async (original) => {
   return { ...actual, Platform: { ...actual.Platform, OS: "android" } };
 });
 vi.mock("@/runtime/account-state", () => ({
-  useAccountState: () => state.value,
+  useAccountState: (select?: (value: typeof state.value) => unknown) =>
+    select ? select(state.value) : state.value,
   accountCommand: state.command,
+  loadAccountInfo: vi.fn(async () => ({ loginName: "Me", expiresAt: null })),
 }));
 afterEach(() => {
   cleanup();

@@ -123,7 +123,10 @@ function renderMenu(handlers?: {
 }
 
 beforeEach(async () => {
-  vi.useFakeTimers({ now: NOW, toFake: ["Date", "setTimeout", "clearTimeout"] });
+  vi.useFakeTimers({
+    now: NOW,
+    toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+  });
   mocks.load.mockReset();
   mocks.load.mockRejectedValue(new Error("offline"));
   mocks.command.mockReset();
@@ -190,15 +193,36 @@ describe("SidebarAccountMenu", () => {
     expect(view.getByTestId("sidebar-account").getAttribute("aria-label")).toBe("Neco");
   });
 
-  it("prefers the expiry the service reports over the one saved at sign-in", async () => {
+  it("asks the service for the account now and every 10 minutes while visible and online", () => {
+    renderMenu();
+    expect(mocks.load).toHaveBeenCalledOnce();
+
+    act(() => {
+      vi.advanceTimersByTime(10 * 60 * 1000);
+    });
+    expect(mocks.load).toHaveBeenCalledTimes(2);
+  });
+
+  // The service's answer reaches the badge through the account snapshot it updates.
+  it("drops the badge when the snapshot learns that Pro has ended", () => {
+    mocks.account.accountExpiresAt = null;
+    const view = renderMenu();
+    expect(view.getByTestId("sidebar-account-pro").textContent).toBe("Pro");
+
     mocks.account.accountExpiresAt = isoIn(-DAY);
-    mocks.load.mockResolvedValue({ loginName: "neco@example.test", expiresAt: isoIn(95 * DAY) });
+    view.rerender(<SidebarAccountMenu onOpenSettings={vi.fn()} onImportSession={vi.fn()} />);
+
+    expect(view.queryByTestId("sidebar-account-pro")).toBeNull();
+    expect(view.getByTestId("sidebar-account").getAttribute("aria-label")).toBe("Neco");
+  });
+
+  it("shows the badge when the snapshot learns that Pro was activated", () => {
+    mocks.account.accountExpiresAt = isoIn(-DAY);
     const view = renderMenu();
     expect(view.queryByTestId("sidebar-account-pro")).toBeNull();
 
-    await act(async () => {
-      await Promise.resolve();
-    });
+    mocks.account.accountExpiresAt = isoIn(95 * DAY);
+    view.rerender(<SidebarAccountMenu onOpenSettings={vi.fn()} onImportSession={vi.fn()} />);
 
     expect(view.getByTestId("sidebar-account-pro").textContent).toBe("Pro");
   });
@@ -224,14 +248,6 @@ describe("SidebarAccountMenu", () => {
       vi.advanceTimersByTime(1);
     });
     expect(view.queryByTestId("sidebar-account-pro")).toBeNull();
-  });
-
-  it("names Pro in the account's language", async () => {
-    await i18n.changeLanguage("zh-CN");
-    const view = renderMenu();
-
-    expect(view.getByTestId("sidebar-account-pro").textContent).toBe("Pro");
-    expect(view.getByTestId("sidebar-account").getAttribute("aria-label")).toBe("Neco, Pro");
   });
 
   it("keeps Settings, Import session and Help reachable from its menu", () => {

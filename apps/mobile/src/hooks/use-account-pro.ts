@@ -18,7 +18,7 @@ export interface ResolvedAccountPro {
   changesAt: number | null;
 }
 
-/** `undefined` means the expiry is not known yet; `null` means the account does not expire. */
+/** `undefined` means the expiry is not known yet; `null` means Pro with no end date. */
 export function resolveAccountPro(
   expiresAt: string | null | undefined,
   now: number,
@@ -30,42 +30,34 @@ export function resolveAccountPro(
 }
 
 /**
- * Whether the signed-in account has Pro, kept current as time passes.
- *
- * The account snapshot only records the expiry seen at sign-in, so Pro activated since then is
- * read from the service while the app is visible; the snapshot covers the time before the first
- * answer and any failed read.
+ * Reads the account from the service now and every 10 minutes while the app is visible and the
+ * account is online. Each answer updates the account snapshot's expiry, which every view of Pro
+ * reads; a failed read keeps the last known expiry.
  */
-export function useAccountPro(): AccountPro {
+export function useAccountInfoRefresh(): void {
   const online = useAccountState((state) => state.status === "online");
   const accountKey = useAccountState((state) =>
     JSON.stringify([state.center, state.accountId, state.name]),
   );
-  const snapshotExpiresAt = useAccountState((state) => state.accountExpiresAt);
   const visible = useAppVisible();
-  const [loaded, setLoaded] = useState<{ key: string; expiresAt: string | null } | null>(null);
-  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     if (!visible || !online) return;
-    let disposed = false;
-    const refresh = async () => {
-      try {
-        const info = await loadAccountInfo();
-        if (!disposed) setLoaded({ key: accountKey, expiresAt: info.expiresAt });
-      } catch {
+    const refresh = () => {
+      loadAccountInfo().catch(() => {
         // Keep the last known expiry; the next refresh tries again.
-      }
+      });
     };
-    void refresh();
-    const timer = setInterval(() => void refresh(), REFRESH_INTERVAL_MS);
-    return () => {
-      disposed = true;
-      clearInterval(timer);
-    };
+    refresh();
+    const timer = setInterval(refresh, REFRESH_INTERVAL_MS);
+    return () => clearInterval(timer);
   }, [visible, online, accountKey]);
+}
 
-  const expiresAt = loaded?.key === accountKey ? loaded.expiresAt : snapshotExpiresAt;
+/** Whether `expiresAt` means Pro, read again the moment Pro ends and when the app is shown. */
+export function useResolvedAccountPro(expiresAt: string | null | undefined): AccountPro {
+  const visible = useAppVisible();
+  const [now, setNow] = useState(() => Date.now());
   const { pro, changesAt } = resolveAccountPro(expiresAt, now);
 
   useEffect(() => {
@@ -82,4 +74,10 @@ export function useAccountPro(): AccountPro {
   }, [visible]);
 
   return pro;
+}
+
+/** Whether the signed-in account has Pro, kept current from the service and the clock. */
+export function useAccountPro(): AccountPro {
+  useAccountInfoRefresh();
+  return useResolvedAccountPro(useAccountState((state) => state.accountExpiresAt));
 }

@@ -12,8 +12,8 @@ export const onlineService = {
   proUntil: "Se termine le {{date}}",
   proPermanent: "Sans date de fin",
   proUpsell:
-    "Avec Pro, gardez plusieurs hôtes en ligne en même temps et recevez les notifications.",
-  activatePro: "Passer à Pro",
+    "Avec Pro, gardez plusieurs hôtes en ligne en même temps et recevez les notifications push.",
+  activatePro: "Activer Pro",
   accountInfoFailed:
     "Impossible de charger les informations du compte. Utilisez Actualiser pour réessayer.",
   signIn: "Se connecter",

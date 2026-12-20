@@ -13,11 +13,11 @@ import {
 import { extraMutedIconColorMapping, mutedIconColorMapping } from "@/components/ui/icon-color";
 import { Shortcut } from "@/components/ui/shortcut";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { useAccountPro } from "@/hooks/use-account-pro";
 import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import { useToast } from "@/contexts/toast-context";
 import { accountCommand, useAccountState } from "@/runtime/account-state";
 import { ICON_SIZE } from "@/styles/theme";
-import { useAccountPro } from "./account-pro";
 import { SidebarHelpMenuItems } from "./sidebar-help-menu";
 
 const ThemedChevronsUpDown = withUnistyles(ChevronsUpDown);

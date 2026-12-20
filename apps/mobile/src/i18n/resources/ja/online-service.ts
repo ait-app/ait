@@ -11,7 +11,7 @@ export const onlineService = {
   proActive: "有効",
   proUntil: "{{date}} まで",
   proPermanent: "期限なし",
-  proUpsell: "Pro にすると、複数のホストを同時にオンラインにでき、通知も受け取れます。",
+  proUpsell: "Pro にすると、複数のホストを同時にオンラインにでき、プッシュ通知も受け取れます。",
   activatePro: "Pro を有効にする",
   accountInfoFailed: "アカウント情報を読み込めません。更新して再試行してください。",
   signIn: "サインイン",

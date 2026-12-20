@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveAccountPro } from "./account-pro";
+import { resolveAccountPro } from "./use-account-pro";
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.parse("2026-11-22T00:00:00Z");

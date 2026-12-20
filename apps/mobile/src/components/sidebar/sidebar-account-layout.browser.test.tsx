@@ -20,7 +20,7 @@ vi.mock("@/runtime/account-state", () => ({
     select({ name: "oowl@example.com", status: "logged_in" }),
   accountCommand: vi.fn(),
 }));
-vi.mock("./account-pro", () => ({ useAccountPro: () => "pro" }));
+vi.mock("@/hooks/use-account-pro", () => ({ useAccountPro: () => "pro" }));
 vi.mock("@/contexts/toast-context", () => ({ useToast: () => ({}) }));
 vi.mock("@/hooks/use-shortcut-keys", () => ({ useShortcutKeys: () => null }));
 vi.mock("@/keyboard/availability", () => ({ useKeyboardShortcutsAvailable: () => true }));

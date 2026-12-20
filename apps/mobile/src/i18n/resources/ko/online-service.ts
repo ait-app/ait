@@ -10,8 +10,9 @@ export const onlineService = {
   proActive: "사용 중",
   proUntil: "{{date}}까지",
   proPermanent: "기한 없음",
-  proUpsell: "Pro를 사용하면 여러 호스트를 동시에 온라인으로 유지하고 알림을 받을 수 있습니다.",
-  activatePro: "Pro 시작하기",
+  proUpsell:
+    "Pro를 사용하면 여러 호스트를 동시에 온라인으로 유지하고 푸시 알림을 받을 수 있습니다.",
+  activatePro: "Pro 활성화",
   accountInfoFailed: "계정 정보를 불러오지 못했습니다. 새로 고쳐 다시 시도하세요.",
   signIn: "로그인",
   unifiedLogin: "로그인 / 회원가입",

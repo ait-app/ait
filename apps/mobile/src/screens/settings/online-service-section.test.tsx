@@ -88,15 +88,17 @@ it("offers Pro once it has ended, with a button that does nothing yet", async ()
     expiresAt: "2020-01-01T00:00:00Z",
   });
   const view = render(<OnlineServiceSection />);
-  await waitFor(() => expect(view.getByTestId("account-activate-pro").textContent).toBe("Get Pro"));
+  await waitFor(() =>
+    expect(view.getByTestId("account-activate-pro").textContent).toBe("Activate Pro"),
+  );
   expect(view.getByTestId("account-info-pro").textContent).toBe(
-    "ProGet Pro to keep several hosts online at once and receive notifications.Get Pro",
+    "ProActivate Pro to keep several hosts online at once and receive push notifications.Activate Pro",
   );
 
   fireEvent.click(view.getByTestId("account-activate-pro"));
 
   expect(view.getByTestId("account-activate-pro").getAttribute("aria-disabled")).not.toBe("true");
-  expect(view.getByTestId("account-info-pro").textContent).toContain("Get Pro");
+  expect(view.getByTestId("account-info-pro").textContent).toContain("Activate Pro");
   expect(mocks.load).toHaveBeenCalledOnce();
 });
 

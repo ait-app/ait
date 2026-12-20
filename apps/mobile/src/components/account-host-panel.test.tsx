@@ -3,7 +3,7 @@ import React from "react";
 import "@/i18n/i18next";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { accountCommand } from "@/runtime/account-state";
+import { accountCommand, loadAccountInfo } from "@/runtime/account-state";
 import { confirmDialog } from "@/utils/confirm-dialog";
 import { AccountHostPanel } from "./account-host-panel";
 
@@ -16,15 +16,20 @@ const state = vi.hoisted(() => ({
 vi.mock("@/utils/confirm-dialog", () => ({ confirmDialog: vi.fn(async () => false) }));
 vi.mock("@/runtime/account-state", () => ({
   accountCommand: vi.fn(async () => ({ status: "connecting" })),
-  useAccountState: () => ({
-    status: state.status,
-    accountId: state.accountId,
-    center: "https://aitapp.cn/api",
-    error: null,
-    loginPending: state.loginPending,
-    accountExpiresAt: state.accountExpiresAt,
-  }),
+  loadAccountInfo: vi.fn(async () => ({ loginName: "me@example.test", expiresAt: null })),
+  useAccountState: <T,>(select?: (snapshot: object) => T) => {
+    const snapshot = {
+      status: state.status,
+      accountId: state.accountId,
+      center: "https://aitapp.cn/api",
+      error: null,
+      loginPending: state.loginPending,
+      accountExpiresAt: state.accountExpiresAt,
+    };
+    return select ? select(snapshot) : snapshot;
+  },
 }));
+vi.mock("@/hooks/use-app-visible", () => ({ useAppVisible: () => true }));
 
 // react-native-web's Pressable syncs `disabled` into PressResponder inside a passive useEffect
 // (scheduled via setImmediate), which can lag behind waitFor's setTimeout(0) under load.
@@ -40,6 +45,7 @@ beforeEach(() => {
   state.status = "logged_out";
   state.accountId = "first";
   state.accountExpiresAt = undefined;
+  vi.mocked(loadAccountInfo).mockClear();
   vi.mocked(confirmDialog).mockReset().mockResolvedValue(false);
   vi.mocked(accountCommand)
     .mockReset()
@@ -47,6 +53,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
 });
 
 describe("AccountHostPanel browser login", () => {
@@ -235,8 +242,48 @@ describe("AccountHostPanel account information", () => {
 
     await clickAndSettle(view.getByTestId("account-activate-pro"));
 
-    expect(view.getByTestId("account-activate-pro").textContent).toBe("Get Pro");
+    expect(view.getByTestId("account-activate-pro").textContent).toBe("Activate Pro");
     expect(accountCommand).not.toHaveBeenCalled();
     expect(confirmDialog).not.toHaveBeenCalled();
+  });
+
+  // The snapshot only keeps the expiry seen at sign-in until the service is asked again.
+  it("asks the service when shown and follows the snapshot it updates", () => {
+    state.status = "online";
+    state.accountExpiresAt = "2020-01-01T00:00:00Z";
+    const view = render(<AccountHostPanel />);
+    expect(loadAccountInfo).toHaveBeenCalledOnce();
+    expect(view.getByTestId("account-activate-pro")).toBeTruthy();
+
+    state.accountExpiresAt = null;
+    view.rerender(<AccountHostPanel />);
+
+    expect(view.getByText("No end date")).toBeTruthy();
+    expect(view.queryByTestId("account-activate-pro")).toBeNull();
+  });
+
+  it("does not ask the service while the account is not online", () => {
+    state.status = "connecting";
+    state.accountExpiresAt = null;
+    const view = render(<AccountHostPanel />);
+
+    expect(view.getByText("No end date")).toBeTruthy();
+    expect(loadAccountInfo).not.toHaveBeenCalled();
+  });
+
+  it("offers Pro the moment it ends while the panel is open", () => {
+    const now = Date.parse("2026-11-22T00:00:00Z");
+    vi.useFakeTimers({ now, toFake: ["Date", "setTimeout", "clearTimeout"] });
+    state.status = "online";
+    state.accountExpiresAt = new Date(now + 60_000).toISOString();
+    const view = render(<AccountHostPanel />);
+    expect(view.getByText("Active")).toBeTruthy();
+
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+
+    expect(view.queryByText("Active")).toBeNull();
+    expect(view.getByTestId("account-activate-pro")).toBeTruthy();
   });
 });

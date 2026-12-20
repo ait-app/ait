@@ -227,6 +227,37 @@ describe("account information", () => {
     await expect(f.manager.getAccountInfo()).rejects.toThrow("Sign in first");
   });
 
+  it("keeps the saved account and the snapshot on the expiry the service reports", async () => {
+    const f = fixture();
+    await f.login();
+    expect(f.manager.snapshot().accountExpiresAt).toBeNull();
+    f.deps.save.mockClear();
+    vi.mocked(f.deps.notify).mockClear();
+
+    f.http.mockResolvedValueOnce(
+      Response.json({ email: "me@example.test", expires_at: "2020-01-01T00:00:00Z" }),
+    );
+    await f.manager.getAccountInfo();
+    expect(f.manager.snapshot().accountExpiresAt).toBe("2020-01-01T00:00:00Z");
+    expect(f.deps.notify).toHaveBeenLastCalledWith(
+      expect.objectContaining({ accountExpiresAt: "2020-01-01T00:00:00Z" }),
+    );
+    expect(f.deps.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ accountExpiresAt: "2020-01-01T00:00:00Z" }),
+    );
+
+    // The same answer again changes nothing.
+    f.deps.save.mockClear();
+    vi.mocked(f.deps.notify).mockClear();
+    f.http.mockResolvedValueOnce(
+      Response.json({ email: "me@example.test", expires_at: "2020-01-01T00:00:00Z" }),
+    );
+    await f.manager.getAccountInfo();
+    expect(f.deps.save).not.toHaveBeenCalled();
+    expect(f.deps.notify).not.toHaveBeenCalled();
+    await f.manager.logout();
+  });
+
   it("rejects an invalid account expiry", async () => {
     const f = fixture();
     await f.login();
