@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.24 - 2026-12-20
 
 - **Oh My Pi** turns that stop producing output now fail after ten minutes instead of
   staying running forever. Extension requests Ait cannot show are cancelled so they no
