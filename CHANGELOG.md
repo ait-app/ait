@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Codex web searches now list the pages they found under the search row, with title
+  and link, instead of showing only the query. Older transcripts keep their saved
+  output.
+
 - **MiniMax Code** can now steer a running turn with a text message. If the installed
   `mcode` lacks native steering, Ait queues the message until the turn finishes.
 
