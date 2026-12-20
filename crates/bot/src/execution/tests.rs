@@ -378,3 +378,87 @@ async fn error_after_prior_empty_replacement_persists_late_messages() {
     assert_eq!(texts, vec!["replacement B"]);
     bots.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn error_with_oversized_message_settles_failed_clears_draft_and_unblocks_next_turn() {
+    use serde_json::json;
+
+    const MAX_BYTES: usize = 256 * 1024;
+    for (replaced, size, expect_kept) in [
+        (true, MAX_BYTES, true),
+        (true, MAX_BYTES + 1, false),
+        (false, MAX_BYTES, true),
+        (false, MAX_BYTES + 1, false),
+    ] {
+        let fixture = Fixture::new();
+        let bots = fixture.bots();
+        bots.execute(
+            "bot.setup.request",
+            json!({"workspaceId": WORKSPACE, "execution": {"provider": "opencode"}}),
+        )
+        .await
+        .unwrap();
+        let conversation = bots
+            .execute(
+                "bot.conversation.open.request",
+                json!({"workspaceId": WORKSPACE}),
+            )
+            .await
+            .unwrap()["conversation"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        *fixture.native.status.lock().unwrap() = Some(json!({
+            "status": "running",
+            "messages": [["msg-1", "retracted draft"]],
+        }));
+        let turn_id = bots
+            .execute(
+                "bot.message.send.request",
+                json!({"workspaceId": WORKSPACE, "conversationId": conversation, "messageId": "m1", "text": "hi"}),
+            )
+            .await
+            .unwrap()["turn"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        wait_turn(&bots, &turn_id, |t| t["reply"] == "retracted draft").await;
+
+        let body = "x".repeat(size);
+        let mut error_status = json!({
+            "status": "error",
+            "messages": [["msg-2", body]],
+        });
+        if replaced {
+            error_status["messagesReplaced"] = json!(true);
+        }
+        *fixture.native.status.lock().unwrap() = Some(error_status);
+        let failed = wait_turn(&bots, &turn_id, |t| t["status"] == "failed").await;
+        assert!(failed["reply"].is_null());
+        assert_eq!(failed["error"], "Provider execution failed");
+        let messages = failed["messages"].as_array().unwrap();
+        if expect_kept {
+            assert_eq!(messages.len(), 1);
+            assert_eq!(messages[0]["text"].as_str().unwrap().len(), size);
+        } else {
+            assert!(messages.is_empty());
+        }
+
+        // Next turn in the same generation must still be scheduled and complete.
+        *fixture.native.status.lock().unwrap() = None;
+        let next_turn = bots
+            .execute(
+                "bot.message.send.request",
+                json!({"workspaceId": WORKSPACE, "conversationId": conversation, "messageId": "m2", "text": "next"}),
+            )
+            .await
+            .unwrap()["turn"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let completed = wait_turn(&bots, &next_turn, |t| t["status"] == "completed").await;
+        assert_eq!(completed["reply"], "reply:next");
+        bots.shutdown().await.unwrap();
+    }
+}

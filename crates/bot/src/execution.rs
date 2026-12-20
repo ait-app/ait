@@ -237,20 +237,7 @@ async fn wait_for_completion(
             }
             Some("running") => {}
             Some("error") => {
-                let error = Some("Provider execution failed".into());
-                return if !messages.is_empty() || replaced {
-                    bots.progress_with_messages(
-                        run.turn.id,
-                        TurnStatus::Failed,
-                        None,
-                        messages,
-                        error,
-                    )
-                    .await
-                } else {
-                    bots.progress(run.turn.id, TurnStatus::Failed, None, error)
-                        .await
-                };
+                return settle_error(bots, run, messages, replaced).await;
             }
             Some(_) | None => return Err(model::ErrorCode::BotIo),
         }
@@ -258,6 +245,37 @@ async fn wait_for_completion(
             () = run.cancel.cancelled() => return cancel(bots, executor, run).await,
             () = tokio::time::sleep(Duration::from_millis(250)) => {}
         }
+    }
+}
+
+async fn settle_error(
+    bots: &Bots,
+    run: &Run,
+    messages: Vec<TurnMessage>,
+    replaced: bool,
+) -> Result<(), model::ErrorCode> {
+    let error = Some("Provider execution failed".into());
+    if messages.is_empty() && !replaced {
+        return bots
+            .progress(run.turn.id, TurnStatus::Failed, None, error)
+            .await;
+    }
+    match bots
+        .progress_with_messages(
+            run.turn.id,
+            TurnStatus::Failed,
+            None,
+            messages,
+            error.clone(),
+        )
+        .await
+    {
+        Ok(()) => Ok(()),
+        Err(model::ErrorCode::InvalidMessage) => {
+            bots.progress_with_messages(run.turn.id, TurnStatus::Failed, None, Vec::new(), error)
+                .await
+        }
+        Err(other) => Err(other),
     }
 }
 
