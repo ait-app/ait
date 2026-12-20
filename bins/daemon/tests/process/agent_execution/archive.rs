@@ -36,6 +36,31 @@ async fn assert_archive_risks(client: &mut super::super::transport::Socket, work
     }
 }
 
+fn assert_refused(method: &str, refused: &Value) {
+    assert_eq!(refused["type"], "response", "{refused}");
+    assert!(!refused["result"]["error"].is_null(), "{refused}");
+    if method == "project.remove.request" {
+        assert_eq!(refused["result"]["accepted"], false, "{refused}");
+        let blocked = refused["result"]["blocked"]
+            .as_array()
+            .unwrap_or_else(|| panic!("missing blocked workspaces: {refused}"));
+        assert_eq!(blocked.len(), 1, "{refused}");
+        assert!(
+            blocked[0]["warnings"]
+                .as_array()
+                .is_some_and(|warnings| !warnings.is_empty()),
+            "{refused}"
+        );
+    } else {
+        assert!(
+            refused["result"]["warnings"]
+                .as_array()
+                .is_some_and(|warnings| !warnings.is_empty()),
+            "{refused}"
+        );
+    }
+}
+
 async fn archive_resources(method: &str) {
     let super::super::native::NativeFixture { root, cwd, path } =
         super::super::native::NativeFixture::new();
@@ -78,28 +103,7 @@ async fn archive_resources(method: &str) {
         json!({"workspaceId":workspace})
     };
     let refused = request(&mut client, method, params.clone()).await;
-    assert_eq!(refused["type"], "response", "{refused}");
-    assert!(!refused["result"]["error"].is_null(), "{refused}");
-    if method == "project.remove.request" {
-        assert_eq!(refused["result"]["accepted"], false, "{refused}");
-        let blocked = refused["result"]["blocked"]
-            .as_array()
-            .unwrap_or_else(|| panic!("missing blocked workspaces: {refused}"));
-        assert_eq!(blocked.len(), 1, "{refused}");
-        assert!(
-            blocked[0]["warnings"]
-                .as_array()
-                .is_some_and(|warnings| !warnings.is_empty()),
-            "{refused}"
-        );
-    } else {
-        assert!(
-            refused["result"]["warnings"]
-                .as_array()
-                .is_some_and(|warnings| !warnings.is_empty()),
-            "{refused}"
-        );
-    }
+    assert_refused(method, &refused);
     assert!(
         directory.exists(),
         "{method} removed checkout without force"
