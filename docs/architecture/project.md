@@ -62,5 +62,5 @@ Project 很少单独出现在线路上，更多是被别的结构携带：
 - 移除不是归档：`project.remove.request` 先归档该 Project 下所有未归档的 Workspace，再把 Project 记录从文件中删除，
   并清掉自定义图标。Project 不存在时移除视为成功。归档前按 Project 内的 Workspace 整组检查风险，
   有未提交改动或仍在运行的资源且未带 `force` 时返回 `accepted: false` 与逐 Workspace 的 `blocked`，
-  不改记录（[ADR-1144](../decisions/workspace/adr-1144-workspace-archive-guard.md)）。
+  不改记录（[ADR-1145](../decisions/workspace/adr-1145-workspace-archive-guard.md)）。
 - 变更事件在落盘之后发布。观察者失败时返回 `Observer` 错误，但那次写入已经提交，不会回滚。

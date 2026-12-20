@@ -153,7 +153,7 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   `archivedAt: null` 与 `warnings`、`accepted: false` 与按 Workspace 分组的 `blocked`、`NOT_ALLOWED` 与
   `warnings`；带 `force` 才继续原有清理。MCP `workspace_archive` 默认同样拒绝并带出警告，调用者自己的
   Agent 不计入运行中的 Agent。`workspace.archive.inspect.request` 只读地报告同一组 Workspace 的警告，
-  缺失的 Workspace 在对应条目里返回 `error`（[ADR-1144](../decisions/workspace/adr-1144-workspace-archive-guard.md)）。
+  缺失的 Workspace 在对应条目里返回 `error`（[ADR-1145](../decisions/workspace/adr-1145-workspace-archive-guard.md)）。
 - 归档托管 worktree 时先把 Workspace 记录标记为已归档，再由宿主实现的 `WorktreeArchiveCleanup` 关闭
   相关资源；清理失败保留 checkout，仍有未归档 Workspace 引用时也不删除 checkout
   （[ADR-130](../decisions/workspace/adr-130-workspace-methods-owned-by-metadata.md)）。
