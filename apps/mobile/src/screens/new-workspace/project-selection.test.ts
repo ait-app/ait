@@ -118,6 +118,26 @@ describe("reconcileProjectSelection", () => {
     });
   });
 
+  it("leaves a routed super workspace project once its key is known", () => {
+    const placementKey = "view:host:super";
+    const unresolved = { ...project("super"), viewKey: placementKey, projectKey: null };
+    const current = createProjectSelection(
+      context({ initialProject: unresolved, projects: [], routeProject: unresolved }),
+    );
+    const real = project("real");
+    const hydrated = context({
+      initialProject: real,
+      projects: [real],
+      routeProject: { ...project("ait-super-workspace"), viewKey: "ait-super-workspace" },
+      // The last active workspace identifies its project by placement, like the route did.
+      lastActiveProject: { ...project("ait-super-workspace"), viewKey: placementKey },
+    });
+
+    const reconciled = reconcileProjectSelection(current, hydrated);
+
+    expect(resolveProjectSelection(reconciled, hydrated)).toEqual(real);
+  });
+
   it("adopts a routed project's hydrated cross-host key", () => {
     const routedProject = {
       ...project("local-project-id"),

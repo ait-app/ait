@@ -563,6 +563,8 @@ export const workspace = {
         deletedLines: "{{count}} líneas eliminadas",
         unpushedCommit: "{{count}} confirmación no enviada",
         unpushedCommits: "{{count}} confirmaciones no enviadas",
+        superWorkspace:
+          "Los árboles de trabajo de estos proyectos se eliminarán del disco, junto con los cambios no confirmados: {{projects}}\n\nLas confirmaciones que ya están en sus ramas se conservan en cada repositorio.",
       },
     },
     diff: {

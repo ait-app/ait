@@ -227,7 +227,7 @@ describe("buildWorkspaceStructureProjects super workspaces", () => {
           ...project({
             id: "prj_super",
             key: SUPER_WORKSPACE_PROJECT_KEY,
-            root: "/data/worktrees",
+            root: "/data/worktrees/.super-workspaces",
             name: "Super Workspaces",
           }),
           projectKind: "non_git" as const,

@@ -220,7 +220,7 @@ describe("the super workspace project", () => {
         id: "ws-super",
         projectId: "prj_super",
         projectDisplayName: "Super Workspaces",
-        projectRootPath: "/data/worktrees",
+        projectRootPath: "/data/worktrees/.super-workspaces",
         workspaceDirectory: "/data/worktrees/holy-gorilla",
         projectKind: "non_git",
         workspaceKind: "directory",

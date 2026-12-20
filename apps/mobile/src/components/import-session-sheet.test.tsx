@@ -260,7 +260,7 @@ interface RenderOptions {
   cwd?: string | null;
   workspaceId?: string;
   supportsSearch?: boolean;
-  projects?: Array<{ iconWorkingDir: string; projectName: string; projectKey?: string }>;
+  projects?: Array<{ iconWorkingDir: string; projectName: string }>;
   snapshot?: {
     entries?: ProviderSnapshotEntry[];
     supportsSnapshot?: boolean;
@@ -1145,44 +1145,6 @@ describe("ImportSessionSheet", () => {
     expect(
       screen.getAllByTestId(/^import-session-row-folder-/).map((folder) => folder.textContent),
     ).toEqual(["paseo", "/tmp/scratch", "paseo", "paseo · .dev/worktrees/zebra"]);
-  });
-
-  it("does not name managed worktrees after the super workspace project that contains them", async () => {
-    const fetchRecentProviderSessions = vi.fn(async () => ({
-      requestId: "recent-provider-sessions",
-      entries: [
-        createProviderSessionEntry({
-          providerId: "claude",
-          providerHandleId: "managed",
-          cwd: "/data/worktrees/zebra",
-          title: "Managed worktree",
-        }),
-      ],
-    }));
-    const importAgent = vi.fn();
-
-    renderSheet(
-      { fetchRecentProviderSessions, importAgent } as Pick<
-        DaemonClient,
-        "fetchRecentProviderSessions" | "importAgent"
-      >,
-      {
-        cwd: null,
-        projects: [
-          {
-            iconWorkingDir: "/data/worktrees",
-            projectName: "Super Workspaces",
-            projectKey: "ait-super-workspace",
-          },
-        ],
-        snapshot: { supportsSnapshot: true, entries: [createSnapshotEntry("claude")] },
-      },
-    );
-
-    await screen.findByText("Managed worktree");
-    expect(
-      screen.getAllByTestId(/^import-session-row-folder-/).map((folder) => folder.textContent),
-    ).toEqual(["/data/worktrees/zebra"]);
   });
 
   it("leaves the folder off every row when the sheet is scoped to one workspace", async () => {

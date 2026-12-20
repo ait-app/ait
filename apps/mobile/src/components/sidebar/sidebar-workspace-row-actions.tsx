@@ -89,6 +89,7 @@ export function useSidebarWorkspaceRowActions({
     serverId: workspace.serverId,
     workspaceId: workspace.workspaceId,
     workspaceKind: workspace.workspaceKind,
+    superWorkspace: workspace.superWorkspace,
     name: workspace.name,
     ...toWorktreeArchiveRisk(workspace),
     onArchiveStarted: redirectAfterArchive,

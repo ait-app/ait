@@ -558,6 +558,8 @@ export const workspace = {
         deletedLines: "{{count}}行削除",
         unpushedCommit: "{{count}}件の未プッシュコミット",
         unpushedCommits: "{{count}}件の未プッシュコミット",
+        superWorkspace:
+          "次のプロジェクトの作業ツリーが、未コミットの変更とともにディスクから削除されます：{{projects}}\n\n各ブランチのコミットは、それぞれのリポジトリに残ります。",
       },
     },
     diff: {

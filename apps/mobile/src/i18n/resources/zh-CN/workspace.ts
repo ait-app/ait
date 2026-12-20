@@ -550,6 +550,8 @@ export const workspace = {
         deletedLines: "删除 {{count}} 行",
         unpushedCommit: "{{count}} 个未推送的提交",
         unpushedCommits: "{{count}} 个未推送的提交",
+        superWorkspace:
+          "以下项目的工作树将从磁盘删除，其中未提交的变更也会一并删除：{{projects}}\n\n已提交到各分支的提交会保留在对应仓库中。",
       },
     },
     diff: {

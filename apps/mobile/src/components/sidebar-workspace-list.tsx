@@ -1160,7 +1160,7 @@ function ProjectBlock({
             return null;
           }
           if (outcome.kind === "failed") {
-            toast.error(t("sidebar.project.toasts.removeFailed"));
+            toast.error(outcome.reason ?? t("sidebar.project.toasts.removeFailed"));
           }
           return null;
         })

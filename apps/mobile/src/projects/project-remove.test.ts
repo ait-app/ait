@@ -106,7 +106,7 @@ describe("project remove against live hosts", () => {
     });
   });
 
-  it("names the hosts whose remove request failed", async () => {
+  it("names the hosts whose remove request failed, with the first reason given", async () => {
     const hostA = createProjectRemoveClient();
     const outcome = await removeProjectFromHosts({
       targets: project.hosts,
@@ -120,7 +120,11 @@ describe("project remove against live hosts", () => {
             },
     });
 
-    expect(outcome).toEqual({ kind: "failed", serverIds: ["host-b"] });
+    expect(outcome).toEqual({
+      kind: "failed",
+      serverIds: ["host-b"],
+      reason: "project is busy",
+    });
     expect(hostA.removedProjectKeys).toEqual(["prj_host_a"]);
   });
 });

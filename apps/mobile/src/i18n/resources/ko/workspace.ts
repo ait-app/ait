@@ -556,6 +556,8 @@ export const workspace = {
         deletedLines: "삭제된 줄 {{count}}개",
         unpushedCommit: "푸시되지 않은 커밋 {{count}}개",
         unpushedCommits: "푸시되지 않은 커밋 {{count}}개",
+        superWorkspace:
+          "다음 프로젝트의 워크트리가 커밋되지 않은 변경 사항과 함께 디스크에서 삭제됩니다: {{projects}}\n\n각 브랜치에 이미 커밋된 내용은 해당 저장소에 그대로 남습니다.",
       },
     },
     diff: {

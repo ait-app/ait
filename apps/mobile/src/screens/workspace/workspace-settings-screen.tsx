@@ -28,9 +28,11 @@ function AgentIsolation({ workspace, guest }: { workspace: WorkspaceDescriptor; 
     ? "readOnly"
     : workspace.sandbox === "worktree_writes"
       ? "sandboxedWorktree"
-      : workspace.workspaceKind === "worktree"
-        ? "worktree"
-        : "local";
+      : workspace.superWorkspace
+        ? "superWorkspace"
+        : workspace.workspaceKind === "worktree"
+          ? "worktree"
+          : "local";
   const tools = guest
     ? t("workspace.settings.guestTools")
     : level === "readOnly"
@@ -54,7 +56,7 @@ function AgentIsolation({ workspace, guest }: { workspace: WorkspaceDescriptor; 
       <SettingsCard>
         <SettingsRow
           label={t("workspace.settings.writes")}
-          hint={t(`workspace.settings.policy.${level}`)}
+          hint={t(`workspace.settings.policy.${level === "superWorkspace" ? "local" : level}`)}
         />
         {tools ? <SettingsRow label={t("workspace.settings.tools")} hint={tools} /> : null}
         <SettingsRow

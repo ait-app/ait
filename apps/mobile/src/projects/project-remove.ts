@@ -18,7 +18,7 @@ export type ProjectRemoveReadiness =
 export type ProjectRemoveOutcome =
   | { kind: "removed"; serverIds: string[] }
   | { kind: "host_disconnected"; serverIds: string[] }
-  | { kind: "failed"; serverIds: string[] };
+  | { kind: "failed"; serverIds: string[]; reason?: string };
 
 type ProjectRemoveClient = Pick<DaemonClient, "removeProject">;
 
@@ -83,17 +83,22 @@ export async function removeProjectFromHosts(input: {
     }),
   );
   const failedServerIds: string[] = [];
+  // A host that refuses the removal says why, for example while super workspaces are still open.
+  let reason: string | undefined;
   for (const [index, result] of results.entries()) {
     if (result.status === "rejected") {
       const failed = clients[index];
       if (failed) {
         failedServerIds.push(failed.serverId);
       }
+      if (reason === undefined && result.reason instanceof Error && result.reason.message) {
+        reason = result.reason.message;
+      }
     }
   }
 
   if (failedServerIds.length > 0) {
-    return { kind: "failed", serverIds: failedServerIds };
+    return { kind: "failed", serverIds: failedServerIds, reason };
   }
 
   return { kind: "removed", serverIds: clients.map((entry) => entry.serverId) };

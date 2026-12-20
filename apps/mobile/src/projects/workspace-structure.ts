@@ -47,8 +47,9 @@ interface ProjectKeyed {
 }
 
 /**
- * The synthetic project that only groups super workspaces. Its root holds checkouts rather than
- * being one, so it is listed like a project but never offered as the source of new work.
+ * The synthetic project that only groups super workspaces. Its root is a private directory that
+ * stays empty, so it is listed like a project but its root is never opened, configured or offered
+ * as the source of new work. Only the key identifies it.
  */
 export function isSuperWorkspaceProject(project: ProjectKeyed): boolean {
   return project.projectKey === SUPER_WORKSPACE_PROJECT_KEY;

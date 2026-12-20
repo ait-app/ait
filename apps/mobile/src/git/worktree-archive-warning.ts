@@ -1,5 +1,6 @@
 import { confirmDialog } from "@/utils/confirm-dialog";
 import { i18n } from "@/i18n/i18next";
+import type { SuperWorkspace } from "@ait/protocol/super-workspace";
 
 export interface WorktreeArchiveRisk {
   isDirty?: boolean | null;
@@ -26,6 +27,7 @@ export interface WorktreeArchiveWarningLabels {
   addedLine: (count: number) => string;
   deletedLine: (count: number) => string;
   unpushedCommit: (count: number) => string;
+  superWorkspace: (projects: string) => string;
 }
 
 export const DEFAULT_WORKTREE_ARCHIVE_WARNING_LABELS: WorktreeArchiveWarningLabels = {
@@ -47,6 +49,8 @@ export const DEFAULT_WORKTREE_ARCHIVE_WARNING_LABELS: WorktreeArchiveWarningLabe
     count === 1
       ? i18n.t("workspace.git.actions.archiveWarning.unpushedCommit", { count })
       : i18n.t("workspace.git.actions.archiveWarning.unpushedCommits", { count }),
+  superWorkspace: (projects) =>
+    i18n.t("workspace.git.actions.archiveWarning.superWorkspace", { projects }),
 };
 
 export function toWorktreeArchiveRisk(input: WorktreeArchiveRiskInput): WorktreeArchiveRisk {
@@ -125,6 +129,23 @@ export async function confirmRiskyWorktreeArchive(
   return await confirmDialog({
     title: labels.title(input.workspaceName),
     message,
+    confirmLabel: labels.confirm,
+    cancelLabel: labels.cancel,
+    destructive: true,
+  });
+}
+
+/**
+ * Archiving a super workspace deletes every member worktree, and the host does not report whether
+ * they hold unsaved work. So this always asks, unlike the risk check for a single worktree.
+ */
+export async function confirmSuperWorkspaceArchive(
+  input: { workspaceName: string; members: SuperWorkspace["members"] },
+  labels: WorktreeArchiveWarningLabels = DEFAULT_WORKTREE_ARCHIVE_WARNING_LABELS,
+): Promise<boolean> {
+  return await confirmDialog({
+    title: labels.title(input.workspaceName),
+    message: labels.superWorkspace(input.members.map((member) => member.name).join(", ")),
     confirmLabel: labels.confirm,
     cancelLabel: labels.cancel,
     destructive: true,

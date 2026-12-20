@@ -4,6 +4,7 @@ import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { useToast } from "@/contexts/toast-context";
 import {
   confirmRiskyWorktreeArchive,
+  confirmSuperWorkspaceArchive,
   DEFAULT_WORKTREE_ARCHIVE_WARNING_LABELS,
   type WorktreeArchiveWarningLabels,
 } from "@/git/worktree-archive-warning";
@@ -23,6 +24,8 @@ interface ArchiveWorkspaceInput {
   serverId: string;
   workspaceId: string;
   workspaceKind: WorkspaceDescriptor["workspaceKind"];
+  /** Required so that no caller can archive a super workspace without the warning. */
+  superWorkspace: WorkspaceDescriptor["superWorkspace"];
   name: string;
   isDirty?: boolean | null;
   aheadOfOrigin?: number | null;
@@ -41,6 +44,7 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
     serverId,
     workspaceId,
     workspaceKind,
+    superWorkspace,
     name,
     isDirty,
     aheadOfOrigin,
@@ -80,7 +84,15 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
 
   const archive = useCallback(() => {
     void (async () => {
-      if (workspaceKind === "worktree") {
+      if (superWorkspace) {
+        const confirmed = await confirmSuperWorkspaceArchive(
+          { workspaceName: name, members: superWorkspace.members },
+          warningLabels,
+        );
+        if (!confirmed) {
+          return;
+        }
+      } else if (workspaceKind === "worktree") {
         const confirmed = await confirmRiskyWorktreeArchive(
           {
             workspaceName: name,
@@ -102,6 +114,7 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
     diffStat,
     isDirty,
     name,
+    superWorkspace,
     warningLabels,
     workspaceKind,
   ]);

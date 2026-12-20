@@ -1,10 +1,48 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { i18n } from "@/i18n/i18next";
+import { confirmDialog } from "@/utils/confirm-dialog";
 
 import {
   buildWorktreeArchiveConfirmationMessage,
   buildWorktreeArchiveRiskReasons,
+  confirmSuperWorkspaceArchive,
   toWorktreeArchiveRisk,
 } from "@/git/worktree-archive-warning";
+
+vi.mock("@/utils/confirm-dialog", () => ({ confirmDialog: vi.fn() }));
+
+describe("super workspace archive warning", () => {
+  const members = ["app", "server"].map((name) => ({
+    projectId: name,
+    name,
+    worktreeRoot: `/data/worktrees/holy-gorilla/${name}`,
+    branch: "holy-gorilla",
+  }));
+
+  it.each([true, false])("asks destructively and returns the answer %s", async (answer) => {
+    vi.mocked(confirmDialog).mockResolvedValue(answer);
+
+    expect(await confirmSuperWorkspaceArchive({ workspaceName: "holy-gorilla", members })).toBe(
+      answer,
+    );
+    expect(confirmDialog).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        title: 'Archive "holy-gorilla"?',
+        message:
+          "The worktrees of these projects are removed from disk, together with any uncommitted changes: app, server\n\nCommits already on their branches stay in each repository.",
+        destructive: true,
+      }),
+    );
+  });
+
+  it.each(["ar", "en", "es", "fr", "ja", "ko", "pt-BR", "ru", "zh-CN"])(
+    "names the projects in %s",
+    (lng) => {
+      const key = "workspace.git.actions.archiveWarning.superWorkspace";
+      expect(i18n.t(key, { lng, projects: "app, server" })).toContain("app, server");
+    },
+  );
+});
 
 describe("workspace archive warning for worktree backing", () => {
   it("does not require a confirmation for clean and pushed worktrees", () => {

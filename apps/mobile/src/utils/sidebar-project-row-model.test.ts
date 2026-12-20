@@ -313,4 +313,9 @@ describe("sidebar project icon and path targets", () => {
     expect(resolveSidebarProjectLocalPath(entry, "other")).toBe("");
     expect(resolveSidebarProjectLocalPath(entry, "srv")).toBe("/repo");
   });
+
+  it("has no folder to open for the super workspace project", () => {
+    const entry = { ...project(), projectKey: "ait-super-workspace" };
+    expect(resolveSidebarProjectLocalPath(entry, "srv")).toBe("");
+  });
 });

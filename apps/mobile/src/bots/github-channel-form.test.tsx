@@ -261,7 +261,7 @@ describe("GithubChannelForm", () => {
             projectId: "project-super",
             projectName: "Super Workspaces",
             projectCustomName: null,
-            repoRoot: "/data/worktrees",
+            repoRoot: "/data/worktrees/.super-workspaces",
           },
         ],
       },

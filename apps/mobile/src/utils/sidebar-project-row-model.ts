@@ -1,5 +1,6 @@
 import type { SidebarProjectEntry } from "@/hooks/use-sidebar-workspaces-list";
 import { createProjectIconTarget, type ProjectIconTarget } from "@/projects/icon-target";
+import { isSuperWorkspaceProject } from "@/projects/workspace-structure";
 
 export interface SidebarProjectHostTarget {
   serverId: string;
@@ -60,11 +61,12 @@ export function resolveSidebarProjectIconTargets(
   });
 }
 
+/** The folder that the project's desktop actions open; empty hides those actions. */
 export function resolveSidebarProjectLocalPath(
   project: SidebarProjectEntry,
   localServerId: string | null,
 ): string {
-  if (!localServerId) return "";
+  if (!localServerId || isSuperWorkspaceProject(project)) return "";
   return project.hosts.find((host) => host.serverId === localServerId)?.iconWorkingDir.trim() ?? "";
 }
 

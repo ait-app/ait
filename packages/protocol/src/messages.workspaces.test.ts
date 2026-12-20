@@ -1423,7 +1423,7 @@ describe("workspace message schemas", () => {
       id: "ws-super",
       projectId: "proj-super",
       projectDisplayName: "Super Workspaces",
-      projectRootPath: "/data/worktrees",
+      projectRootPath: "/data/worktrees/.super-workspaces",
       workspaceDirectory: "/data/worktrees/holy-gorilla",
       projectKind: "non_git",
       workspaceKind: "directory",
