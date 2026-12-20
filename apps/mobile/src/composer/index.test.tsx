@@ -10,6 +10,7 @@ import {
   resetWorkspaceAttachmentsStore,
   useWorkspaceAttachmentsStore,
 } from "@/attachments/workspace-attachments-store";
+import { ChatQuoteProvider, useChatQuoteTarget, type ChatQuoteTarget } from "@/chat-quote/target";
 import { agentCommandRevisionKey } from "@/data/agent-commands-query";
 import { markDeliveredSendError } from "@/stores/message-submission-model";
 import { usePanelStore } from "@/stores/panel-store";
@@ -492,7 +493,10 @@ interface Harness {
   unmount: () => void;
 }
 
-function mount(overrides: Partial<ComposerProps> = {}, initial: { text?: string } = {}): Harness {
+function mount(
+  overrides: Partial<ComposerProps> = {},
+  initial: { text?: string; wrap?: (composer: React.ReactElement) => React.ReactElement } = {},
+): Harness {
   const text = createTextStore(initial.text ?? "");
   h.editor.text = text.getSnapshot();
   let attachments: UserComposerAttachment[] = overrides.attachments ?? [];
@@ -501,9 +505,10 @@ function mount(overrides: Partial<ComposerProps> = {}, initial: { text?: string 
   const textReplacement: TextReplacement = { kind: "initial", key: "initial", text: "" };
   let latest: Partial<ComposerProps> = overrides;
   let view: ReturnType<typeof render> | null = null;
+  const wrap = initial.wrap ?? ((composer: React.ReactElement) => composer);
 
   function element(): React.ReactElement {
-    return (
+    return wrap(
       <QueryClientProvider client={queryClient}>
         <Composer
           agentId={AGENT}
@@ -521,7 +526,7 @@ function mount(overrides: Partial<ComposerProps> = {}, initial: { text?: string 
             view?.rerender(element());
           }}
         />
-      </QueryClientProvider>
+      </QueryClientProvider>,
     );
   }
 
@@ -1664,6 +1669,147 @@ describe("Composer pasted and dropped content", () => {
     expect(harness.text.getSnapshot()).toBe("look at /repo/src\n/repo/docs\n please");
     expect(h.editor.selection).toEqual({ start: 29, end: 29 });
     expect(h.editor.focus).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a passage quoted from the transcript", () => {
+    const PASSAGE = { text: "Use **the cache** here.", preview: "Use the cache here." };
+    const QUOTE = {
+      type: "text" as const,
+      mimeType: "text/plain" as const,
+      title: "Use the cache here.",
+      text: "<quoted-text>\nUse **the cache** here.\n</quoted-text>",
+    };
+    let transcript: ChatQuoteTarget | null = null;
+    function Transcript() {
+      transcript = useChatQuoteTarget();
+      return null;
+    }
+    function mountInChat(props: Parameters<typeof mount>[0] = {}) {
+      return mount(props, {
+        text: "About this:",
+        wrap: (composer) => (
+          <ChatQuoteProvider>
+            <Transcript />
+            {composer}
+          </ChatQuoteProvider>
+        ),
+      });
+    }
+
+    it("is attached to this conversation alone, leaves the draft as it is and takes the focus", () => {
+      seedAgent();
+      const harness = mountInChat({
+        attachmentScopeKeys: ["workspace-scope"],
+        quoteScopeKey: "own-scope",
+      });
+
+      act(() => transcript?.quote(PASSAGE));
+
+      expect(useWorkspaceAttachmentsStore.getState().attachmentsByScope).toEqual({
+        "own-scope": [{ kind: "quote", scopeKey: "own-scope", attachment: QUOTE }],
+      });
+      expect(screen.getByTestId("composer-quote-attachment-pill").textContent).toBe(
+        "Use the cache here.Quote",
+      );
+      expect(harness.text.getSnapshot()).toBe("About this:");
+      expect(h.editor.focus).toHaveBeenCalledTimes(1);
+    });
+
+    it("is one quote however many times it is quoted, and another passage is another", () => {
+      seedAgent();
+      mountInChat({ quoteScopeKey: "own-scope" });
+
+      act(() => transcript?.quote(PASSAGE));
+      act(() => transcript?.quote(PASSAGE));
+      act(() => transcript?.quote({ text: "It is warm.", preview: "It is warm." }));
+
+      expect(
+        screen.getAllByTestId("composer-quote-attachment-pill").map((pill) => pill.textContent),
+      ).toEqual(["Use the cache here.Quote", "It is warm.Quote"]);
+    });
+
+    it("goes out with the message as tagged text and is gone once sent", async () => {
+      seedAgent();
+      const harness = mountInChat({ quoteScopeKey: "own-scope" });
+      act(() => transcript?.quote(PASSAGE));
+
+      await submit(harness, "why here?");
+
+      const [, sentText, options] = clientMock().sendAgentMessage.mock.calls[0];
+      expect(sentText).toBe("why here?");
+      expect(options.attachments).toEqual([QUOTE]);
+      expect(useWorkspaceAttachmentsStore.getState().attachmentsByScope).toEqual({});
+      expect(screen.queryByTestId("composer-quote-attachment-pill")).toBeNull();
+    });
+
+    it("leaves the same passage waiting in another conversation when this one sends it", async () => {
+      seedAgent();
+      const elsewhere = { kind: "quote" as const, scopeKey: "other-scope", attachment: QUOTE };
+      useWorkspaceAttachmentsStore
+        .getState()
+        .addWorkspaceAttachment({ scopeKey: "other-scope", attachment: elsewhere });
+      const harness = mountInChat({ quoteScopeKey: "own-scope" });
+      act(() => transcript?.quote(PASSAGE));
+
+      await submit(harness, "why here?");
+
+      expect(useWorkspaceAttachmentsStore.getState().attachmentsByScope).toEqual({
+        "other-scope": [elsewhere],
+      });
+    });
+
+    it("comes back to this conversation, and shared context to the workspace, when a queued message is edited", async () => {
+      seedAgent(runTurn());
+      const comment = {
+        kind: "forge.change_request_comment" as const,
+        id: "comment-1",
+        title: "Review comment",
+        text: "please rename this",
+      };
+      useWorkspaceAttachmentsStore
+        .getState()
+        .addWorkspaceAttachment({ scopeKey: "workspace-scope", attachment: comment });
+      const harness = mountInChat({
+        attachmentScopeKeys: ["workspace-scope"],
+        quoteScopeKey: "own-scope",
+      });
+      act(() => transcript?.quote(PASSAGE));
+      await submit(harness, "about both");
+      expect(useWorkspaceAttachmentsStore.getState().attachmentsByScope).toEqual({});
+
+      fireEvent.click(screen.getByRole("button", { name: "Edit queued message" }));
+
+      expect(useWorkspaceAttachmentsStore.getState().attachmentsByScope).toEqual({
+        "workspace-scope": [comment],
+        "own-scope": [{ kind: "quote", scopeKey: "own-scope", attachment: QUOTE }],
+      });
+    });
+
+    it("is dropped when its pill is removed", () => {
+      seedAgent();
+      mountInChat({ quoteScopeKey: "own-scope" });
+      act(() => transcript?.quote(PASSAGE));
+
+      fireEvent.click(screen.getByRole("button", { name: "Remove quote attachment" }));
+
+      expect(useWorkspaceAttachmentsStore.getState().attachmentsByScope).toEqual({});
+      expect(screen.queryByTestId("composer-quote-attachment-pill")).toBeNull();
+    });
+
+    it("names its pill for the passage it holds, since pressing it opens nothing", () => {
+      seedAgent();
+      mountInChat({ quoteScopeKey: "own-scope" });
+      act(() => transcript?.quote(PASSAGE));
+
+      expect(screen.getByRole("button", { name: "Quote: Use the cache here." })).toBeTruthy();
+    });
+
+    it("has nowhere to go in a composer that was given no scope for quotes", () => {
+      seedAgent();
+      mountInChat({ attachmentScopeKeys: ["workspace-scope"] });
+
+      expect(transcript?.canQuote()).toBe(false);
+    });
   });
 });
 

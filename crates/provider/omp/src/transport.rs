@@ -681,6 +681,38 @@ impl Transport {
         Ok(())
     }
 
+    /// Wait for replies already queued to reach OMP before writing a new prompt.
+    pub(super) async fn flush_replies(&mut self) {
+        if let Some(task) = self.reply_write.take() {
+            let _ = task.await;
+        }
+    }
+
+    fn pop_buffered(&mut self) -> Option<Value> {
+        let frame = self.events.pop_front()?;
+        self.buffered_bytes -= frame.bytes;
+        Some(frame.value)
+    }
+
+    /// Read the next buffered or live frame while waiting for an idle abort.
+    /// Returns a session failure if the deadline expires or the reader exits.
+    pub(super) async fn next_until(
+        &mut self,
+        deadline: Instant,
+    ) -> Result<Value, AgentSessionError> {
+        if Instant::now() >= deadline {
+            return Err(AgentSessionError::Failed);
+        }
+        if let Some(value) = self.pop_buffered() {
+            return Ok(value);
+        }
+        tokio::time::timeout_at(deadline, self.messages.recv())
+            .await
+            .map_err(|_| AgentSessionError::Failed)?
+            .map(|frame| frame.value)
+            .ok_or(AgentSessionError::Failed)
+    }
+
     /// Queue a correlated command of `kind` behind earlier replies, without blocking event
     /// polling, for work that continues from a native reply, such as `/autocompact toggle`.
     ///
@@ -950,14 +982,25 @@ impl Transport {
             );
             return Err(AgentSessionError::Failed);
         }
-        if let Some(frame) = self.events.pop_front() {
-            self.buffered_bytes -= frame.bytes;
-            return Ok(Some(frame.value));
+        if let Some(value) = self.pop_buffered() {
+            return Ok(Some(value));
         }
         match self.messages.try_recv() {
             Ok(frame) => Ok(Some(frame.value)),
             Err(mpsc::error::TryRecvError::Empty) if !closing => Ok(None),
             Err(_) => Err(AgentSessionError::Failed),
+        }
+    }
+
+    /// Stop admitting writes and signal termination from synchronous event polling.
+    /// The owner still calls `close` to reap the child and any surviving group members.
+    pub(super) fn begin_close(&mut self) {
+        if !self.closing.swap(true, Ordering::AcqRel) {
+            self.diagnostics.flush();
+            self.background_write.take();
+            self.reply_write.take();
+            self.input.take();
+            process_group::signal(self.group, Signal::Terminate);
         }
     }
 
@@ -971,13 +1014,7 @@ impl Transport {
         if self.shutdown_signalled {
             return Ok(());
         }
-        if !self.closing.swap(true, Ordering::AcqRel) {
-            self.diagnostics.flush();
-            self.background_write.take();
-            self.reply_write.take();
-            self.input.take();
-            process_group::signal(self.group, Signal::Terminate);
-        }
+        self.begin_close();
         // Retain the group across the wait so another close or Drop can still kill it.
         let graceful = self.wait_for_exit().await;
         let group = self.group.take();

@@ -43,6 +43,7 @@ export const message = {
     textAttachment: "Text attachment",
     text: "Text",
     file: "File",
+    quote: "Quote",
   },
   speak: {
     header: "Spoke",

@@ -27,6 +27,10 @@ impl Peer {
 
         self.response(command, json!({"agentInvoked": true}));
         self.active = true;
+        if text.starts_with("no-provider-events") {
+            // OMP accepted the prompt, but the model request produces no provider events.
+            return true;
+        }
         self.emit(&json!({"type": "agent_start"}));
         if text.starts_with("/skill:") {
             self.skill_prompt(text);
@@ -290,6 +294,10 @@ impl Peer {
             "question" => self.emit(&json!({
                 "type": "extension_ui_request", "id": "ui-1", "method": "select",
                 "title": "Choose", "options": ["A", "B"]
+            })),
+            "future-dialog" => self.emit(&json!({
+                "type": "extension_ui_request", "id": "future-dialog", "method": "form_v2",
+                "html": "<form><input name=\"pick\" value=\"a\"></form>"
             })),
             _ => return false,
         }

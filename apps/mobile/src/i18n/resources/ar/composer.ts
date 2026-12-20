@@ -60,6 +60,8 @@ export const composer = {
     removeBrowserElement: "إزالة مرفق عنصر المتصفح",
     openReview: "فتح مرفق المراجعة",
     removeReview: "إزالة مرفق المراجعة",
+    quoteLabel: "اقتباس: {{title}}",
+    removeQuote: "إزالة مرفق الاقتباس",
   },
   errors: {
     failedToSend: "فشل في إرسال الرسالة",

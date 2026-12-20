@@ -119,6 +119,11 @@ flowchart LR
   在事件排空后每 2 秒至多发一次后台 `get_state`；只有 `isSettled: true` 且没有矛盾事实时才收尾。
   已收到关联结果时保留其结果；两次相隔至少 2 秒的空闲确认后仍无结果，按协议失败结束。
   请求超时内没有回答的核对被放弃并重新发出。
+- 回合进行中超过 10 分钟没有原生事件时，按提供方静默失败结束（`Timeout`、`provider_idle`，
+  消息为 `OMP provider idle deadline exceeded`）。等待用户回答或工具结果（助手 `message_end` 的
+  `toolUse` 到下一次 `agent_start`/`turn_start`）不计静默；`agent_end` 后由空闲核对接管；
+  `response` 只是控制请求的答复，不算活动。超时后向 OMP 发送 `abort`，丢弃该轮残留帧直到
+  `abort` 答复，再接受下一条 prompt。
 - 任一后台 `get_state`（包括回合结束后的读取）报告另一个 UUID 形式的 `sessionId` 时，例如扩展命令
   切换了会话，Ait 跟随新会话：持久句柄改用新的 `sessionId` 与 `sessionFile`，发布运行信息；排队事件与
   当前回合延续，旧会话未完成的工具标为结束。非 UUID 的会话 ID 仍按协议失败处理。
@@ -207,8 +212,9 @@ flowchart LR
 - **通用问答**：`select` 为单选，保留选项说明；`confirm` 为 Yes/No 问题，回答为 `{confirmed}`；
   `input` 为文本，placeholder 提到 optional 或 skip 时允许空答案；`editor` 为多行文本，保留换行。
   拒绝回答为 `{cancelled: true}`。
-- `notify` 显示为对应级别的通知；`open_url` 显示为带链接与说明的助手消息；二者不需要回复。
-  其他方法不回复。
+- `notify` 显示为对应级别的通知；`open_url` 显示为带链接与说明的助手消息；`setStatus`、
+  `setWidget`、`setTitle`、`set_editor_text` 也不需要回复。其他方法（例如更新版本 OMP 的对话方法）
+  以 `{cancelled: true}` 立即答复，避免 OMP 一直等待；答复后不保留待处理对话。
 
 ## 时间线投影
 

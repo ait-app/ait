@@ -69,8 +69,19 @@ export async function writeMarkdownToRichClipboard(
   markdown: string,
   environment: MarkdownClipboardEnvironment,
 ): Promise<void> {
-  if (environment.richWriter?.supportsHtml()) {
-    const content = createMarkdownClipboardContent(markdown);
+  // Rendering is skipped where the html half could not be written anyway.
+  const html = environment.richWriter?.supportsHtml()
+    ? createMarkdownClipboardContent(markdown).html
+    : null;
+  await writeClipboardContent({ plainText: markdown, html }, environment);
+}
+
+/** Writes content whose html half is already decided, such as a selection read off the page. */
+export async function writeClipboardContent(
+  content: { plainText: string; html: string | null },
+  environment: MarkdownClipboardEnvironment,
+): Promise<void> {
+  if (content.html !== null && environment.richWriter?.supportsHtml()) {
     try {
       await environment.richWriter.write({
         "text/plain": new Blob([content.plainText], { type: "text/plain" }),
@@ -83,5 +94,5 @@ export async function writeMarkdownToRichClipboard(
     }
   }
 
-  await environment.writePlainText(markdown);
+  await environment.writePlainText(content.plainText);
 }

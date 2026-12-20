@@ -146,6 +146,10 @@ vi.mock("@/assistant-file-links", async () => {
 vi.mock("@/assistant-selection-copy/surface", () => ({
   AssistantSelectionCopySurface: ({ children }: { children: ReactNode }) => children,
 }));
+vi.mock("@/chat-quote/surface", async () => {
+  const { createElement } = await import("react");
+  return { ChatQuoteSurface: h.createStub(createElement, "ChatQuoteSurface") };
+});
 vi.mock("@/constants/layout", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/constants/layout")>()),
   useIsCompactFormFactor: () => h.compact,
@@ -501,6 +505,14 @@ describe("AgentStreamView rows", () => {
 
     render(createProps({ streamItems: [userMessage("u1", 1)] }));
     expect(container?.textContent).not.toContain("Start chatting with this agent...");
+  });
+
+  it("puts the transcript where a selection in it can be quoted", () => {
+    render(createProps({ streamItems: [userMessage("u1", 1), assistantMessage("a1", 2)] }));
+
+    const surface = container?.querySelector('[data-stub="ChatQuoteSurface"]');
+    expect(surface?.querySelector('[data-stub="UserMessage"]')).toBeTruthy();
+    expect(surface?.querySelector('[data-stub="AssistantMessage"]')).toBeTruthy();
   });
 
   it("renders a user message with its identity and marks a submission still in flight", () => {

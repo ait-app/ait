@@ -7,12 +7,14 @@ import {
   GitPullRequest,
   MessageSquareCode,
   MousePointer2,
+  TextQuote,
 } from "lucide-react-native";
 import { withUnistyles } from "react-native-unistyles";
 import type { AgentAttachment } from "@ait/protocol/messages";
 import type { WorkspaceComposerAttachment } from "@/attachments/types";
 import { getFileTypeLabel } from "@/attachments/file-types";
 import { isPullRequestContextAttachment } from "@/attachments/workspace-attachment-utils";
+import { isQuoteText } from "@/chat-quote/text";
 import { getForgePresentation } from "@/git/forge";
 import { mutedIconColorMapping } from "@/components/ui/icon-color";
 import { ICON_SIZE } from "@/styles/theme";
@@ -95,6 +97,9 @@ export function getAgentAttachmentPillContent(
           subtitle: `${attachment.externalResource.providerLabel} ${attachment.externalResource.identifier}`,
         };
       }
+      if (isQuoteText(attachment.text)) {
+        return getQuotePillContent(attachment, t);
+      }
       return {
         icon: attachmentFileIcon,
         title: attachment.title ?? t("message.attachments.textAttachment"),
@@ -107,6 +112,17 @@ export function getAgentAttachmentPillContent(
         subtitle: getFileTypeLabel(attachment.fileName) ?? t("message.attachments.file"),
       };
   }
+}
+
+function getQuotePillContent(
+  attachment: Extract<AgentAttachment, { type: "text" }>,
+  t: TFunction,
+): AttachmentPillContent {
+  return {
+    icon: attachmentQuoteIcon,
+    title: attachment.title ?? t("message.attachments.textAttachment"),
+    subtitle: t("message.attachments.quote"),
+  };
 }
 
 export function getWorkspaceAttachmentPillContent(
@@ -134,6 +150,9 @@ export function getWorkspaceAttachmentPillContent(
       subtitle: getTextAttachmentSubtitle(attachment.attachment, t),
     };
   }
+  if (attachment.kind === "quote") {
+    return getQuotePillContent(attachment.attachment, t);
+  }
   return {
     icon: attachmentReviewIcon,
     title: t("message.attachments.review"),
@@ -146,6 +165,7 @@ const ThemedAttachmentGitPullRequest = withUnistyles(GitPullRequest);
 const ThemedAttachmentCircleDot = withUnistyles(CircleDot);
 const ThemedAttachmentMessageSquareCode = withUnistyles(MessageSquareCode);
 const ThemedAttachmentMousePointer = withUnistyles(MousePointer2);
+const ThemedAttachmentTextQuote = withUnistyles(TextQuote);
 
 const attachmentReviewIcon = (
   <ThemedAttachmentMessageSquareCode size={ICON_SIZE.sm} uniProps={mutedIconColorMapping} />
@@ -161,4 +181,7 @@ const attachmentFileIcon = (
 );
 const attachmentBrowserIcon = (
   <ThemedAttachmentMousePointer size={ICON_SIZE.sm} uniProps={mutedIconColorMapping} />
+);
+const attachmentQuoteIcon = (
+  <ThemedAttachmentTextQuote size={ICON_SIZE.sm} uniProps={mutedIconColorMapping} />
 );

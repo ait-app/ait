@@ -43,6 +43,7 @@ export const message = {
     textAttachment: "مرفق النص",
     text: "نص",
     file: "ملف",
+    quote: "اقتباس",
   },
   speak: {
     header: "تحدّث الوكيل",

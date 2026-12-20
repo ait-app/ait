@@ -5,6 +5,10 @@ export const agentStream = {
   historyLoadFailed: "エージェントの履歴を読み込めませんでした",
   thinking: "思考プロセス",
   messageCapped: "このメッセージは上限で切り詰められました（{{bytes}}バイト）。",
+  selection: {
+    quote: "引用",
+    quoteTooLong: "長すぎて引用できません",
+  },
   permission: {
     waitingForHost: "ホストの確認を待っています…",
     unconfirmed: "承認結果は未確認です。再試行する前に状態を確認してください。",

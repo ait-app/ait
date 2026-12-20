@@ -370,3 +370,28 @@ async fn open_url_is_an_assistant_message_with_the_link_and_no_reply() {
     session.close().await.unwrap();
     assert!(native_answers(root.path()).is_empty());
 }
+
+#[tokio::test]
+async fn an_unsupported_extension_request_is_cancelled_and_the_turn_continues() {
+    let (root, client, spec) = fixture();
+    let mut session = client.create_session(&spec).await.unwrap();
+    session
+        .start_turn("future-dialog", &spec.config)
+        .await
+        .unwrap();
+
+    let events = complete(session.as_mut()).await;
+
+    assert!(
+        matches!(events.last(), Some(AgentTurnEvent::Completed(Some(reply))) if reply == "Hello world"),
+        "{events:?}"
+    );
+    session.close().await.unwrap();
+    assert_eq!(native_answers(root.path()), vec![json!({"cancelled":true})]);
+    let answers: Vec<_> = calls_after(root.path(), 0)
+        .into_iter()
+        .filter(|call| call["type"] == "extension_ui_response")
+        .collect();
+    assert_eq!(answers.len(), 1);
+    assert_eq!(answers[0]["id"], "future-dialog");
+}

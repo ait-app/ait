@@ -7,7 +7,11 @@ import { useWorkspaceHasDiffStat } from "@/composer/workspace-diff-stat";
 import { SCROLL_TO_BOTTOM_BUTTON_SIZE } from "@/agent-stream/scroll-to-bottom-button-size";
 import { AgentStreamView, type AgentStreamViewHandle } from "@/agent-stream/view";
 import type { WorkspaceComposerAttachment } from "@/attachments/types";
-import { useWorkspaceAttachmentScopeKey } from "@/attachments/workspace-attachments-store";
+import {
+  buildAgentAttachmentScopeKey,
+  useWorkspaceAttachmentScopeKey,
+} from "@/attachments/workspace-attachments-store";
+import { ChatQuoteProvider } from "@/chat-quote/target";
 import { buildDraftAgentSetup, type ClientSlashCommand } from "@/client-slash-commands";
 import { ViewerBadge, ReadOnlyNotice, WritingNotice } from "@/components/sharing/session-access";
 import { AgentShareAction } from "@/components/sharing/agent-share-action";
@@ -1296,11 +1300,13 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   );
 
   const dock = (
-    <ChatSurface disabled={isArchivingCurrentAgent} fullscreen={isComposerFullscreen}>
-      {dockContent}
-      {composerSection}
-      {dockOverlay}
-    </ChatSurface>
+    <ChatQuoteProvider>
+      <ChatSurface disabled={isArchivingCurrentAgent} fullscreen={isComposerFullscreen}>
+        {dockContent}
+        {composerSection}
+        {dockOverlay}
+      </ChatSurface>
+    </ChatQuoteProvider>
   );
 
   return (
@@ -1590,6 +1596,10 @@ function ActiveAgentComposer({
     () => [workspaceAttachmentScopeKey],
     [workspaceAttachmentScopeKey],
   );
+  const quoteScopeKey = useMemo(
+    () => buildAgentAttachmentScopeKey({ serverId, agentId }),
+    [agentId, serverId],
+  );
   const handleOpenWorkspaceAttachment = useCallback(
     (attachment: WorkspaceComposerAttachment) => {
       if (attachment.kind !== "review") {
@@ -1663,6 +1673,7 @@ function ActiveAgentComposer({
         textReplacement={agentInputDraft.textReplacement}
         attachments={agentInputDraft.attachments}
         attachmentScopeKeys={attachmentScopeKeys}
+        quoteScopeKey={quoteScopeKey}
         onOpenWorkspaceAttachment={handleOpenWorkspaceAttachment}
         onChangeAttachments={agentInputDraft.setAttachments}
         cwd={cwd}

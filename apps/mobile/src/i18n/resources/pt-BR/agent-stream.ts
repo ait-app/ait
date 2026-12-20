@@ -5,6 +5,10 @@ export const agentStream = {
   historyLoadFailed: "Não foi possível carregar o histórico do agente",
   thinking: "Processo de pensamento",
   messageCapped: "Esta mensagem foi truncada ({{bytes}} bytes).",
+  selection: {
+    quote: "Citar",
+    quoteTooLong: "Longo demais para citar",
+  },
   permission: {
     waitingForHost: "Aguardando a confirmação do host…",
     unconfirmed:

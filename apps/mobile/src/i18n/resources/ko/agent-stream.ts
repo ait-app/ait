@@ -5,6 +5,10 @@ export const agentStream = {
   historyLoadFailed: "에이전트 기록을 로드할 수 없습니다.",
   thinking: "사고 과정",
   messageCapped: "이 메시지는 길이 제한으로 잘렸습니다({{bytes}}바이트).",
+  selection: {
+    quote: "인용",
+    quoteTooLong: "너무 길어 인용할 수 없습니다",
+  },
   permission: {
     waitingForHost: "호스트의 확인을 기다리는 중…",
     unconfirmed: "승인 결과가 확인되지 않았습니다. 다시 시도하기 전에 상태를 확인하세요.",

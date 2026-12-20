@@ -212,7 +212,14 @@ fn confirmations_are_yes_no_questions_answered_with_confirmed() {
         )])
     );
     assert!(dialogs.response("confirm", &allow(&json!("Yes"))).is_err());
-    for method in ["notify", "open_url", "setWidget", "future_method"] {
+    for method in [
+        "notify",
+        "open_url",
+        "setStatus",
+        "setWidget",
+        "setTitle",
+        "set_editor_text",
+    ] {
         assert_eq!(
             dialogs
                 .capture(&json!({"method":method,"id":"notice"}))
@@ -220,6 +227,28 @@ fn confirmations_are_yes_no_questions_answered_with_confirmed() {
             Captured::Ignored
         );
     }
+    assert!(dialogs.pending().is_empty());
+}
+
+#[test]
+fn unsupported_request_methods_are_cancelled_instead_of_left_unanswered() {
+    for method in ["future_method", "form_v2"] {
+        let mut dialogs = Dialogs::default();
+        assert_eq!(
+            dialogs
+                .capture(&json!({"id":"future","method":method,"html":"<form></form>"}))
+                .unwrap(),
+            Captured::Reply(json!(
+                {"type":"extension_ui_response","id":"future","cancelled":true}
+            ))
+        );
+        assert!(dialogs.pending().is_empty());
+    }
+    let mut dialogs = Dialogs::default();
+    assert_eq!(
+        dialogs.capture(&json!({"method":"future_method"})),
+        Err(AgentSessionError::Failed)
+    );
 }
 
 #[test]

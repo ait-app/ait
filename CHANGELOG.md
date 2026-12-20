@@ -6,6 +6,12 @@
   `local-api.token`, Bot and Hub credentials and timeline databases are hidden. Managed
   worktrees, uploaded files, provider images and notepads stay readable. Restart running
   Agents after upgrading the Host daemon.
+- **Oh My Pi** turns that stop producing output now fail after ten minutes instead of
+  staying running forever. Extension requests Ait cannot show are cancelled so they no
+  longer leave the turn waiting.
+- Select text in a conversation and right-click it to **Quote** it. The passage is attached to
+  your next message, beside what you have typed, and the agent receives it marked as a quote.
+  Desktop and web only.
 - **New workspace** now checks the selected project's directory before listing isolation
   levels. A directory that is not a Git repository, or a repository whose current branch has
   no commits yet, offers only **Local** and **Read-only**; a directory that became a

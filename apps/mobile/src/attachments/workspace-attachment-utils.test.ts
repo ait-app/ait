@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { ComposerAttachment, PullRequestContextAttachment } from "./types";
+import type {
+  ComposerAttachment,
+  PullRequestContextAttachment,
+  QuoteContextAttachment,
+} from "./types";
 import {
   isWorkspaceAttachment,
   userAttachmentsOnly,
@@ -19,6 +23,17 @@ function contextAttachment(
     ...overrides,
   };
 }
+
+const quote: QuoteContextAttachment = {
+  kind: "quote",
+  scopeKey: "this-conversation",
+  attachment: {
+    type: "text",
+    mimeType: "text/plain",
+    title: "Use the cache here.",
+    text: "<quoted-text>\nUse **the cache** here.\n</quoted-text>",
+  },
+};
 
 describe("workspace attachment utilities", () => {
   it("treats pull request context as a workspace attachment", () => {
@@ -44,6 +59,15 @@ describe("workspace attachment utilities", () => {
     expect(userAttachmentsOnly([normalAttachment, contextAttachment()])).toEqual([
       normalAttachment,
     ]);
+  });
+
+  it("keeps a quoted passage out of the user's own draft attachments", () => {
+    expect(isWorkspaceAttachment(quote)).toBe(true);
+    expect(userAttachmentsOnly([quote])).toEqual([]);
+  });
+
+  it("sends a quoted passage as the text attachment it holds", () => {
+    expect(workspaceAttachmentToSubmitAttachment(quote)).toBe(quote.attachment);
   });
 
   it("serializes context attachments as protocol text attachments", () => {
