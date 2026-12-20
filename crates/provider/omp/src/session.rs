@@ -610,6 +610,7 @@ impl Session {
         if self.closed || self.active.is_some() {
             return Err(AgentSessionError::Rejected);
         }
+        self.settle_idle_abort().await?;
         if self.config == *config {
             return Ok(());
         }
@@ -786,17 +787,6 @@ impl Session {
         config::validate(config)?;
         if self.closed || self.active.is_some() || prompt.output_schema.is_some() {
             return Err(AgentSessionError::Rejected);
-        }
-        if let Some(id) = self.idle_abort.take() {
-            self.transport.flush_replies().await;
-            let limit = self.transport.timeouts().request;
-            if let Err(error) = self.transport.settle_abort(&id, limit).await {
-                tracing::warn!(
-                    provider = LABEL,
-                    error = ?error,
-                    "OMP did not acknowledge the idle abort"
-                );
-            }
         }
         let previous_process = self.transport.process_id();
         self.configure(config).await?;
@@ -980,16 +970,44 @@ impl Session {
         );
     }
 
-    /// Frames of a turn aborted at the idle deadline belong to that failed turn; drop them
-    /// until OMP answers the queued abort.
-    fn discard_idle_abort(&mut self, event: &Value) -> bool {
-        let Some(id) = self.idle_abort.as_deref() else {
-            return false;
-        };
-        if event["type"] == "response" && event["id"] == id {
-            self.idle_abort = None;
+    /// Both command and prompt submission must wait for the same native boundary.
+    /// Leave the id in place across cancellation of the waiting future.
+    async fn settle_idle_abort(&mut self) -> Result<(), AgentSessionError> {
+        if self.idle_abort.is_none() {
+            return Ok(());
         }
-        true
+        self.transport.flush_replies().await;
+        let deadline = Instant::now() + CANCEL_GRACE.min(self.transport.timeouts().request);
+        while self.idle_abort.is_some() {
+            let frame = match self.transport.next_until(deadline).await {
+                Ok(frame) => frame,
+                Err(error) => {
+                    self.close().await?;
+                    return Err(error);
+                }
+            };
+            self.consume(&frame)?;
+        }
+        Ok(())
+    }
+
+    /// Ignore late output, but retain command receipts for queued steering.
+    fn discard_idle_abort(&mut self, event: &Value) -> Result<bool, AgentSessionError> {
+        let Some(id) = self.idle_abort.as_deref() else {
+            return Ok(false);
+        };
+        if event["type"] == "response" {
+            if event["id"] != id {
+                self.control_response(event)?;
+            } else if event["command"] == "abort" && event["success"] == true {
+                self.idle_abort = None;
+            } else {
+                self.closed = true;
+                self.transport.begin_close();
+                return Err(AgentSessionError::Failed);
+            }
+        }
+        Ok(true)
     }
 
     fn control_response(&mut self, event: &Value) -> Result<bool, AgentSessionError> {
@@ -1121,12 +1139,8 @@ impl Session {
             // OMP 18.18.8 keeps steering and follow-up messages through `abort` and runs
             // them at once in a new run. The cancelled prompt is over, so that run gets its
             // own turn and the steering inputs keep their client identities.
-            let prompt = self.prompt_id.clone();
-            let mut queued = std::mem::take(&mut self.stream.pending_inputs);
-            queued.retain(|(request, _)| Some(request) != prompt.as_ref());
-            self.finish();
+            self.finish_preserving_queue();
             self.begin_autonomous();
-            self.stream.pending_inputs = queued;
         } else {
             self.stream.start_run();
         }
@@ -1153,7 +1167,7 @@ impl Session {
     }
 
     fn consume(&mut self, event: &Value) -> Result<(), AgentSessionError> {
-        if self.discard_idle_abort(event) {
+        if self.discard_idle_abort(event)? {
             return Ok(());
         }
         // RPC responses answer control requests such as state checks; they are not provider
@@ -1306,6 +1320,14 @@ impl Session {
             );
             AgentSessionError::Failed
         })
+    }
+
+    /// Native abort keeps queued input for a subsequent autonomous run.
+    fn finish_preserving_queue(&mut self) {
+        let mut queued = std::mem::take(&mut self.stream.pending_inputs);
+        queued.retain(|(request, _)| Some(request) != self.prompt_id.as_ref());
+        self.finish();
+        self.stream.pending_inputs = queued;
     }
 
     /// End the active turn with its recorded outcome. A local prompt first gets its echo and
@@ -1592,9 +1614,11 @@ impl Session {
         if let Ok(id) = self.transport.queue("abort", json!({})) {
             self.idle_abort = Some(id);
         } else {
+            self.closed = true;
+            self.transport.begin_close();
             tracing::debug!(provider = LABEL, "the idle OMP abort could not be queued");
         }
-        self.finish();
+        self.finish_preserving_queue();
     }
 
     fn poll_state_check(&mut self) -> Result<(), AgentSessionError> {

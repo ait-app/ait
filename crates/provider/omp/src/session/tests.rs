@@ -1347,3 +1347,110 @@ async fn a_native_agent_end_suspends_the_provider_silence_watchdog() {
     assert!(session.active.is_none());
     session.close().await.unwrap();
 }
+
+/// Leave an abort pending without polling for its response.
+async fn expire_prompt(session: &mut Session, config: &StoredAgentConfig, text: &str) {
+    session.start_turn(text, config).await.unwrap();
+    poll_until(session, |session| session.phase == TurnPhase::Running).await;
+    session.silence.last_activity = Instant::now() - PROVIDER_IDLE_DEADLINE;
+    session.poll_silence();
+    assert!(session.idle_abort.is_some());
+}
+
+#[tokio::test]
+async fn idle_abort_failure_blocks_prompts_and_slash_commands() {
+    for text in ["no-provider-events-lost", "no-provider-events-refusal"] {
+        let (root, mut client, spec) = fixture();
+        client.timeouts.request = Duration::from_secs(1);
+        let mut session = open(&client, &spec, None).await.unwrap();
+        expire_prompt(&mut session, &spec.config, text).await;
+        assert_eq!(
+            session.start_turn("hello", &spec.config).await,
+            Err(AgentSessionError::Failed)
+        );
+        assert!(
+            session
+                .out_of_band(&AgentPrompt::text("/steer hello"))
+                .await
+                .is_err()
+        );
+        session.close().await.unwrap();
+        assert_eq!(count(&calls_after(root.path(), 0), "prompt"), 1);
+    }
+}
+
+#[tokio::test]
+async fn idle_abort_poll_requires_matching_command_id_and_success() {
+    for (command, success) in [("abort", false), ("prompt", true)] {
+        let (_root, client, spec) = fixture();
+        let mut session = open(&client, &spec, None).await.unwrap();
+        expire_prompt(&mut session, &spec.config, "no-provider-events-lost").await;
+        let id = session.idle_abort.clone().unwrap();
+        session
+            .consume(&json!({"type":"response","command":"abort","id":"other","success":true}))
+            .unwrap();
+        assert_eq!(session.idle_abort.as_ref(), Some(&id));
+        assert_eq!(
+            session
+                .consume(&json!({"type":"response","command":command,"id":id,"success":success})),
+            Err(AgentSessionError::Failed)
+        );
+        assert!(session.transport.exited());
+        assert!(session.start_turn("hello", &spec.config).await.is_err());
+        session.close().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn idle_abort_settles_before_slash_submission() {
+    for command in ["/steer hello", "/follow-up hello"] {
+        let (_root, client, spec) = fixture();
+        let mut session = open(&client, &spec, None).await.unwrap();
+        expire_prompt(&mut session, &spec.config, "no-provider-events").await;
+        session
+            .out_of_band(&AgentPrompt::text(command))
+            .await
+            .unwrap();
+        assert!(session.idle_abort.is_none());
+        assert_eq!(
+            complete(&mut session).await.last(),
+            Some(&AgentTurnEvent::Failed)
+        );
+        assert!(matches!(
+            complete(&mut session).await.last(),
+            Some(AgentTurnEvent::Completed(_))
+        ));
+        session.close().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn idle_abort_preserves_client_identity_for_queued_steering() {
+    let (_root, client, spec) = fixture();
+    let mut session = open(&client, &spec, None).await.unwrap();
+    let turn = session
+        .start_turn("no-provider-events-queue", &spec.config)
+        .await
+        .unwrap();
+    poll_until(&mut session, |session| session.phase == TurnPhase::Running).await;
+    let steer = AgentPrompt {
+        client_message_id: Some("steer-1".to_owned()),
+        ..AgentPrompt::text("continue")
+    };
+    session.steer_input(&turn, &steer).await.unwrap();
+    session.silence.last_activity = Instant::now() - PROVIDER_IDLE_DEADLINE;
+    session.poll_silence();
+    assert_eq!(
+        complete(&mut session).await.last(),
+        Some(&AgentTurnEvent::Failed)
+    );
+    let events = complete(&mut session).await;
+    assert!(
+        events.iter().any(|event| matches!(event,
+            AgentTurnEvent::Timeline(entry) if entry.item["text"] == "continue"
+                && entry.item["clientMessageId"] == "steer-1"
+        )),
+        "{events:?}"
+    );
+    session.close().await.unwrap();
+}

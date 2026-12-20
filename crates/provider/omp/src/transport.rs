@@ -688,26 +688,29 @@ impl Transport {
         }
     }
 
-    /// Discard frames from an aborted run until `id`'s response arrives, so the next prompt
-    /// starts from a clean reply stream.
-    pub(super) async fn settle_abort(
+    fn pop_buffered(&mut self) -> Option<Value> {
+        let frame = self.events.pop_front()?;
+        self.buffered_bytes -= frame.bytes;
+        Some(frame.value)
+    }
+
+    /// Read the next buffered or live frame while waiting for an idle abort.
+    /// Returns a session failure if the deadline expires or the reader exits.
+    pub(super) async fn next_until(
         &mut self,
-        id: &str,
-        limit: Duration,
-    ) -> Result<(), AgentSessionError> {
-        let deadline = Instant::now() + limit;
-        loop {
-            let frame = match self.events.pop_front() {
-                Some(frame) => frame,
-                None => tokio::time::timeout_at(deadline, self.messages.recv())
-                    .await
-                    .map_err(|_| AgentSessionError::Failed)?
-                    .ok_or(AgentSessionError::Failed)?,
-            };
-            if frame.value["type"] == "response" && frame.value["id"] == id {
-                return Ok(());
-            }
+        deadline: Instant,
+    ) -> Result<Value, AgentSessionError> {
+        if Instant::now() >= deadline {
+            return Err(AgentSessionError::Failed);
         }
+        if let Some(value) = self.pop_buffered() {
+            return Ok(value);
+        }
+        tokio::time::timeout_at(deadline, self.messages.recv())
+            .await
+            .map_err(|_| AgentSessionError::Failed)?
+            .map(|frame| frame.value)
+            .ok_or(AgentSessionError::Failed)
     }
 
     /// Queue a correlated command of `kind` behind earlier replies, without blocking event
@@ -979,14 +982,25 @@ impl Transport {
             );
             return Err(AgentSessionError::Failed);
         }
-        if let Some(frame) = self.events.pop_front() {
-            self.buffered_bytes -= frame.bytes;
-            return Ok(Some(frame.value));
+        if let Some(value) = self.pop_buffered() {
+            return Ok(Some(value));
         }
         match self.messages.try_recv() {
             Ok(frame) => Ok(Some(frame.value)),
             Err(mpsc::error::TryRecvError::Empty) if !closing => Ok(None),
             Err(_) => Err(AgentSessionError::Failed),
+        }
+    }
+
+    /// Stop admitting writes and signal termination from synchronous event polling.
+    /// The owner still calls `close` to reap the child and any surviving group members.
+    pub(super) fn begin_close(&mut self) {
+        if !self.closing.swap(true, Ordering::AcqRel) {
+            self.diagnostics.flush();
+            self.background_write.take();
+            self.reply_write.take();
+            self.input.take();
+            process_group::signal(self.group, Signal::Terminate);
         }
     }
 
@@ -1000,13 +1014,7 @@ impl Transport {
         if self.shutdown_signalled {
             return Ok(());
         }
-        if !self.closing.swap(true, Ordering::AcqRel) {
-            self.diagnostics.flush();
-            self.background_write.take();
-            self.reply_write.take();
-            self.input.take();
-            process_group::signal(self.group, Signal::Terminate);
-        }
+        self.begin_close();
         // Retain the group across the wait so another close or Drop can still kill it.
         let graceful = self.wait_for_exit().await;
         let group = self.group.take();

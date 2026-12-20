@@ -342,3 +342,28 @@ async fn native_process_sees_the_workspace_of_its_placement() {
     assert_eq!(ready.value["workspace"], "wks_00000000000000a1");
     transport.close().await.unwrap();
 }
+
+#[tokio::test]
+async fn idle_abort_and_poll_release_the_buffered_frame_budget() {
+    let (_root, client, spec) = crate::tests::fixture();
+    let mut transport = Transport::spawn(
+        &client,
+        &spec.cwd,
+        &[],
+        Placement::default(),
+        Timeouts::default(),
+    )
+    .unwrap();
+    let receipt = json!({"type":"response","command":"abort","id":"a","success":true});
+    transport
+        .restore_events(vec![json!({"type":"agent_end"}), receipt.clone()])
+        .unwrap();
+    transport
+        .next_until(Instant::now() + Duration::from_secs(1))
+        .await
+        .unwrap();
+    assert_eq!(transport.buffered_bytes, receipt.to_string().len());
+    assert_eq!(transport.poll().unwrap(), Some(receipt));
+    assert_eq!(transport.buffered_bytes, 0);
+    transport.close().await.unwrap();
+}

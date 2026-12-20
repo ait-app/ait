@@ -27,7 +27,7 @@ impl Peer {
 
         self.response(command, json!({"agentInvoked": true}));
         self.active = true;
-        if text == "no-provider-events" {
+        if text.starts_with("no-provider-events") {
             // OMP accepted the prompt, but the model request produces no provider events.
             return true;
         }

@@ -48,9 +48,12 @@ impl Session {
         prompt: &AgentPrompt,
     ) -> Result<(), AgentSessionError> {
         prompt.validate()?;
+        if self.closed {
+            return Err(AgentSessionError::Rejected);
+        }
+        self.settle_idle_abort().await?;
         if self.commands.handles_vibe(&prompt.text) {
-            if self.closed
-                || prompt.output_schema.is_some()
+            if prompt.output_schema.is_some()
                 || !prompt.images.is_empty()
                 || !prompt.attachments.is_empty()
             {
@@ -71,7 +74,7 @@ impl Session {
         let canonical = self.commands.canonical_text(&prompt.text);
         let command_text = canonical.as_deref().unwrap_or(&prompt.text);
         if let Some((name, managed)) = commands::gui_managed(command_text) {
-            if self.closed || prompt.output_schema.is_some() {
+            if prompt.output_schema.is_some() {
                 return Err(AgentSessionError::Rejected);
             }
             // Nothing is written to OMP: the answer is Ait's, so a native handler cannot
@@ -84,7 +87,7 @@ impl Session {
             return Err(AgentSessionError::Rejected);
         }
         let (command, args) = commands::builtin(command_text).ok_or(AgentSessionError::Rejected)?;
-        if self.closed || prompt.output_schema.is_some() || self.pending.len() >= MAX_PENDING {
+        if prompt.output_schema.is_some() || self.pending.len() >= MAX_PENDING {
             return Err(AgentSessionError::Rejected);
         }
         let (kind, fields, pending) = match command {

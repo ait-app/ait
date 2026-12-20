@@ -375,7 +375,10 @@ impl Peer {
             return;
         }
         self.response(command, Value::Null);
-        if self.current_prompt == "wait-queue" {
+        if matches!(
+            self.current_prompt.as_str(),
+            "wait-queue" | "no-provider-events-queue"
+        ) {
             // OMP holds steering in its queue until the current message ends.
             self.queued_steers.push(command["message"].clone());
             self.emit(&json!({
@@ -397,7 +400,8 @@ impl Peer {
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
             }
-            "wait-stuck-abort" => return,
+            "wait-stuck-abort" | "no-provider-events-lost" => return,
+            "no-provider-events-refusal" => return self.reject(command, "abort refused"),
             "wait-lost-abort" => {
                 self.assistant("Stopped", "aborted");
                 self.active = false;
