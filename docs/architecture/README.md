@@ -174,6 +174,7 @@ RPC envelope 的 JSON 编解码由 `model::rpc` 统一提供；metadata 与 file
 按命名空间路由到唯一所属组件，组件内再按后续段逐级消费，业务执行表也逐段匹配。
 见 [ADR-1135](../decisions/daemon/adr-1135-segmented-method-routing.md)、
 [ADR-1144](../decisions/daemon/adr-1144-segmented-service-tables.md)、
+[ADR-1162](../decisions/daemon/adr-1162-segmented-events-and-closed-operations.md)、
 [ADR-1154](../decisions/daemon/adr-1154-owned-context-resources.md)、
 [ADR-100](../decisions/daemon/adr-100-crate-level-service-installation.md)。
 

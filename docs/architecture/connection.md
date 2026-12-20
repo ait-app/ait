@@ -77,7 +77,8 @@
   `Payload`（请求 ID 与参数）、`Arc<Runtime>` 与连接的 `Outbound` 句柄，不带生命周期参数
   （[ADR-1154](../decisions/daemon/adr-1154-owned-context-resources.md)），方法与它并列传递。API 按命名空间（必要时加第二段）选出唯一所属组件，
   crate 内每级用 `method.split()` 选择分支，再把 `method.rest()` 交给下一级；组件内部的业务执行表
-  同样逐段匹配，不再整串比较方法名（[ADR-1144](../decisions/daemon/adr-1144-segmented-service-tables.md)）。所属命名空间下的未知方法回复
+  同样逐段匹配，不再整串比较方法名，跨层传递已解码的封闭操作枚举（[ADR-1144](../decisions/daemon/adr-1144-segmented-service-tables.md)、
+  [ADR-1162](../decisions/daemon/adr-1162-segmented-events-and-closed-operations.md)）。所属命名空间下的未知方法回复
   `method_not_found`，没有所属组件的命名空间回复 `not_implemented`；业务错误只响应一次，投递失败立即传播
   （[ADR-1135](../decisions/daemon/adr-1135-segmented-method-routing.md)，修订
   [ADR-093](../decisions/daemon/adr-093-consumable-request-context.md)）。
@@ -88,6 +89,9 @@
   所以退回分连接的新客户端在分页时间线中也看不到这两种来源（实时事件仍带）。hello 的 `client_id` 只是诊断标签，不能用来在连接之间共享标志，
   第 0 条连接已有 64 个能力（分连接上限），因此这是已记录的限制
   （[ADR-287](../decisions/bot/adr-287-ticket-pull-request-follow-and-answers.md) 第 13 节）。
+- 客户端事件同样在入口构造 `Method`：已声明为事件且本连接已协商的事件按命名空间路由，`dictation`、`voice`
+  归 voice，`push.register` 与 `session.heartbeat` 归 metadata，`terminal.input` 归 terminal；其余事件按校验结果回复错误
+  （[ADR-1162](../decisions/daemon/adr-1162-segmented-events-and-closed-operations.md)）。
 - hello 的 `required_capabilities` 含 `connection.single.v1` 时，一个 socket 承载四个有界 worker
   （默认、终端与语音、文件与长耗时操作、Provider）。worker 按所属 crate 的方法声明选择，只负责
   并发与订阅隔离，worker 内仍走同一分段路由（[ADR-1135](../decisions/daemon/adr-1135-segmented-method-routing.md)）。

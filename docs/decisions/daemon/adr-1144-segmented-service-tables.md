@@ -14,6 +14,7 @@ paths:
 
 # ADR-1144：bot、provider、metadata 内部执行表按方法分段匹配
 
+- 后续修订：[ADR-1162](adr-1162-segmented-events-and-closed-operations.md) 把 terminal、schedule、voice 与 provider 剩余的整名匹配改为分段或封闭枚举，并让客户端事件按命名空间路由。
 - 背景：ADR-1135 让请求按方法名分段逐级路由到组件，但 bot 的执行表、provider 的
   `Operation::parse` 与 Agent 目录表、metadata 各 rpc `execute` 仍通过 `as_str()` 整串匹配。
   用户要求把这些组件内部的分发也改为逐段匹配。
