@@ -32,8 +32,8 @@ async fn full_business_queues_do_not_reject_cleanup_or_block_ping() {
     let context = WorkerContext {
         state,
         outbound: &outbound,
-        peer: Peer {
-            capabilities: &capabilities,
+        peer: &Peer {
+            capabilities,
             guest: None,
             automation: false,
         },
@@ -211,16 +211,16 @@ async fn guest_fast_paths_apply_the_same_policy_as_worker_requests() {
         .await
         .unwrap();
     let session = crate::guest::admit_visitor(state, &visitor).await.unwrap();
-    let capabilities = [
-        "subscription.release.request".into(),
-        "connection.ping".into(),
+    let capabilities = vec![
+        "subscription.release.request".to_owned(),
+        "connection.ping".to_owned(),
     ];
     let (outbound, _receiver) = Outbound::new();
     let context = WorkerContext {
         state,
         outbound: &outbound,
-        peer: Peer {
-            capabilities: &capabilities,
+        peer: &Peer {
+            capabilities,
             guest: Some(&session),
             automation: false,
         },

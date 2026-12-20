@@ -26,7 +26,7 @@ pub(super) async fn read(
     stream: Frames,
     state: &Arc<Shared>,
     lanes: &[Outbound; 4],
-    peer: Peer<'_>,
+    peer: &Peer<'_>,
     mut subscriptions: ConnectionSubscriptions,
 ) -> Result<(), QueueError> {
     let provider = ConnectionSubscriptions {
@@ -89,7 +89,7 @@ pub(super) async fn read(
 struct WorkerContext<'a> {
     state: &'a Arc<Shared>,
     outbound: &'a Outbound,
-    peer: Peer<'a>,
+    peer: &'a Peer<'a>,
     cancel: &'a CancellationToken,
 }
 
@@ -324,7 +324,7 @@ fn validate_request(method: &str, context: &WorkerContext<'_>) -> Result<(), Err
     super::validation::request(
         method,
         &context.state.info.implemented_capabilities,
-        context.peer.capabilities,
+        &context.peer.capabilities,
     )
 }
 

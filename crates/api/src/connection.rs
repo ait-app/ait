@@ -66,9 +66,10 @@ impl ConnectionSubscriptions {
 }
 
 /// Negotiated capabilities and the confinement of one physical connection.
-#[derive(Clone, Copy)]
+///
+/// Built once after the hello and borrowed by every message of the connection.
 pub(super) struct Peer<'a> {
-    capabilities: &'a [String],
+    capabilities: Vec<String>,
     guest: Option<&'a Guest>,
     /// The center's automation session, confined to [`crate::automation::policy`].
     automation: bool,
@@ -273,7 +274,6 @@ async fn read(
     admitted: &Admitted,
 ) -> Result<(), QueueError> {
     let guest = admitted.guest();
-    let automation = matches!(admitted, Admitted::Automation(_));
     let outbound = &lanes[0];
     let capabilities = match hello.negotiate_available(&state.info.capabilities) {
         Ok(capabilities) => capabilities,
@@ -290,28 +290,22 @@ async fn read(
         connection_id: session.id().to_owned(),
         negotiated_capabilities: capabilities.clone(),
     })?;
+    let peer = Peer {
+        capabilities,
+        guest,
+        automation: matches!(admitted, Admitted::Automation(_)),
+    };
     let mut subscriptions = ConnectionSubscriptions {
         metadata: metadata::connection::Connection::new(session),
         provider: provider::connection::Connection::new(&hello.client_id).with_ticket_origins(
-            capabilities
+            peer.capabilities
                 .iter()
                 .any(|capability| capability == TICKET_ORIGINS_CAPABILITY),
         ),
         ..Default::default()
     };
     if hello.requires_single_connection() {
-        return Box::pin(single::read(
-            stream,
-            state,
-            lanes,
-            Peer {
-                capabilities: &capabilities,
-                guest,
-                automation,
-            },
-            subscriptions,
-        ))
-        .await;
+        return Box::pin(single::read(stream, state, lanes, &peer, subscriptions)).await;
     }
     let mut assembly = chunks::Assembly::default();
     let mut terminal_poll = tokio::time::interval(Duration::from_millis(40));
@@ -337,12 +331,7 @@ async fn read(
                 continue;
             },
         };
-        let peer = Peer {
-            capabilities: &capabilities,
-            guest,
-            automation,
-        };
-        if process_message(message, state, outbound, peer, &mut subscriptions)
+        if process_message(message, state, outbound, &peer, &mut subscriptions)
             .await?
             .is_break()
         {
@@ -407,7 +396,7 @@ async fn process_terminal_frame(
     bytes: &[u8],
     state: &Shared,
     outbound: &Outbound,
-    peer: Peer<'_>,
+    peer: &Peer<'_>,
     terminals: &mut terminal::connection::TerminalConnection,
 ) -> Result<(), QueueError> {
     let result = if peer
@@ -429,7 +418,7 @@ async fn process_message(
     message: Option<Result<Incoming, ErrorCode>>,
     state: &Arc<Shared>,
     outbound: &Outbound,
-    peer: Peer<'_>,
+    peer: &Peer<'_>,
     subscriptions: &mut ConnectionSubscriptions,
 ) -> Result<ControlFlow<()>, QueueError> {
     if peer.automation
@@ -438,7 +427,7 @@ async fn process_message(
         error(outbound, request_id, ErrorCode::Forbidden)?;
         return Ok(ControlFlow::Continue(()));
     }
-    let capabilities = peer.capabilities;
+    let capabilities = peer.capabilities.as_slice();
     match message {
         Some(Ok(Incoming::Text(
             ClientMessage::Request {
@@ -567,11 +556,11 @@ async fn process_event(
     input: (String, serde_json::Value),
     state: &Shared,
     outbound: &Outbound,
-    peer: Peer<'_>,
+    peer: &Peer<'_>,
     subscriptions: &mut ConnectionSubscriptions,
 ) -> Result<(), QueueError> {
     let (method, params) = input;
-    let capabilities = peer.capabilities;
+    let capabilities = peer.capabilities.as_slice();
     if let Some(guest) = peer.guest {
         match policy::event(guest, &method, &params) {
             EventDecision::Forward => {}
@@ -656,7 +645,7 @@ async fn process_request(
     request: Request,
     state: &Arc<Shared>,
     outbound: &Outbound,
-    peer: Peer<'_>,
+    peer: &Peer<'_>,
     subscriptions: &mut ConnectionSubscriptions,
 ) -> Result<(), QueueError> {
     let span = tracing::info_span!(
@@ -692,7 +681,7 @@ async fn process_request(
                 let result = match validation::request(
                     request.method.as_str(),
                     &state.info.implemented_capabilities,
-                    peer.capabilities,
+                    &peer.capabilities,
                 ) {
                     Ok(()) => {
                         if private == policy::private::Private::AgentCreate {
@@ -729,7 +718,7 @@ async fn process_request(
     if let Err(code) = validation::request(
         request.method.as_str(),
         &state.info.implemented_capabilities,
-        peer.capabilities,
+        &peer.capabilities,
     ) {
         return span.in_scope(|| error(outbound, Some(request.id), code));
     }

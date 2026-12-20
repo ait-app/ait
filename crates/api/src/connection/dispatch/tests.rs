@@ -15,13 +15,14 @@ mod subscription_admission;
 async fn binary_terminal_rejection_keeps_its_uncorrelated_error_envelope() {
     let api = api();
     for capabilities in [vec![], vec!["terminal.input".to_owned()]] {
+        let unsupported = capabilities.is_empty();
         let (outbound, mut receiver) = Outbound::new();
         super::super::process_terminal_frame(
             &[0x01],
             &api.shared,
             &outbound,
-            super::super::Peer {
-                capabilities: &capabilities,
+            &super::super::Peer {
+                capabilities,
                 guest: None,
                 automation: false,
             },
@@ -33,7 +34,7 @@ async fn binary_terminal_rejection_keeps_its_uncorrelated_error_envelope() {
         assert!(response["request_id"].is_null());
         assert_eq!(
             response["code"],
-            if capabilities.is_empty() {
+            if unsupported {
                 "unsupported_capability"
             } else {
                 "not_implemented"
