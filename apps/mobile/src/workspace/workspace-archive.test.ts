@@ -148,16 +148,26 @@ describe("archiveWorkspaceOptimistically", () => {
     ).toBe(false);
   });
 
-  it("forwards force only when the archive was confirmed with an uncommitted-changes risk", async () => {
+  it("restores on refusal and retries with only the acknowledged risks", async () => {
     const archived = workspace();
     getHostRuntimeStore().acceptWorkspaceSnapshots(SERVER_ID, [archived]);
     const archiveWorkspace = vi.fn(async () => archivePayload({ workspaceId: archived.id }));
     const client = createClient(archiveWorkspace);
 
-    await archiveWorkspaceOptimistically({ client, workspace: target() });
+    const confirmedWarnings = [{ kind: "uncommittedChanges" as const }];
+    archiveWorkspace.mockResolvedValueOnce({
+      ...archivePayload({ workspaceId: archived.id, error: "blocked" }),
+      warnings: confirmedWarnings,
+    });
+    expect(await archiveWorkspaceOptimistically({ client, workspace: target() })).toEqual(
+      confirmedWarnings,
+    );
+    expect(storedWorkspace(archived.id)).toEqual(archived);
     expect(archiveWorkspace).toHaveBeenLastCalledWith("workspace-1", undefined, undefined);
 
-    await archiveWorkspaceOptimistically({ client, workspace: target(), force: true });
-    expect(archiveWorkspace).toHaveBeenLastCalledWith("workspace-1", undefined, { force: true });
+    await archiveWorkspaceOptimistically({ client, workspace: target(), confirmedWarnings });
+    expect(archiveWorkspace).toHaveBeenLastCalledWith("workspace-1", undefined, {
+      confirmedWarnings,
+    });
   });
 });

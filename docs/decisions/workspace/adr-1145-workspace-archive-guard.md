@@ -43,12 +43,14 @@ CLI 调用和 `project.remove` 都绕过了它。Paseo（#13413）把这类检�
    - 未归档且处于 `Initializing` 或 `Running` 的 Agent；
    - 正在运行的非空 Workspace 脚本、运行中的 setup、尚未退出或关闭的终端。
    共享 checkout 只在整组归档会移除最后一个未归档引用时检查。已经归档的记录在重试清理时不再检查。
+   从未登记的托管 checkout 仍检查 Git，直接返回不带 Workspace ID 的警告。脚本运行状态从进程表读取，
+   不依赖当前配置文件能否解析，进程查询失败时拒绝归档。
    MCP 调用者的 Agent 不计入运行中的 Agent。
-3. **没有 `force` 时拒绝，并保持旧客户端可读的响应形状。** 警告按 `kind` 标记来源，并带
+3. **存在未确认风险时拒绝，并保持旧客户端可读的响应形状。** 警告按 `kind` 标记来源，并带
    `workspaceId` 与数量（适用时）。`workspace.archive.request` 返回 `archivedAt: null` 和
    `warnings`；`project.remove.request` 返回 `accepted: false`、空的
    `removed_workspace_ids` 与按 Workspace 分组的 `blocked`；`workspace.worktree.archive.request`
-   返回 `NOT_ALLOWED` 与 `warnings`。带 `force` 才继续原有清理。归档锁内也覆盖 archive 和 remove
+   返回 `NOT_ALLOWED` 与 `warnings`。显式 `force` 放行全部风险。归档锁内也覆盖 archive 和 remove
    请求的检查失败路径。
 4. **新增 API 声明的只读 `workspace.archive.inspect.request`。** 它在 `WorkspaceManage` 权限下
    对一起归档的 `workspaceIds` 计算同样的检查结果：每个 Workspace 返回自己的警告，缺失的
@@ -56,9 +58,10 @@ CLI 调用和 `project.remove` 都绕过了它。Paseo（#13413）把这类检�
    由本文修订。
 5. **MCP 默认拒绝并提供 `force`。** `workspace_archive` 工具目录新增 `force` 布尔参数，工具结果
    带出 `warnings`；以 Agent 身份调用时通过 `Actor::Agent` 调用 RPC，使检查排除调用者自身。
-6. **客户端只在已确认的风险上强制。** 协议与 TS 客户端传播 `force`、类型化警告和
-   `inspectWorkspaceArchive`。移动端只在用户确认了本地脏工作区提示后对未提交改动传
-   `force: true`；干净归档或仅未推送提交的提示不强制，从而保留 daemon 对运行中资源的拦截。
+6. **移动端逐项确认风险。** 单个 Workspace 归档可带 `confirmedWarnings`。daemon 在锁内重查，
+   每项风险的种类、Workspace ID 和数量都要与确认项匹配。移动端本地脏文件提示只确认未提交改动，
+   遇到未确认风险时展示 daemon 返回的完整警告，确认后再重试，不发送全局 `force`。
+   TS 客户端通过 `ProjectRemoveError.blocked` 保留项目移除的逐工作区警告，允许显式强制重试。
 
 ## 后果
 

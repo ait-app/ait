@@ -31,6 +31,22 @@ async fn workspace_shares_refuse_project_and_node_methods() {
 async fn project_shares_reach_only_workspaces_of_the_project() {
     let guest = Guest::with(ResourceKind::Project).await;
     let fixture = &guest.fixture;
+    let inspect = "workspace.archive.inspect.request";
+    guest
+        .forwarded(
+            inspect,
+            json!({"workspaceIds": [fixture.shared, fixture.sibling]}),
+        )
+        .await;
+    assert_eq!(
+        guest
+            .refused(
+                inspect,
+                json!({"workspaceId":fixture.shared, "workspaceIds":[fixture.shared,fixture.other]})
+            )
+            .await,
+        ErrorCode::Forbidden
+    );
     for workspace in [&fixture.shared, &fixture.sibling] {
         guest
             .personal_params("workspace.get.request", json!({"workspaceId": workspace}))

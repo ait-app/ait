@@ -564,7 +564,7 @@ impl Worktrees {
         extra_ownership: Option<&OwnedWorktree>,
         active_ids: &[String],
     ) -> Result<Vec<DisposingCheckout>, WorktreesError> {
-        if active_ids.is_empty() {
+        if active_ids.is_empty() && !target_ids.is_empty() {
             return Ok(Vec::new());
         }
         let active: BTreeSet<&str> = active_ids.iter().map(String::as_str).collect();
@@ -602,9 +602,7 @@ impl Worktrees {
                 })
                 .map(|workspace| workspace.workspace_id.clone())
                 .collect::<Vec<_>>();
-            if workspace_ids.is_empty() {
-                continue;
-            }
+            // An unregistered owned checkout has no Workspace to attach its warnings to.
             disposing.push(DisposingCheckout {
                 workspace_ids,
                 unsaved,

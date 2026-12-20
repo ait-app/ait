@@ -539,6 +539,11 @@ export const workspace = {
         failedResetWorkspace: "重置工作区失败",
       },
       archiveWarning: {
+        unreachableCommits: "将丢失的提交数：{{count}}",
+        runningAgents: "将停止的 Agent 数：{{count}}",
+        runningScripts: "将停止的脚本数：{{count}}",
+        runningSetup: "工作区初始化将停止",
+        runningTerminals: "将关闭的终端数：{{count}}",
         title: "归档「{{workspaceName}}」？",
         confirm: "归档",
         cancel: "取消",

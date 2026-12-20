@@ -553,6 +553,11 @@ export const workspace = {
         failedResetWorkspace: "Échec de la réinitialisation",
       },
       archiveWarning: {
+        unreachableCommits: "Commits perdus : {{count}}",
+        runningAgents: "Agents arrêtés : {{count}}",
+        runningScripts: "Scripts interrompus : {{count}}",
+        runningSetup: "La configuration de l’espace de travail sera interrompue",
+        runningTerminals: "Terminaux fermés : {{count}}",
         title: "Archiver « {{workspaceName}} » ?",
         confirm: "Archiver",
         cancel: "Annuler",

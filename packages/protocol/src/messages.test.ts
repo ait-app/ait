@@ -584,6 +584,11 @@ describe("workspace archive guard messages", () => {
     });
     expect(omitted).not.toHaveProperty("force");
 
+    const confirmedWarnings = [{ kind: "runningTerminals", count: 1, workspaceId: "ws-1" }];
+    expect(ArchiveWorkspaceRequestSchema.parse({ ...omitted, confirmedWarnings })).toEqual({
+      ...omitted,
+      confirmedWarnings,
+    });
     const forced = ArchiveWorkspaceRequestSchema.parse({
       type: "workspace.archive.request",
       workspaceId: "ws-1",
@@ -594,9 +599,9 @@ describe("workspace archive guard messages", () => {
   });
 
   test("archive warnings reject unknown kinds and non-positive counts", () => {
-    expect(
-      ArchiveWarningSchema.safeParse({ kind: "unreachableCommits", count: 0 }).success,
-    ).toBe(false);
+    expect(ArchiveWarningSchema.safeParse({ kind: "unreachableCommits", count: 0 }).success).toBe(
+      false,
+    );
     expect(ArchiveWarningSchema.safeParse({ kind: "somethingElse" }).success).toBe(false);
     expect(ArchiveWarningSchema.safeParse({ kind: "uncommittedChanges" }).success).toBe(true);
   });

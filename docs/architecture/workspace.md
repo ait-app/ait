@@ -149,9 +149,11 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 - 归档先检查会丢掉什么：API 在归档锁内对 `workspace.archive.request`、`project.remove.request` 与
   `workspace.worktree.archive.request` 汇总“将随本次归档移除的 checkout 有未提交改动或游离 HEAD 上
   不可达的提交”“未归档 Agent 正在运行”“Workspace 脚本、setup 或终端仍在运行”。共享 checkout 只在
-  整组归档会移除最后一个未归档引用时检查；已归档记录的重试清理不检查。有风险且未带 `force` 时分别返回
+  整组归档会移除最后一个未归档引用时检查；已归档记录的重试清理不检查，从未登记的托管 checkout 仍检查。
+  未带 `force` 且仍有未确认风险时分别返回
   `archivedAt: null` 与 `warnings`、`accepted: false` 与按 Workspace 分组的 `blocked`、`NOT_ALLOWED` 与
-  `warnings`；带 `force` 才继续原有清理。MCP `workspace_archive` 默认同样拒绝并带出警告，调用者自己的
+  `warnings`；单工作区可用 `confirmedWarnings` 确认具体风险，风险种类、归属或数量变化时重新提示。
+  显式 `force` 放行全部风险。MCP `workspace_archive` 默认同样拒绝并带出警告，调用者自己的
   Agent 不计入运行中的 Agent。`workspace.archive.inspect.request` 只读地报告同一组 Workspace 的警告，
   缺失的 Workspace 在对应条目里返回 `error`（[ADR-1145](../decisions/workspace/adr-1145-workspace-archive-guard.md)）。
 - 归档托管 worktree 时先把 Workspace 记录标记为已归档，再由宿主实现的 `WorktreeArchiveCleanup` 关闭

@@ -46,6 +46,12 @@ fn archive_resolves_legacy_selectors_and_rejects_incomplete_or_missing_targets()
             repo_root: root.map(str::to_owned),
             ..archive_input(ArchiveScope::Worktree)
         };
+        managed.state.lock().unwrap().unsaved.uncommitted_changes = true;
+        let guard = service.archive_guard_input(&input).unwrap();
+        assert_eq!(guard.disposing_checkouts.len(), 1);
+        assert!(guard.disposing_checkouts[0].workspace_ids.is_empty());
+        assert!(guard.disposing_checkouts[0].unsaved.uncommitted_changes);
+        managed.state.lock().unwrap().unsaved.uncommitted_changes = false;
         service.archive(&input, "archived").unwrap();
         assert_eq!(
             managed.state.lock().unwrap().removed,

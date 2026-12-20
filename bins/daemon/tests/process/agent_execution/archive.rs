@@ -16,6 +16,26 @@ async fn workspace_project_and_worktree_archives_close_agents_and_terminals_befo
     }
 }
 
+async fn assert_archive_risks(client: &mut super::super::transport::Socket, workspace: &Value) {
+    let inspected = request(
+        client,
+        "workspace.archive.inspect.request",
+        json!({"workspaceIds":[workspace]}),
+    )
+    .await;
+    assert_eq!(inspected["type"], "response", "{inspected}");
+    assert!(inspected["result"]["error"].is_null(), "{inspected}");
+    let kinds: Vec<_> = inspected["result"]["results"][0]["warnings"]
+        .as_array()
+        .unwrap_or_else(|| panic!("missing inspect warnings: {inspected}"))
+        .iter()
+        .filter_map(|warning| warning["kind"].as_str())
+        .collect();
+    for kind in ["runningAgents", "runningScripts", "runningTerminals"] {
+        assert!(kinds.contains(&kind), "{kind} missing from {inspected}");
+    }
+}
+
 async fn archive_resources(method: &str) {
     let super::super::native::NativeFixture { root, cwd, path } =
         super::super::native::NativeFixture::new();
@@ -51,23 +71,7 @@ async fn archive_resources(method: &str) {
     let records = std::fs::read_to_string(directory.join("native-requests.jsonl")).unwrap();
     let listing = request(&mut client, "workspace.list.request", json!({})).await;
     let project = &listing["result"]["entries"][0]["projectId"];
-    let inspected = request(
-        &mut client,
-        "workspace.archive.inspect.request",
-        json!({"workspaceIds":[workspace]}),
-    )
-    .await;
-    assert_eq!(inspected["type"], "response", "{inspected}");
-    assert!(inspected["result"]["error"].is_null(), "{inspected}");
-    let kinds: Vec<_> = inspected["result"]["results"][0]["warnings"]
-        .as_array()
-        .unwrap_or_else(|| panic!("missing inspect warnings: {inspected}"))
-        .iter()
-        .filter_map(|warning| warning["kind"].as_str())
-        .collect();
-    for kind in ["runningAgents", "runningScripts", "runningTerminals"] {
-        assert!(kinds.contains(&kind), "{kind} missing from {inspected}");
-    }
+    assert_archive_risks(&mut client, workspace).await;
     let params = if method == "project.remove.request" {
         json!({"projectId":project})
     } else {
@@ -102,7 +106,15 @@ async fn archive_resources(method: &str) {
     );
     assert!(!refused["result"]["archivedAt"].is_string(), "{refused}");
     let mut forced = params.clone();
-    forced["force"] = json!(true);
+    if method == "workspace.archive.request" {
+        forced["confirmedWarnings"] = json!([{"kind":"uncommittedChanges"}]);
+        let partial = request(&mut client, method, forced.clone()).await;
+        assert_eq!(partial["result"]["warnings"], refused["result"]["warnings"]);
+        assert!(directory.exists());
+        forced["confirmedWarnings"] = partial["result"]["warnings"].clone();
+    } else {
+        forced["force"] = json!(true);
+    }
     let archived = request(&mut client, method, forced).await;
     assert_eq!(archived["type"], "response", "{archived}");
     assert!(archived["result"]["error"].is_null(), "{archived}");

@@ -219,7 +219,7 @@ describe("useWorkspaceScreenArchive", () => {
     expect(mocks.archiveOptimistically).toHaveBeenCalledWith({
       client: mocks.client.current,
       workspace: { serverId: "host", workspaceId: "ws-1" },
-      force: true,
+      confirmedWarnings: [{ kind: "uncommittedChanges" }],
     });
     const prefix = "workspace.git.actions.archiveWarning";
     const diffStat = `${prefix}.addedLines {"count":4}, ${prefix}.deletedLine {"count":1}`;
@@ -229,6 +229,35 @@ describe("useWorkspaceScreenArchive", () => {
         `${prefix}.unpushedCommit {"count":1}`,
       ].join("\n"),
     );
+  });
+
+  it("requires fresh confirmation for new daemon risks and stops on cancel", async () => {
+    const warnings = [
+      { kind: "runningAgents", workspaceId: "ws-1", count: 2 },
+      { kind: "unreachableCommits", count: 3 },
+      { kind: "runningSetup", workspaceId: "ws-1" },
+    ];
+    mocks.archiveOptimistically
+      .mockResolvedValueOnce(warnings)
+      .mockResolvedValueOnce([
+        ...warnings,
+        { kind: "runningTerminals", workspaceId: "ws-1", count: 1 },
+      ]);
+    mocks.confirmDialog.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const { result } = renderArchive();
+    act(() => result.current.archive());
+    await waitFor(() => expect(mocks.confirmDialog).toHaveBeenCalledTimes(2));
+    expect(mocks.confirmDialog.mock.calls[0]?.[0].message).toContain('runningAgents {"count":2}');
+    expect(mocks.confirmDialog.mock.calls[0]?.[0].message).toContain(
+      'unreachableCommits {"count":3}',
+    );
+    expect(mocks.confirmDialog.mock.calls[0]?.[0].message).toContain("runningSetup");
+    expect(mocks.confirmDialog.mock.calls[1]?.[0].message).toContain("runningTerminals");
+    expect(mocks.archiveOptimistically.mock.calls[1]?.[0]).toMatchObject({
+      confirmedWarnings: warnings,
+    });
+    expect(mocks.archiveOptimistically).toHaveBeenCalledTimes(2);
+    expect(mocks.purgeWorkspace).not.toHaveBeenCalled();
   });
 
   it("does not force the archive when only unpushed commits are at risk", async () => {

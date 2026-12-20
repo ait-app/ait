@@ -183,6 +183,9 @@ async fn confine(
         Rule::Open | Rule::Node | Rule::Handshake => {}
         Rule::Owner | Rule::Legacy | Rule::Inbox => return Err(ErrorCode::Forbidden),
         Rule::Catalog => optional_path(session, state, &params).await?,
+        Rule::WorkspaceManage if spec.name == "workspace.archive.inspect.request" => {
+            workspaces(session, state, &params["workspaceIds"]).await?;
+        }
         Rule::WorkspaceInfo | Rule::Workspace | Rule::WorkspaceManage | Rule::Notepad => {
             workspaces(session, state, &params["workspaceId"]).await?;
         }

@@ -426,10 +426,13 @@ pub struct WorkspaceArchiveRequest {
     /// Archive even when [`ArchiveWarning`]s would refuse it.
     #[serde(default)]
     pub force: bool,
+    /// Only proceed without force if all current risks were explicitly acknowledged.
+    #[serde(default)]
+    pub confirmed_warnings: Vec<ArchiveWarning>,
 }
 
 /// Something an archive would destroy or interrupt, reported instead of archiving.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ArchiveWarning {
     /// The checkout to be removed has modified, staged or untracked files.

@@ -548,6 +548,11 @@ export const workspace = {
         failedResetWorkspace: "Falha ao redefinir workspace",
       },
       archiveWarning: {
+        unreachableCommits: "Commits que serão perdidos: {{count}}",
+        runningAgents: "Agentes que serão interrompidos: {{count}}",
+        runningScripts: "Scripts que serão interrompidos: {{count}}",
+        runningSetup: "A configuração do espaço de trabalho será interrompida",
+        runningTerminals: "Terminais que serão fechados: {{count}}",
         title: 'Arquivar "{{workspaceName}}"?',
         confirm: "Arquivar",
         cancel: "Cancelar",

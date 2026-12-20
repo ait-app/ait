@@ -257,6 +257,11 @@ pub trait WorkspaceAutomationRuntime: Debug + Send + Sync {
     /// Returns termination, reaping, or bounded cancellation timeout failures.
     fn close_workspaces(&self, workspace_ids: &[String]) -> Result<(), WorkspaceAutomationError>;
 
+    /// Count live script children for this Workspace without reading configuration.
+    /// # Errors
+    /// Returns failures to inspect process state.
+    fn running_scripts(&self, workspace_id: &str) -> Result<u32, WorkspaceAutomationError>;
+
     /// List configured scripts and refresh child exit state.
     ///
     /// # Errors

@@ -3257,6 +3257,7 @@ export const ProjectGithubCloneRequestSchema = z.object({
 
 export const ArchiveWorkspaceRequestSchema = z.object({
   type: z.literal("workspace.archive.request"),
+  confirmedWarnings: z.array(ArchiveWarningSchema).optional(),
   workspaceId: z.string(),
   force: z.boolean().optional(),
   requestId: z.string(),

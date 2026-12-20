@@ -1,3 +1,5 @@
+import type { ArchiveWarning } from "@ait/protocol/messages";
+import { confirmDialog } from "@/utils/confirm-dialog";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
@@ -53,36 +55,62 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
   const { t } = useTranslation();
   const toast = useToast();
 
-  const archiveWorkspaceRecord = useCallback(async (force: boolean) => {
-    const client = getHostRuntimeStore().getClient(serverId);
-    if (!client) {
-      toast.error(t("sidebar.workspace.toasts.hostDisconnected"));
-      return;
-    }
-    onSetHiding?.(true);
-    try {
-      onArchiveStarted();
-      await archiveWorkspaceOptimistically({
-        client,
-        workspace: {
-          serverId,
-          workspaceId,
-        },
-        ...(force ? { force: true } : {}),
-      });
-      purgeArchivedWorkspaceState({ serverId, workspaceId });
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t("sidebar.workspace.toasts.archiveFailed"),
-      );
-    } finally {
-      onSetHiding?.(false);
-    }
-  }, [onArchiveStarted, onSetHiding, serverId, t, toast, workspaceId]);
+  const archiveWorkspaceRecord = useCallback(
+    async (dirtyConfirmed: boolean) => {
+      const client = getHostRuntimeStore().getClient(serverId);
+      if (!client) {
+        toast.error(t("sidebar.workspace.toasts.hostDisconnected"));
+        return;
+      }
+      onSetHiding?.(true);
+      try {
+        onArchiveStarted();
+        let confirmedWarnings: ArchiveWarning[] | undefined = dirtyConfirmed
+          ? [{ kind: "uncommittedChanges" }]
+          : undefined;
+        for (;;) {
+          const warnings = await archiveWorkspaceOptimistically({
+            client,
+            workspace: { serverId, workspaceId },
+            ...(confirmedWarnings ? { confirmedWarnings } : {}),
+          });
+          if (!warnings?.length) break;
+          const message = warnings
+            .map((warning) => {
+              if (warning.kind === "uncommittedChanges") return warningLabels.uncommittedChanges;
+              return t(
+                `workspace.git.actions.archiveWarning.${warning.kind}`,
+                "count" in warning ? { count: warning.count } : {},
+              );
+            })
+            .join("\n");
+          if (
+            !(await confirmDialog({
+              title: warningLabels.title(name),
+              message,
+              confirmLabel: warningLabels.confirm,
+              cancelLabel: warningLabels.cancel,
+              destructive: true,
+            }))
+          )
+            return;
+          confirmedWarnings = warnings;
+        }
+        purgeArchivedWorkspaceState({ serverId, workspaceId });
+      } catch (error) {
+        toast.error(
+          error instanceof Error ? error.message : t("sidebar.workspace.toasts.archiveFailed"),
+        );
+      } finally {
+        onSetHiding?.(false);
+      }
+    },
+    [name, onArchiveStarted, onSetHiding, serverId, t, toast, warningLabels, workspaceId],
+  );
 
   const archive = useCallback(() => {
     void (async () => {
-      let force = false;
+      let dirtyConfirmed = false;
       if (workspaceKind === "worktree") {
         const confirmed = await confirmRiskyWorktreeArchive(
           {
@@ -96,11 +124,9 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
         if (!confirmed) {
           return;
         }
-        // Only uncommitted work is lost on archive; unpushed commits survive on the branch.
-        // Force only for that confirmed risk so the daemon guard still stops other archives.
-        force = hasUncommittedArchiveRisk({ isDirty, aheadOfOrigin, diffStat });
+        dirtyConfirmed = hasUncommittedArchiveRisk({ isDirty, aheadOfOrigin, diffStat });
       }
-      await archiveWorkspaceRecord(force);
+      await archiveWorkspaceRecord(dirtyConfirmed);
     })();
   }, [
     aheadOfOrigin,

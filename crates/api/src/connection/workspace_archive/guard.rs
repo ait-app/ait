@@ -20,12 +20,13 @@ pub(super) struct GuardReport {
     /// Selected Workspaces that do not exist.
     pub(super) missing_workspace_ids: Vec<String>,
     warnings: BTreeMap<String, Vec<ArchiveWarning>>,
+    unregistered: Vec<ArchiveWarning>,
 }
 
 impl GuardReport {
     /// Whether archiving would lose or interrupt anything.
     pub(super) fn blocks(&self) -> bool {
-        !self.warnings.is_empty()
+        !self.warnings.is_empty() || !self.unregistered.is_empty()
     }
 
     /// Whether the requested identity does not exist.
@@ -42,7 +43,7 @@ impl GuardReport {
 
     /// Flat warnings for a single Workspace or a batch, deduplicating checkout warnings.
     pub(super) fn flat(&self) -> Vec<ArchiveWarning> {
-        let mut flat = Vec::new();
+        let mut flat = self.unregistered.clone();
         let mut checkout_warnings = (false, false);
         for workspace_id in &self.active_workspace_ids {
             for warning in self.warnings_for(workspace_id) {
@@ -118,12 +119,12 @@ async fn assemble(
     let mut report = GuardReport {
         active_workspace_ids: guard.active_workspace_ids.clone(),
         missing_workspace_ids: guard.missing_workspace_ids,
-        warnings: BTreeMap::new(),
+        ..GuardReport::default()
     };
+    add_unsaved_warnings(&mut report, guard.disposing_checkouts);
     if report.active_workspace_ids.is_empty() {
         return Ok(report);
     }
-    add_unsaved_warnings(&mut report, guard.disposing_checkouts);
     let active = report.active_workspace_ids.clone();
     let agents =
         provider::dispatch::running_workspaces(&state.provider, active.clone(), except_agent)
@@ -179,20 +180,24 @@ async fn assemble(
 
 fn add_unsaved_warnings(report: &mut GuardReport, checkouts: Vec<DisposingCheckout>) {
     for checkout in checkouts {
-        for workspace_id in checkout.workspace_ids {
-            if !report.active_workspace_ids.contains(&workspace_id) {
-                continue;
-            }
-            if checkout.unsaved.uncommitted_changes {
-                report.push(&workspace_id, ArchiveWarning::UncommittedChanges);
-            }
-            if checkout.unsaved.unreachable_commits > 0 {
-                report.push(
-                    &workspace_id,
-                    ArchiveWarning::UnreachableCommits {
-                        count: checkout.unsaved.unreachable_commits,
-                    },
-                );
+        let mut warnings = Vec::new();
+        if checkout.unsaved.uncommitted_changes {
+            warnings.push(ArchiveWarning::UncommittedChanges);
+        }
+        if checkout.unsaved.unreachable_commits > 0 {
+            warnings.push(ArchiveWarning::UnreachableCommits {
+                count: checkout.unsaved.unreachable_commits,
+            });
+        }
+        if checkout.workspace_ids.is_empty() {
+            report.unregistered.extend(warnings);
+        } else {
+            for id in checkout.workspace_ids {
+                report
+                    .warnings
+                    .entry(id)
+                    .or_default()
+                    .extend_from_slice(&warnings);
             }
         }
     }
@@ -280,3 +285,6 @@ async fn automation_activity(
         )
         .await
 }
+
+#[cfg(test)]
+mod tests;

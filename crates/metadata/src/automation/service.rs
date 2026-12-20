@@ -82,9 +82,8 @@ impl WorkspaceAutomation {
     }
 
     /// Read running scripts and setup for the selected active Workspaces.
-    /// An unreadable configuration is treated as having no configured scripts to stop.
     /// # Errors
-    /// Returns registry failures.
+    /// Returns registry or process inspection failures.
     pub fn running_workspaces(
         &self,
         workspace_ids: &[String],
@@ -100,20 +99,7 @@ impl WorkspaceAutomation {
             if workspace.is_archived() {
                 continue;
             }
-            let scripts = match self.runtime.list_scripts(&placement(&workspace)) {
-                Ok(scripts) => {
-                    let count = scripts.iter().filter(|script| script.running).count();
-                    u32::try_from(count).unwrap_or(u32::MAX)
-                }
-                Err(error) => {
-                    tracing::debug!(
-                        %error,
-                        %workspace_id,
-                        "could not inspect running workspace scripts"
-                    );
-                    0
-                }
-            };
+            let scripts = self.runtime.running_scripts(workspace_id)?;
             let setup_running = self
                 .runtime
                 .setup_snapshot(workspace_id)

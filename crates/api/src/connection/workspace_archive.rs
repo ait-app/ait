@@ -137,12 +137,17 @@ async fn guard_metadata(
             except_agent,
         )
         .await?;
-        if !request.force && report.blocks() {
+        let warnings = report.flat();
+        if !request.force
+            && warnings
+                .iter()
+                .any(|risk| !request.confirmed_warnings.contains(risk))
+        {
             let result = WorkspaceArchiveResult {
                 workspace_id: request.workspace_id,
                 archived_at: None,
                 error: Some(guard::SUMMARY.to_owned()),
-                warnings: report.flat(),
+                warnings,
             };
             return serde_json::to_value(result)
                 .map(Some)

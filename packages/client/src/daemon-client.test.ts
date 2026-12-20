@@ -3866,6 +3866,46 @@ test("sends project.remove.request", async () => {
   );
 
   await expect(removePromise).resolves.toEqual({ removedWorkspaceIds: ["ws-main"] });
+
+  const blocked = [{ workspaceId: "ws-main", warnings: [{ kind: "uncommittedChanges" as const }] }];
+  const rejected = client.removeProject("project", "blocked");
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "project.remove.response",
+      payload: {
+        requestId: "blocked",
+        projectId: "project",
+        accepted: false,
+        removedWorkspaceIds: [],
+        error: "busy",
+        blocked,
+      },
+    }),
+  );
+  await expect(rejected).rejects.toMatchObject({
+    name: "ProjectRemoveError",
+    message: "busy",
+    blocked,
+  });
+  const retry = client.removeProject("project", "retry", { force: true });
+  expect(parseSentFrame(mock.sent[2])).toMatchObject({
+    type: "project.remove.request",
+    projectId: "project",
+    force: true,
+  });
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "project.remove.response",
+      payload: {
+        requestId: "retry",
+        projectId: "project",
+        accepted: true,
+        removedWorkspaceIds: ["ws-main"],
+        error: null,
+      },
+    }),
+  );
+  await expect(retry).resolves.toEqual({ removedWorkspaceIds: ["ws-main"] });
 });
 
 test("sends worktree base-ref fields in workspace.worktree.create.request", async () => {
