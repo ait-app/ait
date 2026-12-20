@@ -14,8 +14,8 @@ use two_face::re_exports::syntect::parsing::{
 
 use super::blobs::{self, BlobId};
 use super::validate_relative_path;
-use crate::support::parallel;
 use crate::git::ports::checkout::{DiffLineKind, HighlightToken, ParsedDiffFile};
+use crate::support::parallel;
 
 // Paseo skips pathological single lines. Also bound full-file and cache memory
 // because subscriptions poll repeatedly and a small patch can belong to a huge file.
@@ -133,9 +133,15 @@ impl DiffHighlighter {
             let Some(syntax) = syntax else {
                 continue;
             };
-            for id in [old, new].into_iter().flatten().filter_map(|side| ids[*side].as_ref()) {
+            for id in [old, new]
+                .into_iter()
+                .flatten()
+                .filter_map(|side| ids[*side].as_ref())
+            {
                 if usize::try_from(id.size).is_ok_and(|size| size <= MAX_FILE_BYTES)
-                    && self.cached(syntax, &CacheKey::Blob(id.oid.clone())).is_none()
+                    && self
+                        .cached(syntax, &CacheKey::Blob(id.oid.clone()))
+                        .is_none()
                 {
                     unread.entry(id.oid.as_str()).or_insert(id);
                 }

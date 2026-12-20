@@ -42,9 +42,11 @@ pub(super) fn resolve(cwd: &Path, requests: &[String]) -> Vec<Option<BlobId>> {
         input.push_str(request);
         input.push('\n');
     }
-    let limit = u64::try_from(input.len()).unwrap_or(u64::MAX).saturating_add(
-        CHECK_LINE_BYTES.saturating_mul(u64::try_from(sendable.len()).unwrap_or(u64::MAX)),
-    );
+    let limit = u64::try_from(input.len())
+        .unwrap_or(u64::MAX)
+        .saturating_add(
+            CHECK_LINE_BYTES.saturating_mul(u64::try_from(sendable.len()).unwrap_or(u64::MAX)),
+        );
     let Ok(output) = run_git_raw(
         cwd,
         GitInvocation {
@@ -93,7 +95,9 @@ pub(super) fn read<'a>(cwd: &Path, ids: &[&'a BlobId]) -> HashMap<&'a str, Strin
     for id in ids {
         input.push_str(&id.oid);
         input.push('\n');
-        limit = limit.saturating_add(id.size).saturating_add(CHECK_LINE_BYTES);
+        limit = limit
+            .saturating_add(id.size)
+            .saturating_add(CHECK_LINE_BYTES);
     }
     let Ok(output) = run_git_raw(
         cwd,
@@ -112,7 +116,10 @@ pub(super) fn read<'a>(cwd: &Path, ids: &[&'a BlobId]) -> HashMap<&'a str, Strin
         let Some(content) = next_object(&mut rest, id) else {
             break;
         };
-        contents.insert(id.oid.as_str(), String::from_utf8_lossy(content).into_owned());
+        contents.insert(
+            id.oid.as_str(),
+            String::from_utf8_lossy(content).into_owned(),
+        );
     }
     contents
 }

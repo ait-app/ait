@@ -26,14 +26,22 @@ fn patches_follow_request_order_and_reject_invalid_paths() {
     for index in 0..12 {
         std::fs::write(cwd.join(format!("{index}.txt")), format!("file {index}\n")).unwrap();
     }
-    let paths = (0..12).map(|index| format!("{index}.txt")).collect::<Vec<_>>();
+    let paths = (0..12)
+        .map(|index| format!("{index}.txt"))
+        .collect::<Vec<_>>();
     let paths = paths.iter().map(String::as_str).collect::<Vec<_>>();
-    let patches = UntrackedPatches::default().read(cwd, &paths, false).unwrap();
+    let patches = UntrackedPatches::default()
+        .read(cwd, &paths, false)
+        .unwrap();
     for (index, patch) in patches.iter().enumerate() {
         assert!(patch.starts_with(&format!("diff --git a/{index}.txt b/{index}.txt\n")));
         assert!(patch.ends_with(&format!("+file {index}\n")));
     }
-    assert!(UntrackedPatches::default().read(cwd, &["../x"], false).is_err());
+    assert!(
+        UntrackedPatches::default()
+            .read(cwd, &["../x"], false)
+            .is_err()
+    );
 }
 
 #[test]
@@ -45,7 +53,10 @@ fn settled_files_are_reused_until_their_metadata_changes() {
     let patches = UntrackedPatches::default();
     let first = patches.read(cwd, &["settled.txt"], false).unwrap();
     let again = patches.read(cwd, &["settled.txt"], false).unwrap();
-    assert!(!Arc::ptr_eq(&first[0], &again[0]), "a fresh file is re-read");
+    assert!(
+        !Arc::ptr_eq(&first[0], &again[0]),
+        "a fresh file is re-read"
+    );
 
     age(&path, STABLE_AGE * 2);
     let first = patches.read(cwd, &["settled.txt"], false).unwrap();

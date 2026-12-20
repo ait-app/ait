@@ -4,7 +4,10 @@ use super::*;
 fn results_keep_item_order_across_workers() {
     let items = (0..1_000_u64).collect::<Vec<_>>();
     let squares = map(&items, |item| item * item);
-    assert_eq!(squares, items.iter().map(|item| item * item).collect::<Vec<_>>());
+    assert_eq!(
+        squares,
+        items.iter().map(|item| item * item).collect::<Vec<_>>()
+    );
 }
 
 #[test]

@@ -148,13 +148,23 @@ fn huge_lines_files_and_sparse_hunks_fall_back_without_unbounded_allocation() {
     assert!(reconstruct(&sparse, DiffLineKind::Add).is_none());
 
     let mut unknown = parsed("a.unknownext", "@@ -1 +1 @@\n+a\n");
-    highlighter.highlight(std::slice::from_mut(&mut unknown), Path::new("/unavailable"), "HEAD", None);
+    highlighter.highlight(
+        std::slice::from_mut(&mut unknown),
+        Path::new("/unavailable"),
+        "HEAD",
+        None,
+    );
     assert!(unknown.hunks[0].lines[1].tokens.is_none());
     let mut huge = parsed(
         "a.ts",
         &format!("@@ -1 +1 @@\n+{}\n", "x".repeat(MAX_LINE_CHARS + 1)),
     );
-    highlighter.highlight(std::slice::from_mut(&mut huge), Path::new("/unavailable"), "HEAD", None);
+    highlighter.highlight(
+        std::slice::from_mut(&mut huge),
+        Path::new("/unavailable"),
+        "HEAD",
+        None,
+    );
     assert!(huge.hunks[0].lines[1].tokens.is_none());
     assert!(highlighter.cache.read().unwrap().is_empty());
 }

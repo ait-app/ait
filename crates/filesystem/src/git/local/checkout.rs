@@ -27,8 +27,8 @@ use crate::git::ports::checkout::{
     CheckoutRuntime, CheckoutRuntimeError, CheckoutStashEntry, CheckoutStatus, DiffHunk, DiffLine,
     DiffLineKind, ParsedDiffFile, ParsedDiffStatus,
 };
-use crate::support::{budget, directory};
 use crate::support::process::{self, Bounds, RunError};
+use crate::support::{budget, directory};
 use switch_status::SwitchObstacle;
 
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
@@ -217,10 +217,7 @@ impl LocalCheckout {
         if paths.len() > UNTRACKED_DIFF_LIMIT {
             return Ok(false);
         }
-        let patches = match self
-            .untracked
-            .read(cwd, &paths, compare.ignore_whitespace)
-        {
+        let patches = match self.untracked.read(cwd, &paths, compare.ignore_whitespace) {
             Ok(patches) => patches,
             Err(error) if error.message == OUTPUT_EXCEEDED => return Ok(false),
             Err(error) => return Err(error),
@@ -260,8 +257,10 @@ impl LocalCheckout {
         // Output is sorted by path below, so files needing work can move to the front.
         entries.sort_by_key(|(_, _, fresh)| !fresh);
         let pending = entries.iter().filter(|(_, _, fresh)| *fresh).count();
-        let (keys, mut files): (Vec<_>, Vec<_>) =
-            entries.into_iter().map(|(key, file, _)| (key, file)).unzip();
+        let (keys, mut files): (Vec<_>, Vec<_>) = entries
+            .into_iter()
+            .map(|(key, file, _)| (key, file))
+            .unzip();
         let content_bytes = files
             .iter()
             .flat_map(|file| &file.hunks)

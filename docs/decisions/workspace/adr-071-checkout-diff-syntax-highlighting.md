@@ -8,6 +8,8 @@ paths:
 
 # ADR-071：在 Rust checkout adapter 生成 Diff 语法 token
 
+- 后续修订：[ADR-1161](adr-1161-large-diff-loading.md) 改为批量读取快照、按文件复用结果，完整快照超预算时按文件降级为 `too_large`，不再整体清空。
+
 ## 背景
 
 Diff 画布已经根据 line `tokens` 和客户端语法主题着色，但 Rust checkout RPC 一直把

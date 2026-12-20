@@ -82,7 +82,10 @@ fn evicts_least_recently_used_files_over_budget() {
             },
         );
     }
-    assert!(memo.get(&keys[0]).is_some(), "the oldest entry is used again");
+    assert!(
+        memo.get(&keys[0]).is_some(),
+        "the oldest entry is used again"
+    );
     memo.insert(
         [9; 32],
         Remembered {
@@ -102,5 +105,8 @@ fn evicts_least_recently_used_files_over_budget() {
             highlighted: false,
         },
     );
-    assert!(memo.get(&[10; 32]).is_none(), "oversized files are not kept");
+    assert!(
+        memo.get(&[10; 32]).is_none(),
+        "oversized files are not kept"
+    );
 }

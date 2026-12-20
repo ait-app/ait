@@ -5,7 +5,12 @@ use super::*;
 
 fn git(cwd: &Path, arguments: &[&str]) -> String {
     let output = Command::new("git")
-        .args(["-c", "user.name=Test", "-c", "user.email=test@example.invalid"])
+        .args([
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+        ])
         .args(arguments)
         .current_dir(cwd)
         .output()
@@ -41,7 +46,10 @@ fn resolves_and_reads_many_blobs_in_request_order() {
     ]
     .map(str::to_owned);
     let ids = resolve(cwd, &requests);
-    assert_eq!(ids[0].as_ref().unwrap().oid, git(cwd, &["rev-parse", "HEAD:b.rs"]));
+    assert_eq!(
+        ids[0].as_ref().unwrap().oid,
+        git(cwd, &["rev-parse", "HEAD:b.rs"])
+    );
     assert_eq!(ids[2].as_ref().unwrap().size, 10);
     assert!(ids[1].is_none(), "missing object");
     assert!(ids[3].is_none(), "commits are not blobs");
@@ -66,5 +74,8 @@ fn failed_git_runs_read_nothing() {
     };
     assert!(read(unavailable, &[&id]).is_empty());
     let temp = repository();
-    assert!(read(temp.path(), &[&id]).is_empty(), "unknown objects stop reading");
+    assert!(
+        read(temp.path(), &[&id]).is_empty(),
+        "unknown objects stop reading"
+    );
 }

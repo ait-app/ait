@@ -109,8 +109,18 @@ fn write_source(root: &Path, path: &str, file: usize, lines: usize, changed_ever
 
 fn git(root: &Path, arguments: &[&str]) {
     let status = Command::new("git")
-        .args(["-c", "user.name=Bench", "-c", "user.email=bench@example.invalid"])
-        .args(["-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"])
+        .args([
+            "-c",
+            "user.name=Bench",
+            "-c",
+            "user.email=bench@example.invalid",
+        ])
+        .args([
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "init.defaultBranch=main",
+        ])
         .args(arguments)
         .current_dir(root)
         .status()
@@ -130,11 +140,11 @@ fn modules(root: &Path, files: usize, lines: usize, changed_every: usize) {
     }
 }
 
-/// 40 modified Rust files with 8 changed lines each: small enough to keep syntax tokens.
+/// 10 modified Rust files with 8 changed lines each: small enough to keep syntax tokens.
 fn highlighted(root: &Path) {
-    modules(root, 40, 400, 0);
+    modules(root, 10, 400, 0);
     commit_all(root, "base");
-    modules(root, 40, 400, 50);
+    modules(root, 10, 400, 50);
 }
 
 /// 150 modified Rust files with 20 changed lines each: more than one response can carry.

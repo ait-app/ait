@@ -111,7 +111,7 @@ impl UntrackedPatches {
             arguments.push("--ignore-all-space");
         }
         arguments.extend(["--", "/dev/null", path]);
-        let patch: Arc<str> = run_git(cwd, &arguments, &[0, 1], DIFF_OUTPUT_LIMIT)?
+        let text: Arc<str> = run_git(cwd, &arguments, &[0, 1], DIFF_OUTPUT_LIMIT)?
             .stdout
             .into();
         if let Some(fingerprint) = fingerprint
@@ -119,9 +119,9 @@ impl UntrackedPatches {
                 .duration_since(fingerprint.modified)
                 .is_ok_and(|age| age >= STABLE_AGE)
         {
-            self.store(key, fingerprint, patch.clone());
+            self.store(key, fingerprint, text.clone());
         }
-        Ok(patch)
+        Ok(text)
     }
 
     fn cached(&self, key: &Key, fingerprint: &Fingerprint) -> Option<Arc<str>> {

@@ -272,6 +272,10 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   （[ADR-132](../decisions/workspace/adr-132-checkout-refresh-admission-and-backpressure.md)）。
 - Diff 语法 token 由 filesystem 的 checkout adapter 生成，只携带与主题无关的语法角色，颜色由客户端决定
   （[ADR-071](../decisions/workspace/adr-071-checkout-diff-syntax-highlighting.md)）。
+- 一次 Diff 的已提交快照由两个 `git cat-file` 批量读取，文件并行解析；adapter 按 patch 文本记住每个文件的
+  结果，订阅轮询只处理变化的文件。快照超出输出预算时先去掉 token，再从最大的文件起折叠为 `too_large`，
+  文件列表本身超预算才返回 `diffTooLarge`（[ADR-1161](../decisions/workspace/adr-1161-large-diff-loading.md)）。
+  服务端耗时用 `cargo bench -p filesystem --bench checkout_diff` 跟踪。
 
 ## 运行时摘要与唤醒
 
