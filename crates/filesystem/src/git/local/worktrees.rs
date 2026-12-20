@@ -333,41 +333,30 @@ impl WorkspaceRecoveryRuntime for LocalManagedWorktrees {
         Path::new(path).is_dir()
     }
 
+    fn check_restore(
+        &self,
+        input: &ArchivedWorktreeRestore,
+    ) -> Result<(), WorkspaceRecoveryRuntimeError> {
+        restore_placement(input)?;
+        // Restore prunes stale administration before checking out the branch.
+        let entries =
+            worktree_entries(Path::new(&input.source_repo_root)).map_err(map_recovery_error)?;
+        if entries
+            .iter()
+            .any(|entry| !entry.prunable && entry.branch_name.as_ref() == Some(&input.branch))
+        {
+            return Err(WorkspaceRecoveryRuntimeError::BranchAlreadyCheckedOut(
+                input.branch.clone(),
+            ));
+        }
+        Ok(())
+    }
+
     fn restore_worktree(
         &self,
         input: &ArchivedWorktreeRestore,
     ) -> Result<(), WorkspaceRecoveryRuntimeError> {
-        let previous_root = normalized_absolute(Path::new(&input.previous_worktree_root))
-            .map_err(map_recovery_error)?;
-        let workspace_cwd =
-            normalized_absolute(Path::new(&input.workspace_cwd)).map_err(map_recovery_error)?;
-        let relative_cwd = workspace_cwd
-            .strip_prefix(&previous_root)
-            .map(Path::to_path_buf)
-            .map_err(|_| {
-                WorkspaceRecoveryRuntimeError::Invalid(format!(
-                    "Workspace directory is outside its saved worktree: {}",
-                    input.workspace_cwd
-                ))
-            })?;
-        if previous_root
-            .try_exists()
-            .map_err(|error| WorkspaceRecoveryRuntimeError::Io(error.to_string()))?
-        {
-            return Err(WorkspaceRecoveryRuntimeError::Invalid(format!(
-                "Archived worktree path already exists: {}",
-                previous_root.display()
-            )));
-        }
-        let slug = previous_root
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or_else(|| {
-                WorkspaceRecoveryRuntimeError::Invalid(
-                    "Archived worktree path has no valid directory name".to_owned(),
-                )
-            })?
-            .to_owned();
+        let (previous_root, relative_cwd, slug) = restore_placement(input)?;
         let _ = git(
             Path::new(&input.source_repo_root),
             &["worktree", "prune"],
@@ -408,6 +397,43 @@ impl WorkspaceRecoveryRuntime for LocalManagedWorktrees {
         }
         Ok(())
     }
+}
+
+fn restore_placement(
+    input: &ArchivedWorktreeRestore,
+) -> Result<(PathBuf, PathBuf, String), WorkspaceRecoveryRuntimeError> {
+    let previous_root = normalized_absolute(Path::new(&input.previous_worktree_root))
+        .map_err(map_recovery_error)?;
+    let workspace_cwd =
+        normalized_absolute(Path::new(&input.workspace_cwd)).map_err(map_recovery_error)?;
+    let relative_cwd = workspace_cwd
+        .strip_prefix(&previous_root)
+        .map(Path::to_path_buf)
+        .map_err(|_| {
+            WorkspaceRecoveryRuntimeError::Invalid(format!(
+                "Workspace directory is outside its saved worktree: {}",
+                input.workspace_cwd
+            ))
+        })?;
+    if previous_root
+        .try_exists()
+        .map_err(|error| WorkspaceRecoveryRuntimeError::Io(error.to_string()))?
+    {
+        return Err(WorkspaceRecoveryRuntimeError::Invalid(format!(
+            "Archived worktree path already exists: {}",
+            previous_root.display()
+        )));
+    }
+    let slug = previous_root
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| {
+            WorkspaceRecoveryRuntimeError::Invalid(
+                "Archived worktree path has no valid directory name".to_owned(),
+            )
+        })?
+        .to_owned();
+    Ok((previous_root, relative_cwd, slug))
 }
 
 #[derive(Debug)]
@@ -726,15 +752,19 @@ fn unique_branch(repo_root: &Path, candidate: &str) -> String {
 }
 
 fn branch_checked_out(repo_root: &Path, branch: &str) -> Result<bool, WorktreeError> {
+    Ok(worktree_entries(repo_root)?
+        .iter()
+        .any(|entry| entry.branch_name.as_deref() == Some(branch)))
+}
+
+fn worktree_entries(repo_root: &Path) -> Result<Vec<ParsedWorktree>, WorktreeError> {
     let output = git(
         repo_root,
         &["worktree", "list", "--porcelain"],
         READ_TIMEOUT,
         &[0],
     )?;
-    Ok(parse_worktree_list(&output.stdout)
-        .iter()
-        .any(|entry| entry.branch_name.as_deref() == Some(branch)))
+    Ok(parse_worktree_list(&output.stdout))
 }
 
 /// Whether a new worktree takes the source checkout's `.worktreeinclude` files.
@@ -863,6 +893,7 @@ fn repository_hash(repo_root: &Path) -> String {
 
 #[derive(Debug)]
 struct ParsedWorktree {
+    prunable: bool,
     path: String,
     branch_name: Option<String>,
     head: Option<String>,
@@ -877,6 +908,7 @@ fn parse_worktree_list(output: &str) -> Vec<ParsedWorktree> {
                 entries.push(entry);
             }
             current = Some(ParsedWorktree {
+                prunable: false,
                 path: path.trim().to_owned(),
                 branch_name: None,
                 head: None,
@@ -890,6 +922,8 @@ fn parse_worktree_list(output: &str) -> Vec<ParsedWorktree> {
                         .unwrap_or(branch.trim())
                         .to_owned(),
                 );
+            } else if line.starts_with("prunable") {
+                entry.prunable = true;
             } else if let Some(head) = line.strip_prefix("HEAD ") {
                 entry.head = Some(head.trim().to_owned());
             } else if line.is_empty()

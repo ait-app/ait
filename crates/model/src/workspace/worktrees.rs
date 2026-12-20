@@ -124,6 +124,15 @@ pub trait WorkspaceRecoveryRuntime: Debug + Send + Sync {
     /// Return true only when the exact path currently names a directory.
     fn is_directory(&self, path: &str) -> bool;
 
+    /// Check saved placement and branch occupancy without fetching, pruning or creating files.
+    ///
+    /// # Errors
+    /// Returns the placement conflict or local Git inspection failure.
+    fn check_restore(
+        &self,
+        input: &ArchivedWorktreeRestore,
+    ) -> Result<(), WorkspaceRecoveryRuntimeError>;
+
     /// Recreate the saved linked checkout and selected descendant directory.
     ///
     /// # Errors

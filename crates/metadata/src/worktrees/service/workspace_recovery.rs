@@ -124,9 +124,7 @@ enum RecoveryPlan {
     Restore {
         workspace: PersistedWorkspaceRecord,
         project: PersistedProjectRecord,
-        source_repo_root: String,
-        /// Nonempty recorded branch to check out again.
-        branch: String,
+        input: ArchivedWorktreeRestore,
     },
 }
 
@@ -196,6 +194,11 @@ impl WorkspaceRecovery {
             let Ok(plan) = self.plan(workspace)? else {
                 continue;
             };
+            if let RecoveryPlan::Restore { input, .. } = &plan
+                && self.recovery.check_restore(input).is_err()
+            {
+                continue;
+            }
             let (RecoveryPlan::Unarchive { workspace, project }
             | RecoveryPlan::Restore {
                 workspace, project, ..
@@ -235,20 +238,10 @@ impl WorkspaceRecovery {
             RecoveryPlan::Restore {
                 workspace,
                 project,
-                source_repo_root,
-                branch,
+                input,
             } => {
                 self.recovery
-                    .restore_worktree(&ArchivedWorktreeRestore {
-                        source_repo_root,
-                        previous_worktree_root: workspace
-                            .worktree_root
-                            .clone()
-                            .unwrap_or_else(|| workspace.cwd.clone()),
-                        workspace_cwd: workspace.cwd.clone(),
-                        branch,
-                        base_ref: workspace.base_branch.clone(),
-                    })
+                    .restore_worktree(&input)
                     .map_err(|error| WorkspaceRecoveryError::RecoveryRuntime(error.to_string()))?;
                 (workspace, project, WorkspaceRecoveryAction::Restore)
             }
@@ -360,11 +353,20 @@ impl WorkspaceRecovery {
                 "The source repository needed to restore this worktree no longer exists.",
             )));
         }
+        let input = ArchivedWorktreeRestore {
+            source_repo_root,
+            previous_worktree_root: workspace
+                .worktree_root
+                .clone()
+                .unwrap_or_else(|| workspace.cwd.clone()),
+            workspace_cwd: workspace.cwd.clone(),
+            branch,
+            base_ref: workspace.base_branch.clone(),
+        };
         Ok(Ok(RecoveryPlan::Restore {
             workspace,
             project,
-            source_repo_root,
-            branch,
+            input,
         }))
     }
 }

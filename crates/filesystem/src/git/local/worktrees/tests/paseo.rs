@@ -483,6 +483,30 @@ fn recovery_rejects_a_workspace_directory_outside_its_saved_worktree() {
 }
 
 #[test]
+fn recovery_preflight_detects_conflicts_without_recreating_the_checkout() {
+    let fixture = Fixture::new();
+    let mut request = archived(&fixture, "recover");
+    let adapter = fixture.adapter();
+    adapter.check_restore(&request).unwrap();
+    let root = Path::new(&request.previous_worktree_root);
+    assert!(!root.exists());
+    run(&fixture.repository, &["switch", "--quiet", "recover"]);
+    assert_eq!(
+        adapter.check_restore(&request),
+        Err(WorkspaceRecoveryRuntimeError::BranchAlreadyCheckedOut(
+            "recover".to_owned()
+        ))
+    );
+    run(&fixture.repository, &["switch", "--quiet", "main"]);
+    std::fs::create_dir(root).unwrap();
+    request.workspace_cwd = path(&root.join("gone"));
+    assert!(matches!(
+        adapter.check_restore(&request),
+        Err(WorkspaceRecoveryRuntimeError::Invalid(_))
+    ));
+}
+
+#[test]
 fn recovery_preserves_an_existing_directory_instead_of_overwriting_it() {
     let fixture = Fixture::new();
     let request = archived(&fixture, "recover");

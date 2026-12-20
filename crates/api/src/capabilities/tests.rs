@@ -163,7 +163,8 @@ fn workspace_and_project_methods_are_owned_by_metadata() {
             .any(|prefix| name.starts_with(prefix))
         })
         .collect();
-    assert_eq!(moved.len(), 7);
+    assert_eq!(moved.len(), 8);
+    assert!(moved.contains("workspace.recovery.list.request"));
     assert!(
         ::filesystem::capabilities::implemented_methods()
             .all(|spec| !spec.name.starts_with("workspace.") && !spec.name.starts_with("project."))

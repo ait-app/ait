@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { useMemo } from "react";
+import { Text, View } from "react-native";
 import { router } from "expo-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -29,15 +29,6 @@ export function ArchivedWorkspacesSheet({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
-  const client = useHostRuntimeClient(serverId ?? "");
-  const isConnected = useHostRuntimeIsConnected(serverId ?? "");
-  const serverInfo = useSessionStore((store) =>
-    serverId ? (store.sessions[serverId]?.serverInfo ?? null) : null,
-  );
-  const supportsList = serverInfo?.features?.workspaceRecoveryList === true;
-  const [restoreError, setRestoreError] = useState<string | null>(null);
-
   const header = useMemo<SheetHeader>(
     () => ({
       title: t("workspace.archivedList.title"),
@@ -46,11 +37,39 @@ export function ArchivedWorkspacesSheet({
     [t],
   );
 
+  return (
+    <AdaptiveModalSheet
+      visible={visible}
+      header={header}
+      onClose={onClose}
+      snapPoints={ARCHIVED_SHEET_SNAP_POINTS}
+      testID="archived-workspaces-sheet"
+    >
+      {visible && serverId ? (
+        <ArchivedWorkspacesContent key={serverId} serverId={serverId} onClose={onClose} />
+      ) : null}
+    </AdaptiveModalSheet>
+  );
+}
+
+function ArchivedWorkspacesContent({
+  serverId,
+  onClose,
+}: {
+  serverId: string;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const client = useHostRuntimeClient(serverId);
+  const isConnected = useHostRuntimeIsConnected(serverId);
+  const serverInfo = useSessionStore((store) => store.sessions[serverId]?.serverInfo ?? null);
+  const supportsList = serverInfo?.features?.workspaceRecoveryList === true;
   const listQuery = useFetchQuery({
     queryKey: ["archivedWorkspaces", serverId],
     dataShape: "value",
     staleTimeMs: 2_000,
-    enabled: visible && Boolean(serverId) && client !== null && isConnected && supportsList,
+    enabled: client !== null && isConnected && supportsList,
     queryFn: async (): Promise<ArchivedWorkspaceEntry[]> => {
       if (!client) {
         throw new Error(t("workspace.archivedList.hostDisconnected"));
@@ -66,25 +85,25 @@ export function ArchivedWorkspacesSheet({
         throw new Error(t("workspace.archivedList.hostDisconnected"));
       }
       await client.restoreWorkspace(workspaceId);
-      return workspaceId;
     },
-    onMutate: () => {
-      setRestoreError(null);
-    },
-    onSuccess: (workspaceId) => {
+    onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["archivedWorkspaces", serverId] });
-      onClose();
-      if (serverId) {
-        router.push(buildHostWorkspaceRoute(serverId, workspaceId));
-      }
-    },
-    onError: (error) => {
-      setRestoreError(toErrorMessage(error));
     },
   });
 
+  const restore = (workspaceId: string) => {
+    // Only the mounted observer may dismiss the sheet or navigate after a restore.
+    restoreMutation.mutate(workspaceId, {
+      onSuccess: () => {
+        onClose();
+        router.push(buildHostWorkspaceRoute(serverId, workspaceId));
+      },
+    });
+  };
+
+  const restoreError = restoreMutation.isError ? toErrorMessage(restoreMutation.error) : null;
   const restoringId = restoreMutation.isPending ? restoreMutation.variables : null;
-  const canRestore = Boolean(serverId) && isConnected && !restoreMutation.isPending;
+  const canRestore = isConnected && !restoreMutation.isPending;
 
   let content: React.ReactNode = null;
   if (!isConnected) {
@@ -123,7 +142,7 @@ export function ArchivedWorkspacesSheet({
               entry={entry}
               disabled={!canRestore}
               restoring={isRestoring}
-              onRestore={() => restoreMutation.mutate(entry.workspaceId)}
+              onRestore={() => restore(entry.workspaceId)}
             />
           );
         })}
@@ -132,22 +151,14 @@ export function ArchivedWorkspacesSheet({
   }
 
   return (
-    <AdaptiveModalSheet
-      visible={visible}
-      header={header}
-      onClose={onClose}
-      snapPoints={ARCHIVED_SHEET_SNAP_POINTS}
-      testID="archived-workspaces-sheet"
-    >
-      <View style={styles.body}>
-        {restoreError ? (
-          <Text style={styles.errorText} testID="archived-workspaces-restore-error">
-            {restoreError}
-          </Text>
-        ) : null}
-        {content}
-      </View>
-    </AdaptiveModalSheet>
+    <View style={styles.body}>
+      {restoreError ? (
+        <Text style={styles.errorText} testID="archived-workspaces-restore-error">
+          {restoreError}
+        </Text>
+      ) : null}
+      {content}
+    </View>
   );
 }
 

@@ -262,6 +262,18 @@ impl WorkspaceRecoveryRuntime for Recovery {
         self.directories.lock().expect("directories").contains(path)
     }
 
+    fn check_restore(
+        &self,
+        input: &ArchivedWorktreeRestore,
+    ) -> Result<(), WorkspaceRecoveryRuntimeError> {
+        if input.branch == "busy" {
+            return Err(WorkspaceRecoveryRuntimeError::BranchAlreadyCheckedOut(
+                input.branch.clone(),
+            ));
+        }
+        Ok(())
+    }
+
     fn restore_worktree(
         &self,
         input: &ArchivedWorktreeRestore,
@@ -410,6 +422,12 @@ fn archived_listing_is_newest_first_bounded_and_only_recoverable() {
         "/newest".to_owned(),
     ]);
     workspaces.0.lock().expect("workspaces").extend([
+        PersistedWorkspaceRecord {
+            workspace_id: "conflict".to_owned(),
+            branch: Some("busy".to_owned()),
+            archived_at: Some("2026-09-25T08:00:00.000Z".to_owned()),
+            ..workspace("archived", false)
+        },
         PersistedWorkspaceRecord {
             cwd: "/older".to_owned(),
             archived_at: Some("2026-09-22T08:00:00.000Z".to_owned()),
