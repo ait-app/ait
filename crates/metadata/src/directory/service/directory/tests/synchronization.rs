@@ -36,12 +36,17 @@ fn events(events: Vec<ServerMessage>) -> Vec<Value> {
 #[test]
 fn project_reads_share_sequences_across_clones_and_report_removals() {
     let mut directory = directory();
-    let first = execute(&mut directory, "project.list.request", json!({"sync":{}})).unwrap();
+    let first = execute(
+        &mut directory,
+        &"project.list.request".into(),
+        json!({"sync":{}}),
+    )
+    .unwrap();
     assert_eq!(first["sync"]["reason"], "no_cursor");
     let mut clone = directory.clone();
     let unchanged = execute(
         &mut clone,
-        "project.list.request",
+        &"project.list.request".into(),
         json!({"sync":checkpoint(&first)}),
     )
     .unwrap();
@@ -51,7 +56,7 @@ fn project_reads_share_sequences_across_clones_and_report_removals() {
         .unwrap();
     let changed = execute(
         &mut clone,
-        "project.list.request",
+        &"project.list.request".into(),
         json!({"sync":checkpoint(&first)}),
     )
     .unwrap();
@@ -60,7 +65,7 @@ fn project_reads_share_sequences_across_clones_and_report_removals() {
     directory.projects.remove("prj_a").unwrap();
     let removed = execute(
         &mut clone,
-        "project.list.request",
+        &"project.list.request".into(),
         json!({"sync":checkpoint(&changed)}),
     )
     .unwrap();
@@ -75,7 +80,7 @@ fn synchronized_workspaces_are_unpaged_and_require_an_unfiltered_request() {
     }
     let first = execute(
         &mut directory,
-        "workspace.list.request",
+        &"workspace.list.request".into(),
         json!({"sync":{},"page":{"limit":1}}),
     )
     .unwrap();
@@ -86,12 +91,12 @@ fn synchronized_workspaces_are_unpaged_and_require_an_unfiltered_request() {
         json!({"sync":{},"filter":{}}),
         json!({"sync":{},"page":{"limit":0}}),
     ] {
-        assert!(execute(&mut directory, "workspace.list.request", params).is_err());
+        assert!(execute(&mut directory, &"workspace.list.request".into(), params).is_err());
     }
     directory.archive_workspace("wks_a", "now").unwrap();
     let next = execute(
         &mut directory,
-        "workspace.list.request",
+        &"workspace.list.request".into(),
         json!({"sync":checkpoint(&first)}),
     )
     .unwrap();
@@ -169,7 +174,7 @@ fn sequenced_workspace_streams_share_the_read_checkpoint() {
     assert_eq!(update[0]["generation"], first["sync"]["generation"]);
     let read = execute(
         &mut directory,
-        "workspace.list.request",
+        &"workspace.list.request".into(),
         json!({"sync":checkpoint(&first)}),
     )
     .unwrap();

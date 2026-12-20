@@ -6,7 +6,7 @@ pub const METHODS: &[MethodSpec] = &[
     MethodSpec::request("workspace.recovery.restore.request").write(GuestTarget::Legacy),
 ];
 
-use model::methods::{GuestTarget, MethodSpec};
+use model::methods::{GuestTarget, Method, MethodSpec, split};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -35,12 +35,15 @@ pub(crate) struct Dispatched {
 /// Rejects invalid input, unknown methods, or registry failures.
 pub(crate) fn execute(
     workspace_state: &WorkspaceRecovery,
-    method: &str,
+    method: &Method,
     params: Value,
 ) -> Result<Dispatched, ErrorCode> {
-    match method {
-        "workspace.recovery.inspect.request" => recovery_inspect(workspace_state, &decode(params)?),
-        "workspace.recovery.restore.request" => recovery_restore(workspace_state, decode(params)?),
+    let ("workspace", path) = method.split() else {
+        return Err(ErrorCode::MethodNotFound);
+    };
+    match split(path) {
+        ("recovery", "inspect") => recovery_inspect(workspace_state, &decode(params)?),
+        ("recovery", "restore") => recovery_restore(workspace_state, decode(params)?),
         _ => Err(ErrorCode::MethodNotFound),
     }
 }

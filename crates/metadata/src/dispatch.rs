@@ -69,8 +69,8 @@ pub enum Completion {
     DaemonSnapshot {
         /// Original correlation identifier.
         request_id: String,
-        /// Canonical status or diagnostics operation.
-        method: String,
+        /// Status or diagnostics operation, nothing consumed.
+        method: Method,
         /// Validated request parameters.
         params: Value,
     },
@@ -158,10 +158,8 @@ pub async fn dispatch(
         }
         ("project", _) => none(requests::directory(method, context, state, connection).await),
         ("workspace", (area, _)) => none(match area {
-            "setup" | "script" => {
-                requests::automation(method.rest(), context, state, connection).await
-            }
-            "label" => labels(method.rest(), context, state, connection).await,
+            "setup" | "script" => requests::automation(method, context, state, connection).await,
+            "label" => labels(method, context, state, connection).await,
             "notepad" => requests::notepad(method, context, state).await,
             "clear_attention" | "mark_unread" => {
                 requests::workspace_state(method, context, state).await
@@ -174,14 +172,14 @@ pub async fn dispatch(
     }
 }
 
-/// Run a Workspace label request; `method` is positioned after `workspace`.
+/// Run a Workspace label request.
 async fn labels(
     method: Method,
     mut context: Context<'_>,
     state: &State,
     connection: &mut Connection,
 ) -> Result<(), QueueError> {
-    if method.split() == ("label", "list")
+    if method.split() == ("workspace", "label.list")
         && context
             .request
             .params
@@ -192,13 +190,8 @@ async fn labels(
         return context.respond(Err(ErrorCode::ResourceExhausted));
     }
     let params = std::mem::take(&mut context.request.params);
-    let reply = crate::labels::connection::dispatch(
-        method.as_str(),
-        params,
-        state,
-        context.outbound.clone(),
-    )
-    .await;
+    let reply =
+        crate::labels::connection::dispatch(method, params, state, context.outbound.clone()).await;
     match reply {
         Ok(reply) => {
             context.respond(Ok(reply.value))?;
@@ -285,7 +278,7 @@ fn base(
 /// Returns admission, missing-service, validation or serialization errors.
 pub async fn daemon_snapshot(
     state: &State,
-    method: String,
+    method: Method,
     params: Value,
     providers: Vec<crate::daemon::protocol::ProviderAvailability>,
 ) -> Result<Value, ErrorCode> {

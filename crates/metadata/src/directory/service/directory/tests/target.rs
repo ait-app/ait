@@ -12,7 +12,7 @@ use crate::support::error::ErrorCode;
 fn get(directory: &mut Directory, id: &str) -> Value {
     execute(
         directory,
-        "workspace.get.request",
+        &"workspace.get.request".into(),
         json!({"workspaceId":id}),
     )
     .unwrap()
@@ -34,7 +34,7 @@ fn directory_target_returns_only_its_descriptor_and_owning_project() {
     assert_eq!(result["workspaceId"], "wks_a");
     assert_eq!(result["workspace"]["id"], "wks_a");
     assert_eq!(result["project"]["projectId"], "prj_a");
-    let list = execute(&mut directory, "workspace.list.request", json!({})).unwrap();
+    let list = execute(&mut directory, &"workspace.list.request".into(), json!({})).unwrap();
     let listed = list["entries"]
         .as_array()
         .unwrap()
@@ -83,7 +83,7 @@ fn directory_target_validates_exact_identity_and_propagates_registry_failures() 
         json!({"workspaceId":"wks_a", "cwd":"/tmp"}),
     ] {
         assert_eq!(
-            execute(&mut directory, "workspace.get.request", params).unwrap_err(),
+            execute(&mut directory, &"workspace.get.request".into(), params).unwrap_err(),
             ErrorCode::InvalidMessage
         );
     }
@@ -94,7 +94,7 @@ fn directory_target_validates_exact_identity_and_propagates_registry_failures() 
     assert!(
         execute(
             &mut directory,
-            "workspace.get.request",
+            &"workspace.get.request".into(),
             json!({"workspaceId":"wks_a"})
         )
         .is_err()

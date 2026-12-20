@@ -184,7 +184,7 @@ fn initial_activity_uses_the_newest_winning_timestamp_or_now_when_invalid() {
 }
 
 fn list(directory: &mut Directory, params: Value) -> Value {
-    execute(directory, "workspace.list.request", params).unwrap()
+    execute(directory, &"workspace.list.request".into(), params).unwrap()
 }
 
 fn add_workspace(directory: &Directory, id: &str, name: &str) {
@@ -302,7 +302,7 @@ fn workspace_cursor_rejects_a_different_sort_order() {
     assert!(
         execute(
             &mut directory,
-            "workspace.list.request",
+            &"workspace.list.request".into(),
             json!({
                 "sort":[{"key":"name","direction":"asc"}],
                 "page":{"limit":1,"cursor":first["pageInfo"]["nextCursor"]}

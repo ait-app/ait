@@ -28,6 +28,7 @@ use domain::bot::{
 use domain::{BotId, BotTurnId, ChannelId, ConversationId, TicketId};
 use model::ErrorCode;
 use model::bot::Store;
+use model::methods::{Method, split};
 use model::workspace::registry::{ProjectRegistry, WorkspaceRegistry};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -319,28 +320,76 @@ impl State {
         false
     }
 
-    pub(crate) fn execute(&mut self, method: &str, params: Value) -> Result<Value, ErrorCode> {
+    /// Execute a Bot RPC owned by the state worker, matched segment by segment after `bot`.
+    ///
+    /// Turn cancellation stays available while the state is frozen; everything else fails.
+    ///
+    /// # Arguments
+    /// * `method` - Full canonical method name, nothing consumed, such as `bot.get.request`.
+    /// * `params` - Request parameters, decoded by the selected operation.
+    ///
+    /// # Errors
+    /// Returns `BotIo` once frozen, `MethodNotFound` for a method the worker does not own, and
+    /// validation, ownership or persistence failures of the operation.
+    pub(crate) fn execute(
+        &mut self,
+        method: impl Into<Method>,
+        params: Value,
+    ) -> Result<Value, ErrorCode> {
+        let method = method.into();
+        let ("bot", path) = method.split() else {
+            return Err(ErrorCode::MethodNotFound);
+        };
+        let (resource, action) = split(path);
+        if (resource, action) == ("turn", "cancel") {
+            return self.cancel(&decode(params)?);
+        }
         if self.frozen {
             return Err(ErrorCode::BotIo);
         }
-        match method {
-            "bot.channel.types.request" => {
+        match resource {
+            "get" | "setup" | "update" | "permissions" | "pause" | "resume" | "remove" => {
+                self.bot_request(resource, action, params)
+            }
+            "channel" => self.channel_request(action, params),
+            "conversation" => self.conversation_request(action, params),
+            "webhook" => self.webhook_request(action, params),
+            _ => self.record_request(resource, action, params),
+        }
+    }
+
+    /// The Bot itself: `bot.<resource>[.<action>]`.
+    fn bot_request(
+        &mut self,
+        resource: &str,
+        action: &str,
+        params: Value,
+    ) -> Result<Value, ErrorCode> {
+        match (resource, action) {
+            ("get", "") => {
+                let request: protocol::WorkspaceRequest = decode(params)?;
+                Ok(json!({"bot":self.current(&request.workspace_id).ok().map(view)}))
+            }
+            ("setup", "") => self.setup(decode(params)?),
+            ("update", "") => self.update(decode(params)?),
+            ("permissions", "update") => self.update_permissions(decode(params)?),
+            ("pause", "") => self.pause(&decode(params)?),
+            ("resume", "") => self.resume(&decode(params)?),
+            ("remove", "") => self.remove(&decode(params)?),
+            _ => Err(ErrorCode::MethodNotFound),
+        }
+    }
+
+    /// Channels without a platform-specific flow: `bot.channel.<action>`.
+    fn channel_request(&mut self, action: &str, params: Value) -> Result<Value, ErrorCode> {
+        match action {
+            "types" => {
                 let _: protocol::Empty = decode(params)?;
                 Ok(
                     json!({"supported":["builtin","telegram","feishu"],"email":{"supported":false,"planned":true}}),
                 )
             }
-            "bot.get.request" => {
-                let request: protocol::WorkspaceRequest = decode(params)?;
-                Ok(json!({"bot":self.current(&request.workspace_id).ok().map(view)}))
-            }
-            "bot.setup.request" => self.setup(decode(params)?),
-            "bot.update.request" => self.update(decode(params)?),
-            "bot.permissions.update.request" => self.update_permissions(decode(params)?),
-            "bot.pause.request" => self.pause(&decode(params)?),
-            "bot.resume.request" => self.resume(&decode(params)?),
-            "bot.remove.request" => self.remove(&decode(params)?),
-            "bot.channel.create.request" => {
+            "create" => {
                 let request: protocol::ChannelCreate = decode(params)?;
                 // Only the center issues webhook endpoints; see `channels::webhook`.
                 if matches!(request.config, ChannelConfig::Webhook { .. }) {
@@ -348,16 +397,16 @@ impl State {
                 }
                 self.create_channel(request)
             }
-            "bot.channel.update.request" => self.update_channel(decode(params)?),
-            "bot.channel.delete.request" => self.delete_channel(&decode(params)?),
-            "bot.channel.list.request" => {
+            "update" => self.update_channel(decode(params)?),
+            "delete" => self.delete_channel(&decode(params)?),
+            "list" => {
                 let request: protocol::WorkspaceRequest = decode(params)?;
                 let bot = self.current(&request.workspace_id)?.id;
                 Ok(
                     json!({"channels":self.catalog.channels.iter().filter(|channel| channel.bot_id == bot && !channel.deleted).map(project_channel).collect::<Vec<_>>()}),
                 )
             }
-            "bot.channel.status.request" => {
+            "status" => {
                 let request: protocol::ChannelRequest = decode(params)?;
                 let bot = self.current(&request.workspace_id)?.id;
                 let channel = self.channel(bot, request.channel_id)?;
@@ -365,40 +414,66 @@ impl State {
                     json!({"channelId":channel.id,"enabled":channel.enabled,"connection":self.channel_status.get(&channel.id)}),
                 )
             }
-            "bot.conversation.open.request" => self.open(&decode(params)?),
-            "bot.conversation.list.request" => {
+            _ => Err(ErrorCode::MethodNotFound),
+        }
+    }
+
+    /// Conversations: `bot.conversation.<action>`.
+    fn conversation_request(&mut self, action: &str, params: Value) -> Result<Value, ErrorCode> {
+        match action {
+            "open" => self.open(&decode(params)?),
+            "list" => {
                 let request: protocol::WorkspaceRequest = decode(params)?;
                 let bot = self.current(&request.workspace_id)?.id;
                 Ok(
                     json!({"conversations":self.conversations.values().filter(|conversation| conversation.bot_id == bot).map(|conversation| self.project_conversation(conversation)).collect::<Vec<_>>()}),
                 )
             }
-            "bot.conversation.reset.request" => {
+            "reset" => {
                 let request: protocol::ConversationRequest = decode(params)?;
                 let bot = self.current(&request.workspace_id)?.id;
                 self.conversation(bot, request.conversation_id)?;
                 // An old client's per-chat confirmation cannot authorize a Bot-wide reset.
                 Err(ErrorCode::IncompatibleVersion)
             }
-            "bot.context.reset.request" => self.reset_context(&decode(params)?),
-            "bot.chat.list.request" => self.list_chats(&decode(params)?),
-            "bot.chat.update.request" => self.update_chat(&decode(params)?),
-            "bot.message.send.request" => self.send(decode(params)?),
-            "bot.history.get.request" => self.history(&decode(params)?),
-            "bot.turn.get.request" => {
+            _ => Err(ErrorCode::MethodNotFound),
+        }
+    }
+
+    /// Center-hosted webhook Channels: `bot.webhook.<resource>.<action>`.
+    fn webhook_request(&mut self, path: &str, params: Value) -> Result<Value, ErrorCode> {
+        match split(path) {
+            ("message", "send") => self.webhook_send(decode(params)?),
+            ("delivery", "ack") => self.webhook_ack(&decode(params)?),
+            ("conversation", "close") => self.webhook_close(&decode(params)?),
+            _ => Err(ErrorCode::MethodNotFound),
+        }
+    }
+
+    /// Context, chats, messages, history, turns, memory, notifications and tickets.
+    fn record_request(
+        &mut self,
+        resource: &str,
+        action: &str,
+        params: Value,
+    ) -> Result<Value, ErrorCode> {
+        match (resource, action) {
+            ("context", "reset") => self.reset_context(&decode(params)?),
+            ("chat", "list") => self.list_chats(&decode(params)?),
+            ("chat", "update") => self.update_chat(&decode(params)?),
+            ("message", "send") => self.send(decode(params)?),
+            ("history", "get") => self.history(&decode(params)?),
+            ("turn", "get") => {
                 let request: protocol::TurnRequest = decode(params)?;
                 let bot = self.current(&request.workspace_id)?.id;
                 Ok(json!({"turn":self.owned_turn(bot, request.turn_id)?}))
             }
-            "bot.memory.get.request" => self.memory(&decode(params)?),
-            "bot.notifications.list.request" => self.list_notifications(&decode(params)?),
-            "bot.ticket.list.request" => self.list_tickets(&decode(params)?),
-            "bot.ticket.get.request" => self.get_ticket(&decode(params)?),
-            "bot.ticket.update.request" => self.user_update_ticket(decode(params)?, Utc::now()),
-            "bot.memory.update.request" => self.update_memory(&decode(params)?),
-            "bot.webhook.message.send.request" => self.webhook_send(decode(params)?),
-            "bot.webhook.delivery.ack.request" => self.webhook_ack(&decode(params)?),
-            "bot.webhook.conversation.close.request" => self.webhook_close(&decode(params)?),
+            ("memory", "get") => self.memory(&decode(params)?),
+            ("memory", "update") => self.update_memory(&decode(params)?),
+            ("notifications", "list") => self.list_notifications(&decode(params)?),
+            ("ticket", "list") => self.list_tickets(&decode(params)?),
+            ("ticket", "get") => self.get_ticket(&decode(params)?),
+            ("ticket", "update") => self.user_update_ticket(decode(params)?, Utc::now()),
             _ => Err(ErrorCode::MethodNotFound),
         }
     }

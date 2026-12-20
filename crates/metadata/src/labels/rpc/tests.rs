@@ -23,7 +23,7 @@ fn all_palette_colors_roundtrip_and_incremental_sync_reports_deletion() {
     ] {
         let result = super::execute(
             &labels,
-            "workspace.label.update.request",
+            &"workspace.label.update.request".into(),
             json!({"name":"Urgent","color":color}),
             sink.clone(),
         )
@@ -33,7 +33,7 @@ fn all_palette_colors_roundtrip_and_incremental_sync_reports_deletion() {
     }
     let snapshot = super::execute(
         &labels,
-        "workspace.label.list.request",
+        &"workspace.label.list.request".into(),
         json!({}),
         sink.clone(),
     )
@@ -41,23 +41,23 @@ fn all_palette_colors_roundtrip_and_incremental_sync_reports_deletion() {
     .value;
     super::execute(
         &labels,
-        "workspace.label.delete.request",
+        &"workspace.label.delete.request".into(),
         json!({"name":"Urgent"}),
         sink.clone(),
     )
     .unwrap();
-    let delta = super::execute(&labels, "workspace.label.list.request", json!({"sync":{"generation":snapshot["sync"]["generation"],"afterSeq":snapshot["sync"]["headSeq"]}}), sink.clone()).unwrap().value;
+    let delta = super::execute(&labels, &"workspace.label.list.request".into(), json!({"sync":{"generation":snapshot["sync"]["generation"],"afterSeq":snapshot["sync"]["headSeq"]}}), sink.clone()).unwrap().value;
     assert_eq!(delta["sync"]["mode"], "changes");
     assert_eq!(delta["labels"], json!([]));
     assert_eq!(delta["sync"]["removals"][0]["name"], "Urgent");
     assert!(matches!(
-        super::execute(&labels, "unknown", json!({}), sink.clone()),
+        super::execute(&labels, &"unknown".into(), json!({}), sink.clone()),
         Err(ErrorCode::MethodNotFound)
     ));
     assert!(matches!(
         super::execute(
             &labels,
-            "workspace.label.assignment.set.request",
+            &"workspace.label.assignment.set.request".into(),
             json!({"workspaceId":"missing","label":{"name":"Urgent","color":"red"},"assigned":true}),
             sink
         ),
@@ -76,7 +76,7 @@ fn changes_before_subscription_activation_are_delivered_in_sequence_order() {
     });
     let subscription = super::execute(
         &labels,
-        "workspace.label.list.request",
+        &"workspace.label.list.request".into(),
         json!({"subscribe":{}}),
         sink,
     )
@@ -223,7 +223,7 @@ fn subscription_activates_after_snapshot_and_drops_its_listener() {
     });
     let dispatch = super::execute(
         &labels,
-        "workspace.label.list.request",
+        &"workspace.label.list.request".into(),
         json!({"subscribe":{}}),
         sink,
     )
@@ -258,7 +258,7 @@ fn activation_reports_sink_failure_and_releases_the_listener() {
     });
     let dispatch = super::execute(
         &labels,
-        "workspace.label.list.request",
+        &"workspace.label.list.request".into(),
         json!({"subscribe":{}}),
         sink,
     )
@@ -287,7 +287,7 @@ fn changes_beyond_the_journal_before_activation_fail_it_for_a_cursor_resync() {
     });
     let dispatch = super::execute(
         &labels,
-        "workspace.label.list.request",
+        &"workspace.label.list.request".into(),
         json!({"subscribe":{}}),
         sink,
     )

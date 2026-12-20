@@ -82,7 +82,7 @@ async fn removed_projects_refuse_their_visitors() {
     let directory = fixture.api.shared.metadata.directory.as_ref().unwrap();
     let removed = metadata::directory::rpc::directory::execute(
         &mut directory.lock().unwrap(),
-        "project.remove.request",
+        &"project.remove.request".into(),
         json!({"projectId": fixture.project}),
     )
     .unwrap();

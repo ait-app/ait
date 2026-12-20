@@ -71,11 +71,15 @@ impl WorkspaceRuntimeSource for Runtime {
 fn workspace_open_reads_stay_within_their_wire_budgets() {
     let mut directory = populated().with_runtime_source(Arc::new(Runtime));
 
-    let projects =
-        execute(&mut directory, "project.list.request", json!({"sync":{}})).expect("project list");
+    let projects = execute(
+        &mut directory,
+        &"project.list.request".into(),
+        json!({"sync":{}}),
+    )
+    .expect("project list");
     let cold = execute(
         &mut directory,
-        "workspace.list.request",
+        &"workspace.list.request".into(),
         json!({"sort":[{"key":"activity_at","direction":"desc"}],"page":{"limit":WORKSPACES},
             "sync":{}}),
     )
@@ -85,14 +89,14 @@ fn workspace_open_reads_stay_within_their_wire_budgets() {
         .expect("rename one workspace");
     let resumed = execute(
         &mut directory,
-        "workspace.list.request",
+        &"workspace.list.request".into(),
         json!({"sort":[{"key":"activity_at","direction":"desc"}],"page":{"limit":WORKSPACES},
             "sync":{"generation":cold["sync"]["generation"],"afterSeq":cold["sync"]["headSeq"]}}),
     )
     .expect("workspace resume");
     let target = execute(
         &mut directory,
-        "workspace.get.request",
+        &"workspace.get.request".into(),
         json!({"workspaceId":"wks_042"}),
     )
     .expect("workspace target");

@@ -15,7 +15,7 @@ pub const METHODS: &[MethodSpec] = &[
 
 use std::collections::BTreeSet;
 
-use model::methods::{GuestTarget, MethodSpec};
+use model::methods::{GuestTarget, MethodSpec, routable, split};
 
 pub(crate) mod listing;
 
@@ -58,16 +58,19 @@ pub(crate) fn execute(
     method: &str,
     params: Value,
 ) -> Result<Value, ErrorCode> {
-    match method {
-        "agent.list.request" => list(directory, decode(params)?),
-        "agent.history.get.request" => history(directory, decode(params)?),
-        "agent.get.request" => get(directory, &decode(params)?),
-        "agent.update.request" => update(directory, decode(params)?),
-        "agent.archive.request" => archive(directory, decode(params)?),
-        "agent.delete.request" => delete(directory, decode(params)?),
-        "agent.detach.request" => detach(directory, decode(params)?),
-        "agent.attention.clear.request" => clear_attention(directory, decode(params)?),
-        "agent.items.close.request" => close_items(directory, &decode(params)?),
+    let ("agent", path) = split(routable(method)) else {
+        return Err(ErrorCode::MethodNotFound);
+    };
+    match split(path) {
+        ("list", "") => list(directory, decode(params)?),
+        ("history", "get") => history(directory, decode(params)?),
+        ("get", "") => get(directory, &decode(params)?),
+        ("update", "") => update(directory, decode(params)?),
+        ("archive", "") => archive(directory, decode(params)?),
+        ("delete", "") => delete(directory, decode(params)?),
+        ("detach", "") => detach(directory, decode(params)?),
+        ("attention", "clear") => clear_attention(directory, decode(params)?),
+        ("items", "close") => close_items(directory, &decode(params)?),
         _ => Err(ErrorCode::MethodNotFound),
     }
 }

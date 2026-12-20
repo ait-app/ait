@@ -118,7 +118,7 @@ fn runtime_projection_preserves_failed_checks_and_unknown_forge_states() {
         pr.checks_status = checks_status;
         pr.review_decision = Some(review);
         *source.snapshot.lock().unwrap() = snapshot;
-        let list = execute(&mut directory, "workspace.list.request", json!({})).unwrap();
+        let list = execute(&mut directory, &"workspace.list.request".into(), json!({})).unwrap();
         let runtime = &list["entries"][0]["githubRuntime"];
         assert_eq!(runtime["error"]["message"], "refresh failed");
         assert_eq!(
@@ -158,7 +158,7 @@ fn listed_checks_keep_summary_fields_and_drop_links() {
     *source.snapshot.lock().unwrap() = snapshot;
     let mut directory = directory().with_runtime_source(source);
 
-    let list = execute(&mut directory, "workspace.list.request", json!({})).unwrap();
+    let list = execute(&mut directory, &"workspace.list.request".into(), json!({})).unwrap();
 
     assert_eq!(
         list["entries"][0]["githubRuntime"]["pullRequest"]["checks"],
@@ -178,7 +178,7 @@ fn workspace_runtime_projects_sidebar_and_hover_card_facts_once_per_directory() 
         .upsert(&second, WorkspaceMutationContext::default())
         .unwrap();
 
-    let list = execute(&mut directory, "workspace.list.request", json!({})).unwrap();
+    let list = execute(&mut directory, &"workspace.list.request".into(), json!({})).unwrap();
     assert_eq!(source.reads.lock().unwrap().as_slice(), ["/tmp/alpha"]);
     for entry in list["entries"].as_array().unwrap() {
         assert_eq!(entry["diffStat"], json!({"additions":2500,"deletions":35}));
@@ -202,7 +202,7 @@ fn workspace_runtime_projects_sidebar_and_hover_card_facts_once_per_directory() 
     }
     let opened = execute(
         &mut directory,
-        "workspace.open.request",
+        &"workspace.open.request".into(),
         json!({"cwd":"/tmp/alpha"}),
     )
     .unwrap();
@@ -280,7 +280,7 @@ fn workspace_runtime_keeps_local_facts_when_forge_is_unavailable() {
     });
     *source.snapshot.lock().unwrap() = snapshot;
     let mut directory = directory().with_runtime_source(source);
-    let response = execute(&mut directory, "workspace.list.request", json!({})).unwrap();
+    let response = execute(&mut directory, &"workspace.list.request".into(), json!({})).unwrap();
     let entry = &response["entries"][0];
     assert_eq!(entry["diffStat"]["additions"], 2500);
     assert_eq!(entry["githubRuntime"]["featuresEnabled"], false);

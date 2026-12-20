@@ -27,6 +27,7 @@ use crate::directory::protocol::github_projects::{
 use crate::directory::service::github_projects::GithubProjects;
 use crate::support::error::ErrorCode;
 use crate::support::time::now_timestamp;
+use model::methods::{Method, split};
 use model::rpc::{decode, encode};
 
 /// Execute a GitHub repository search or clone request.
@@ -35,7 +36,7 @@ use model::rpc::{decode, encode};
 /// Rejects unknown methods, invalid parameters, or result encoding failures.
 pub(crate) fn execute(
     directory: &GithubProjects,
-    method: &str,
+    method: &Method,
     params: Value,
 ) -> Result<Value, ErrorCode> {
     execute_with_progress(directory, method, params, &mut |_, _| {})
@@ -47,15 +48,16 @@ pub(crate) fn execute(
 /// Rejects unknown methods, invalid parameters, or result encoding failures.
 pub(crate) fn execute_with_progress(
     directory: &GithubProjects,
-    method: &str,
+    method: &Method,
     params: Value,
     progress: &mut dyn FnMut(&str, GithubCloneProgress),
 ) -> Result<Value, ErrorCode> {
-    match method {
-        "project.github.clone.request" => {
+    let (root, path) = method.split();
+    match (root, split(path)) {
+        ("project", ("github", "clone")) => {
             project_github_clone(directory, &decode(params)?, progress)
         }
-        "workspace.github.search_repositories.request" => {
+        ("workspace", ("github", "search_repositories")) => {
             github_repository_search(directory, &decode(params)?)
         }
         _ => Err(ErrorCode::MethodNotFound),

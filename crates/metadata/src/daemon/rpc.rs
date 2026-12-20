@@ -3,6 +3,7 @@
 //! Server status, mutable configuration and lifecycle request semantics.
 
 use model::LifecycleIntent;
+use model::methods::{Method, split};
 use model::server::Lifecycle;
 use serde_json::Value;
 
@@ -45,11 +46,11 @@ pub(crate) struct LifecycleRequest {
 /// # Errors
 /// Returns invalid-message errors for malformed lifecycle parameters.
 pub(crate) fn lifecycle(
-    method: &str,
+    method: &Method,
     params: &Value,
 ) -> Result<Option<LifecycleRequest>, ErrorCode> {
-    let (intent, result) = match method {
-        "server.restart.request" => {
+    let (intent, result) = match method.split() {
+        ("server", "restart") => {
             let request: RestartRequest = decode(params.clone())?;
             let reason = request
                 .reason
@@ -65,7 +66,7 @@ pub(crate) fn lifecycle(
                 },
             )
         }
-        "server.shutdown.request" => {
+        ("server", "shutdown") => {
             let _: EmptyRequest = decode(params.clone())?;
             (
                 LifecycleIntent::Shutdown,
@@ -95,9 +96,16 @@ pub(crate) struct Executed {
 ///
 /// # Errors
 /// Returns validation or configuration storage errors.
-pub(crate) fn execute(daemon: &Daemon, method: &str, params: Value) -> Result<Executed, ErrorCode> {
-    match method {
-        "daemon.host_stats.request" => {
+pub(crate) fn execute(
+    daemon: &Daemon,
+    method: &Method,
+    params: Value,
+) -> Result<Executed, ErrorCode> {
+    let ("daemon", operation) = method.split() else {
+        return Err(ErrorCode::MethodNotFound);
+    };
+    match split(operation) {
+        ("host_stats", "") => {
             if !params.is_object() {
                 return Err(ErrorCode::InvalidMessage);
             }
@@ -108,13 +116,13 @@ pub(crate) fn execute(daemon: &Daemon, method: &str, params: Value) -> Result<Ex
                     .map_err(|_| ErrorCode::DaemonIo)?,
             )
         }
-        "daemon.config.get.request" => {
+        ("config", "get") => {
             let _: EmptyRequest = decode(params)?;
             unchanged(DaemonConfigResult {
                 config: config(daemon.get_config().map_err(error)?)?,
             })
         }
-        "daemon.config.set.request" => {
+        ("config", "set") => {
             let request: DaemonConfigSetRequest = decode(params)?;
             request
                 .config
@@ -133,7 +141,7 @@ pub(crate) fn execute(daemon: &Daemon, method: &str, params: Value) -> Result<Ex
                 changed_config: Some(config),
             })
         }
-        "daemon.config.reload.request" => {
+        ("config", "reload") => {
             let _: EmptyRequest = decode(params)?;
             let reload = daemon.reload_config().map_err(error)?;
             let config = config(reload.config)?;
@@ -149,7 +157,7 @@ pub(crate) fn execute(daemon: &Daemon, method: &str, params: Value) -> Result<Ex
                 changed_config: Some(config),
             })
         }
-        "daemon.update.request" => {
+        ("update", "") => {
             let _: EmptyRequest = decode(params)?;
             let result = daemon.update_result();
             unchanged(DaemonUpdateResult {
@@ -175,15 +183,15 @@ fn unchanged(result: impl serde::Serialize) -> Result<Executed, ErrorCode> {
 /// Rejects malformed parameters or methods outside the two snapshot operations.
 pub(crate) fn snapshot(
     daemon: &Daemon,
-    method: &str,
+    method: &Method,
     params: Value,
     providers: &[ProviderAvailability],
     facts: (&[String], Lifecycle),
 ) -> Result<Value, ErrorCode> {
     let _: EmptyRequest = decode(params)?;
     let (capabilities, lifecycle) = facts;
-    match method {
-        "daemon.get_status.request" => {
+    match method.split() {
+        ("daemon", "get_status") => {
             let runtime = daemon.runtime();
             encode(
                 DaemonStatus {
@@ -199,7 +207,7 @@ pub(crate) fn snapshot(
                 ErrorCode::DaemonIo,
             )
         }
-        "diagnostics.request" => {
+        ("diagnostics", "") => {
             let lifecycle = match lifecycle {
                 Lifecycle::Ready => "ready",
                 Lifecycle::Draining => "draining",
