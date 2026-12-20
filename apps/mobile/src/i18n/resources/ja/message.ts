@@ -43,6 +43,7 @@ export const message = {
     textAttachment: "テキスト添付ファイル",
     text: "テキスト",
     file: "ファイル",
+    quote: "引用",
   },
   speak: {
     header: "読み上げ済み",

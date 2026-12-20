@@ -22,7 +22,10 @@ import type {
   WorkspaceComposerAttachment,
   WorkspaceFileComposerAttachment,
 } from "@/attachments/types";
-import { useWorkspaceAttachmentsForScopes } from "@/attachments/workspace-attachments-store";
+import {
+  useWorkspaceAttachmentsForScopes,
+  useWorkspaceAttachmentsStore,
+} from "@/attachments/workspace-attachments-store";
 import {
   appendWorkspaceFileAttachment,
   getWorkspaceFileAttachmentKey,
@@ -38,8 +41,8 @@ import {
   type ClientSlashCommand,
 } from "@/client-slash-commands";
 import { checkCommandPreflight } from "@/client-slash-commands/preflight";
-import { useChatQuoteHandler } from "@/chat-quote/target";
-import { appendQuote } from "@/chat-quote/text";
+import { buildQuoteAttachment } from "@/chat-quote/attachment";
+import { useChatQuoteHandler, type QuotedPassage } from "@/chat-quote/target";
 import { CommandArgumentHint } from "@/composer/command-argument-hint-view";
 import { agentCommandRevisionKey } from "@/data/agent-commands-query";
 import { useQueryClient } from "@tanstack/react-query";
@@ -915,6 +918,11 @@ interface ComposerProps {
   textReplacement: TextReplacement;
   attachments: UserComposerAttachment[];
   attachmentScopeKeys?: readonly string[];
+  /**
+   * Where passages quoted from this conversation wait to be sent: a scope of its own, read
+   * here in addition to `attachmentScopeKeys`. Without one the composer takes no quotes.
+   */
+  quoteScopeKey?: string;
   onOpenWorkspaceAttachment?: (attachment: WorkspaceComposerAttachment) => void;
   onChangeAttachments: (updater: AttachmentListUpdater) => void;
   onForgeChangeRequestDetected?: () => void;
@@ -1236,6 +1244,7 @@ function ComposerContentImpl({
   textReplacement,
   attachments,
   attachmentScopeKeys = EMPTY_ATTACHMENT_SCOPE_KEYS,
+  quoteScopeKey,
   onOpenWorkspaceAttachment,
   onChangeAttachments,
   onForgeChangeRequestDetected,
@@ -1308,7 +1317,11 @@ function ComposerContentImpl({
     () => textSource.getSnapshot().trim().length > 0,
     () => textSource.getSnapshot().trim().length > 0,
   );
-  const workspaceAttachments = useWorkspaceAttachmentsForScopes(attachmentScopeKeys);
+  const readAttachmentScopeKeys = useMemo(
+    () => (quoteScopeKey ? [...attachmentScopeKeys, quoteScopeKey] : attachmentScopeKeys),
+    [attachmentScopeKeys, quoteScopeKey],
+  );
+  const workspaceAttachments = useWorkspaceAttachmentsForScopes(readAttachmentScopeKeys);
   const {
     selectedAttachments,
     buildOutgoingAttachments,
@@ -1502,15 +1515,19 @@ function ComposerContentImpl({
   );
 
   const quotePassage = useCallback(
-    (passage: string) => {
-      const draft = messageInputRef.current?.getText() ?? textSource.getSnapshot();
-      const quoted = appendQuote(draft, passage);
-      replaceUserInput(quoted, { start: quoted.length, end: quoted.length });
+    (passage: QuotedPassage) => {
+      const attachment = quoteScopeKey ? buildQuoteAttachment(passage, quoteScopeKey) : null;
+      if (!attachment) {
+        return;
+      }
+      useWorkspaceAttachmentsStore
+        .getState()
+        .addWorkspaceAttachment({ scopeKey: attachment.scopeKey, attachment });
       focusInput();
     },
-    [focusInput, replaceUserInput, textSource],
+    [focusInput, quoteScopeKey],
   );
-  useChatQuoteHandler(quotePassage);
+  useChatQuoteHandler(quoteScopeKey ? quotePassage : null);
 
   const handleWorkspaceFileDropped = useCallback(
     (payload: WorkspaceFileDragPayload) => {
@@ -2108,10 +2125,7 @@ function ComposerContentImpl({
       // Pull the queued message in ahead of the current draft instead of replacing it.
       replaceUserInput(joinRestoredText(result.text, textSource.getSnapshot()));
       setSelectedAttachments([...result.attachments, ...latestUserAttachmentsRef.current]);
-      const restoreScopeKey = attachmentScopeKeys[0];
-      if (restoreScopeKey) {
-        restoreSentContextAttachments(result.workspaceAttachments, restoreScopeKey);
-      }
+      restoreSentContextAttachments(result.workspaceAttachments, attachmentScopeKeys[0]);
     },
     [
       agentId,

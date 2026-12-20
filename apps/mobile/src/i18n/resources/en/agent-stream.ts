@@ -7,6 +7,7 @@ export const agentStream = {
   messageCapped: "This message was capped ({{bytes}} bytes).",
   selection: {
     quote: "Quote",
+    quoteTooLong: "Too long to quote",
   },
   permission: {
     waitingForHost: "Waiting for the host to confirm…",

@@ -65,6 +65,10 @@ function getOpenAccessibilityLabel(
   if (attachment.kind === "chat_history") {
     return "Open chat history attachment";
   }
+  if (attachment.kind === "quote") {
+    // Pressing a quote opens nothing, so the pill is named for what it holds.
+    return t("composer.attachments.quoteLabel", { title: attachment.attachment.title ?? "" });
+  }
   return t("composer.attachments.openReview");
 }
 
@@ -81,12 +85,18 @@ function getRemoveAccessibilityLabel(
   if (attachment.kind === "chat_history") {
     return "Remove chat history attachment";
   }
+  if (attachment.kind === "quote") {
+    return t("composer.attachments.removeQuote");
+  }
   return t("composer.attachments.removeReview");
 }
 
 function getPillTestID(attachment: WorkspaceComposerAttachment): string {
   if (attachment.kind === "chat_history") {
     return "composer-chat-history-attachment-pill";
+  }
+  if (attachment.kind === "quote") {
+    return "composer-quote-attachment-pill";
   }
   return "composer-review-attachment-pill";
 }
@@ -169,6 +179,7 @@ function useWorkspaceAttachmentBinding({
         if (
           selected.kind === "browser_element" ||
           selected.kind === "chat_history" ||
+          selected.kind === "quote" ||
           isPullRequestContextAttachment(selected)
         ) {
           const selectedKey = getAttachmentKey(selected);

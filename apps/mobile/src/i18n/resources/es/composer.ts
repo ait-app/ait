@@ -60,6 +60,8 @@ export const composer = {
     removeBrowserElement: "Eliminar el archivo adjunto del elemento del navegador",
     openReview: "Abrir archivo adjunto de revisión",
     removeReview: "Eliminar archivo adjunto de revisión",
+    quoteLabel: "Cita: {{title}}",
+    removeQuote: "Eliminar cita adjunta",
   },
   errors: {
     failedToSend: "No se pudo enviar el mensaje",

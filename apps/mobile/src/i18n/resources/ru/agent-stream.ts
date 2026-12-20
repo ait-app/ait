@@ -7,6 +7,7 @@ export const agentStream = {
   messageCapped: "Это сообщение было обрезано ({{bytes}} байт).",
   selection: {
     quote: "Цитировать",
+    quoteTooLong: "Слишком длинный фрагмент для цитаты",
   },
   permission: {
     waitingForHost: "Ожидание подтверждения хоста…",

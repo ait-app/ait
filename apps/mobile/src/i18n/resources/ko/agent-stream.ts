@@ -7,6 +7,7 @@ export const agentStream = {
   messageCapped: "이 메시지는 길이 제한으로 잘렸습니다({{bytes}}바이트).",
   selection: {
     quote: "인용",
+    quoteTooLong: "너무 길어 인용할 수 없습니다",
   },
   permission: {
     waitingForHost: "호스트의 확인을 기다리는 중…",

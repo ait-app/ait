@@ -1,34 +1,64 @@
+const OPENING_TAG = "<quoted-text>";
+const CLOSING_TAG = "</quoted-text>";
+
 /**
- * A passage as a Markdown blockquote.
- *
- * Every line carries the marker, blank ones included: a blank line without one would end the
- * quote there.
+ * The host refuses an attachment whose JSON is larger than 128 KiB, and the message with it.
+ * The limit here leaves room for the rest of the attachment around the passage. It is a limit
+ * on one quote: the host also bounds a message as a whole, which several long quotes can
+ * still exceed together.
  */
-export function formatQuote(passage: string): string {
-  const lines = passage
+const MAX_QUOTE_JSON_BYTES = 120 * 1024;
+const MAX_TITLE_CHARACTERS = 80;
+
+/**
+ * A passage as the agent receives it: marked off from what the user writes about it, the way
+ * the history of a forked conversation is.
+ *
+ * The tag name has a separator so that a session read back from the provider's own
+ * transcript, where the block is part of the message text, shows it folded away.
+ */
+export function quoteText(passage: string): string {
+  const body = wellFormed(passage)
     .replace(/\r\n?/g, "\n")
     // Indentation on the first line belongs to the passage; blank lines around it do not.
-    .replace(/^(?:[ \t]*\n)+|\s+$/g, "")
-    .split("\n");
-  if (lines.length === 1 && lines[0] === "") {
-    return "";
-  }
-  return lines.map((line) => (line.trim() ? `> ${line}` : ">")).join("\n");
+    .replace(/^(?:[ \t]*\n)+|\s+$/g, "");
+  return body ? `${OPENING_TAG}\n${body}\n${CLOSING_TAG}` : "";
+}
+
+/** Whether an attachment's text is a passage quoted from a conversation. */
+export function isQuoteText(text: string): boolean {
+  return text.startsWith(`${OPENING_TAG}\n`) && text.endsWith(`\n${CLOSING_TAG}`);
+}
+
+/** Whether the host will take the passage as one attachment. */
+export function fitsInQuote(passage: string): boolean {
+  return new TextEncoder().encode(JSON.stringify(passage)).length <= MAX_QUOTE_JSON_BYTES;
+}
+
+/** The first line of the passage as it read on screen, to tell one quote from another. */
+export function quoteTitle(preview: string): string {
+  const line =
+    wellFormed(preview)
+      .split(/\r\n?|\n/)
+      .map((candidate) => candidate.replace(/\s+/g, " ").trim())
+      .find(Boolean) ?? "";
+  // Counted in characters, not UTF-16 units, so the cut never falls inside an emoji.
+  const characters = Array.from(line);
+  return characters.length > MAX_TITLE_CHARACTERS
+    ? `${characters
+        .slice(0, MAX_TITLE_CHARACTERS - 1)
+        .join("")
+        .trimEnd()}…`
+    : line;
 }
 
 /**
- * The draft with the passage quoted as its last block.
- *
- * The blank line after the quote is what lets the reply start outside it: Markdown reads a
- * line directly under a blockquote as more of the quote.
+ * Half of a surrogate pair is not text: the host cannot read a message that carries one, and
+ * drops the connection instead of the message. With the `u` flag the class matches only the
+ * halves that stand alone.
  */
-export function appendQuote(draft: string, passage: string): string {
-  const quote = formatQuote(passage);
-  if (!quote) {
-    return draft;
-  }
-  const written = draft.replace(/\s+$/, "");
-  return `${written ? `${written}\n\n` : ""}${quote}\n\n`;
+function wellFormed(text: string): string {
+  return text.replace(/[\uD800-\uDFFF]/gu, "\uFFFD");
 }
 
 /**

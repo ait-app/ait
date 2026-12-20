@@ -1,6 +1,13 @@
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 
-type QuoteHandler = (passage: string) => void;
+export interface QuotedPassage {
+  /** What the agent is given: Markdown for assistant prose, a fenced block for lines of code. */
+  text: string;
+  /** The same passage as it read on screen. */
+  preview: string;
+}
+
+type QuoteHandler = (passage: QuotedPassage) => void;
 
 export interface ChatQuoteTarget {
   /** Whether a composer is mounted to take the passage. */
@@ -17,9 +24,9 @@ const ChatQuoteContext = createContext<ChatQuoteRegistry | null>(null);
 /**
  * Joins a chat's transcript to the composer under it.
  *
- * The composer owns its live text, so it registers how a passage is added to it and the
- * transcript only hands the passage over. A chat shown without a composer registers nothing,
- * which is how the transcript knows not to offer the action.
+ * The composer owns what goes out with the next message, so it registers how a passage is
+ * attached and the transcript only hands the passage over. A chat shown without a composer
+ * registers nothing, which is how the transcript knows not to offer the action.
  */
 export function ChatQuoteProvider({ children }: { children: ReactNode }) {
   const handlerRef = useRef<QuoteHandler | null>(null);
@@ -46,8 +53,11 @@ export function useChatQuoteTarget(): ChatQuoteTarget | null {
   return useContext(ChatQuoteContext);
 }
 
-/** For the composer: takes the passages quoted from the transcript it sits under. */
-export function useChatQuoteHandler(handler: QuoteHandler): void {
+/**
+ * For the composer: takes the passages quoted from the transcript it sits under. A composer
+ * with nowhere to keep a quote passes null and stays out of it.
+ */
+export function useChatQuoteHandler(handler: QuoteHandler | null): void {
   const registry = useContext(ChatQuoteContext);
-  useEffect(() => registry?.register(handler), [handler, registry]);
+  useEffect(() => (handler ? registry?.register(handler) : undefined), [handler, registry]);
 }

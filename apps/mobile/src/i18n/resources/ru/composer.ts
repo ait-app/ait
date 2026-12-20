@@ -60,6 +60,8 @@ export const composer = {
     removeBrowserElement: "Удалить вложение с элементом браузера",
     openReview: "Открыть вложение проверки",
     removeReview: "Удалить вложение проверки",
+    quoteLabel: "Цитата: {{title}}",
+    removeQuote: "Удалить вложенную цитату",
   },
   errors: {
     failedToSend: "Не удалось отправить сообщение",

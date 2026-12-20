@@ -85,6 +85,17 @@ export interface ChatHistoryContextAttachment {
   };
 }
 
+/** A passage picked out of a conversation, to be sent along with what the user says about it. */
+export interface QuoteContextAttachment {
+  kind: "quote";
+  /**
+   * The attachment scope of the conversation it was quoted in. Part of what a quote is: the
+   * same passage quoted in two conversations is two quotes, each sent or removed on its own.
+   */
+  scopeKey: string;
+  attachment: Extract<AgentAttachment, { type: "text" }>;
+}
+
 export const NEW_WORKSPACE_PICKER_ATTACHMENT_OWNER = "new-workspace-picker";
 
 export type WorkspaceFileSelection =
@@ -120,6 +131,7 @@ export type WorkspaceComposerAttachment =
     }
   | PullRequestContextAttachment
   | ChatHistoryContextAttachment
+  | QuoteContextAttachment
   | {
       kind: "review";
       attachment: Extract<AgentAttachment, { type: "review" }>;

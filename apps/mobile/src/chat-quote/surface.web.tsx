@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useRef,
+  useState,
   type CSSProperties,
   type MouseEvent,
   type ReactNode,
@@ -17,7 +18,7 @@ import { hasFinePointer } from "@/hooks/use-fine-pointer";
 import { writeClipboardContent } from "@/utils/rich-clipboard";
 import { getDefaultMarkdownClipboardEnvironment } from "@/utils/rich-clipboard-default-environment";
 import { keepsPlatformMenu, readChatSelection, type ChatSelection } from "./selection.web";
-import { useChatQuoteTarget, type ChatQuoteTarget } from "./target";
+import { useChatQuoteTarget, type ChatQuoteTarget, type QuotedPassage } from "./target";
 
 const DISPLAY_CONTENTS: CSSProperties = { display: "contents" };
 
@@ -46,7 +47,8 @@ function QuoteMenu({ target, children }: { target: ChatQuoteTarget; children: Re
   const menu = useContextMenu();
   // Read when the menu opens: by the time an item is chosen the selection may be gone.
   const selectionRef = useRef<ChatSelection | null>(null);
-  const chosenPassageRef = useRef<string | null>(null);
+  const chosenPassageRef = useRef<QuotedPassage | null>(null);
+  const [quotable, setQuotable] = useState(true);
 
   const openForSelection = useCallback(
     (event: MouseEvent<HTMLDivElement>) => {
@@ -65,6 +67,7 @@ function QuoteMenu({ target, children }: { target: ChatQuoteTarget; children: Re
       }
       event.preventDefault();
       selectionRef.current = selection;
+      setQuotable(selection.quotable);
       menu.setAnchorRect({ x: event.pageX, y: event.pageY, width: 0, height: 0 });
       menu.setOpen(true);
     },
@@ -72,7 +75,10 @@ function QuoteMenu({ target, children }: { target: ChatQuoteTarget; children: Re
   );
 
   const quote = useCallback(() => {
-    chosenPassageRef.current = selectionRef.current?.quote ?? null;
+    const selection = selectionRef.current;
+    chosenPassageRef.current = selection
+      ? { text: selection.quote, preview: selection.preview }
+      : null;
   }, []);
 
   // The closing menu hands focus back to whatever held it when it opened. The passage goes to
@@ -106,7 +112,12 @@ function QuoteMenu({ target, children }: { target: ChatQuoteTarget; children: Re
         {children}
       </div>
       <ContextMenuContent align="start" minWidth={180} testID="chat-selection-context-menu">
-        <ContextMenuItem onSelect={quote} testID="chat-selection-quote">
+        <ContextMenuItem
+          onSelect={quote}
+          disabled={!quotable}
+          description={quotable ? undefined : t("agentStream.selection.quoteTooLong")}
+          testID="chat-selection-quote"
+        >
           {t("agentStream.selection.quote")}
         </ContextMenuItem>
         <ContextMenuItem onSelect={copy} testID="chat-selection-copy">

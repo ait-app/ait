@@ -7,6 +7,7 @@ export const agentStream = {
   messageCapped: "Este mensaje fue truncado ({{bytes}} bytes).",
   selection: {
     quote: "Citar",
+    quoteTooLong: "Demasiado largo para citarlo",
   },
   permission: {
     waitingForHost: "Esperando la confirmación del equipo…",

@@ -96,8 +96,11 @@ const h = vi.hoisted(() => ({
     scrollToBottom: (reason: string) => void;
   },
   stream: null as unknown,
-  quoteTarget: null as null | { canQuote: () => boolean; quote: (passage: string) => void },
-  onQuote: null as unknown as (passage: string) => void,
+  quoteTarget: null as null | {
+    canQuote: () => boolean;
+    quote: (passage: { text: string; preview: string }) => void;
+  },
+  onQuote: null as unknown as (passage: { text: string; preview: string }) => void,
   composer: null as unknown,
   draftTab: null as unknown,
   tracks: null as unknown,
@@ -132,6 +135,8 @@ vi.mock("@/agent-stream/view", async () => {
   };
 });
 vi.mock("@/attachments/workspace-attachments-store", () => ({
+  buildAgentAttachmentScopeKey: (input: { serverId: string; agentId: string }) =>
+    `${input.serverId}|agent|${input.agentId}`,
   useWorkspaceAttachmentScopeKey: (input: { serverId: string; cwd: string; workspaceId: string }) =>
     `${input.serverId}|${input.cwd}|${input.workspaceId}`,
 }));
@@ -944,6 +949,7 @@ describe("AgentConversationPanel conversation", () => {
       isPaneFocused: true,
       isCompactLayout: false,
       attachmentScopeKeys: [`${SERVER}|/repo|${WORKSPACE}`],
+      quoteScopeKey: `${SERVER}|agent|${AGENT}`,
       autoFocusKey: "7",
     });
     expect(screen.getByTestId("agent-tracks")).toBeTruthy();
@@ -1025,9 +1031,10 @@ describe("AgentConversationPanel conversation", () => {
     await open();
 
     expect(h.quoteTarget?.canQuote()).toBe(true);
-    h.quoteTarget?.quote("the passage");
+    const passage = { text: "the **passage**", preview: "the passage" };
+    h.quoteTarget?.quote(passage);
 
-    expect(h.onQuote).toHaveBeenCalledExactlyOnceWith("the passage");
+    expect(h.onQuote).toHaveBeenCalledExactlyOnceWith(passage);
   });
 
   it("has nowhere to quote into where the conversation shows no composer", async () => {

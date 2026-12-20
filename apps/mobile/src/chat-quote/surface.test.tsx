@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { i18n } from "@/i18n/i18next";
 import { ChatQuoteSurface } from "./surface.web";
-import { ChatQuoteProvider, useChatQuoteHandler } from "./target";
+import { ChatQuoteProvider, useChatQuoteHandler, type QuotedPassage } from "./target";
 
 // Vite resolves "./surface" to the web file; the native one has to be named by extension,
 // which TypeScript only accepts through a non-literal specifier.
@@ -45,12 +45,12 @@ vi.mock("@/utils/rich-clipboard", async (importOriginal) => ({
   },
 }));
 
-const onQuote = vi.fn<(passage: string) => void>();
+const onQuote = vi.fn<(passage: QuotedPassage) => void>();
 
 /** Stands in for the composer: takes the passage and the focus, as the real one does. */
 function Composer() {
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const quote = useCallback((passage: string) => {
+  const quote = useCallback((passage: QuotedPassage) => {
     onQuote(passage);
     inputRef.current?.focus();
   }, []);
@@ -137,9 +137,10 @@ describe("ChatQuoteSurface on web", () => {
     expect(screen.getByTestId("chat-selection-quote").textContent).toBe("Quote");
     fireEvent.click(screen.getByTestId("chat-selection-quote"));
 
-    expect(onQuote).toHaveBeenCalledExactlyOnceWith(
-      "Use **the cache** here, see [the docs](https://example.com/docs).",
-    );
+    expect(onQuote).toHaveBeenCalledExactlyOnceWith({
+      text: "Use **the cache** here, see [the docs](https://example.com/docs).",
+      preview: "Use the cache here, see the docs.",
+    });
     expect(screen.queryByTestId("chat-selection-quote")).toBeNull();
   });
 
@@ -151,7 +152,10 @@ describe("ChatQuoteSurface on web", () => {
     expect(rightClick(prompt)).toBe(true);
     fireEvent.click(screen.getByTestId("chat-selection-quote"));
 
-    expect(onQuote).toHaveBeenCalledExactlyOnceWith("Why is it slow?");
+    expect(onQuote).toHaveBeenCalledExactlyOnceWith({
+      text: "Why is it slow?",
+      preview: "Why is it slow?",
+    });
   });
 
   it("quotes lines of code inside a fence, and copies them bare", () => {
@@ -163,7 +167,10 @@ describe("ChatQuoteSurface on web", () => {
     rightClick(screen.getByTestId("code"));
     fireEvent.click(screen.getByTestId("chat-selection-copy"));
 
-    expect(onQuote).toHaveBeenCalledExactlyOnceWith("```sh\n# install\nnpm ci\n```");
+    expect(onQuote).toHaveBeenCalledExactlyOnceWith({
+      text: "```sh\n# install\nnpm ci\n```",
+      preview: "# install\nnpm ci",
+    });
     expect(env.copied.map((content) => content.plainText)).toEqual(["# install\nnpm ci"]);
   });
 
@@ -174,7 +181,24 @@ describe("ChatQuoteSurface on web", () => {
     rightClick(screen.getByText("npm ci"));
     fireEvent.click(screen.getByTestId("chat-selection-quote"));
 
-    expect(onQuote).toHaveBeenCalledExactlyOnceWith("npm ci");
+    expect(onQuote).toHaveBeenCalledExactlyOnceWith({ text: "npm ci", preview: "npm ci" });
+  });
+
+  it("says so, and quotes nothing, when the passage is too long to send", () => {
+    render(
+      <Chat>
+        <div data-testid="user-message">{"x".repeat(130 * 1024)}</div>
+      </Chat>,
+    );
+    select(screen.getByTestId("user-message"));
+
+    expect(rightClick(screen.getByTestId("user-message"))).toBe(true);
+    const quote = screen.getByTestId("chat-selection-quote");
+    expect(quote.textContent).toBe("QuoteToo long to quote");
+    fireEvent.click(quote);
+
+    expect(onQuote).not.toHaveBeenCalled();
+    expect(screen.getByTestId("chat-selection-copy")).toBeTruthy();
   });
 
   it("opens at the pointer in a narrow window too, and the composer still takes the focus", () => {
@@ -186,7 +210,7 @@ describe("ChatQuoteSurface on web", () => {
     expect(screen.queryByTestId("sheet")).toBeNull();
     fireEvent.click(screen.getByTestId("chat-selection-quote"));
 
-    expect(onQuote).toHaveBeenCalledExactlyOnceWith("Why is it slow?");
+    expect(onQuote).toHaveBeenCalledOnce();
     expect(document.activeElement).toBe(screen.getByTestId("composer"));
   });
 

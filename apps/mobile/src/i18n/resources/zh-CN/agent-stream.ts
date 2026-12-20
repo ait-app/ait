@@ -7,6 +7,7 @@ export const agentStream = {
   messageCapped: "此消息已被截断（{{bytes}} 字节）。",
   selection: {
     quote: "引用",
+    quoteTooLong: "内容过长，无法引用",
   },
   permission: {
     waitingForHost: "正在等待主机确认…",

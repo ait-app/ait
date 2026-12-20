@@ -43,6 +43,7 @@ export const message = {
     textAttachment: "Texte en pièce jointe",
     text: "Texte",
     file: "Fichier",
+    quote: "Citation",
   },
   speak: {
     header: "A parlé",

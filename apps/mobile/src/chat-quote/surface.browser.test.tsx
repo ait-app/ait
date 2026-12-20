@@ -1,29 +1,34 @@
-import { useCallback, useRef, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { i18n } from "@/i18n/i18next";
 import { ChatQuoteSurface } from "./surface.web";
-import { ChatQuoteProvider, useChatQuoteHandler } from "./target";
-import { appendQuote } from "./text";
+import { buildQuoteAttachment } from "./attachment";
+import { ChatQuoteProvider, useChatQuoteHandler, type QuotedPassage } from "./target";
 
 vi.mock("@/constants/layout", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/constants/layout")>()),
   useIsCompactFormFactor: () => false,
 }));
 
-/** Stands in for the composer: adds the passage to its text and takes the focus. */
+/** Stands in for the composer: attaches the passage beside its text and takes the focus. */
 function Composer() {
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const quote = useCallback((passage: string) => {
-    const input = inputRef.current;
-    if (!input) return;
-    input.value = appendQuote(input.value, passage);
-    input.focus();
+  const [attached, setAttached] = useState<string[]>([]);
+  const quote = useCallback((passage: QuotedPassage) => {
+    const text = buildQuoteAttachment(passage, "this-conversation")?.attachment.text;
+    if (text) setAttached((current) => [...current, text]);
+    inputRef.current?.focus();
   }, []);
   useChatQuoteHandler(quote);
-  return <textarea ref={inputRef} data-testid="composer" defaultValue="About this:" />;
+  return (
+    <>
+      <pre data-testid="attached">{attached.join("\n")}</pre>
+      <textarea ref={inputRef} data-testid="composer" defaultValue="About this:" />
+    </>
+  );
 }
 
 function Chat({ children }: { children: ReactNode }) {
@@ -53,7 +58,7 @@ async function mount(transcript: ReactNode) {
   flushSync(() => root!.render(<Chat>{transcript}</Chat>));
 }
 
-it("quotes a right-clicked selection into the composer and leaves the caret there", async () => {
+it("attaches a right-clicked selection to the composer and leaves the caret there", async () => {
   await mount(
     <div data-testid="assistant-message">
       <p data-testid="answer">
@@ -71,7 +76,10 @@ it("quotes a right-clicked selection into the composer and leaves the caret ther
   flushSync(() => (quote.element() as HTMLElement).click());
 
   const composer = page.getByTestId("composer").element() as HTMLTextAreaElement;
-  expect(composer.value).toBe("About this:\n\n> Use **the cache** here.\n\n");
+  await expect
+    .element(page.getByTestId("attached"))
+    .toHaveTextContent("<quoted-text> Use **the cache** here. </quoted-text>");
+  expect(composer.value).toBe("About this:");
   await expect.poll(() => document.activeElement).toBe(composer);
   await expect.element(page.getByTestId("chat-selection-quote")).not.toBeInTheDocument();
 });

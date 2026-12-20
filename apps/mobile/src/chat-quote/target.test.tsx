@@ -6,7 +6,10 @@ import {
   useChatQuoteHandler,
   useChatQuoteTarget,
   type ChatQuoteTarget,
+  type QuotedPassage,
 } from "./target";
+
+const PASSAGE: QuotedPassage = { text: "the **passage**", preview: "the passage" };
 
 let target: ChatQuoteTarget | null = null;
 
@@ -15,7 +18,7 @@ function Transcript() {
   return null;
 }
 
-function Composer({ onQuote }: { onQuote: (passage: string) => void }) {
+function Composer({ onQuote }: { onQuote: ((passage: QuotedPassage) => void) | null }) {
   useChatQuoteHandler(onQuote);
   return null;
 }
@@ -36,9 +39,20 @@ describe("ChatQuoteProvider", () => {
     );
 
     expect(target?.canQuote()).toBe(true);
-    target?.quote("the passage");
+    target?.quote(PASSAGE);
 
-    expect(onQuote).toHaveBeenCalledExactlyOnceWith("the passage");
+    expect(onQuote).toHaveBeenCalledExactlyOnceWith(PASSAGE);
+  });
+
+  it("has nowhere to quote into while the composer has nowhere to keep a quote", () => {
+    render(
+      <ChatQuoteProvider>
+        <Transcript />
+        <Composer onQuote={null} />
+      </ChatQuoteProvider>,
+    );
+
+    expect(target?.canQuote()).toBe(false);
   });
 
   it("has nowhere to quote into once the composer is gone", () => {
@@ -54,14 +68,14 @@ describe("ChatQuoteProvider", () => {
     rerender(chat(false));
 
     expect(target?.canQuote()).toBe(false);
-    target?.quote("the passage");
+    target?.quote(PASSAGE);
     expect(onQuote).not.toHaveBeenCalled();
   });
 
   it("follows the composer's current handler", () => {
     const first = vi.fn();
     const second = vi.fn();
-    const chat = (onQuote: (passage: string) => void) => (
+    const chat = (onQuote: (passage: QuotedPassage) => void) => (
       <ChatQuoteProvider>
         <Transcript />
         <Composer onQuote={onQuote} />
@@ -70,10 +84,10 @@ describe("ChatQuoteProvider", () => {
     const { rerender } = render(chat(first));
 
     rerender(chat(second));
-    target?.quote("the passage");
+    target?.quote(PASSAGE);
 
     expect(first).not.toHaveBeenCalled();
-    expect(second).toHaveBeenCalledExactlyOnceWith("the passage");
+    expect(second).toHaveBeenCalledExactlyOnceWith(PASSAGE);
   });
 
   it("offers no target outside a chat, and a composer there registers nothing", () => {

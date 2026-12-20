@@ -7,6 +7,7 @@ export const agentStream = {
   messageCapped: "تم اقتطاع هذه الرسالة ({{bytes}} بايت).",
   selection: {
     quote: "اقتباس",
+    quoteTooLong: "النص أطول من أن يُقتبس",
   },
   permission: {
     waitingForHost: "في انتظار تأكيد المضيف…",
