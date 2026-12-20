@@ -1,5 +1,6 @@
 //! Service branches entered after `dispatch` routes a method prefix to them.
 
+use model::methods::{Method, split};
 use model::outbound::QueueError;
 use model::{Context, ErrorCode};
 
@@ -9,19 +10,31 @@ use crate::connection::Connection;
 /// Execute a routed forge request and send its response.
 ///
 /// # Arguments
-/// * `context` - Request whose method prefix belongs to the forge service.
+/// * `method` - The request's method with nothing consumed; forge spans several namespaces.
+/// * `context` - Request payload whose method prefix belongs to the forge service.
 /// * `state` - Installed services used to fill missing wording and run the request.
 ///
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
-pub(super) async fn forge(mut context: Context<'_>, state: &State) -> Result<(), QueueError> {
-    if let Err(error) =
-        super::summary::fill(state, &context.request.method, &mut context.request.params).await
+pub(super) async fn forge(
+    method: Method,
+    mut context: Context<'_>,
+    state: &State,
+) -> Result<(), QueueError> {
+    let (root, path) = method.split();
+    if (root, split(path)) == ("checkout", ("pr", "create"))
+        && let Err(error) = super::summary::fill(
+            state,
+            domain::summary::SummaryKind::PullRequest,
+            &mut context.request.params,
+        )
+        .await
     {
         return context.respond(Err(error));
     }
     context
         .rpc(
+            method,
             state.forge.clone(),
             ErrorCode::ProjectIo,
             |service, method, params| crate::forge::rpc::execute(service, method, params),
@@ -32,13 +45,15 @@ pub(super) async fn forge(mut context: Context<'_>, state: &State) -> Result<(),
 /// Hand a routed files request to the connection-owned files state.
 ///
 /// # Arguments
-/// * `context` - Request whose method prefix belongs to the files service.
+/// * `method` - The request's method with nothing consumed; files span several namespaces.
+/// * `context` - Request payload whose method prefix belongs to the files service.
 /// * `state` - Installed services used to run the request.
 /// * `connection` - Connection-owned file subscriptions and uploads.
 ///
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn files(
+    method: Method,
     context: Context<'_>,
     state: &State,
     connection: &mut Connection,
@@ -48,7 +63,7 @@ pub(super) async fn files(
         .request(
             crate::files::connection::state::FileRequest {
                 id: context.request.id,
-                method: context.request.method,
+                method,
                 params: context.request.params,
                 available_subscriptions: context.available_subscriptions,
             },

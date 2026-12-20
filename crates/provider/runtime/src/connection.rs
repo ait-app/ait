@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use model::events::Subscription;
+use model::methods::Method;
 use model::outbound::QueueError;
 use model::{Context, ErrorCode};
 use serde_json::json;
@@ -81,7 +82,11 @@ impl Connection {
         self.plugin.as_deref()
     }
 
-    pub(crate) async fn create(mut context: Context<'_>, state: &State) -> Result<(), QueueError> {
+    pub(crate) async fn create(
+        method: &Method,
+        mut context: Context<'_>,
+        state: &State,
+    ) -> Result<(), QueueError> {
         if !context.request.params.is_object() {
             return context.respond(Err(ErrorCode::InvalidMessage));
         }
@@ -134,6 +139,7 @@ impl Connection {
         // creation receipt. The operation subscription stays alive with the response
         // owner, so inline progress keeps flowing until the response is delivered.
         super::dispatch::agent_execution::respond_admitted(
+            method,
             context,
             state,
             AgentExecution::admit_request,

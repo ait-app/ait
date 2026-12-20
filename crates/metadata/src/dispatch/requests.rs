@@ -1,7 +1,7 @@
 //! Branches entered after `dispatch` routes a method namespace to them; each matches the
 //! remaining segments it owns.
 
-use model::methods;
+use model::methods::Method;
 use model::outbound::QueueError;
 use model::{Context, ErrorCode, ServerMessage};
 
@@ -11,9 +11,9 @@ use crate::connection::Connection;
 /// Execute a routed editor request and send its response.
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
-pub(super) fn editor(mut context: Context<'_>) -> Result<(), QueueError> {
+pub(super) fn editor(method: &Method, mut context: Context<'_>) -> Result<(), QueueError> {
     let result = crate::server::rpc::editor::execute(
-        &context.request.method,
+        method.as_str(),
         std::mem::take(&mut context.request.params),
     );
     context.respond(result)
@@ -24,11 +24,12 @@ pub(super) fn editor(mut context: Context<'_>) -> Result<(), QueueError> {
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn directory(
+    method: Method,
     context: Context<'_>,
     state: &State,
     connection: &mut Connection,
 ) -> Result<(), QueueError> {
-    match methods::namespace(&context.request.method) {
+    match method.split() {
         ("workspace", "create") => {
             return crate::directory::connection::workspace_creation::create(context, state).await;
         }
@@ -46,9 +47,12 @@ pub(super) async fn directory(
     }
     context
         .rpc(
+            method,
             state.directory.clone(),
             ErrorCode::RegistryIo,
-            crate::directory::rpc::directory::execute,
+            |directory, method, params| {
+                crate::directory::rpc::directory::execute(directory, method.as_str(), params)
+            },
         )
         .await
 }
@@ -58,11 +62,12 @@ pub(super) async fn directory(
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn daemon(
+    method: Method,
     mut context: Context<'_>,
     state: &State,
 ) -> Result<Option<Completion>, QueueError> {
     if matches!(
-        methods::namespace(&context.request.method),
+        method.split(),
         ("daemon", "get_status") | ("diagnostics", "")
     ) {
         if !context.request.params.is_object() {
@@ -71,37 +76,41 @@ pub(super) async fn daemon(
         }
         return Ok(Some(Completion::DaemonSnapshot {
             request_id: context.request.id,
-            method: context.request.method,
+            method: method.into_string(),
             params: context.request.params,
         }));
     }
     let params = std::mem::take(&mut context.request.params);
-    let result = crate::daemon::connection::dispatch(&context.request.method, params, state).await;
+    let result = crate::daemon::connection::dispatch(method.as_str(), params, state).await;
     context.respond(result)?;
     Ok(None)
 }
 
-/// Execute a routed Workspace setup or script request.
+/// Execute a routed Workspace setup or script request; `method` is positioned after `workspace`.
 /// `connection` owns setup subscriptions.
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn automation(
+    method: Method,
     context: Context<'_>,
     state: &State,
     connection: &mut Connection,
 ) -> Result<(), QueueError> {
-    match methods::namespace(&context.request.method).1 {
-        "setup.subscribe" => {
+    match method.split() {
+        ("setup", "subscribe") => {
             return crate::automation::connection::subscribe(context, state, connection).await;
         }
-        "script.run.wait" => return crate::automation::connection::wait(context, state),
+        ("script", "run.wait") => return crate::automation::connection::wait(context, state),
         _ => {}
     }
     context
         .rpc(
+            method,
             state.workspace_automation.clone(),
             ErrorCode::RegistryIo,
-            |service, method, params| crate::automation::rpc::execute(service, method, params),
+            |service, method, params| {
+                crate::automation::rpc::execute(service, method.as_str(), params)
+            },
         )
         .await
 }
@@ -109,12 +118,19 @@ pub(super) async fn automation(
 /// Execute a routed Workspace notepad request.
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
-pub(super) async fn notepad(context: Context<'_>, state: &State) -> Result<(), QueueError> {
+pub(super) async fn notepad(
+    method: Method,
+    context: Context<'_>,
+    state: &State,
+) -> Result<(), QueueError> {
     context
         .rpc(
+            method,
             state.workspace_notepads.clone(),
             ErrorCode::RegistryIo,
-            |service, method, params| crate::notepad::rpc::execute(service, method, params),
+            |service, method, params| {
+                crate::notepad::rpc::execute(service, method.as_str(), params)
+            },
         )
         .await
 }
@@ -122,12 +138,19 @@ pub(super) async fn notepad(context: Context<'_>, state: &State) -> Result<(), Q
 /// Execute a routed Workspace attention or unread request.
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
-pub(super) async fn workspace_state(context: Context<'_>, state: &State) -> Result<(), QueueError> {
+pub(super) async fn workspace_state(
+    method: Method,
+    context: Context<'_>,
+    state: &State,
+) -> Result<(), QueueError> {
     context
         .rpc(
+            method,
             state.workspace_state.clone(),
             ErrorCode::RegistryIo,
-            crate::directory::rpc::workspace_state::execute,
+            |service, method, params| {
+                crate::directory::rpc::workspace_state::execute(service, method.as_str(), params)
+            },
         )
         .await
 }
@@ -136,12 +159,19 @@ pub(super) async fn workspace_state(context: Context<'_>, state: &State) -> Resu
 /// A successful creation starts Workspace setup before the response and update are sent.
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
-pub(super) async fn worktrees(mut context: Context<'_>, state: &State) -> Result<(), QueueError> {
+pub(super) async fn worktrees(
+    method: Method,
+    mut context: Context<'_>,
+    state: &State,
+) -> Result<(), QueueError> {
     let result = context
         .call(
+            method,
             state.worktrees.clone(),
             ErrorCode::RegistryIo,
-            crate::worktrees::rpc::worktrees::execute,
+            |service, method, params| {
+                crate::worktrees::rpc::worktrees::execute(service, method.as_str(), params)
+            },
         )
         .await;
     if let Ok(reply) = &result
@@ -170,15 +200,17 @@ pub(super) async fn worktrees(mut context: Context<'_>, state: &State) -> Result
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn workspace_recovery(
+    method: Method,
     mut context: Context<'_>,
     state: &State,
 ) -> Result<(), QueueError> {
     let result = context
         .call(
+            method,
             state.workspace_recovery.clone(),
             ErrorCode::RegistryIo,
             |service, method, params| {
-                crate::worktrees::rpc::workspace_recovery::execute(service, method, params)
+                crate::worktrees::rpc::workspace_recovery::execute(service, method.as_str(), params)
             },
         )
         .await;
@@ -191,26 +223,34 @@ pub(super) async fn workspace_recovery(
 /// Execute a routed GitHub repository search or Project clone request.
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
-pub(super) async fn github_projects(context: Context<'_>, state: &State) -> Result<(), QueueError> {
-    if methods::namespace(&context.request.method) == ("project", "github.clone") {
-        return clone_github_project(context, state).await;
+pub(super) async fn github_projects(
+    method: Method,
+    context: Context<'_>,
+    state: &State,
+) -> Result<(), QueueError> {
+    if method.split() == ("project", "github.clone") {
+        return clone_github_project(method, context, state).await;
     }
     context
         .rpc(
+            method,
             state.github_projects.clone(),
             ErrorCode::RegistryIo,
             |service, method, params| {
-                crate::directory::rpc::github_projects::execute(service, method, params)
+                crate::directory::rpc::github_projects::execute(service, method.as_str(), params)
             },
         )
         .await
 }
 
 /// Run one clone on the shared blocking budget and relay its opt-in progress events.
-async fn clone_github_project(mut context: Context<'_>, state: &State) -> Result<(), QueueError> {
+async fn clone_github_project(
+    method: Method,
+    mut context: Context<'_>,
+    state: &State,
+) -> Result<(), QueueError> {
     let outbound = context.outbound.clone();
     let request_id = context.request.id.clone();
-    let method = std::mem::take(&mut context.request.method);
     let params = std::mem::take(&mut context.request.params);
     let result = state
         .runtime
@@ -220,7 +260,7 @@ async fn clone_github_project(mut context: Context<'_>, state: &State) -> Result
             move |service| {
                 crate::directory::rpc::github_projects::execute_with_progress(
                     service,
-                    &method,
+                    method.as_str(),
                     params,
                     &mut |repo, progress| {
                         let params = crate::directory::rpc::github_projects::progress_payload(

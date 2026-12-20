@@ -23,10 +23,10 @@ fn parameters(fixture: &Fixture) -> Value {
 
 async fn request(peer: &Peer, params: Value, budget: usize) {
     Connection::create(
+        &Method::from("agent.create.request"),
         Context {
-            request: Request {
+            request: Payload {
                 id: "create-codex".to_owned(),
-                method: "agent.create.request".to_owned(),
                 params,
             },
             runtime: &peer.state.runtime,
@@ -185,11 +185,12 @@ async fn blocked_native_creation_keeps_the_connection_worker_responsive() {
         mut receiver,
         state,
     } = Peer::new(&execution);
+    let method = Method::from("agent.create.request");
     let creating = Connection::create(
+        &method,
         Context {
-            request: Request {
+            request: Payload {
                 id: "create-codex".to_owned(),
-                method: "agent.create.request".to_owned(),
                 params: json!({
                     "config":{"provider":"codex","cwd":fixture.cwd},
                     "idempotencyKey":"blocked-codex"

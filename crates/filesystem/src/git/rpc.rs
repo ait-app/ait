@@ -11,7 +11,7 @@ use crate::git::protocol;
 use crate::git::service::checkout::Checkout;
 use crate::support::budget::fits as fits_diff_output_budget;
 use crate::support::error::ErrorCode;
-use model::methods::{namespace, split};
+use model::methods::Method;
 use model::rpc::{decode, encode};
 
 /// Client methods implemented by this component; consumed by capability discovery.
@@ -41,19 +41,16 @@ pub const METHODS: &[MethodSpec] = &[
     MethodSpec::request("checkout.stash.list.request").read(GuestTarget::Git),
 ];
 
-/// Decode and execute a checkout request.
+/// Decode and execute a checkout request; `method` is positioned after `checkout`.
 ///
 /// # Errors
 /// Rejects unknown methods, invalid parameters, or result encoding failures.
 pub(crate) fn execute(
     checkout: &Checkout,
-    method: &str,
+    method: &Method,
     params: Value,
 ) -> Result<Value, ErrorCode> {
-    let ("checkout", path) = namespace(method) else {
-        return Err(ErrorCode::MethodNotFound);
-    };
-    match split(path) {
+    match method.split() {
         ("status", "get") => status(checkout, &decode(params)?),
         ("diff", "get") => diff(checkout, decode(params)?),
         ("commits", "list") => commits(checkout, &decode(params)?),

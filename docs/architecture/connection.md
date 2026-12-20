@@ -73,8 +73,9 @@
 
 - 每个业务连接在升级前取得准入：draining 时返回 503，同时连接数达到 `MAX_CONNECTIONS`（64）时
   返回 429。`/readyz` 在 draining 时同样返回 503（[daemon 手册](../operations/daemon.md#http-与浏览器认证)）。
-- 校验通过的请求按方法名分段路由：API 用 `model::methods::namespace` 取出命名空间（必要时加第二段），
-  把 `Context` 交给唯一所属组件；crate 内再按后续段选择分支和处理函数。所属命名空间下的未知方法回复
+- 校验通过的请求在入口把方法名拆成 `model::methods::Method`，一次拆分、逐级消费；`Context` 只携带
+  `Payload`（请求 ID 与参数），方法与它并列传递。API 按命名空间（必要时加第二段）选出唯一所属组件，
+  crate 内每级用 `method.split()` 选择分支，再把 `method.rest()` 交给下一级。所属命名空间下的未知方法回复
   `method_not_found`，没有所属组件的命名空间回复 `not_implemented`；业务错误只响应一次，投递失败立即传播
   （[ADR-1135](../decisions/daemon/adr-1135-segmented-method-routing.md)，修订
   [ADR-093](../decisions/daemon/adr-093-consumable-request-context.md)）。

@@ -125,7 +125,7 @@ exit 0
     fn panel(&self, prefer_cached: bool) -> serde_json::Value {
         crate::forge::rpc::execute(
             &self.source.forge_service(),
-            "checkout.pr.status.request",
+            &model::methods::Method::from("checkout.pr.status.request"),
             json!({"cwd":self.repo, "preferCached":prefer_cached}),
         )
         .unwrap()

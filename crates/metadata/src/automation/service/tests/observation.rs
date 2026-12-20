@@ -1,6 +1,6 @@
 use super::*;
 use model::outbound::{Frame, Outbound, Queued};
-use model::{Context, Lifecycle, Limits, Request, ServerInfo};
+use model::{Context, Lifecycle, Limits, Payload, ServerInfo};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::Receiver;
 
@@ -51,9 +51,8 @@ async fn setup_observation_bootstraps_then_filters_and_releases_with_its_physica
     let mut sibling = crate::connection::Connection::new(state.session_events.connect());
     let (outbound, mut receiver) = Outbound::new();
     let context = Context {
-        request: Request {
+        request: Payload {
             id: "request".to_owned(),
-            method: "workspace.setup.subscribe.request".to_owned(),
             params: json!({"workspaceId":"snapshot"}),
         },
         runtime: &state.runtime,
@@ -96,9 +95,8 @@ async fn setup_observation_respects_the_shared_subscription_budget() {
     let mut connection = crate::connection::Connection::new(state.session_events.connect());
     let (outbound, mut receiver) = Outbound::new();
     let context = Context {
-        request: Request {
+        request: Payload {
             id: "request".to_owned(),
-            method: "workspace.setup.subscribe.request".to_owned(),
             params: json!({"workspaceId":"snapshot"}),
         },
         runtime: &state.runtime,

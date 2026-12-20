@@ -1,6 +1,6 @@
 //! Schedule request dispatch with bounded, connection-independent execution.
 use domain::storage::schedule::Error;
-use model::methods::namespace;
+use model::methods::Method;
 use model::outbound::QueueError;
 use model::{Context, ErrorCode};
 
@@ -16,13 +16,18 @@ pub struct State {
 /// block subsequent connection messages.
 ///
 /// # Arguments
-/// * `context` - Request whose namespace belongs to this crate.
+/// * `method` - The request's method, split on entry, positioned after its namespace.
+/// * `context` - Request payload whose namespace belongs to this crate.
 /// * `state` - Installed services and resources used to execute the request.
 ///
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
 /// Business failures use the stable schedule RPC error code.
-pub async fn dispatch(mut context: Context<'_>, state: &State) -> Result<(), QueueError> {
+pub async fn dispatch(
+    method: Method,
+    mut context: Context<'_>,
+    state: &State,
+) -> Result<(), QueueError> {
     let Some(schedules) = &state.schedules else {
         return context.respond(Err(ErrorCode::UnsupportedCapability));
     };
@@ -34,7 +39,7 @@ pub async fn dispatch(mut context: Context<'_>, state: &State) -> Result<(), Que
     if context.runtime.cancellation.is_cancelled() {
         return context.respond(Err(ErrorCode::ServerDraining));
     }
-    if namespace(&context.request.method).1 == "run_once" {
+    if method.split() == ("run_once", "") {
         let Ok(permit) = context.runtime.execution_waits.clone().try_acquire_owned() else {
             return context.respond(Err(ErrorCode::ResourceExhausted));
         };
@@ -48,7 +53,7 @@ pub async fn dispatch(mut context: Context<'_>, state: &State) -> Result<(), Que
             tokio::select! {
                 () = cancel.cancelled() => {},
                 () = failure.cancelled() => {},
-                result = schedules.execute(&request.method, request.params) => {
+                result = schedules.execute(method.as_str(), request.params) => {
                     let _ = outbound.respond(request.id, result.map_err(error_code));
                 }
             }
@@ -58,8 +63,7 @@ pub async fn dispatch(mut context: Context<'_>, state: &State) -> Result<(), Que
     }
     drop(admission);
     let params = std::mem::take(&mut context.request.params);
-    let method = context.request.method.clone();
-    let result = schedules.execute(&method, params).await;
+    let result = schedules.execute(method.as_str(), params).await;
     context.respond(result.map_err(error_code))
 }
 

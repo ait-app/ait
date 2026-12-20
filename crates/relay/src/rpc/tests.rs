@@ -1,5 +1,5 @@
 use model::outbound::{Frame, Outbound};
-use model::{Lifecycle, Limits, Request, Runtime, ServerInfo};
+use model::{Lifecycle, Limits, Payload, Runtime, ServerInfo};
 
 use super::*;
 
@@ -24,16 +24,10 @@ fn resources() -> (Connector, Runtime) {
     (connector, runtime)
 }
 
-fn context<'a>(
-    method: &str,
-    params: Value,
-    runtime: &'a Runtime,
-    outbound: &'a Outbound,
-) -> Context<'a> {
+fn context<'a>(params: Value, runtime: &'a Runtime, outbound: &'a Outbound) -> Context<'a> {
     Context {
-        request: Request {
+        request: Payload {
             id: "relay-request".to_owned(),
-            method: method.to_owned(),
             params,
         },
         runtime,
@@ -55,7 +49,8 @@ async fn unknown_relay_methods_reply_method_not_found() {
     let (connector, runtime) = resources();
     let (outbound, mut receiver) = Outbound::new();
     request(
-        context("relay.future.request", json!({}), &runtime, &outbound),
+        &Method::from("relay.future.request").rest(),
+        context(json!({}), &runtime, &outbound),
         &connector,
         None,
     )
@@ -72,7 +67,8 @@ async fn status_and_stop_reply_once_with_only_the_connectors_public_identity_and
     let (outbound, mut receiver) = Outbound::new();
     for method in ["relay.status.request", "relay.stop.request"] {
         request(
-            context(method, json!({}), &runtime, &outbound),
+            &Method::from(method).rest(),
+            context(json!({}), &runtime, &outbound),
             &connector,
             None,
         )
@@ -107,7 +103,8 @@ async fn start_never_opens_a_relay_control_connection() {
         (Some(json!({"mode":"managed"})), "relay_managed"),
     ] {
         request(
-            context("relay.start.request", grant.clone(), &runtime, &outbound),
+            &Method::from("relay.start.request").rest(),
+            context(grant.clone(), &runtime, &outbound),
             &connector,
             management,
         )
@@ -128,7 +125,8 @@ async fn delivery_failure_propagates() {
     drop(receiver);
     assert!(
         request(
-            context("relay.status.request", json!({}), &runtime, &outbound),
+            &Method::from("relay.status.request").rest(),
+            context(json!({}), &runtime, &outbound),
             &connector,
             None,
         )

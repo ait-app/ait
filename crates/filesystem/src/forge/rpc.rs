@@ -25,15 +25,15 @@ use crate::forge::protocol;
 use crate::forge::service::Forge;
 use crate::git::protocol::{CheckoutError, CheckoutErrorCode};
 use crate::support::error::ErrorCode;
-use model::methods::{namespace, split};
+use model::methods::{Method, split};
 use model::rpc::{decode, encode};
 
 /// Execute a filesystem request.
 ///
 /// # Errors
 /// Rejects invalid parameters, unknown methods, or failed result encoding.
-pub(crate) fn execute(forge: &Forge, method: &str, params: Value) -> Result<Value, ErrorCode> {
-    match namespace(method) {
+pub(crate) fn execute(forge: &Forge, method: &Method, params: Value) -> Result<Value, ErrorCode> {
+    match method.split() {
         ("forge", "search") => search(forge, &decode(params)?, false),
         ("github", "search") => search(forge, &decode(params)?, true),
         ("checkout", path) => match split(path) {

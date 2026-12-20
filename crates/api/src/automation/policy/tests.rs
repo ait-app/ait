@@ -6,7 +6,7 @@ use crate::test_support::{Workspaces, address};
 async fn decide(fixture: &Workspaces, method: &str, params: Value) -> Result<(), ErrorCode> {
     let incoming = Request {
         id: "r1".to_owned(),
-        method: method.to_owned(),
+        method: method.into(),
         params,
     };
     request(&fixture.api.shared, &incoming).await

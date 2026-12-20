@@ -3,7 +3,7 @@
 //! the methods stay negotiable; the control connection itself is gone and its
 //! status is always offline.
 
-use model::methods::{MethodSpec, namespace};
+use model::methods::{Method, MethodSpec};
 use model::outbound::QueueError;
 use model::{Context, ErrorCode};
 use serde_json::{Value, json};
@@ -22,7 +22,8 @@ pub const METHODS: &[MethodSpec] = &[
 /// `not_implemented`; `relay.stop.request` has nothing left to stop.
 ///
 /// # Arguments
-/// * `context` - Negotiated, authenticated request routed here by its `relay` namespace.
+/// * `method` - The request's method, positioned after `relay`.
+/// * `context` - Negotiated, authenticated request payload.
 /// * `connector` - The host-owned connector shared with other control transports.
 /// * `management` - Optional non-secret host ownership status; managed hosts reject external control.
 /// # Returns
@@ -30,29 +31,31 @@ pub const METHODS: &[MethodSpec] = &[
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub fn request(
+    method: &Method,
     context: Context<'_>,
     connector: &Connector,
     management: Option<Value>,
 ) -> Result<(), QueueError> {
-    let result = execute(&context.request, connector, management);
+    let result = execute(method, connector, management);
     context.respond(result)
 }
 
 fn execute(
-    request: &model::Request,
+    method: &Method,
     connector: &Connector,
     management: Option<Value>,
 ) -> Result<Value, ErrorCode> {
+    let operation = method.split();
     if management
         .as_ref()
         .is_some_and(|status| status["mode"] == "managed")
-        && matches!(namespace(&request.method).1, "start" | "stop")
+        && matches!(operation, ("start" | "stop", ""))
     {
         return Err(ErrorCode::RelayManaged);
     }
-    match namespace(&request.method) {
-        ("relay", "start") => return Err(ErrorCode::NotImplemented),
-        ("relay", "stop" | "status") => {}
+    match operation {
+        ("start", "") => return Err(ErrorCode::NotImplemented),
+        ("stop" | "status", "") => {}
         _ => return Err(ErrorCode::MethodNotFound),
     }
     Ok(json!({

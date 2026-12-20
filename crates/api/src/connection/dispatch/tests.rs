@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 
-use model::Request;
+use model::Payload;
+use model::methods::{self, Method};
 use model::outbound::Frame;
 use serde_json::{Value, json};
 
@@ -96,13 +97,18 @@ async fn provider_handles_host_skills_without_filesystem_or_native_execution() {
     ] {
         let (outbound, mut receiver) = Outbound::new();
         let mut subscriptions = ConnectionSubscriptions::default();
-        let mut context = context(method, &api.shared, &outbound);
+        let mut context = context(&api.shared, &outbound);
         context.request.params = params;
         assert!(
-            provider::dispatch::dispatch(context, &state, &mut subscriptions.provider)
-                .await
-                .unwrap()
-                .is_none()
+            provider::dispatch::dispatch(
+                Method::from(method),
+                context,
+                &state,
+                &mut subscriptions.provider,
+            )
+            .await
+            .unwrap()
+            .is_none()
         );
 
         let response = decode(receiver.try_recv().unwrap().message);
@@ -124,11 +130,10 @@ fn api() -> Api {
     .unwrap()
 }
 
-fn context<'a>(method: &str, state: &'a Shared, outbound: &'a Outbound) -> Context<'a> {
+fn context<'a>(state: &'a Shared, outbound: &'a Outbound) -> Context<'a> {
     Context {
-        request: Request {
+        request: Payload {
             id: "request-1".to_owned(),
-            method: method.to_owned(),
             params: json!({"nonce":"alive"}),
         },
         runtime: state,
@@ -154,7 +159,8 @@ async fn request_stops_on_delivery_failure_from_each_owner() {
         let mut subscriptions = ConnectionSubscriptions::default();
 
         let result = request(
-            context(method, &api.shared, &outbound),
+            Method::from(method),
+            context(&api.shared, &outbound),
             &api.shared,
             &mut subscriptions,
         )
@@ -173,7 +179,8 @@ async fn request_reaches_each_owner_and_replies_once_for_unknown_namespaces() {
         let mut subscriptions = ConnectionSubscriptions::default();
 
         request(
-            context(method, &api.shared, &outbound),
+            Method::from(method),
+            context(&api.shared, &outbound),
             &api.shared,
             &mut subscriptions,
         )
@@ -200,7 +207,8 @@ async fn status_unsubscribe_and_release_finish_removing_the_consumed_subscriptio
         let (outbound, mut receiver) = Outbound::new();
         let mut subscriptions = ConnectionSubscriptions::default();
         request(
-            context("server.status.subscribe", &api.shared, &outbound),
+            Method::from("server.status.subscribe"),
+            context(&api.shared, &outbound),
             &api.shared,
             &mut subscriptions,
         )
@@ -213,16 +221,21 @@ async fn status_unsubscribe_and_release_finish_removing_the_consumed_subscriptio
             "status"
         );
         assert_eq!(subscriptions.len(), 1);
-        let mut context = context(method, &api.shared, &outbound);
+        let mut context = context(&api.shared, &outbound);
         context.request.params = if method == "server.status.unsubscribe" {
             json!({"subscription_id":id})
         } else {
             json!({"subscriptionId":id})
         };
 
-        request(context, &api.shared, &mut subscriptions)
-            .await
-            .unwrap();
+        request(
+            Method::from(method),
+            context,
+            &api.shared,
+            &mut subscriptions,
+        )
+        .await
+        .unwrap();
 
         assert_eq!(subscriptions.len(), 0);
         assert_eq!(
@@ -244,17 +257,22 @@ async fn workspace_composition_owns_its_requests_before_metadata() {
     ] {
         let (outbound, mut receiver) = Outbound::new();
         let mut subscriptions = ConnectionSubscriptions::default();
-        let mut context = context(method, &api.shared, &outbound);
+        let mut context = context(&api.shared, &outbound);
         context.request.params = params;
         assert_ne!(
-            owner(&context.request, false),
+            owner(&Method::from(method), &context.request.params, false),
             Some(Owner::Metadata),
             "{method}"
         );
 
-        request(context, &api.shared, &mut subscriptions)
-            .await
-            .unwrap();
+        request(
+            Method::from(method),
+            context,
+            &api.shared,
+            &mut subscriptions,
+        )
+        .await
+        .unwrap();
 
         let response = decode(receiver.try_recv().unwrap().message);
         assert_eq!(response["request_id"], "request-1");
@@ -276,12 +294,17 @@ async fn metadata_followup_finishes_before_the_consumed_request_returns() {
     ] {
         let (outbound, mut receiver) = Outbound::new();
         let mut subscriptions = ConnectionSubscriptions::default();
-        let mut context = context(method, &api.shared, &outbound);
+        let mut context = context(&api.shared, &outbound);
         context.request.params = params;
 
-        request(context, &api.shared, &mut subscriptions)
-            .await
-            .unwrap();
+        request(
+            Method::from(method),
+            context,
+            &api.shared,
+            &mut subscriptions,
+        )
+        .await
+        .unwrap();
 
         let response = decode(receiver.try_recv().unwrap().message);
         assert_eq!(response["type"], expected);
@@ -298,23 +321,17 @@ async fn metadata_followup_finishes_before_the_consumed_request_returns() {
 #[test]
 fn unknown_namespaces_have_no_owner_and_relay_stop_follows_publication_control() {
     for method in ["unknown.request", "dictation.stream.chunk", "future"] {
-        assert_eq!(owner(&request_named(method), false), None, "{method}");
+        assert_eq!(owner_of(method, false), None, "{method}");
     }
-    let stop = request_named("relay.stop.request");
-    assert_eq!(owner(&stop, false), Some(Owner::Relay));
-    assert_eq!(owner(&stop, true), Some(Owner::Publication));
-    assert_eq!(
-        owner(&request_named("relay.status.request"), true),
-        Some(Owner::Relay)
-    );
+    let stop = "relay.stop.request";
+    assert_eq!(owner_of(stop, false), Some(Owner::Relay));
+    assert_eq!(owner_of(stop, true), Some(Owner::Publication));
+    assert_eq!(owner_of("relay.status.request", true), Some(Owner::Relay));
 }
 
-fn request_named(method: &str) -> Request {
-    Request {
-        id: "request-1".to_owned(),
-        method: method.to_owned(),
-        params: json!({}),
-    }
+/// Resolve the owner of a method whose parameters carry no routing facts.
+fn owner_of(method: &str, publication: bool) -> Option<Owner> {
+    owner(&Method::from(method), &json!({}), publication)
 }
 
 #[tokio::test]
@@ -382,16 +399,13 @@ async fn every_declared_request_routes_to_the_component_that_declares_it() {
             if entry.spec.kind != methods::InboundKind::Request {
                 continue;
             }
-            assert_eq!(
-                owner(&request_named(method), false),
-                Some(expected),
-                "{method}"
-            );
+            assert_eq!(owner_of(method, false), Some(expected), "{method}");
             let api = api();
             let (outbound, mut receiver) = Outbound::new();
             let mut subscriptions = ConnectionSubscriptions::default();
             request(
-                context(method, &api.shared, &outbound),
+                Method::from(method),
+                context(&api.shared, &outbound),
                 &api.shared,
                 &mut subscriptions,
             )
@@ -414,15 +428,24 @@ async fn workspace_creation_without_an_agent_continues_to_metadata() {
     let api = api();
     for agent in [None, Some(Value::Null)] {
         let (outbound, mut receiver) = Outbound::new();
-        let mut context = context("workspace.create.request", &api.shared, &outbound);
+        let method = "workspace.create.request";
+        let mut context = context(&api.shared, &outbound);
         if let Some(agent) = agent {
             context.request.params["agent"] = agent;
         }
-        assert_eq!(owner(&context.request, false), Some(Owner::Metadata));
+        assert_eq!(
+            owner(&Method::from(method), &context.request.params, false),
+            Some(Owner::Metadata)
+        );
         let mut subscriptions = ConnectionSubscriptions::default();
-        request(context, &api.shared, &mut subscriptions)
-            .await
-            .unwrap();
+        request(
+            Method::from(method),
+            context,
+            &api.shared,
+            &mut subscriptions,
+        )
+        .await
+        .unwrap();
         assert_eq!(
             decode(receiver.try_recv().unwrap().message)["code"],
             "unsupported_capability"

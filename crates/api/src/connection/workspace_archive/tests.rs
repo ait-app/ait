@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use filesystem::git::local::provisioning::LocalDirectorySource;
 use metadata::directory::service::directory::{Directory, DirectoryDependencies};
-use model::{Request, outbound::Outbound};
+use model::{Payload, outbound::Outbound};
 use persistence::storage::project_config::LocalProjectConfigStore;
 use persistence::storage::project_icon::LocalProjectIconStore;
 use persistence::storage::registry::{FileBackedProjectRegistry, FileBackedWorkspaceRegistry};
@@ -54,9 +54,8 @@ impl Fixture {
 
     fn context<'a>(&'a self, outbound: &'a Outbound) -> Context<'a> {
         Context {
-            request: Request {
+            request: Payload {
                 id: "archive".into(),
-                method: "workspace.archive.request".into(),
                 params: json!({"workspaceId":self.workspace}),
             },
             runtime: &self.api.shared,
@@ -105,7 +104,11 @@ async fn archive_waits_for_shared_capacity_before_mutating_metadata() {
         .acquire_many_owned(3)
         .await
         .unwrap();
-    let archive = metadata(&fixture.api.shared, &mut context);
+    let archive = metadata(
+        &fixture.api.shared,
+        Method::from("workspace.archive.request"),
+        &mut context,
+    );
     tokio::pin!(archive);
     assert!(futures_util::poll!(&mut archive).is_pending());
     assert!(!fixture.archived());
@@ -130,7 +133,11 @@ async fn shutdown_cancels_archive_wait_without_mutating_metadata() {
         .acquire_many_owned(3)
         .await
         .unwrap();
-    let archive = metadata(&fixture.api.shared, &mut context);
+    let archive = metadata(
+        &fixture.api.shared,
+        Method::from("workspace.archive.request"),
+        &mut context,
+    );
     tokio::pin!(archive);
     assert!(futures_util::poll!(&mut archive).is_pending());
     fixture.api.shared.runtime.cancellation.cancel();

@@ -1,4 +1,4 @@
-use model::methods;
+use model::methods::{Method, split};
 use model::outbound::{Outbound, QueueError};
 use model::{Context, ErrorCode};
 
@@ -26,17 +26,16 @@ enum Owner {
 /// Choose the owner from the method's leading segments.
 ///
 /// # Arguments
-/// * `request` - Admitted request; `workspace.create` also needs its parameters.
+/// * `method` - The admitted request's method, split on entry.
+/// * `params` - Its parameters; `workspace.create` depends on whether it launches an Agent.
 /// * `publication` - Whether publication control is installed and takes over `relay.stop`.
 ///
 /// # Returns
 /// The owning component, or `None` when no component implements the namespace.
-fn owner(request: &model::Request, publication: bool) -> Option<Owner> {
-    let (root, path) = methods::namespace(&request.method);
-    Some(match (root, methods::split(path)) {
-        ("workspace", ("create", ""))
-            if super::workspace_creation::launches_agent(&request.params) =>
-        {
+fn owner(method: &Method, params: &serde_json::Value, publication: bool) -> Option<Owner> {
+    let (root, path) = method.split();
+    Some(match (root, split(path)) {
+        ("workspace", ("create", "")) if super::workspace_creation::launches_agent(params) => {
             Owner::WorkspaceCreation
         }
         ("workspace", ("archive", "") | ("worktree", "archive")) | ("project", ("remove", "")) => {
@@ -62,41 +61,71 @@ fn owner(request: &model::Request, publication: bool) -> Option<Owner> {
     })
 }
 
-/// Route an admitted request to its owner by the method's namespace, then let that owner
-/// match the remaining segments.
+/// Route an admitted request to its owner by the method's namespace. A component that owns a
+/// single namespace receives the method with that namespace consumed; one that spans several
+/// receives it whole and consumes its own segments.
+///
+/// # Arguments
+/// * `method` - The request's method, split when the request entered the system.
+/// * `context` - The request payload and its connection resources.
+/// * `state` - Installed services.
+/// * `subscriptions` - Connection-owned subscriptions of every component.
 ///
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn request(
+    method: Method,
     context: Context<'_>,
     state: &Shared,
     subscriptions: &mut ConnectionSubscriptions,
 ) -> Result<(), QueueError> {
-    if methods::namespace(&context.request.method) == ("creation", "subscribe")
-        && let Err(error) = super::creation_receipts::validate(&context.request, state).await
+    let Some(owner) = owner(
+        &method,
+        &context.request.params,
+        state.publication_control.is_some(),
+    ) else {
+        return context.respond(Err(ErrorCode::NotImplemented));
+    };
+    if owner == Owner::Metadata
+        && method.split() == ("creation", "subscribe")
+        && let Err(error) = super::creation_receipts::validate(&context.request.params, state).await
     {
         return context.respond(Err(error));
     }
     let outbound = context.outbound;
-    let Some(owner) = owner(&context.request, state.publication_control.is_some()) else {
-        return context.respond(Err(ErrorCode::NotImplemented));
-    };
     match owner {
         Owner::WorkspaceCreation => super::workspace_creation::request(context, state).await,
-        Owner::WorkspaceArchive => super::workspace_archive::request(context, state).await,
-        Owner::Shares => crate::shares::rpc::request(context, state).await,
-        Owner::Publication => crate::publication::request(context, state).await,
-        Owner::Relay => relay::rpc::request(context, &state.relay, Some(state.relay_management())),
-        Owner::Schedule => schedule::dispatch::dispatch(context, &state.schedule).await,
-        Owner::Bot => bot::dispatch::dispatch(context, &state.bot).await,
-        Owner::Browser => {
-            browser::dispatch::dispatch(context, &state.browser, &mut subscriptions.browser)
+        Owner::WorkspaceArchive => super::workspace_archive::request(method, context, state).await,
+        Owner::Shares => crate::shares::rpc::request(&method, context, state).await,
+        Owner::Publication => crate::publication::request(&method, context, state).await,
+        Owner::Relay => relay::rpc::request(
+            &method.rest(),
+            context,
+            &state.relay,
+            Some(state.relay_management()),
+        ),
+        Owner::Schedule => {
+            schedule::dispatch::dispatch(method.rest(), context, &state.schedule).await
         }
+        Owner::Bot => bot::dispatch::dispatch(method, context, &state.bot).await,
+        Owner::Browser => browser::dispatch::dispatch(
+            method.rest(),
+            context,
+            &state.browser,
+            &mut subscriptions.browser,
+        ),
         Owner::Voice => {
-            voice::dispatch::dispatch(context, &state.voice, &mut subscriptions.voice).await
+            voice::dispatch::dispatch(
+                method.rest(),
+                context,
+                &state.voice,
+                &mut subscriptions.voice,
+            )
+            .await
         }
         Owner::Filesystem => {
             filesystem::dispatch::dispatch(
+                method,
                 context,
                 &state.filesystem,
                 &mut subscriptions.filesystem,
@@ -105,6 +134,7 @@ pub(super) async fn request(
         }
         Owner::Provider => {
             match provider::dispatch::dispatch(
+                method,
                 context,
                 &state.provider,
                 &mut subscriptions.provider,
@@ -116,11 +146,17 @@ pub(super) async fn request(
             }
         }
         Owner::Terminal => {
-            terminal::dispatch::dispatch(context, &state.terminal, &mut subscriptions.terminals)
-                .await
+            terminal::dispatch::dispatch(
+                method.rest(),
+                context,
+                &state.terminal,
+                &mut subscriptions.terminals,
+            )
+            .await
         }
         Owner::Metadata => {
             match metadata::dispatch::dispatch(
+                method,
                 context,
                 &state.metadata,
                 &mut subscriptions.metadata,

@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use model::methods;
+use model::methods::{Method, split};
 use model::outbound::QueueError;
 use model::{Context, ErrorCode, Runtime};
 
@@ -131,11 +131,13 @@ pub enum Completion {
 }
 
 /// Dispatch a request routed to this crate by its `agent` or `provider` namespace.
-/// The leading segments select the owning branch; each branch matches the rest.
+/// The leading segments select the owning branch, which receives the method with the
+/// segments it no longer needs consumed.
 /// Returns optional work for the API to finish before ending request processing.
 ///
 /// # Arguments
-/// * `context` - Request whose namespace belongs to this crate.
+/// * `method` - The request's method, split on entry, with nothing consumed yet.
+/// * `context` - Request payload whose namespace belongs to this crate.
 /// * `state` - Installed services and resources used to execute the request.
 /// * `connection` - Connection-owned subscriptions and streams for this capability.
 ///
@@ -143,18 +145,21 @@ pub enum Completion {
 /// Returns an encoding or queue failure when the response cannot be delivered.
 /// Business failures, including unknown methods, are sent using the original request ID.
 pub async fn dispatch(
+    method: Method,
     context: Context<'_>,
     state: &State,
     connection: &mut crate::connection::Connection,
 ) -> Result<Option<Completion>, QueueError> {
-    let (root, path) = methods::namespace(&context.request.method);
     let none = |result: Result<(), QueueError>| result.map(|()| None);
-    match (root, methods::split(path)) {
+    let (root, path) = method.split();
+    match (root, split(path)) {
         ("agent", ("timeline", "export" | "export.cancel")) => {
-            exports::dispatch(context, state).await
+            exports::dispatch(method.rest().rest(), context, state).await
         }
-        ("agent", ("timeline", _)) => none(requests::timeline(context, state, connection).await),
-        ("agent", ("skills", _)) => none(requests::skills(context, state).await),
+        ("agent", ("timeline", _)) => {
+            none(requests::timeline(method.rest().rest(), context, state, connection).await)
+        }
+        ("agent", ("skills", _)) => none(requests::skills(method, context, state).await),
         (
             "agent",
             (
@@ -162,13 +167,13 @@ pub async fn dispatch(
                 | "attention" | "items",
                 _,
             ),
-        ) => requests::runtime(context, state, connection).await,
+        ) => requests::runtime(method.rest(), context, state, connection).await,
         (
             "provider",
             ("usage", "list" | "get")
             | ("available" | "models" | "modes" | "features" | "snapshot", _),
-        ) => none(catalog::request(context, state)),
-        ("agent" | "provider", _) => none(requests::execution(context, state).await),
+        ) => none(catalog::request(&method, context, state)),
+        ("agent" | "provider", _) => none(requests::execution(method, context, state).await),
         _ => none(context.respond(Err(ErrorCode::MethodNotFound))),
     }
 }

@@ -4,12 +4,15 @@ use super::*;
 use crate::outbound::Frame;
 use crate::tests::runtime;
 
-fn request() -> Request {
-    Request {
+fn request() -> Payload {
+    Payload {
         id: "r1".to_owned(),
-        method: "test.operation".to_owned(),
         params: json!({"increment":3}),
     }
+}
+
+fn method() -> Method {
+    Method::from("test.operation")
 }
 
 fn decode(message: Frame) -> Value {
@@ -33,6 +36,7 @@ async fn admitted_rpc_waits_for_the_shared_job_instead_of_rejecting_another_lane
         available_subscriptions: 16,
     };
     let mut queued = Box::pin(context.rpc(
+        method(),
         Some(service.clone()),
         ErrorCode::RegistryIo,
         |value, _, _| {
@@ -70,6 +74,7 @@ async fn shutdown_cancels_an_admitted_rpc_waiting_for_the_shared_job() {
         available_subscriptions: 16,
     };
     let mut queued = Box::pin(context.rpc(
+        method(),
         Some(service),
         ErrorCode::RegistryIo,
         |(), _, _| -> Result<Value, ErrorCode> { panic!("shutdown prevents execution") },
@@ -102,6 +107,7 @@ async fn rpc_runs_the_selected_operation_with_the_owned_request() {
     };
     context
         .rpc(
+            method(),
             Some(service.clone()),
             ErrorCode::RegistryIo,
             |value, method, params| {
@@ -133,7 +139,7 @@ async fn missing_services_and_business_failures_use_one_error_envelope() {
             available_subscriptions: 16,
         };
         context
-            .rpc(service, ErrorCode::RegistryIo, |(), _, _| {
+            .rpc(method(), service, ErrorCode::RegistryIo, |(), _, _| {
                 Err::<Value, _>(ErrorCode::RegistryIo)
             })
             .await

@@ -40,13 +40,24 @@ fn declarations_preserve_names_and_explicit_message_directions() {
 }
 
 #[test]
-fn namespace_strips_request_suffix_and_splits_first_segment() {
+fn method_strips_request_suffix_and_consumes_one_segment_at_a_time() {
+    let method = super::Method::from("checkout.diff.get.request");
+    assert_eq!(method.split(), ("checkout", "diff.get"));
+    let method = method.rest();
+    assert_eq!(method.path(), "diff.get");
+    let method = method.rest().rest();
+    assert_eq!(method.split(), ("", ""));
+    assert_eq!(method, "checkout.diff.get.request");
+}
+
+#[test]
+fn method_without_request_suffix_keeps_every_segment() {
+    let method = super::Method::from("server.info");
+    assert_eq!(method.split(), ("server", "info"));
     assert_eq!(
-        super::namespace("checkout.diff.get.request"),
-        ("checkout", "diff.get")
+        super::Method::from("diagnostics.request").split(),
+        ("diagnostics", "")
     );
-    assert_eq!(super::namespace("diagnostics.request"), ("diagnostics", ""));
-    assert_eq!(super::namespace("server.info"), ("server", "info"));
 }
 
 #[test]

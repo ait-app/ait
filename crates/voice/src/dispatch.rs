@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use model::methods::namespace;
+use model::methods::Method;
 use model::outbound::QueueError;
 use model::{Context, ErrorCode, Runtime};
 
@@ -20,7 +20,8 @@ pub struct State {
 /// Dispatch a request routed to this crate by its `voice` namespace.
 ///
 /// # Arguments
-/// * `context` - Request whose namespace belongs to this crate.
+/// * `method` - The request's method, split on entry, positioned after its namespace.
+/// * `context` - Request payload whose namespace belongs to this crate.
 /// * `state` - Installed services and resources used to execute the request.
 /// * `connection` - Connection-owned subscriptions and streams for this capability.
 ///
@@ -28,11 +29,12 @@ pub struct State {
 /// Returns an encoding or queue failure when the response cannot be delivered.
 /// Business errors are delivered in the correlated response.
 pub async fn dispatch(
+    method: Method,
     mut context: Context<'_>,
     state: &State,
     connection: &mut Connection,
 ) -> Result<(), QueueError> {
-    let (abort, stopped) = match namespace(&context.request.method).1 {
+    let (abort, stopped) = match method.path() {
         "abort" => (true, true),
         "mode.set" => (false, context.request.params["enabled"] == false),
         _ => (false, false),
@@ -41,7 +43,7 @@ pub async fn dispatch(
     let result = match &state.speech {
         Some(speech) if !state.runtime.cancellation.is_cancelled() => connection
             .request(
-                &context.request.method,
+                method.as_str(),
                 std::mem::take(&mut context.request.params),
                 speech,
             )

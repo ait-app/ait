@@ -13,7 +13,7 @@ pub(crate) const METHODS: &[MethodSpec] = &[
 ];
 
 use model::Context;
-use model::methods::{GuestTarget, MethodSpec};
+use model::methods::{GuestTarget, Method, MethodSpec};
 use model::outbound::QueueError;
 
 use super::State;
@@ -22,6 +22,16 @@ use crate::service::agent_execution::AgentExecution;
 /// Admit a discovery read on the executor's discovery lane and deliver it from a tracked task.
 /// # Errors
 /// Returns delivery failure; admission and execution errors use the original request ID.
-pub(super) fn request(context: Context<'_>, state: &State) -> Result<(), QueueError> {
-    super::agent_execution::respond_admitted(context, state, AgentExecution::admit_discovery, ())
+pub(super) fn request(
+    method: &Method,
+    context: Context<'_>,
+    state: &State,
+) -> Result<(), QueueError> {
+    super::agent_execution::respond_admitted(
+        method,
+        context,
+        state,
+        AgentExecution::admit_discovery,
+        (),
+    )
 }

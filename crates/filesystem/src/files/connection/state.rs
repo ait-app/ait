@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::dispatch::State as Shared;
-use model::methods::{namespace, split};
+use model::methods::{Method, split};
 use model::outbound::{Outbound, QueueError};
 
 #[derive(Default)]
@@ -67,7 +67,7 @@ impl FileConnection {
             params,
             available_subscriptions,
         } = request;
-        let (root, path) = namespace(&method);
+        let (root, path) = method.split();
         let result = match (root, split(path)) {
             ("fs", ("file", "subscribe")) => {
                 return self
@@ -219,7 +219,7 @@ impl FileConnection {
 
 pub(crate) struct FileRequest {
     pub(crate) id: String,
-    pub(crate) method: String,
+    pub(crate) method: Method,
     pub(crate) params: Value,
     pub(crate) available_subscriptions: usize,
 }

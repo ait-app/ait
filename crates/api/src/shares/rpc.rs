@@ -2,10 +2,10 @@
 
 use domain::workspace::records::{PersistedProjectRecord, PersistedWorkspaceRecord};
 use model::hub::Center;
-use model::methods::{self, GuestTarget, MethodSpec};
+use model::methods::{GuestTarget, Method, MethodSpec};
 use model::outbound::QueueError;
 use model::share::ShareScope;
-use model::{Context, ErrorCode, Request};
+use model::{Context, ErrorCode, Payload};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -28,13 +28,17 @@ pub(crate) const METHODS: &[MethodSpec] = &[
 ///
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
-pub(crate) async fn request(context: Context<'_>, state: &Shared) -> Result<(), QueueError> {
-    let result = execute(&context.request, state).await;
+pub(crate) async fn request(
+    method: &Method,
+    context: Context<'_>,
+    state: &Shared,
+) -> Result<(), QueueError> {
+    let result = execute(method, &context.request, state).await;
     context.respond(result)
 }
 
-async fn execute(request: &Request, state: &Shared) -> Result<Value, ErrorCode> {
-    match methods::namespace(&request.method) {
+async fn execute(method: &Method, request: &Payload, state: &Shared) -> Result<Value, ErrorCode> {
+    match method.split() {
         ("rules", "list") => Ok(state.shares.rules()),
         ("rules", "set") => {
             state

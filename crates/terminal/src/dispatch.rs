@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use model::methods::Method;
 use model::outbound::QueueError;
 use model::{Context, ErrorCode, Runtime};
 
@@ -26,7 +27,8 @@ impl std::ops::Deref for State {
 /// streams.
 ///
 /// # Arguments
-/// * `context` - Request whose namespace belongs to this crate.
+/// * `method` - The request's method, split on entry, positioned after its namespace.
+/// * `context` - Request payload whose namespace belongs to this crate.
 /// * `state` - Installed services and resources used to execute the request.
 /// * `connection` - Connection-owned subscriptions and streams for this capability.
 ///
@@ -34,6 +36,7 @@ impl std::ops::Deref for State {
 /// Returns an encoding or queue failure when the response cannot be delivered.
 /// Terminal errors are sent as protocol responses.
 pub async fn dispatch(
+    method: Method,
     context: Context<'_>,
     state: &State,
     connection: &mut crate::connection::TerminalConnection,
@@ -42,7 +45,7 @@ pub async fn dispatch(
         .request(
             crate::connection::Request {
                 id: context.request.id,
-                method: context.request.method,
+                method,
                 params: context.request.params,
                 actor: context.actor,
                 available: context.available_subscriptions,

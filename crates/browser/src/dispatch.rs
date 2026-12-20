@@ -1,6 +1,6 @@
 //! Browser request dispatch; callbacks are owned by the physical connection.
 use crate::{broker::Broker, connection::Connection};
-use model::methods::{namespace, split};
+use model::methods::Method;
 use model::outbound::QueueError;
 use model::{Context, ErrorCode};
 /// Host-composed automation broker.
@@ -13,7 +13,8 @@ pub struct State {
 /// the connection's tunnels, host registration uses one connection subscription slot.
 ///
 /// # Arguments
-/// * `context` - Request whose namespace belongs to this crate.
+/// * `method` - The request's method, split on entry, positioned after its namespace.
+/// * `context` - Request payload whose namespace belongs to this crate.
 /// * `state` - Installed services and resources used to execute the request.
 /// * `connection` - Connection-owned subscriptions and streams for this capability.
 ///
@@ -21,13 +22,15 @@ pub struct State {
 /// Returns an encoding or queue failure when the response cannot be delivered.
 /// Business errors are delivered in the response.
 pub fn dispatch(
+    method: Method,
     mut context: Context<'_>,
     state: &State,
     connection: &mut Connection,
 ) -> Result<(), QueueError> {
-    let (_, path) = namespace(&context.request.method);
-    match split(path) {
-        ("tunnel", _) if state.broker.is_some() => return connection.tunnels.dispatch(context),
+    match method.split() {
+        ("tunnel", _) if state.broker.is_some() => {
+            return connection.tunnels.dispatch(&method.rest(), context);
+        }
         ("tunnel", _) => return context.respond(Err(ErrorCode::UnsupportedCapability)),
         ("host", "register") => {}
         _ => return context.respond(Err(ErrorCode::MethodNotFound)),

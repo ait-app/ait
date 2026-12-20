@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use host_link::control::{Authorization, AuthorizationMode};
-use model::methods::{self, MethodSpec};
+use model::methods::{Method, MethodSpec};
 use model::outbound::QueueError;
 use model::{Context, ErrorCode};
 use serde_json::{Value, json};
@@ -87,17 +87,25 @@ fn classify(error: host_link::Error) -> (StatusCode, ErrorCode) {
 ///
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
-pub(super) async fn request(context: Context<'_>, state: &Shared) -> Result<(), QueueError> {
-    let result = execute(&context.request, state).await;
+pub(super) async fn request(
+    method: &Method,
+    context: Context<'_>,
+    state: &Shared,
+) -> Result<(), QueueError> {
+    let result = execute(method, &context.request, state).await;
     context.respond(result)
 }
 
-async fn execute(request: &model::Request, state: &Shared) -> Result<Value, ErrorCode> {
+async fn execute(
+    method: &Method,
+    request: &model::Payload,
+    state: &Shared,
+) -> Result<Value, ErrorCode> {
     let control = state
         .publication_control
         .as_ref()
         .ok_or(ErrorCode::RelayManaged)?;
-    let (root, path) = methods::namespace(&request.method);
+    let (root, path) = method.split();
     let result = match (root, path) {
         ("publication", "authorize") => {
             let authorization = serde_json::from_value(request.params["authorization"].clone())

@@ -13,9 +13,8 @@ impl Drop for ResumeGate {
 impl Peer {
     pub(super) async fn dispatch(&mut self, id: &str, method: &str, params: Value) {
         let context = Context {
-            request: Request {
+            request: Payload {
                 id: id.to_owned(),
-                method: method.to_owned(),
                 params,
             },
             runtime: &self.state.runtime,
@@ -25,7 +24,12 @@ impl Peer {
         };
         tokio::time::timeout(
             Duration::from_secs(3),
-            crate::dispatch::dispatch(context, &self.state, &mut self.connection),
+            crate::dispatch::dispatch(
+                Method::from(method),
+                context,
+                &self.state,
+                &mut self.connection,
+            ),
         )
         .await
         .expect("Provider admission must not await native I/O")

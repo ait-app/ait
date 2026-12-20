@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use model::methods;
+use model::methods::{Method, split};
 use model::outbound::QueueError;
 use model::{Context, ErrorCode, Runtime};
 
@@ -119,11 +119,13 @@ impl State {
 
 /// Dispatch a request routed to this crate by its method namespace, including reusable API
 /// connection protocol operations that require no metadata service.
-/// The namespace and next segment select the owning branch; each branch matches the rest.
+/// The namespace and next segment select the owning branch; a branch that owns one namespace
+/// receives the method with that namespace consumed.
 /// Returns optional work for the API to finish before ending request processing.
 ///
 /// # Arguments
-/// * `context` - Request whose namespace belongs to this crate.
+/// * `method` - The request's method, split on entry, with nothing consumed yet.
+/// * `context` - Request payload whose namespace belongs to this crate.
 /// * `state` - Installed services and resources used to execute the request.
 /// * `connection` - Connection-owned subscriptions and streams for this capability.
 ///
@@ -131,47 +133,55 @@ impl State {
 /// Returns an encoding or queue failure when the response cannot be delivered.
 /// Business errors, including unknown methods, are sent using the request's correlation ID.
 pub async fn dispatch(
+    method: Method,
     context: Context<'_>,
     state: &State,
     connection: &mut Connection,
 ) -> Result<Option<Completion>, QueueError> {
-    let (root, path) = methods::namespace(&context.request.method);
     let none = |result: Result<(), QueueError>| result.map(|()| None);
-    match (root, methods::split(path)) {
+    let (root, path) = method.split();
+    match (root, split(path)) {
         ("server", ("info" | "status", _)) | ("connection" | "subscription", _) => {
-            base(context, state, connection)
+            base(&method, context, state, connection)
         }
-        ("server" | "daemon" | "diagnostics", _) => requests::daemon(context, state).await,
+        ("server" | "daemon" | "diagnostics", _) => requests::daemon(method, context, state).await,
         ("push", _) => none(crate::push::connection::unregister(context, state, connection).await),
-        ("editor", _) => none(requests::editor(context)),
+        ("editor", _) => none(requests::editor(&method, context)),
         ("creation", _) => {
             none(crate::server::connection::creation::dispatch(context, state, connection).await)
         }
         ("session", _) => none(crate::server::connection::session::subscribe(
             context, state, connection,
         )),
-        ("project", ("github", _)) => none(requests::github_projects(context, state).await),
-        ("project", _) => none(requests::directory(context, state, connection).await),
+        ("project" | "workspace", ("github", _)) => {
+            none(requests::github_projects(method, context, state).await)
+        }
+        ("project", _) => none(requests::directory(method, context, state, connection).await),
         ("workspace", (area, _)) => none(match area {
-            "setup" | "script" => requests::automation(context, state, connection).await,
-            "label" => labels(context, state, connection).await,
-            "notepad" => requests::notepad(context, state).await,
-            "clear_attention" | "mark_unread" => requests::workspace_state(context, state).await,
-            "worktree" => requests::worktrees(context, state).await,
-            "recovery" => requests::workspace_recovery(context, state).await,
-            "github" => requests::github_projects(context, state).await,
-            _ => requests::directory(context, state, connection).await,
+            "setup" | "script" => {
+                requests::automation(method.rest(), context, state, connection).await
+            }
+            "label" => labels(method.rest(), context, state, connection).await,
+            "notepad" => requests::notepad(method, context, state).await,
+            "clear_attention" | "mark_unread" => {
+                requests::workspace_state(method, context, state).await
+            }
+            "worktree" => requests::worktrees(method, context, state).await,
+            "recovery" => requests::workspace_recovery(method, context, state).await,
+            _ => requests::directory(method, context, state, connection).await,
         }),
         _ => none(context.respond(Err(ErrorCode::MethodNotFound))),
     }
 }
 
+/// Run a Workspace label request; `method` is positioned after `workspace`.
 async fn labels(
+    method: Method,
     mut context: Context<'_>,
     state: &State,
     connection: &mut Connection,
 ) -> Result<(), QueueError> {
-    if methods::namespace(&context.request.method).1 == "label.list"
+    if method.split() == ("label", "list")
         && context
             .request
             .params
@@ -183,7 +193,7 @@ async fn labels(
     }
     let params = std::mem::take(&mut context.request.params);
     let reply = crate::labels::connection::dispatch(
-        &context.request.method,
+        method.as_str(),
         params,
         state,
         context.outbound.clone(),
@@ -206,11 +216,12 @@ async fn labels(
 }
 
 fn base(
+    method: &Method,
     context: Context<'_>,
     state: &State,
     connection: &mut Connection,
 ) -> Result<Option<Completion>, QueueError> {
-    let (root, path) = methods::namespace(&context.request.method);
+    let (root, path) = method.split();
     if root == "subscription" {
         let request =
             serde_json::from_value::<SubscriptionReleaseRequest>(context.request.params.clone());

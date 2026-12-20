@@ -8,30 +8,31 @@ use super::State;
 use crate::git::ports::checkout::{
     CheckoutDiff, CheckoutDiffCompare, CheckoutDiffMode, DiffLineKind,
 };
-use model::methods::{namespace, split};
 
-pub(super) async fn fill(state: &State, method: &str, params: &mut Value) -> Result<(), ErrorCode> {
-    let ("checkout", path) = namespace(method) else {
-        return Ok(());
-    };
-    let (kind, cwd, base_ref) = match split(path) {
-        ("commit", "") => {
+/// Fill blank commit or pull request wording in `params` before the request runs.
+pub(super) async fn fill(
+    state: &State,
+    kind: SummaryKind,
+    params: &mut Value,
+) -> Result<(), ErrorCode> {
+    let (cwd, base_ref) = match kind {
+        SummaryKind::CommitMessage => {
             let request: crate::git::protocol::CheckoutCommitRequest =
                 serde_json::from_value(params.clone()).map_err(|_| ErrorCode::InvalidMessage)?;
             if !blank(request.message.as_deref()) {
                 return Ok(());
             }
-            (SummaryKind::CommitMessage, request.cwd, None)
+            (request.cwd, None)
         }
-        ("pr", "create") => {
+        SummaryKind::PullRequest => {
             let request: crate::forge::protocol::PullRequestCreateRequest =
                 serde_json::from_value(params.clone()).map_err(|_| ErrorCode::InvalidMessage)?;
             if !blank(request.title.as_deref()) && !blank(request.body.as_deref()) {
                 return Ok(());
             }
-            (SummaryKind::PullRequest, request.cwd, request.base_ref)
+            (request.cwd, request.base_ref)
         }
-        _ => return Ok(()),
+        SummaryKind::Title | SummaryKind::ChatHistory | SummaryKind::BranchName => return Ok(()),
     };
     let read_cwd = cwd.clone();
     let (root, context) = state

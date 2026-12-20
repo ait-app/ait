@@ -5,6 +5,7 @@ use std::time::Duration;
 use crate::git::ports::checkout as port;
 use crate::git::rpc::DiffObservation;
 use crate::git::service::checkout::Checkout;
+use model::methods::Method;
 use model::{ErrorCode, ServerMessage};
 use serde_json::Value;
 use tokio::sync::Semaphore;
@@ -94,16 +95,16 @@ impl PendingSubscription {
     }
 }
 
-/// Run one checkout request without a connection-owned subscription.
+/// Run one checkout request without a connection-owned subscription; `method` is positioned
+/// after `checkout`.
 ///
 /// # Errors
 /// Returns admission, service or business errors as stable error codes.
 pub(crate) async fn dispatch(
-    method: &str,
+    method: Method,
     params: Value,
     state: &Shared,
 ) -> Result<Dispatch, ErrorCode> {
-    let method = method.to_owned();
     state
         .run_checkout(
             state.checkout.clone(),

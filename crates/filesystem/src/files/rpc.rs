@@ -12,7 +12,7 @@ use crate::files::ports as port;
 use crate::files::protocol::files as wire;
 use crate::files::service::files::Files;
 use crate::support::error::ErrorCode;
-use model::methods;
+use model::methods::{self, Method};
 use model::rpc::{decode, encode};
 
 const INLINE_LIMIT: u64 = 512 * 1024;
@@ -21,8 +21,12 @@ const INLINE_LIMIT: u64 = 512 * 1024;
 ///
 /// # Errors
 /// Rejects invalid parameters, unknown methods, or failed result encoding.
-pub(crate) fn dispatch(files: &mut Files, method: &str, params: Value) -> Result<Value, ErrorCode> {
-    match methods::namespace(method) {
+pub(crate) fn dispatch(
+    files: &mut Files,
+    method: &Method,
+    params: Value,
+) -> Result<Value, ErrorCode> {
+    match method.split() {
         ("directory", "suggestions") => suggestions(files, decode(params)?),
         ("fs", path) => match methods::split(path) {
             ("explorer", "") => explorer(files, decode(params)?),

@@ -1,6 +1,6 @@
 //! Typed saved-Timeline exports; the API only finishes existing download-grant composition.
 
-use model::methods::{GuestTarget, MethodSpec};
+use model::methods::{GuestTarget, Method, MethodSpec};
 use model::outbound::QueueError;
 use model::{Context, ErrorCode};
 
@@ -13,13 +13,15 @@ pub(crate) const METHODS: &[MethodSpec] = &[
     MethodSpec::request("agent.timeline.export.cancel.request").read(GuestTarget::Agent),
 ];
 
+/// Export a saved Timeline, or release a generated export; `method` is positioned after
+/// `agent.timeline`.
 pub(super) async fn dispatch(
+    method: Method,
     mut context: Context<'_>,
     state: &State,
 ) -> Result<Option<Completion>, QueueError> {
     let params = std::mem::take(&mut context.request.params);
-    let result = if model::methods::namespace(&context.request.method).1 == "timeline.export.cancel"
-    {
+    let result = if method.split() == ("export", "cancel") {
         serde_json::from_value::<CancelRequest>(params)
             .map(|request| Completion::ReleaseTimelineExport {
                 request_id: context.request.id.clone(),

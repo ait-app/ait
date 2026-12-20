@@ -4,8 +4,9 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use model::methods::Method;
 use model::outbound::{Frame, Outbound, Queued};
-use model::{Context, Lifecycle, Limits, Request, Runtime, ServerInfo};
+use model::{Context, Lifecycle, Limits, Payload, Runtime, ServerInfo};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -80,9 +81,8 @@ impl Harness {
 
     async fn request(&mut self, method: &str, params: Value) -> Value {
         let context = Context {
-            request: Request {
+            request: Payload {
                 id: "request".to_owned(),
-                method: method.to_owned(),
                 params,
             },
             runtime: &self.state.runtime,
@@ -90,9 +90,14 @@ impl Harness {
             actor: model::share::Actor::Owner,
             available_subscriptions: self.available,
         };
-        dispatch(context, &self.state, &mut self.connection)
-            .await
-            .unwrap();
+        dispatch(
+            Method::from(method),
+            context,
+            &self.state,
+            &mut self.connection,
+        )
+        .await
+        .unwrap();
         let response = self.receive().await;
         assert_eq!(
             response["request_id"], "request",
