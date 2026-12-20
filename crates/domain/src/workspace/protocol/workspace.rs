@@ -406,6 +406,28 @@ pub struct DiffStat {
     pub deletions: Number,
 }
 
+/// Member checkouts of a super workspace, as clients see them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SuperWorkspacePayload {
+    /// Member worktrees inside the Workspace directory, in creation order.
+    pub members: Vec<SuperWorkspaceMemberPayload>,
+}
+
+/// One project's worktree inside a super workspace directory, as clients see it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SuperWorkspaceMemberPayload {
+    /// The member's own Git project on this host.
+    pub project_id: String,
+    /// Directory name below the Workspace directory.
+    pub name: String,
+    /// Absolute member checkout root.
+    pub worktree_root: String,
+    /// Branch created for the member.
+    pub branch: String,
+}
+
 /// Rust equivalent of Paseo `WorkspaceDescriptorPayload`, including its compatibility fields.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -439,6 +461,13 @@ pub struct WorkspaceDescriptorPayload {
     pub(crate) project_kind: ProjectKind,
     /// Paseo `workspaceKind` field; see the pinned source schema.
     pub(crate) workspace_kind: WorkspaceKind,
+    /// Member checkouts, present only on a super workspace.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub super_workspace: Option<SuperWorkspacePayload>,
     /// OS-enforced Agent write confinement, when enabled: the `sandbox` or `readOnly` key
     /// (see `sandbox::split`).
     #[serde(flatten, with = "crate::workspace::sandbox::split")]
@@ -532,6 +561,9 @@ struct WorkspaceDescriptorInput {
     project_kind: ProjectKind,
     /// Paseo `workspaceKind` field; see the pinned source schema.
     workspace_kind: WorkspaceKind,
+    /// Member checkouts, present only on a super workspace.
+    #[serde(default, deserialize_with = "present")]
+    super_workspace: Option<SuperWorkspacePayload>,
     /// OS-enforced Agent write confinement, when enabled.
     #[serde(flatten, with = "crate::workspace::sandbox::split")]
     sandbox: Option<crate::workspace::sandbox::WorkspaceSandbox>,
@@ -606,6 +638,7 @@ impl From<WorkspaceDescriptorInput> for WorkspaceDescriptorPayload {
             initial_branch: input.initial_branch,
             project_kind: input.project_kind,
             workspace_kind: input.workspace_kind,
+            super_workspace: input.super_workspace,
             sandbox: input.sandbox,
             name: input.name,
             title: input.title,

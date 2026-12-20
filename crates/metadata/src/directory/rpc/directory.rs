@@ -461,9 +461,10 @@ fn create_workspace_intent(
 ) -> Result<WorkspaceCreated, ErrorCode> {
     use domain::creation::protocol::{Kind, Phase};
     let mut request: WorkspaceCreateRequest = decode(params.clone())?;
-    let is_worktree = matches!(request.source, WorkspaceCreateSource::Worktree(_));
+    // Worktree and super workspace sources create checkouts, whose setup starts afterwards.
+    let provisions = !matches!(request.source, WorkspaceCreateSource::Directory { .. });
     if (request.agent.is_some() && agent_intent.is_none())
-        || (is_worktree && directory.worktrees().is_none())
+        || (provisions && directory.worktrees().is_none())
     {
         return Err(ErrorCode::UnsupportedCapability);
     }
@@ -536,7 +537,7 @@ fn create_workspace_intent(
                 (has_agent && progress.phase == Phase::WorkspaceReady).then(|| progress.clone());
             value["creation"] =
                 serde_json::to_value(progress).map_err(|_| ErrorCode::RegistryIo)?;
-            let created_worktree_id = is_worktree
+            let created_worktree_id = provisions
                 .then(|| value["workspace"]["id"].as_str().map(str::to_owned))
                 .flatten();
             Ok(WorkspaceCreated {
@@ -572,6 +573,9 @@ fn workspace_create(
         } => (path, project_id, sandbox),
         WorkspaceCreateSource::Worktree(source) => {
             return workspace_create_worktree(directory, request, source);
+        }
+        WorkspaceCreateSource::SuperWorkspace(source) => {
+            return workspace_create_super(directory, request, source);
         }
     };
     let timestamp = now_timestamp();
@@ -663,10 +667,47 @@ fn workspace_create_worktree(
         },
         &now_timestamp(),
     );
+    provisioned_workspace(directory, request.first_agent_context, result)
+}
+
+fn workspace_create_super(
+    directory: &Directory,
+    request: WorkspaceCreateRequest,
+    source: domain::workspace::protocol::directory::SuperWorkspaceSource,
+) -> Result<Value, ErrorCode> {
+    let provisioning = directory
+        .worktrees()
+        .ok_or(ErrorCode::UnsupportedCapability)?;
+    let result = provisioning.create_super(
+        &domain::workspace::worktrees::SuperWorkspaceCreation {
+            project_ids: source.project_ids,
+            workspace_id: request.workspace_id,
+            title: request.title,
+            worktree_slug: source.worktree_slug,
+            first_agent_prompt: request
+                .first_agent_context
+                .as_ref()
+                .and_then(|context| context.prompt.clone()),
+            expects_initial_agent: request.first_agent_context.is_some(),
+        },
+        &now_timestamp(),
+    );
+    provisioned_workspace(directory, request.first_agent_context, result)
+}
+
+/// Encode a provisioning outcome, queueing first-prompt naming for a created Workspace.
+fn provisioned_workspace(
+    directory: &Directory,
+    first_agent_context: Option<domain::workspace::protocol::directory::FirstAgentContext>,
+    result: Result<
+        domain::workspace::worktrees::CreatedWorktreeWorkspace,
+        domain::workspace::worktrees::WorktreeCreationError,
+    >,
+) -> Result<Value, ErrorCode> {
     encode(
         match result {
             Ok(created) => {
-                if let Some(context) = request.first_agent_context
+                if let Some(context) = first_agent_context
                     && let Some(source) = domain::workspace::naming::first_agent_source(
                         context.prompt.as_deref(),
                         &context.attachments,

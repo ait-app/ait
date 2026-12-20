@@ -127,3 +127,52 @@ async fn legacy_parent_label_is_rewritten_on_update() {
     );
     execution.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn a_super_workspace_agent_starts_in_the_new_directory_whatever_the_draft_named() {
+    let fixture = Fixture::new();
+    let creations = model::creation::Creations::default();
+    let (execution, registry) = crate::testing::spawn(
+        fixture.root.path(),
+        &fixture.cwd,
+        creations.clone(),
+        Box::new(fixture.client()),
+        |manager| manager,
+    );
+    // A super workspace has no source directory, so the draft names one that is not there.
+    let agent = json!({"config":{"provider":"codex","cwd":"/missing/draft/source"}});
+    let admission = creations
+        .begin(
+            domain::creation::protocol::Kind::Workspace,
+            "super-workspace-agent",
+            json!({"workspaceId":"wks_0123456789abcdef","agent":agent}),
+        )
+        .unwrap();
+    let ready = creations
+        .advance(
+            &admission.snapshot,
+            domain::creation::protocol::Phase::WorkspaceReady,
+            Some(json!({"workspace":{"workspaceId":"wks_0123456789abcdef"}})),
+            None,
+        )
+        .unwrap();
+    let created = execution
+        .execute(
+            "internal.workspace.agent.create",
+            json!({"agent":agent,"creation":ready,
+                "source":{"kind":"super_workspace","projectIds":["project-1"]}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(created["creation"]["phase"], "completed", "{created}");
+    let record = registry
+        .get(created["creation"]["agentId"].as_str().unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(record.workspace_id.as_deref(), Some("wks_0123456789abcdef"));
+    assert_eq!(
+        record.cwd,
+        fixture.cwd.canonicalize().unwrap().to_str().unwrap()
+    );
+    execution.shutdown().await.unwrap();
+}

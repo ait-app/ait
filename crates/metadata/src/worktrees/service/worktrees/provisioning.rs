@@ -3,8 +3,8 @@
 use std::sync::{Arc, Mutex};
 
 use domain::workspace::worktrees::{
-    CreatedWorktreeWorkspace, DirectoryGit, WorktreeAction, WorktreeCreation,
-    WorktreeCreationError, WorktreeError,
+    CreatedWorktreeWorkspace, DirectoryGit, SuperWorkspaceCreation, WorktreeAction,
+    WorktreeCreation, WorktreeCreationError, WorktreeError,
 };
 use model::workspace::worktrees::WorktreeProvisioning;
 
@@ -119,6 +119,23 @@ impl WorktreeProvisioning for WorkspaceWorktrees {
                 },
                 timestamp,
             )
+            .map_err(|error| failure(&error))?;
+        Ok(CreatedWorktreeWorkspace {
+            workspace: created.workspace,
+            project: created.project,
+        })
+    }
+
+    fn create_super(
+        &self,
+        input: &SuperWorkspaceCreation,
+        timestamp: &str,
+    ) -> Result<CreatedWorktreeWorkspace, WorktreeCreationError> {
+        let created = self
+            .worktrees
+            .lock()
+            .map_err(|_| failure(&WorktreesError::Registry))?
+            .create_super(input, timestamp)
             .map_err(|error| failure(&error))?;
         Ok(CreatedWorktreeWorkspace {
             workspace: created.workspace,

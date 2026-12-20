@@ -4,6 +4,7 @@ import type {
   SidebarWorkspaceEntry,
   SidebarWorkspacePlacement,
 } from "@/hooks/use-sidebar-workspaces-list";
+import { SUPER_WORKSPACE_PROJECT_KEY } from "@ait/protocol/super-workspace";
 import { buildSidebarProjection } from "./sidebar-projection";
 
 function makeWorkspace(
@@ -110,6 +111,34 @@ function twoProjectInput(groupMode: "project" | "status") {
 }
 
 describe("buildSidebarProjection", () => {
+  it("keeps super workspaces above more recent and pinned projects", () => {
+    const input = twoProjectInput("project");
+    input.workspaceEntriesByKey.get("srv:first")!.statusEnteredAt = new Date(
+      "2026-01-01T00:00:00Z",
+    );
+    const superWorkspace = makeWorkspace("super", "done", [], SUPER_WORKSPACE_PROJECT_KEY);
+    input.workspaceEntriesByKey.set(superWorkspace.entry.workspaceKey, superWorkspace.entry);
+    const projects = [
+      ...input.projects,
+      {
+        ...makeProject([superWorkspace.placement], SUPER_WORKSPACE_PROJECT_KEY),
+        projectKey: SUPER_WORKSPACE_PROJECT_KEY,
+      },
+    ];
+
+    const projection = buildSidebarProjection({
+      ...input,
+      projects,
+      pinnedProjectKeys: ["other-project"],
+    });
+
+    expect(projection.pinnedGroups.unpinnedProjects.map((project) => project.viewKey)).toEqual([
+      SUPER_WORKSPACE_PROJECT_KEY,
+      "other-project",
+      "project",
+    ]);
+  });
+
   it("orders project groups and shortcuts by their latest workspace activity and follows updates", () => {
     const input = twoProjectInput("project");
     const first = input.workspaceEntriesByKey.get("srv:first")!;

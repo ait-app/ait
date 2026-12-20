@@ -220,6 +220,9 @@ pub struct WorkspacePlacement {
     pub(crate) repo_root: String,
     /// Current branch.
     pub(crate) branch_name: String,
+    /// Member checkouts of a super workspace. Each has its own `ait.json`, and they run the
+    /// worktree setup and teardown in place of the Workspace directory. Empty otherwise.
+    pub(crate) members: Vec<Self>,
 }
 
 /// Stable workspace automation failures.

@@ -6,6 +6,7 @@ export const newWorkspace = {
     local: "ローカル",
     worktree: "新しいワークツリー",
     sandboxedWorktree: "サンドボックス化ワークツリー",
+    superWorkspace: "スーパーワークスペース",
     readOnly: "読み取り専用",
     label: "分離方法",
     accessibilityLabel: "ワークスペースの分離方法",
@@ -16,6 +17,7 @@ export const newWorkspace = {
     composerStateRequired: "コンポーザーの状態が必要です",
     selectModel: "モデルを選択してください",
     chooseProject: "プロジェクトを選択してください",
+    chooseProjects: "プロジェクトを1つ以上選択してください",
     chooseAitPlacement:
       "AIT Agent ではワークスペースの隔離を強制できません。続行するにはワークスペースの場所を選択してください。",
     chooseHost: "このプロジェクトのホストを選択してください",
@@ -29,6 +31,7 @@ export const newWorkspace = {
   },
   projectPicker: {
     title: "プロジェクト",
+    multipleTitle: "プロジェクト（複数選択）",
     searchPlaceholder: "プロジェクトを検索",
     empty: "利用できるプロジェクトがありません。",
     accessibilityLabel: "ワークスペースのプロジェクト",

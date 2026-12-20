@@ -34,6 +34,8 @@ pub(crate) struct Workspaces {
     pub(crate) project: String,
     pub(crate) other_project: String,
     pub(crate) group: Uuid,
+    /// The directory's own registry handle, for records no creation path writes in a test.
+    registry: FileBackedWorkspaceRegistry,
 }
 
 impl Workspaces {
@@ -104,7 +106,17 @@ impl Workspaces {
             project: shared.project_id,
             other_project: other.project_id,
             group: Uuid::new_v4(),
+            registry: workspaces,
         }
+    }
+
+    /// Rewrite the stored record of workspace `id` with `update`.
+    pub(crate) fn update_workspace(
+        &self,
+        id: &str,
+        update: &dyn Fn(&PersistedWorkspaceRecord) -> PersistedWorkspaceRecord,
+    ) {
+        self.registry.update(id, update).unwrap().unwrap();
     }
 
     /// Canonical directory of `name` below the fixture root.

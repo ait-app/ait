@@ -1,6 +1,9 @@
 import type { ProjectDescriptor, WorkspaceDescriptor } from "@/stores/session-store";
 import type { HostProjectListItem } from "@/projects/host-project-model";
-import { buildWorkspaceStructureProjects } from "@/projects/workspace-structure";
+import {
+  buildWorkspaceStructureProjects,
+  compareSuperWorkspaceFirst,
+} from "@/projects/workspace-structure";
 import { selectPrHintFromStatus } from "@/git/pr-hint";
 
 export interface WorkspaceSummary {
@@ -32,6 +35,7 @@ export interface ProjectHostEntry {
 
 export interface ProjectSummary {
   viewKey: string;
+  projectKey?: string | null;
   projectName: string;
   projectCustomName?: string | null;
   hosts: ProjectHostEntry[];
@@ -94,6 +98,7 @@ interface HostGroup {
 
 interface ProjectGroup {
   viewKey: string;
+  projectKey: string | null;
   projectName: string;
   projectCustomName: string | null;
   hostsByServerId: Map<string, HostGroup>;
@@ -192,6 +197,7 @@ function toProjectSummary(draft: ProjectGroup): ProjectSummary {
   const hosts = Array.from(draft.hostsByServerId.values()).map(toHostEntry).sort(compareHosts);
   return {
     viewKey: draft.viewKey,
+    projectKey: draft.projectKey,
     projectName: draft.projectName,
     projectCustomName: draft.projectCustomName,
     hosts,
@@ -216,6 +222,7 @@ function addHostProjects(
     if (!group) {
       group = {
         viewKey: hostProject.viewKey,
+        projectKey: hostProject.projectKey,
         projectName: customName?.displayName ?? hostProject.projectName,
         projectCustomName: customName?.customName ?? null,
         hostsByServerId: new Map(),
@@ -276,6 +283,10 @@ export function buildProjects(input: BuildProjectsInput): BuildProjectsResult {
 
   const projects = Array.from(groups.values()).map(toProjectSummary);
   projects.sort((left, right) => {
+    const superWorkspace = compareSuperWorkspaceFirst(left, right);
+    if (superWorkspace !== 0) {
+      return superWorkspace;
+    }
     const name = left.projectName.localeCompare(right.projectName);
     if (name !== 0) {
       return name;

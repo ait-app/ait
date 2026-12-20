@@ -6,6 +6,7 @@ export const newWorkspace = {
     local: "로컬",
     worktree: "새 워크트리",
     sandboxedWorktree: "샌드박스 워크트리",
+    superWorkspace: "슈퍼 작업 공간",
     readOnly: "읽기 전용",
     label: "격리",
     accessibilityLabel: "워크스페이스 격리",
@@ -16,6 +17,7 @@ export const newWorkspace = {
     composerStateRequired: "작성기 상태가 필요합니다",
     selectModel: "모델을 선택하세요",
     chooseProject: "프로젝트를 선택하세요",
+    chooseProjects: "프로젝트를 하나 이상 선택하세요",
     chooseAitPlacement:
       "AIT Agent는 작업 공간 격리를 적용할 수 없습니다. 계속하려면 작업 공간 위치를 선택하세요.",
     chooseHost: "이 프로젝트의 호스트를 선택하세요",
@@ -29,6 +31,7 @@ export const newWorkspace = {
   },
   projectPicker: {
     title: "프로젝트",
+    multipleTitle: "프로젝트(여러 개 선택)",
     searchPlaceholder: "프로젝트 검색",
     empty: "사용할 수 있는 프로젝트가 없습니다.",
     accessibilityLabel: "워크스페이스 프로젝트",

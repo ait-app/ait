@@ -245,6 +245,7 @@ export function serverInfo(
     workspaceSandbox: serverFeatures.has("workspace-sandbox-v1") && has("workspace.create.request"),
     workspaceReadOnly:
       serverFeatures.has("workspace-readonly-v1") && has("workspace.create.request"),
+    workspaceSuper: serverFeatures.has("workspace-super-v1") && has("workspace.create.request"),
     selectiveAgentTimeline: has("agent.timeline.set_subscription.request"),
     agentTimelineCachedReads:
       has("agent.timeline.get.request") && serverFeatures.has("agent-timeline-cached-reads-v1"),

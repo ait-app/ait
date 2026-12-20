@@ -7,6 +7,8 @@ use super::*;
 
 mod coverage;
 #[cfg(unix)]
+mod members;
+#[cfg(unix)]
 mod paseo;
 #[cfg(unix)]
 mod script_runs;
@@ -206,7 +208,10 @@ fn setup_spawn_failure_finishes_the_attempt_and_releases_running_state() {
     run_setup(
         &Arc::downgrade(&runtime.inner),
         &workspace,
-        vec!["printf never".into()],
+        vec![LifecycleStep {
+            checkout: workspace.clone(),
+            commands: vec!["printf never".into()],
+        }],
         3000,
     );
     let result = runtime.setup_snapshot(&workspace.workspace_id).unwrap();
@@ -238,6 +243,7 @@ fn placement(root: &Path, id: &str) -> WorkspacePlacement {
         worktree_path: root.to_string_lossy().into_owned(),
         repo_root: root.to_string_lossy().into_owned(),
         branch_name: "feature/test".to_owned(),
+        members: Vec::new(),
     }
 }
 

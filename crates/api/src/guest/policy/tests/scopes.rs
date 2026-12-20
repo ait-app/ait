@@ -161,6 +161,12 @@ async fn project_shares_create_workspaces_and_worktrees_only_in_the_project() {
         ),
         (
             "workspace.create.request",
+            json!({"source": {"kind": "super_workspace",
+                "projectIds": [guest.fixture.project]}}),
+            ErrorCode::Forbidden,
+        ),
+        (
+            "workspace.create.request",
             json!({"source": {"kind": "elsewhere"}}),
             ErrorCode::InvalidMessage,
         ),

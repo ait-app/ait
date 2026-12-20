@@ -119,3 +119,37 @@ fn descriptors_flag_read_only_without_a_sandbox_value_older_clients_reject() {
     let decoded: WorkspaceDescriptorPayload = serde_json::from_value(wire).unwrap();
     assert_eq!(decoded.sandbox, record.sandbox);
 }
+
+#[test]
+fn descriptors_list_super_workspace_members_without_their_host_placement() {
+    let mut record = workspace(PersistedWorkspaceKind::Directory);
+    assert!(
+        serde_json::to_value(workspace_descriptor(&record, None))
+            .unwrap()
+            .get("superWorkspace")
+            .is_none()
+    );
+    record.super_workspace = Some(SuperWorkspace {
+        members: vec![crate::workspace::records::SuperWorkspaceMember {
+            project_id: "prj_app".to_owned(),
+            name: "app".to_owned(),
+            worktree_root: "/managed/brave-otter/app".to_owned(),
+            cwd: "/managed/brave-otter/app/web".to_owned(),
+            main_repo_root: "/code/app".to_owned(),
+            branch: "brave-otter".to_owned(),
+            base_branch: Some("refs/heads/main".to_owned()),
+        }],
+    });
+
+    let descriptor = workspace_descriptor(&record, None);
+    let wire = serde_json::to_value(&descriptor).unwrap();
+
+    assert_eq!(wire["workspaceKind"], "directory");
+    assert_eq!(
+        wire["superWorkspace"],
+        json!({"members":[{"projectId":"prj_app","name":"app",
+            "worktreeRoot":"/managed/brave-otter/app","branch":"brave-otter"}]})
+    );
+    let decoded: WorkspaceDescriptorPayload = serde_json::from_value(wire).unwrap();
+    assert_eq!(decoded.super_workspace, descriptor.super_workspace);
+}

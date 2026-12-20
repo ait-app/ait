@@ -4,6 +4,10 @@ use std::path::Path;
 
 use super::provisioning::Checkout;
 
+/// Grouping key of the one Project per host that owns every super workspace. It is not derived
+/// from a directory, so the same key groups the super workspaces of every host.
+pub const SUPER_WORKSPACE_PROJECT_KEY: &str = "ait-super-workspace";
+
 /// Return the final UTF-8 path component, falling back to the supplied path.
 #[must_use]
 pub fn basename(path: &str) -> String {

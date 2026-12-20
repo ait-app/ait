@@ -88,6 +88,19 @@ pub enum WorkspaceCreateSource {
     },
     /// New linked worktree with Paseo's branch and project selection fields.
     Worktree(WorkspaceWorktreeSource),
+    /// New directory holding one managed worktree of each selected Git project.
+    SuperWorkspace(SuperWorkspaceSource),
+}
+
+/// Project selection of a super workspace for the unified creation endpoint.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SuperWorkspaceSource {
+    /// Active Git projects of this host; each gets one worktree, in this order.
+    pub project_ids: Vec<String>,
+    /// Seed of the directory name and of every member's new branch name.
+    #[serde(default)]
+    pub worktree_slug: Option<String>,
 }
 
 /// Paseo worktree source selection for the unified creation endpoint.

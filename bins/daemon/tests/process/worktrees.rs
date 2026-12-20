@@ -9,6 +9,8 @@ use super::{ready, start, terminate};
 
 #[path = "worktrees/creation.rs"]
 mod creation;
+#[path = "worktrees/super_workspace.rs"]
+mod super_workspace;
 
 #[tokio::test]
 async fn host_worktree_subcommand_applies_live_to_workspace_and_checkout_requests() {

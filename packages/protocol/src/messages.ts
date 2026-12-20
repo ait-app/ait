@@ -13,6 +13,7 @@ import {
   WorkspaceNotepadWriteRequestSchema,
   WorkspaceNotepadWriteResponseSchema,
 } from "./workspace-notepad.js";
+import { SuperWorkspaceSchema, SuperWorkspaceSourceSchema } from "./super-workspace.js";
 import { BOT_REQUEST_SCHEMAS, BOT_RESPONSE_SCHEMAS } from "./bot/rpc-schemas.js";
 import { AgentProfileSchema, AgentSkillSelectionSchema } from "./agent-profile.js";
 export {
@@ -3235,7 +3236,8 @@ export const WorkspaceDirectorySandboxSchema = z.enum(["read_only"]);
 
 // Create a new workspace record. Unlike open_project, this never deduplicates by
 // directory: it always produces a fresh workspace. The source discriminates
-// between an existing local directory and a newly created paseo worktree.
+// between an existing local directory, a newly created paseo worktree, and a
+// super workspace holding one new worktree per selected project.
 export const WorkspaceCreateRequestSchema = z.object({
   type: z.literal("workspace.create.request"),
   workspaceId: z
@@ -3281,6 +3283,7 @@ export const WorkspaceCreateRequestSchema = z.object({
       // ignore the field and would create an unconfined worktree.
       sandbox: WorkspaceSandboxSchema.optional(),
     }),
+    SuperWorkspaceSourceSchema,
   ]),
 });
 
@@ -4299,6 +4302,8 @@ export const ServerInfoStatusPayloadSchema = z
         workspaceSandbox: z.boolean().optional(),
         // Host can create read-only workspaces (`workspace-readonly-v1`).
         workspaceReadOnly: z.boolean().optional(),
+        // Host can create super workspaces (`workspace-super-v1`).
+        workspaceSuper: z.boolean().optional(),
         // COMPAT(selectiveAgentTimeline): added in v0.1.106, remove after 2027-01-12.
         selectiveAgentTimeline: z.boolean().optional(),
         agentTimelineCachedReads: z.boolean().optional(),
@@ -4617,6 +4622,9 @@ export const WorkspaceDescriptorPayloadSchema = z
     // Present (true) only for read-only workspaces, whose Agents cannot write
     // the project directory or the rest of the user's files.
     readOnly: z.boolean().optional(),
+    // Present only for super workspaces, whose workspaceKind stays "directory":
+    // shipped clients parse that enum as closed.
+    superWorkspace: SuperWorkspaceSchema.optional(),
     name: z.string(),
     // COMPAT(workspaceTitles): added in v0.1.97, drop the optional gate when floor >= v0.1.97.
     // When the user has titled a workspace, `name` carries the resolved value

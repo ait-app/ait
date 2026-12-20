@@ -8,10 +8,20 @@ import {
   type WorktreeProbe,
 } from "./isolation";
 
-const full = { canCreateWorktree: true, canSandboxWorktree: true, canReadOnly: true };
-const noSandbox = { canCreateWorktree: true, canSandboxWorktree: false, canReadOnly: false };
-const noWorktree = { canCreateWorktree: false, canSandboxWorktree: false, canReadOnly: false };
-const readOnlyNonGit = { canCreateWorktree: false, canSandboxWorktree: false, canReadOnly: true };
+const noWorktree = {
+  canCreateWorktree: false,
+  canSandboxWorktree: false,
+  canCreateSuperWorkspace: false,
+  canReadOnly: false,
+};
+const noSandbox = { ...noWorktree, canCreateWorktree: true };
+const readOnlyNonGit = { ...noWorktree, canReadOnly: true };
+const full = {
+  canCreateWorktree: true,
+  canSandboxWorktree: true,
+  canCreateSuperWorkspace: true,
+  canReadOnly: true,
+};
 
 function probe(overrides: Partial<WorktreeProbe> = {}): WorktreeProbe {
   return {
@@ -75,6 +85,17 @@ describe("resolveEffectiveIsolation", () => {
     expect(resolveEffectiveIsolation("worktree", full)).toBe("worktree");
     expect(resolveEffectiveIsolation("local", full)).toBe("local");
     expect(resolveEffectiveIsolation("readonly", full)).toBe("readonly");
+    expect(resolveEffectiveIsolation("super-workspace", full)).toBe("super-workspace");
+  });
+
+  it("keeps a super workspace when the selected project itself cannot host a worktree", () => {
+    const otherProjectIsGit = { ...noWorktree, canCreateSuperWorkspace: true };
+    expect(resolveEffectiveIsolation("super-workspace", otherProjectIsGit)).toBe("super-workspace");
+  });
+
+  it("falls back from a super workspace to the nearest level the host supports", () => {
+    expect(resolveEffectiveIsolation("super-workspace", noSandbox)).toBe("worktree");
+    expect(resolveEffectiveIsolation("super-workspace", noWorktree)).toBe("local");
   });
 
   it("falls back from sandboxed to a plain worktree when the host cannot confine writes", () => {
@@ -107,6 +128,7 @@ describe("availableIsolations", () => {
       "local",
       "worktree",
       "sandboxed-worktree",
+      "super-workspace",
       "readonly",
     ]);
     expect(availableIsolations({ ...noSandbox, canReadOnly: true })).toEqual([
@@ -124,6 +146,7 @@ describe("createsWorktree", () => {
     expect(createsWorktree("sandboxed-worktree")).toBe(true);
     expect(createsWorktree("local")).toBe(false);
     expect(createsWorktree("readonly")).toBe(false);
+    expect(createsWorktree("super-workspace")).toBe(false);
   });
 });
 
@@ -132,6 +155,7 @@ describe("parseIsolationOptionId", () => {
     expect(parseIsolationOptionId("sandboxed-worktree")).toBe("sandboxed-worktree");
     expect(parseIsolationOptionId("worktree")).toBe("worktree");
     expect(parseIsolationOptionId("readonly")).toBe("readonly");
+    expect(parseIsolationOptionId("super-workspace")).toBe("super-workspace");
     expect(parseIsolationOptionId("bogus")).toBe("local");
   });
 });

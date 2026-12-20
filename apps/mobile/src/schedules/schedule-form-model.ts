@@ -516,7 +516,7 @@ function resolveInitialIsolation(input: {
 function scheduleIsolation(
   isolation: FormPreferences["isolation"],
 ): "local" | "worktree" | undefined {
-  if (isolation === "sandboxed-worktree") return "worktree";
+  if (isolation === "sandboxed-worktree" || isolation === "super-workspace") return "worktree";
   if (isolation === "readonly") return "local";
   return isolation;
 }

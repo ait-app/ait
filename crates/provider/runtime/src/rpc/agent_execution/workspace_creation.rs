@@ -104,8 +104,8 @@ impl ExecutionState {
             .ok_or(ErrorCode::InvalidMessage)?;
         self.workspace(Some(id), &workspace.cwd)?;
         let source = match &input.source {
-            WorkspaceCreateSource::Directory { path, .. } => path.clone(),
-            WorkspaceCreateSource::Worktree(source) => match &source.cwd {
+            WorkspaceCreateSource::Directory { path, .. } => Some(path.clone()),
+            WorkspaceCreateSource::Worktree(source) => Some(match &source.cwd {
                 Some(cwd) => cwd.clone(),
                 None => {
                     self.projects
@@ -119,20 +119,29 @@ impl ExecutionState {
                         .ok_or(ErrorCode::InvalidMessage)?
                         .root_path
                 }
-            },
+            }),
+            // A super workspace has no source directory to map the draft from.
+            WorkspaceCreateSource::SuperWorkspace(_) => None,
         };
-        let source = Path::new(&source)
-            .canonicalize()
-            .map_err(|_| ErrorCode::InvalidMessage)?;
-        let draft = Path::new(&request.config.cwd)
-            .canonicalize()
-            .map_err(|_| ErrorCode::InvalidMessage)?;
-        let relative = draft
-            .strip_prefix(&source)
-            .map_err(|_| ErrorCode::InvalidMessage)?;
-        let target = Path::new(&workspace.cwd).join(relative);
-        request.config.cwd =
-            super::placement::directory(target.to_str().ok_or(ErrorCode::InvalidMessage)?)?;
+        let preset_scope = if let Some(source) = source {
+            let source = Path::new(&source)
+                .canonicalize()
+                .map_err(|_| ErrorCode::InvalidMessage)?;
+            let draft = Path::new(&request.config.cwd)
+                .canonicalize()
+                .map_err(|_| ErrorCode::InvalidMessage)?;
+            let relative = draft
+                .strip_prefix(&source)
+                .map_err(|_| ErrorCode::InvalidMessage)?;
+            let target = Path::new(&workspace.cwd).join(relative);
+            request.config.cwd =
+                super::placement::directory(target.to_str().ok_or(ErrorCode::InvalidMessage)?)?;
+            draft.to_string_lossy().into_owned()
+        } else {
+            // Its Agent starts in the new directory, whatever directory the draft named.
+            request.config.cwd = super::placement::directory(&workspace.cwd)?;
+            request.config.cwd.clone()
+        };
         request.workspace_id = Some(id.clone());
         if let Some(parent) = &request.caller_agent_id {
             if request.labels.len() == 100 && !request.labels.contains_key(PARENT_AGENT_ID_LABEL) {
@@ -148,12 +157,7 @@ impl ExecutionState {
                 .labels
                 .insert(PARENT_AGENT_ID_LABEL.into(), caller.id);
         }
-        Ok((
-            request,
-            prompt,
-            id.clone(),
-            draft.to_string_lossy().into_owned(),
-        ))
+        Ok((request, prompt, id.clone(), preset_scope))
     }
 }
 

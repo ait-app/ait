@@ -6,6 +6,7 @@ export const newWorkspace = {
     local: "本地",
     worktree: "新建工作树",
     sandboxedWorktree: "沙箱化工作树",
+    superWorkspace: "超级工作区",
     readOnly: "只读",
     label: "隔离",
     accessibilityLabel: "工作区隔离",
@@ -16,6 +17,7 @@ export const newWorkspace = {
     composerStateRequired: "输入状态不能为空",
     selectModel: "请选择模型",
     chooseProject: "请选择项目",
+    chooseProjects: "请至少选择一个项目",
     chooseAitPlacement: "AIT Agent 无法强制执行工作区隔离。请重新选择工作区位置以继续。",
     chooseHost: "请为此项目选择 Host",
   },
@@ -28,6 +30,7 @@ export const newWorkspace = {
   },
   projectPicker: {
     title: "项目",
+    multipleTitle: "项目",
     searchPlaceholder: "搜索项目",
     empty: "没有可用的项目。",
     accessibilityLabel: "工作区项目",

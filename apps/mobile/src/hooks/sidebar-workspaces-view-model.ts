@@ -56,6 +56,7 @@ export interface SidebarWorkspaceEntry extends SidebarStatusWorkspacePlacement {
 
 export interface SidebarProjectEntry {
   viewKey: string;
+  projectKey?: string | null;
   projectName: string;
   projectKind: WorkspaceStructureProject["projectKind"];
   iconWorkingDir: string;
@@ -135,6 +136,12 @@ function projectNameForWorkspace(workspace: WorkspaceDescriptor): string {
   );
 }
 
+function workspaceDirectoryLabel(workspace: WorkspaceDescriptor): string {
+  const members = workspace.superWorkspace?.members ?? [];
+  if (members.length > 0) return members.map((member) => member.name).join(", ");
+  return workspace.worktreeSlug ?? shortenPath(workspace.workspaceDirectory);
+}
+
 function normalizeCurrentBranch(currentBranch: string | null | undefined): string | null {
   if (!currentBranch) {
     return null;
@@ -160,8 +167,7 @@ export function createSidebarWorkspaceEntry(input: {
     projectName: projectNameForWorkspace(input.workspace),
     projectRootPath: input.workspace.projectRootPath,
     workspaceDirectory: input.workspace.workspaceDirectory,
-    workspaceDirectoryLabel:
-      input.workspace.worktreeSlug ?? shortenPath(input.workspace.workspaceDirectory),
+    workspaceDirectoryLabel: workspaceDirectoryLabel(input.workspace),
     projectKind: input.workspace.projectKind,
     workspaceKind: input.workspace.workspaceKind,
     name: input.workspace.name,
@@ -457,6 +463,7 @@ export function buildSidebarProjectsFromHostProjects(input: {
 
   return input.projects.map((project) => ({
     viewKey: project.viewKey,
+    projectKey: project.projectKey,
     projectName: project.projectName,
     projectKind: project.projectKind,
     iconWorkingDir: project.iconWorkingDir,

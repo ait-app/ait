@@ -863,6 +863,9 @@ describe("schedule form model", () => {
     late.applyProviderSnapshot("host-a", providerSnapshot(ALL_MODELS));
     applyPreferences(late, { isolation: "sandboxed-worktree" });
     expect(late.getState().isolation).toBe("worktree");
+    applyPreferences(late, { isolation: "readonly" });
+    applyPreferences(late, { isolation: "super-workspace" });
+    expect(late.getState().isolation).toBe("worktree");
   });
 
   it("starts schedules on a local workspace when the remembered choice is read-only", () => {

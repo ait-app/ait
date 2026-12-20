@@ -302,3 +302,18 @@ test.each([
   });
   f.client.close();
 });
+
+test("legacy creation starts a super workspace's agent at the workspace root", async () => {
+  const f = fixture(false);
+  const source = { kind: "super_workspace" as const, projectIds: ["p1", "p2"], worktreeSlug: "a" };
+  await f.client.createWorkspace({
+    ...f.input,
+    source,
+    agent: { config: { provider: "codex", cwd: "/repos/one" } },
+  });
+  expect(f.legacy).toMatchObject([
+    { kind: "workspace", input: { source } },
+    { kind: "agent", input: { workspaceId: workspace.id, config: { cwd: "/project/worktree" } } },
+  ]);
+  f.client.close();
+});

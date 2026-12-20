@@ -524,6 +524,29 @@ describe("ReplicaCache", () => {
     expect((await reader.readWorkspace(SERVER_ID, workspace.id))?.workspace).toMatchObject(flags);
   });
 
+  it("keeps the members of a cached super workspace", async () => {
+    const storage = new MemoryStorage();
+    const writer = createCache(storage);
+    const superWorkspace = {
+      members: [
+        {
+          projectId: "project-2",
+          name: "ait",
+          worktreeRoot: "/worktrees/holy-gorilla/ait",
+          branch: "holy-gorilla",
+        },
+      ],
+    };
+    const workspace = normalizeWorkspaceDescriptor({ ...workspacePayload(), superWorkspace });
+    writer.commitDirectoryMutations(SERVER_ID, [
+      { kind: "workspace", type: "upsert", id: workspace.id, value: workspace },
+    ]);
+    await writer.flush();
+
+    const restored = await createCache(storage).readWorkspace(SERVER_ID, workspace.id);
+    expect(restored?.workspace.superWorkspace).toEqual(superWorkspace);
+  });
+
   it.each([
     { readMode: "directory", projectionVersion: undefined },
     { readMode: "workspace", projectionVersion: undefined },

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { SUPER_WORKSPACE_PROJECT_KEY } from "@ait/protocol/super-workspace";
 import type { ProjectSummary } from "@/utils/projects";
 import {
   buildProjectNameByCwd,
@@ -53,6 +54,13 @@ describe("buildScheduleProjectTargets", () => {
       makeProject({
         hosts: [makeHost({ isOnline: false }), makeHost({ serverId: "host-3", repoRoot: "   " })],
       }),
+    ]);
+    expect(targets).toHaveLength(0);
+  });
+
+  it("skips the project that only groups super workspaces", () => {
+    const targets = buildScheduleProjectTargets([
+      makeProject({ projectKey: SUPER_WORKSPACE_PROJECT_KEY, hosts: [makeHost({})] }),
     ]);
     expect(targets).toHaveLength(0);
   });

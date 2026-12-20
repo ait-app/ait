@@ -16,6 +16,7 @@ const base: WorkspaceCreationRequestIdentity = {
     refName: "refs/heads/main",
     accessibilityLabel: "main, local branch",
   },
+  superWorkspaceProjectIds: ["prj_1"],
 };
 
 describe("buildWorkspaceCreationRequestKey", () => {
@@ -61,6 +62,36 @@ describe("buildWorkspaceCreationRequestKey", () => {
   it("distinguishes a read-only workspace from a local one in the same directory", () => {
     expect(buildWorkspaceCreationRequestKey({ ...base, isolation: "readonly" })).not.toBe(
       buildWorkspaceCreationRequestKey({ ...base, isolation: "local" }),
+    );
+  });
+});
+
+describe("buildWorkspaceCreationRequestKey for a super workspace", () => {
+  const superBase: WorkspaceCreationRequestIdentity = {
+    ...base,
+    isolation: "super-workspace",
+    superWorkspaceProjectIds: ["prj_1", "prj_2"],
+  };
+
+  it("follows its projects and not the single project or base selection", () => {
+    const key = buildWorkspaceCreationRequestKey(superBase);
+    expect(
+      buildWorkspaceCreationRequestKey({
+        ...superBase,
+        projectId: "prj_2",
+        sourceDirectory: "/other",
+        selectedItem: null,
+      }),
+    ).toBe(key);
+    expect(
+      buildWorkspaceCreationRequestKey({ ...superBase, superWorkspaceProjectIds: ["prj_1"] }),
+    ).not.toBe(key);
+    expect(buildWorkspaceCreationRequestKey({ ...superBase, serverId: "srv_2" })).not.toBe(key);
+  });
+
+  it("ignores the super workspace picks for every other isolation", () => {
+    expect(buildWorkspaceCreationRequestKey({ ...base, superWorkspaceProjectIds: [] })).toBe(
+      buildWorkspaceCreationRequestKey(base),
     );
   });
 });

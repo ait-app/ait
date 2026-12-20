@@ -18,6 +18,7 @@ import { formatTimeAgo } from "@/utils/time";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
 import { useHostProjects } from "@/projects/host-projects";
+import { isSuperWorkspaceProject } from "@/projects/workspace-structure";
 import { useHostFeature } from "@/runtime/host-features";
 import { useHosts } from "@/runtime/host-runtime";
 import { SessionPreviewSheet } from "@/components/session-preview-sheet";
@@ -565,10 +566,13 @@ export function ImportSessionSheet({
   const hostProjects = useHostProjects(projectServerIds);
   const directoryProjects = useMemo<DirectoryProject[]>(
     () =>
-      hostProjects.map((project) => ({
-        rootPath: project.iconWorkingDir,
-        name: project.projectName,
-      })),
+      hostProjects
+        // Its root is the parent of every managed worktree, so it would claim their sessions.
+        .filter((project) => !isSuperWorkspaceProject(project))
+        .map((project) => ({
+          rootPath: project.iconWorkingDir,
+          name: project.projectName,
+        })),
     [hostProjects],
   );
 

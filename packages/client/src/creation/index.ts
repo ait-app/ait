@@ -63,10 +63,9 @@ export class CreationClient {
       if (request.workspaceId || request.agent?.agentId)
         throw new Error("Update the host to use caller-selected creation IDs.");
       const { agent, ...workspaceInput } = request;
-      const sourceCwd =
-        request.source.kind === "directory" ? request.source.path : request.source.cwd;
-      const relativeCwd =
-        agent && sourceCwd ? relativeDirectory(agent.config!.cwd, sourceCwd) : undefined;
+      const relativeCwd = agent
+        ? relativeAgentDirectory(agent.config!.cwd, request.source)
+        : undefined;
       const workspace = await this.deps.legacyWorkspace(workspaceInput);
       if (workspace.error || !workspace.workspace) return workspace;
       this.receive({
@@ -270,6 +269,17 @@ export class CreationClient {
       /* Observation does not control execution. */
     }
   }
+}
+
+/** The Agent's directory below the workspace source, or undefined when the source has no path. */
+function relativeAgentDirectory(
+  cwd: string,
+  source: CreateWorkspaceRequestOptions["source"],
+): string | undefined {
+  // Its members sit side by side below the new directory, so the Agent starts at that root.
+  if (source.kind === "super_workspace") return "";
+  const sourceCwd = source.kind === "directory" ? source.path : source.cwd;
+  return sourceCwd ? relativeDirectory(cwd, sourceCwd) : undefined;
 }
 
 function relativeDirectory(cwd: string, source: string): string {

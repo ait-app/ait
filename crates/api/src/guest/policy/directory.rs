@@ -63,6 +63,8 @@ async fn workspace_create(
     let key = match source["kind"].as_str() {
         Some("directory") => "path",
         Some("worktree") => "cwd",
+        // A super workspace spans projects; a project share reaches one.
+        Some("super_workspace") => return Err(ErrorCode::Forbidden),
         _ => return Err(ErrorCode::InvalidMessage),
     };
     // A worktree source without `cwd` starts from the project root.

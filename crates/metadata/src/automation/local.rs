@@ -57,6 +57,43 @@ impl LocalWorkspaceAutomation {
     ) -> Result<PaseoConfig, WorkspaceAutomationError> {
         read_config(self.inner.config_store.as_ref(), Path::new(&workspace.cwd))
     }
+
+    /// Read the `phase` commands of every checkout that runs the worktree lifecycle of
+    /// `workspace`: the members of a super workspace in order, otherwise the Workspace itself.
+    ///
+    /// # Errors
+    /// Returns the first unreadable configuration; no command of any checkout runs then.
+    fn lifecycle_steps(
+        &self,
+        workspace: &WorkspacePlacement,
+        phase: Phase,
+    ) -> Result<Vec<LifecycleStep>, WorkspaceAutomationError> {
+        let checkouts = if workspace.members.is_empty() {
+            std::slice::from_ref(workspace)
+        } else {
+            workspace.members.as_slice()
+        };
+        checkouts
+            .iter()
+            .map(|checkout| {
+                let config = self.read_config(checkout)?;
+                Ok(LifecycleStep {
+                    checkout: checkout.clone(),
+                    commands: match phase {
+                        Phase::Setup => config.setup,
+                        Phase::Teardown => config.teardown,
+                    },
+                })
+            })
+            .collect()
+    }
+}
+
+/// Lifecycle commands of one checkout, run in its directory with its variables.
+#[derive(Debug)]
+struct LifecycleStep {
+    checkout: WorkspacePlacement,
+    commands: Vec<String>,
 }
 
 struct Inner {
@@ -328,15 +365,15 @@ impl WorkspaceAutomationRuntime for LocalWorkspaceAutomation {
         &self,
         workspace: &WorkspacePlacement,
     ) -> Result<Option<TeardownJob>, WorkspaceAutomationError> {
-        let config = self.read_config(workspace)?;
-        if config.teardown.is_empty() {
+        let steps = self.lifecycle_steps(workspace, Phase::Teardown)?;
+        if steps.iter().all(|step| step.commands.is_empty()) {
             return Ok(None);
         }
         let port = workspace_port(&mut lock(&self.inner.state), &workspace.workspace_id)?;
         let inner = Arc::downgrade(&self.inner);
-        let workspace = workspace.clone();
+        let workspace_id = workspace.workspace_id.clone();
         Ok(Some(TeardownJob::new(move || {
-            run_teardown(&inner, &workspace, &config.teardown, port)
+            run_teardown(&inner, &workspace_id, &steps, port)
         })))
     }
 
@@ -344,8 +381,8 @@ impl WorkspaceAutomationRuntime for LocalWorkspaceAutomation {
         &self,
         workspace: &WorkspacePlacement,
     ) -> Result<bool, WorkspaceAutomationError> {
-        let config = match self.read_config(workspace) {
-            Ok(config) => config,
+        let steps = match self.lifecycle_steps(workspace, Phase::Setup) {
+            Ok(steps) => steps,
             Err(error) => {
                 lock(&self.inner.state).store_setup(
                     workspace.workspace_id.clone(),
@@ -389,7 +426,7 @@ impl WorkspaceAutomationRuntime for LocalWorkspaceAutomation {
         let placement = workspace.clone();
         if let Err(error) = thread::Builder::new()
             .name(format!("workspace-setup-{}", workspace.workspace_id))
-            .spawn(move || run_setup(&inner, &placement, config.setup, port))
+            .spawn(move || run_setup(&inner, &placement, steps, port))
         {
             let message = format!("Failed to start workspace setup: {error}");
             let mut state = lock(&self.inner.state);
@@ -807,71 +844,84 @@ fn failed_setup(workspace: &WorkspacePlacement, error: String) -> SetupSnapshot 
     }
 }
 
+/// Run the setup commands of each checkout in order, numbering them across checkouts.
+///
+/// A checkout stops at its first failed command and the next checkout still runs, so one
+/// member of a super workspace cannot keep the others from being set up. The first failure
+/// is the one reported. A cancelled setup stops altogether.
 fn run_setup(
     inner: &Weak<Inner>,
     workspace: &WorkspacePlacement,
-    commands: Vec<String>,
+    steps: Vec<LifecycleStep>,
     port: u16,
 ) {
-    let total = commands.len();
+    let total = steps.iter().map(|step| step.commands.len()).sum::<usize>();
     let mut snapshots = Vec::with_capacity(total);
     let mut rendered = String::new();
     let mut truncated = false;
-    let mut failure = None;
-    for (offset, command) in commands.into_iter().enumerate() {
-        let index = offset + 1;
-        snapshots.push(SetupCommandSnapshot {
-            index,
-            command: command.clone(),
-            cwd: workspace.cwd.clone(),
-            log: String::new(),
-            running: true,
-            exit_code: None,
-            duration_ms: None,
-        });
-        publish_setup(
-            inner,
-            workspace,
-            SetupProgress {
-                lifecycle: SetupLifecycle::Running,
-                log: &rendered,
-                commands: &snapshots,
-                truncated,
-                error: None,
-            },
-        );
-        let started = Instant::now();
-        match run_setup_command(inner, workspace, &command, port, Phase::Setup) {
-            Ok((status, output, output_truncated)) => {
-                let duration = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-                let snapshot = snapshots.last_mut().expect("setup command was appended");
-                snapshot.running = false;
-                snapshot.exit_code = status.code();
-                snapshot.duration_ms = Some(duration);
-                snapshot.log.clone_from(&output);
-                truncated |= output_truncated;
-                let _ = writeln!(rendered, "==> [{index}/{total}] {command}");
-                rendered.push_str(&output);
-                if !output.ends_with('\n') && !output.is_empty() {
-                    rendered.push('\n');
+    let mut failure: Option<String> = None;
+    let mut index = 0_usize;
+    'checkouts: for step in steps {
+        for command in step.commands {
+            index += 1;
+            snapshots.push(SetupCommandSnapshot {
+                index,
+                command: command.clone(),
+                cwd: step.checkout.cwd.clone(),
+                log: String::new(),
+                running: true,
+                exit_code: None,
+                duration_ms: None,
+            });
+            publish_setup(
+                inner,
+                workspace,
+                SetupProgress {
+                    lifecycle: SetupLifecycle::Running,
+                    log: &rendered,
+                    commands: &snapshots,
+                    truncated,
+                    error: None,
+                },
+            );
+            let started = Instant::now();
+            match run_setup_command(inner, &step.checkout, &command, port, Phase::Setup) {
+                Ok((status, output, output_truncated)) => {
+                    let duration = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                    let snapshot = snapshots.last_mut().expect("setup command was appended");
+                    snapshot.running = false;
+                    snapshot.exit_code = status.code();
+                    snapshot.duration_ms = Some(duration);
+                    snapshot.log.clone_from(&output);
+                    truncated |= output_truncated;
+                    let _ = writeln!(rendered, "==> [{index}/{total}] {command}");
+                    rendered.push_str(&output);
+                    if !output.ends_with('\n') && !output.is_empty() {
+                        rendered.push('\n');
+                    }
+                    if !status.success() {
+                        failure.get_or_insert_with(|| {
+                            format!(
+                                "Setup command {index} failed{}",
+                                status.code().map_or_else(String::new, |code| format!(
+                                    " with exit code {code}"
+                                ))
+                            )
+                        });
+                        break;
+                    }
                 }
-                if !status.success() {
-                    failure = Some(format!(
-                        "Setup command {index} failed{}",
-                        status
-                            .code()
-                            .map_or_else(String::new, |code| format!(" with exit code {code}"))
-                    ));
+                Err(error) => {
+                    let duration = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                    let snapshot = snapshots.last_mut().expect("setup command was appended");
+                    snapshot.running = false;
+                    snapshot.duration_ms = Some(duration);
+                    failure.get_or_insert_with(|| error.to_string());
+                    if retirement::cancelled(inner, &workspace.workspace_id) {
+                        break 'checkouts;
+                    }
                     break;
                 }
-            }
-            Err(error) => {
-                let duration = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-                let snapshot = snapshots.last_mut().expect("setup command was appended");
-                snapshot.running = false;
-                snapshot.duration_ms = Some(duration);
-                failure = Some(error.to_string());
-                break;
             }
         }
     }
@@ -1030,32 +1080,48 @@ fn run_setup_command(
 mod retirement;
 mod runs;
 
-/// Run teardown commands in order with the setup bounds, stopping at the first failure.
+/// Run the teardown commands of each checkout in order with the setup bounds, numbering them
+/// across checkouts.
+///
+/// A checkout stops at its first failure and the next checkout still runs, so every member of
+/// a super workspace gets to clean up. A cancelled teardown stops altogether.
 ///
 /// # Errors
 /// Returns the first failed, timed-out, oversized, cancelled or unstartable command.
 fn run_teardown(
     inner: &Weak<Inner>,
-    workspace: &WorkspacePlacement,
-    commands: &[String],
+    workspace_id: &str,
+    steps: &[LifecycleStep],
     port: u16,
 ) -> Result<(), WorkspaceAutomationError> {
-    for (offset, command) in commands.iter().enumerate() {
-        let index = offset + 1;
-        let (status, _, _) = run_setup_command(inner, workspace, command, port, Phase::Teardown)
-            .map_err(|error| {
-                WorkspaceAutomationError::Io(format!("Teardown command {index} failed: {error}"))
-            })?;
-        if !status.success() {
-            return Err(WorkspaceAutomationError::Io(format!(
-                "Teardown command {index} failed{}",
-                status
-                    .code()
-                    .map_or_else(String::new, |code| format!(" with exit code {code}"))
-            )));
+    let mut failure = None;
+    let mut index = 0_usize;
+    'checkouts: for step in steps {
+        for command in &step.commands {
+            index += 1;
+            let outcome = run_setup_command(inner, &step.checkout, command, port, Phase::Teardown)
+                .map_err(|error| format!("Teardown command {index} failed: {error}"))
+                .and_then(|(status, _, _)| {
+                    if status.success() {
+                        return Ok(());
+                    }
+                    Err(format!(
+                        "Teardown command {index} failed{}",
+                        status
+                            .code()
+                            .map_or_else(String::new, |code| format!(" with exit code {code}"))
+                    ))
+                });
+            if let Err(message) = outcome {
+                failure.get_or_insert(WorkspaceAutomationError::Io(message));
+                if retirement::cancelled(inner, workspace_id) {
+                    break 'checkouts;
+                }
+                break;
+            }
         }
     }
-    Ok(())
+    failure.map_or(Ok(()), Err)
 }
 
 fn bound_output(output: &[u8]) -> (String, bool) {

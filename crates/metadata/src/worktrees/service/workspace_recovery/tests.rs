@@ -448,6 +448,7 @@ fn workspace(id: &str, active: bool) -> PersistedWorkspaceRecord {
         labels: None,
         auto_name: None,
         untrusted_source: None,
+        super_workspace: None,
         sandbox: None,
     }
 }

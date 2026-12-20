@@ -277,6 +277,9 @@ describe("create agent preferences", () => {
 
   it("keeps a remembered read-only choice", () => {
     expect(parseFormPreferences({ isolation: "readonly" }).isolation).toBe("readonly");
+    expect(parseFormPreferences({ isolation: "super-workspace" }).isolation).toBe(
+      "super-workspace",
+    );
   });
 
   it("keeps a remembered sandboxed worktree choice", () => {

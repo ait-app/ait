@@ -287,3 +287,55 @@ async fn explicit_forge_identity_requires_a_matching_checkout() {
         );
     }
 }
+
+#[tokio::test]
+async fn super_workspace_members_protect_their_own_configuration() {
+    use domain::workspace::records::{
+        PersistedWorkspaceRecord, SuperWorkspace, SuperWorkspaceMember,
+    };
+    let guest = Guest::new().await;
+    let root = guest.fixture.shared_path();
+    let member = root.join("member");
+    std::fs::create_dir_all(member.join("app")).unwrap();
+    let text = |path: &std::path::Path| path.to_string_lossy().into_owned();
+    // The member's project lies below its repository root, so setup reads `member/app`.
+    guest
+        .fixture
+        .update_workspace(&guest.fixture.shared, &|workspace| {
+            PersistedWorkspaceRecord {
+                super_workspace: Some(SuperWorkspace {
+                    members: vec![SuperWorkspaceMember {
+                        project_id: guest.fixture.other_project.clone(),
+                        name: "member".to_owned(),
+                        worktree_root: text(&member),
+                        cwd: text(&member.join("app")),
+                        main_repo_root: guest.outside(),
+                        branch: "brave-otter".to_owned(),
+                        base_branch: None,
+                    }],
+                }),
+                ..workspace.clone()
+            }
+        });
+    for config in ["ait.json", "paseo.json"] {
+        for (cwd, path) in [
+            (guest.root(), format!("member/{config}")),
+            (guest.root(), format!("member/app/{config}")),
+            (text(&member.join("app")), config.to_owned()),
+        ] {
+            assert_eq!(
+                guest
+                    .refused("fs.file.write.request", json!({"cwd": cwd, "path": path}),)
+                    .await,
+                ErrorCode::Forbidden,
+                "{cwd} {path}"
+            );
+        }
+    }
+    guest
+        .forwarded(
+            "fs.file.write.request",
+            json!({"cwd": guest.root(), "path": "member/app/file.txt"}),
+        )
+        .await;
+}

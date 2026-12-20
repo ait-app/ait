@@ -161,7 +161,8 @@ async fn configuration(
 /// Resolve the configuration files of `project`'s root and of each of its active workspaces.
 ///
 /// Scripts read the configuration of the workspace directory, and setup reads the project
-/// root; the store falls back to the legacy name, so both names steer commands.
+/// root; the store falls back to the legacy name, so both names steer commands. A super
+/// workspace runs the setup and teardown of each member checkout, so theirs are included.
 ///
 /// # Errors
 /// Returns `Forbidden` for an unknown project and registry failures.
@@ -174,8 +175,17 @@ async fn configuration_files(state: &Shared, project: &str) -> Result<Vec<PathBu
     let roots: Vec<&str> = workspaces
         .iter()
         .filter(|item| item.project_id == project.project_id && !item.is_archived())
-        .flat_map(|item| [Some(item.cwd.as_str()), item.worktree_root.as_deref()])
-        .flatten()
+        .flat_map(|item| {
+            let members = item
+                .super_workspace
+                .iter()
+                .flat_map(|recorded| &recorded.members)
+                .flat_map(|member| [member.cwd.as_str(), member.worktree_root.as_str()]);
+            [Some(item.cwd.as_str()), item.worktree_root.as_deref()]
+                .into_iter()
+                .flatten()
+                .chain(members)
+        })
         .chain([project.root_path.as_str()])
         .collect();
     let mut files = Vec::with_capacity(roots.len() * 2);

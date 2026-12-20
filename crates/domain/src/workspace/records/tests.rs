@@ -128,3 +128,56 @@ fn read_only_level_is_stored_outside_the_sandbox_key_older_daemons_reject() {
             .is_none()
     );
 }
+
+#[test]
+fn super_workspace_members_are_optional_for_other_records_and_round_trip_when_present() {
+    let plain = json!({"workspaceId":"wks_1","projectId":"prj_1","cwd":"/managed/brave-otter",
+        "kind":"directory","displayName":"brave-otter","createdAt":"c","updatedAt":"u",
+        "archivedAt":null});
+
+    let record: PersistedWorkspaceRecord = serde_json::from_value(plain.clone()).unwrap();
+    assert_eq!(record.super_workspace, None);
+    assert!(
+        serde_json::to_value(&record)
+            .unwrap()
+            .get("superWorkspace")
+            .is_none()
+    );
+
+    let mut stored = plain;
+    stored["superWorkspace"] = json!({"members":[{"projectId":"prj_app","name":"app",
+        "worktreeRoot":"/managed/brave-otter/app","cwd":"/managed/brave-otter/app/web",
+        "mainRepoRoot":"/code/app","branch":"brave-otter"}]});
+    let record: PersistedWorkspaceRecord = serde_json::from_value(stored.clone()).unwrap();
+    assert_eq!(
+        record.super_workspace,
+        Some(SuperWorkspace {
+            members: vec![SuperWorkspaceMember {
+                project_id: "prj_app".to_owned(),
+                name: "app".to_owned(),
+                worktree_root: "/managed/brave-otter/app".to_owned(),
+                cwd: "/managed/brave-otter/app/web".to_owned(),
+                main_repo_root: "/code/app".to_owned(),
+                branch: "brave-otter".to_owned(),
+                base_branch: None,
+            }],
+        })
+    );
+    let mut written = serde_json::to_value(&record).unwrap();
+    assert_eq!(
+        written["superWorkspace"]["members"][0]["baseBranch"],
+        json!(null)
+    );
+    written["superWorkspace"]["members"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("baseBranch");
+    assert_eq!(written["superWorkspace"], stored["superWorkspace"]);
+
+    // A member without its checkout cannot be archived safely, so the record is refused.
+    stored["superWorkspace"]["members"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("worktreeRoot");
+    assert!(serde_json::from_value::<PersistedWorkspaceRecord>(stored).is_err());
+}

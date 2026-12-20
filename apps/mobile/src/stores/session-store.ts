@@ -123,6 +123,7 @@ export interface WorkspaceDescriptor {
   workspaceKind: WorkspaceDescriptorPayload["workspaceKind"];
   sandbox?: WorkspaceDescriptorPayload["sandbox"];
   readOnly?: WorkspaceDescriptorPayload["readOnly"];
+  superWorkspace?: WorkspaceDescriptorPayload["superWorkspace"];
   name: string;
   title?: string | null;
   pinnedAt?: string | null;
@@ -163,6 +164,7 @@ export function normalizeWorkspaceDescriptor(
     workspaceKind: payload.workspaceKind,
     sandbox: payload.sandbox,
     readOnly: payload.readOnly,
+    superWorkspace: payload.superWorkspace,
     name: payload.name,
     title: payload.title ?? null,
     pinnedAt: payload.pinnedAt ?? null,

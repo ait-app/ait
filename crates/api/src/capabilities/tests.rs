@@ -28,6 +28,7 @@ fn features_are_constant_without_runtime_dependent_markers_on_an_empty_host() {
         "workspace-bots-v2",
         "checkout-diff-all-v1",
         "creation-lifecycle-v1",
+        "workspace-super-v1",
     ] {
         assert!(advertised.iter().any(|name| name == feature), "{feature}");
     }

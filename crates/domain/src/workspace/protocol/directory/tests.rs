@@ -1,8 +1,9 @@
 use serde_json::json;
 
 use super::{
-    ProjectCreateDirectoryRequest, ProjectRenameRequest, WorkspaceCreateRequest,
-    WorkspaceCreateSource, WorkspaceListRequest, WorkspacePinSetRequest, WorkspaceTitleSetRequest,
+    ProjectCreateDirectoryRequest, ProjectRenameRequest, SuperWorkspaceSource,
+    WorkspaceCreateRequest, WorkspaceCreateSource, WorkspaceListRequest, WorkspacePinSetRequest,
+    WorkspaceTitleSetRequest,
 };
 
 #[test]
@@ -205,4 +206,38 @@ fn directory_source_accepts_an_optional_sandbox_level() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn parses_and_validates_super_workspace_creation_source() {
+    let request: WorkspaceCreateRequest = serde_json::from_value(json!({
+        "source": {"kind":"super_workspace", "projectIds":["prj_1","prj_2"],
+            "worktreeSlug":"brave-otter"}
+    }))
+    .unwrap();
+    let WorkspaceCreateSource::SuperWorkspace(source) = request.source else {
+        panic!("expected super workspace source");
+    };
+    assert_eq!(source.project_ids, ["prj_1", "prj_2"]);
+    assert_eq!(source.worktree_slug.as_deref(), Some("brave-otter"));
+
+    let unnamed: WorkspaceCreateSource =
+        serde_json::from_value(json!({"kind":"super_workspace","projectIds":[]})).unwrap();
+    assert_eq!(
+        unnamed,
+        WorkspaceCreateSource::SuperWorkspace(SuperWorkspaceSource {
+            project_ids: Vec::new(),
+            worktree_slug: None,
+        })
+    );
+    for source in [
+        json!({"kind":"super_workspace"}),
+        json!({"kind":"super_workspace","projectIds":"prj_1"}),
+        json!({"kind":"super_workspace","projectIds":[1]}),
+        json!({"kind":"super_workspace","projectIds":["prj_1"],"worktreeSlug":7}),
+    ] {
+        assert!(
+            serde_json::from_value::<WorkspaceCreateRequest>(json!({"source":source})).is_err()
+        );
+    }
 }

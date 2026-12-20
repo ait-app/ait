@@ -6,8 +6,9 @@ use std::fmt::Debug;
 use domain::workspace::worktrees::{
     ArchivedWorktreeRestore, ChangeRequestCheckout, CreatedManagedWorktree,
     CreatedWorktreeWorkspace, DirectoryGit, ManagedWorktreeCreate, ManagedWorktreeInfo,
-    OwnedWorktree, WorkspaceRecoveryRuntimeError, WorktreeChangeRequest, WorktreeCreation,
-    WorktreeCreationError, WorktreeError,
+    OwnedSuperWorkspace, OwnedWorktree, SuperWorkspaceCreation, SuperWorkspaceSlot,
+    WorkspaceRecoveryRuntimeError, WorktreeChangeRequest, WorktreeCreation, WorktreeCreationError,
+    WorktreeError,
 };
 
 /// Blocking adapter that creates Git placement and registers it atomically with rollback.
@@ -38,6 +39,26 @@ pub trait WorktreeProvisioning: Debug + Send + Sync {
         input: &WorktreeCreation,
         timestamp: &str,
     ) -> Result<CreatedWorktreeWorkspace, WorktreeCreationError>;
+
+    /// Create a super workspace: a new directory holding one managed worktree of each
+    /// selected Git project, registered as one Workspace.
+    ///
+    /// The default refuses with `unsupported_capability`, for an adapter that only creates
+    /// single worktrees.
+    ///
+    /// # Errors
+    /// Returns validation, project selection, Git, registration, or rollback failures. A
+    /// failure removes the directory and every worktree already created in it.
+    fn create_super(
+        &self,
+        _input: &SuperWorkspaceCreation,
+        _timestamp: &str,
+    ) -> Result<CreatedWorktreeWorkspace, WorktreeCreationError> {
+        Err(WorktreeCreationError {
+            code: "unsupported_capability",
+            message: "Super workspaces are not supported by this host".to_owned(),
+        })
+    }
 }
 
 /// Blocking forge lookup that turns a selected change request into Git checkout facts.
@@ -96,6 +117,49 @@ pub trait ManagedWorktrees: Debug + Send + Sync {
         &self,
         input: &ManagedWorktreeCreate,
     ) -> Result<CreatedManagedWorktree, WorktreeError>;
+
+    /// Directory standing as the root of the Project that owns every super workspace,
+    /// created on first use.
+    ///
+    /// It stays empty: no checkout is inside it, so the Project root alone reaches no
+    /// Workspace.
+    ///
+    /// # Errors
+    /// Returns filesystem failures.
+    fn super_project_root(&self) -> Result<String, WorktreeError>;
+
+    /// Create the directory of a super workspace directly below the managed root.
+    ///
+    /// `name` is the wanted directory name; a numeric suffix is added when it is taken.
+    ///
+    /// # Returns
+    /// The absolute path of the created directory.
+    ///
+    /// # Errors
+    /// Returns `Invalid` for a name that is not a worktree name containing a hyphen, which
+    /// keeps it apart from repository directories, and filesystem failures.
+    fn create_super_directory(&self, name: &str) -> Result<String, WorktreeError>;
+
+    /// Create one managed linked checkout at `slot` inside a super workspace directory.
+    ///
+    /// `input.slug` only names the fallback branch; the checkout directory is `slot.name`.
+    ///
+    /// # Errors
+    /// Returns `NotAllowed` for a slot outside a super workspace directory of the managed
+    /// root, and the failures of [`Self::create`], with the same rollback.
+    fn create_member(
+        &self,
+        input: &ManagedWorktreeCreate,
+        slot: &SuperWorkspaceSlot,
+    ) -> Result<CreatedManagedWorktree, WorktreeError>;
+
+    /// Delete a super workspace directory with everything in it and unregister its
+    /// worktrees from their repositories.
+    ///
+    /// # Errors
+    /// Returns `NotAllowed` for a path that is not directly below the managed root, or a
+    /// filesystem failure when the directory remains.
+    fn remove_super_directory(&self, owned: &OwnedSuperWorkspace) -> Result<(), WorktreeError>;
 
     /// Resolve a path, possibly below a worktree root, into an ownership proof.
     ///

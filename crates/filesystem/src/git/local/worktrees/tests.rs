@@ -9,6 +9,7 @@ mod directory;
 mod failures;
 mod include;
 mod paseo;
+mod super_workspace;
 
 struct Fixture {
     root: tempfile::TempDir,

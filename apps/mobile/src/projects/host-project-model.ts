@@ -3,7 +3,8 @@ import type {
   WorkspaceStructureHostPlacement,
   WorkspaceStructureProject,
 } from "@/projects/workspace-structure";
-import { createProjectViewKey } from "@/projects/workspace-structure";
+import { createProjectViewKey, isSuperWorkspaceProject } from "@/projects/workspace-structure";
+import { SUPER_WORKSPACE_PROJECT_KEY } from "@ait/protocol/super-workspace";
 
 export type HostProjectListItem = WorkspaceStructureProject;
 
@@ -71,7 +72,9 @@ export function hostProjectFromWorkspace(input: {
       serverId: input.serverId,
       projectId,
     }),
-    projectKey: input.workspace.project?.projectKey ?? null,
+    projectKey: input.workspace.superWorkspace
+      ? SUPER_WORKSPACE_PROJECT_KEY
+      : (input.workspace.project?.projectKey ?? null),
     projectName: input.workspace.projectDisplayName || projectId,
     projectKind: input.workspace.projectKind,
     iconWorkingDir,
@@ -121,6 +124,7 @@ export function canCreateWorkspaceForHostProject(input: {
   serverId: string;
   allowAllProjects: boolean;
 }): boolean {
+  if (isSuperWorkspaceProject(input.project)) return false;
   const host = getHostProjectPlacement(input.project, input.serverId);
   if (!host) {
     return false;

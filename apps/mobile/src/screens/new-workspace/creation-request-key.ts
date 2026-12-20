@@ -8,6 +8,8 @@ export interface WorkspaceCreationRequestIdentity {
   sourceDirectory: string | null;
   isolation: WorkspaceIsolation;
   selectedItem: PickerItem | null;
+  /** The projects of a super workspace, which replace the single project as its identity. */
+  superWorkspaceProjectIds: readonly string[];
 }
 
 /**
@@ -16,6 +18,9 @@ export interface WorkspaceCreationRequestIdentity {
  * isolation and base. Any change there must create a new workspace.
  */
 export function buildWorkspaceCreationRequestKey(input: WorkspaceCreationRequestIdentity): string {
+  if (input.isolation === "super-workspace") {
+    return JSON.stringify([input.serverId, input.isolation, input.superWorkspaceProjectIds]);
+  }
   return JSON.stringify([
     input.serverId,
     input.projectId,
