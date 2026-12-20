@@ -6,7 +6,7 @@ use domain::workspace::records::{
     PersistedWorkspaceRecord, SuperWorkspace, SuperWorkspaceMember,
 };
 use domain::workspace::registry::{
-    ActiveProjectInput, WorkspaceMutationContext, generate_workspace_id,
+    ActiveProjectInput, RegistryError, WorkspaceMutationContext, generate_workspace_id,
 };
 use domain::workspace::worktrees::{
     ManagedWorktreeCreate, OwnedSuperWorkspace, SuperWorkspaceCreation, SuperWorkspaceSlot,
@@ -47,8 +47,8 @@ impl Worktrees {
     /// then register it as one Workspace of the super workspace Project.
     ///
     /// Each member is checked out at `<directory>/<repository directory name>` on a new branch
-    /// named like the directory. Any failure removes the directory and every worktree created
-    /// in it.
+    /// named like the directory, from its repository's default base. Any failure removes the
+    /// directory, every worktree created in it and the branches made for them.
     ///
     /// # Errors
     /// Returns validation, project selection, Git, registry, or rollback errors.
@@ -73,27 +73,39 @@ impl Worktrees {
             .map(slugify)
             .filter(|slug| !slug.is_empty())
             .map_or_else(random_slug, Ok)?;
+        let repo_roots: Vec<String> = sources
+            .iter()
+            .map(|source| source.repo_root.clone())
+            .collect();
         let directory = self
             .managed
-            .create_super_directory(&directory_name(&slug))?;
+            .create_super_directory(&directory_name(&slug), &repo_roots)?;
         let owned = OwnedSuperWorkspace {
             directory,
-            repo_roots: sources
-                .iter()
-                .map(|source| source.repo_root.clone())
-                .collect(),
+            repo_roots,
         };
-        let cause = match self.register_super(input, &sources, &owned.directory, &slug, timestamp) {
+        let mut members = Vec::with_capacity(sources.len());
+        let cause = match self
+            .create_members(&sources, &owned.directory, &mut members)
+            .and_then(|()| self.record_super(input, members.clone(), &owned.directory, timestamp))
+        {
             Ok(created) => return Ok(created),
             Err(cause) => cause,
         };
-        match self.managed.remove_super_directory(&owned) {
-            Ok(()) => Err(cause),
-            Err(rollback) => Err(WorktreesError::Rollback {
+        if let Err(rollback) = self.managed.remove_super_directory(&owned) {
+            return Err(WorktreesError::Rollback {
                 cause: Box::new(cause),
                 rollback,
-            }),
+            });
         }
+        // A branch goes after its checkout. One that stays costs only its name: the next
+        // creation takes another.
+        for member in &members {
+            let _ = self
+                .managed
+                .discard_branch(&member.main_repo_root, &member.branch);
+        }
+        Err(cause)
     }
 
     /// Resolve the selected projects in order: each active, in a Git repository of its own.
@@ -138,24 +150,23 @@ impl Worktrees {
         Ok(sources)
     }
 
-    /// Create every member worktree in `directory`, then record the Workspace.
-    fn register_super(
+    /// Check out every member in `directory` on a branch named like it, adding each to
+    /// `members` as it is created so a failure can undo the earlier ones.
+    fn create_members(
         &self,
-        input: &SuperWorkspaceCreation,
         sources: &[MemberSource],
         directory: &str,
-        slug: &str,
-        timestamp: &str,
-    ) -> Result<CreatedWorkspace, WorktreesError> {
-        let mut members = Vec::with_capacity(sources.len());
+        members: &mut Vec<SuperWorkspaceMember>,
+    ) -> Result<(), WorktreesError> {
+        let branch = basename(directory);
         for source in sources {
             let created = self.managed.create_member(
                 &ManagedWorktreeCreate {
                     cwd: source.project.root_path.clone(),
-                    slug: slug.to_owned(),
+                    slug: branch.clone(),
                     mode: WorktreeCreateMode::BranchOff {
                         base_ref: None,
-                        branch_name: slug.to_owned(),
+                        branch_name: branch.clone(),
                     },
                 },
                 &SuperWorkspaceSlot {
@@ -173,6 +184,17 @@ impl Worktrees {
                 base_branch: created.base_branch.or(created.comparison_base_ref),
             });
         }
+        Ok(())
+    }
+
+    /// Record the Workspace at `directory` with `members` under the super workspace Project.
+    fn record_super(
+        &self,
+        input: &SuperWorkspaceCreation,
+        members: Vec<SuperWorkspaceMember>,
+        directory: &str,
+        timestamp: &str,
+    ) -> Result<CreatedWorkspace, WorktreesError> {
         let project = self
             .projects
             .get_or_create_active_by_root(&ActiveProjectInput {
@@ -218,15 +240,18 @@ impl Worktrees {
             super_workspace: Some(SuperWorkspace { members }),
             sandbox: None,
         };
-        self.workspaces
-            .upsert(
-                &workspace,
-                WorkspaceMutationContext {
-                    expects_initial_agent: input.expects_initial_agent.then_some(true),
-                },
-            )
-            .map_err(map_registry)?;
-        Ok(CreatedWorkspace { workspace, project })
+        let stored = self.workspaces.upsert(
+            &workspace,
+            WorkspaceMutationContext {
+                expects_initial_agent: input.expects_initial_agent.then_some(true),
+            },
+        );
+        // An observer fails after the record is stored, and the registry logs it. Reporting
+        // a failure would roll the directory back below an active Workspace.
+        match stored {
+            Ok(()) | Err(RegistryError::Observer) => Ok(CreatedWorkspace { workspace, project }),
+            Err(error) => Err(map_registry(error)),
+        }
     }
 }
 
@@ -268,8 +293,9 @@ pub(super) fn enclosing_super_workspace(
         })
 }
 
-/// Directory name for `slug`. The adapter tells a super workspace directory from a repository
-/// directory by its hyphen, so a name without one gets a prefix.
+/// Directory name for `slug`, which every member takes as its branch. The adapter tells a
+/// super workspace directory from a repository directory by its hyphen, so a name without one
+/// gets a prefix.
 fn directory_name(slug: &str) -> String {
     if slug.contains('-') {
         slug.to_owned()

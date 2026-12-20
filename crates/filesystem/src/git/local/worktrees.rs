@@ -168,6 +168,13 @@ impl LocalManagedWorktrees {
     /// Super workspace directory named by `path`: exactly `<root>/<name>`, where no
     /// repository directory or the trash can be because `name` contains a hyphen.
     fn super_directory(&self, path: &str) -> Result<PathBuf, WorktreeError> {
+        // A link in the directory's place would lead to whatever it names.
+        if Path::new(path)
+            .symlink_metadata()
+            .is_ok_and(|metadata| metadata.file_type().is_symlink())
+        {
+            return Err(WorktreeError::NotAllowed);
+        }
         let base = normalized_absolute(&self.root)?;
         let target = normalized_absolute(Path::new(path))?;
         let mut components = target
@@ -339,7 +346,11 @@ impl ManagedWorktrees for LocalManagedWorktrees {
         )
     }
 
-    fn create_super_directory(&self, name: &str) -> Result<String, WorktreeError> {
+    fn create_super_directory(
+        &self,
+        name: &str,
+        repo_roots: &[String],
+    ) -> Result<String, WorktreeError> {
         validate_slug(name)?;
         if !is_super_directory_name(name) {
             return Err(WorktreeError::Invalid(
@@ -347,10 +358,18 @@ impl ManagedWorktrees for LocalManagedWorktrees {
             ));
         }
         create_private_directory(&self.root)?;
-        let wanted = self.root.join(name);
+        // The name is every member's branch too, so a branch left by an earlier workspace
+        // of the same name rules it out: a member never starts from old work.
+        let unused = |candidate: &String| {
+            repo_roots
+                .iter()
+                .all(|repo_root| !local_branch_exists(Path::new(repo_root), candidate))
+        };
         // Creating, not probing, claims the name: two creations never share a directory.
-        let directory = std::iter::once(wanted.clone())
-            .chain((1_u64..).map(|suffix| PathBuf::from(format!("{}-{suffix}", wanted.display()))))
+        let directory = std::iter::once(name.to_owned())
+            .chain((1_u64..).map(|suffix| format!("{name}-{suffix}")))
+            .filter(unused)
+            .map(|candidate| self.root.join(candidate))
             .find_map(|candidate| match create_new_private_directory(&candidate) {
                 Ok(()) => Some(Ok(candidate)),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => None,
@@ -373,6 +392,11 @@ impl ManagedWorktrees for LocalManagedWorktrees {
     ) -> Result<CreatedManagedWorktree, WorktreeError> {
         validate_slug(&input.slug)?;
         validate_member_name(&slot.name)?;
+        let WorktreeCreateMode::BranchOff { branch_name, .. } = &input.mode else {
+            return Err(WorktreeError::Invalid(
+                "A super workspace member starts on a new branch".to_owned(),
+            ));
+        };
         let target = self.super_directory(&slot.directory)?.join(&slot.name);
         if target.symlink_metadata().is_ok() {
             return Err(WorktreeError::Invalid(format!(
@@ -380,12 +404,61 @@ impl ManagedWorktrees for LocalManagedWorktrees {
                 slot.name
             )));
         }
-        self.create_at(
-            input,
-            Self::repository(&input.cwd)?,
-            &target,
-            self.subcommand()?.as_str(),
-        )
+        let repository = Self::repository(&input.cwd)?;
+        let repo_root = path_text(&repository.repo_root)?;
+        let taken = || {
+            WorktreeError::Invalid(format!(
+                "Branch {branch_name} already exists in {repo_root}"
+            ))
+        };
+        if local_branch_exists(&repository.repo_root, branch_name) {
+            return Err(taken());
+        }
+        let command = self.subcommand()?;
+        let created = self.create_at(input, repository, &target, command.as_str())?;
+        if created.branch_name == *branch_name {
+            return Ok(created);
+        }
+        // The branch appeared after the check, so the checkout started from it under
+        // another name.
+        let _ = self.remove_worktree(
+            &OwnedWorktree {
+                path: created.worktree_path,
+                repo_root: Some(repo_root.clone()),
+            },
+            command.as_str(),
+        );
+        let _ = self.discard_branch(&repo_root, &created.branch_name);
+        Err(taken())
+    }
+
+    fn discard_branch(&self, repo_root: &str, branch: &str) -> Result<(), WorktreeError> {
+        let repo_root = Path::new(repo_root);
+        if !local_branch_exists(repo_root, branch) {
+            return Ok(());
+        }
+        let reference = format!("refs/heads/{branch}");
+        let others = format!("--exclude={reference}");
+        let own = git(
+            repo_root,
+            &[
+                "rev-list",
+                "--max-count=1",
+                &reference,
+                "--not",
+                &others,
+                "--all",
+            ],
+            READ_TIMEOUT,
+            &[0],
+        )?;
+        if !own.stdout.trim().is_empty() {
+            return Err(WorktreeError::Invalid(format!(
+                "Branch {branch} holds commits no other reference reaches"
+            )));
+        }
+        git(repo_root, &["branch", "-D", branch], WRITE_TIMEOUT, &[0])?;
+        Ok(())
     }
 
     fn remove_super_directory(&self, owned: &OwnedSuperWorkspace) -> Result<(), WorktreeError> {

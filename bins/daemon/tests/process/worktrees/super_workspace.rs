@@ -126,6 +126,7 @@ async fn binary_creates_and_archives_a_super_workspace_over_two_projects() {
     }
 
     assert_member_is_not_archived_alone(&mut client, &directory.join("alpha")).await;
+    commit_work(&directory.join("alpha"));
     let archived = call(
         &mut client,
         "workspace.archive.request",
@@ -141,7 +142,56 @@ async fn binary_creates_and_archives_a_super_workspace_over_two_projects() {
         );
         assert_eq!(registered_worktrees(repository), 1, "{name}");
     }
+    // The archive kept the branch and the commit on it.
+    run(&alpha, &["cat-file", "-e", "brave-otter:old-work.txt"]);
+    assert_reused_name_starts_fresh(&mut client, &[alpha_id, beta_id]).await;
     terminate(&mut process).await;
+}
+
+/// Archiving kept each member's branch, so the same name moves on to a new directory whose
+/// members all start on one new branch.
+async fn assert_reused_name_starts_fresh(client: &mut Socket, project_ids: &[Value]) {
+    let created = call(
+        client,
+        "workspace.create.request",
+        json!({"source":{
+            "kind":"super_workspace",
+            "projectIds":project_ids,
+            "worktreeSlug":"brave-otter"
+        }}),
+    )
+    .await;
+    let workspace = &created["result"]["workspace"];
+    assert_eq!(workspace["name"], "brave-otter-1", "{created}");
+    let directory = PathBuf::from(workspace["workspaceDirectory"].as_str().unwrap());
+    assert!(directory.ends_with("worktrees/brave-otter-1"), "{created}");
+    for member in workspace["superWorkspace"]["members"].as_array().unwrap() {
+        assert_eq!(member["branch"], "brave-otter-1", "{created}");
+        let checkout = PathBuf::from(member["worktreeRoot"].as_str().unwrap());
+        assert_eq!(branch(&checkout), "brave-otter-1");
+        assert!(checkout.starts_with(&directory), "{created}");
+        // The commit made in the first workspace is on its branch, not under the new one.
+        assert!(!checkout.join("old-work.txt").exists(), "{created}");
+    }
+}
+
+/// Commit one file on the member branch checked out at `checkout`.
+fn commit_work(checkout: &Path) {
+    std::fs::write(checkout.join("old-work.txt"), "old\n").unwrap();
+    run(checkout, &["add", "old-work.txt"]);
+    run(
+        checkout,
+        &[
+            "-c",
+            "user.name=Server Test",
+            "-c",
+            "user.email=server@example.invalid",
+            "commit",
+            "--quiet",
+            "-m",
+            "old work",
+        ],
+    );
 }
 
 /// The descriptor names each member, and each member is a checkout on the shared branch.

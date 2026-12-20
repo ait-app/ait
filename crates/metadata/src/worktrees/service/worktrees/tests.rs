@@ -291,6 +291,8 @@ struct Workspaces {
     records: Arc<Mutex<Vec<PersistedWorkspaceRecord>>>,
     contexts: Arc<Mutex<Vec<WorkspaceMutationContext>>>,
     fail_upsert: Arc<Mutex<bool>>,
+    /// Store the record, then report that a mutation listener failed.
+    fail_observer: Arc<Mutex<bool>>,
 }
 
 impl WorkspaceRegistry for Workspaces {
@@ -333,6 +335,9 @@ impl WorkspaceRegistry for Workspaces {
             existing.clone_from(record);
         } else {
             records.push(record.clone());
+        }
+        if *self.fail_observer.lock().expect("observer flag") {
+            return Err(RegistryError::Observer);
         }
         Ok(())
     }
@@ -406,6 +411,12 @@ struct ManagedState {
     create_result: CreatedManagedWorktree,
     /// Names asked of `create_super_directory`, in order.
     super_directories: Vec<String>,
+    /// Repositories each `create_super_directory` call named, in order.
+    super_repositories: Vec<Vec<String>>,
+    /// Names that are already a branch in some repository.
+    taken_branches: Vec<String>,
+    /// Repository and branch of each `discard_branch` call, in order.
+    discarded: Vec<(String, String)>,
     /// Members created in super workspace directories, in order.
     members: Vec<(ManagedWorktreeCreate, SuperWorkspaceSlot)>,
     /// Member directory name whose creation fails.
@@ -428,6 +439,9 @@ impl Default for Managed {
                 created_inputs: Vec::new(),
                 removed: Vec::new(),
                 super_directories: Vec::new(),
+                super_repositories: Vec::new(),
+                taken_branches: Vec::new(),
+                discarded: Vec::new(),
                 members: Vec::new(),
                 fail_member: None,
                 removed_super: Vec::new(),
@@ -492,13 +506,28 @@ impl ManagedWorktrees for Managed {
         Ok("/managed/.super-workspaces".to_owned())
     }
 
-    fn create_super_directory(&self, name: &str) -> Result<String, WorktreeError> {
+    fn create_super_directory(
+        &self,
+        name: &str,
+        repo_roots: &[String],
+    ) -> Result<String, WorktreeError> {
+        let mut state = self.state.lock().expect("managed");
+        state.super_directories.push(name.to_owned());
+        state.super_repositories.push(repo_roots.to_vec());
+        let free = std::iter::once(name.to_owned())
+            .chain((1_u32..=u32::MAX).map(|suffix| format!("{name}-{suffix}")))
+            .find(|candidate| !state.taken_branches.contains(candidate))
+            .expect("a free suffix");
+        Ok(format!("/managed/{free}"))
+    }
+
+    fn discard_branch(&self, repo_root: &str, branch: &str) -> Result<(), WorktreeError> {
         self.state
             .lock()
             .expect("managed")
-            .super_directories
-            .push(name.to_owned());
-        Ok(format!("/managed/{name}"))
+            .discarded
+            .push((repo_root.to_owned(), branch.to_owned()));
+        Ok(())
     }
 
     fn create_member(

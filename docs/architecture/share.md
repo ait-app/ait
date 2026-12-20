@@ -117,6 +117,9 @@ API 负责解析路径、完整标识和创建者标签，将资源事实交给 
   访客可以独立标记已读和未读，见 [attention](attention.md#访客的个人已读)。
 - 创建 Agent 时位置被固定在范围内，环境变量、MCP server 定义、Provider 私有选项、worktree 选项和保留标签都被拒绝；
   访客的 Agent 不注入 daemon 的 [MCP 接口](mcp.md)。
+- Project 访客不能创建 super workspace，也不能归档位于其他 Project 的 super workspace 目录之内的 Workspace：
+  两者都越过所分享的 Project。访客不能改写的项目配置文件包括这台 Host 上每个 super workspace 成员 checkout
+  的 `ait.json`，不论访客经由哪个 Workspace 到达它（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
 - Workspace 和 Project 的访客不能订阅整台 Host 的事件，也不能使用[目录同步](directory.md)的游标；
   客户端对这类连接改用按范围的读取。
 - 旧版 `operate` 整台 Host 的访客可以调用绝大多数方法，但分享、发布、推送等账号所有者的操作仍被排除，Bot 和定时任务只读。

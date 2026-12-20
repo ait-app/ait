@@ -130,7 +130,9 @@ pub trait ManagedWorktrees: Debug + Send + Sync {
 
     /// Create the directory of a super workspace directly below the managed root.
     ///
-    /// `name` is the wanted directory name; a numeric suffix is added when it is taken.
+    /// `name` is the wanted directory name. Its members take the directory name as their
+    /// branch, so a numeric suffix is added until the name is free below the managed root
+    /// and names no local branch in any repository of `repo_roots`.
     ///
     /// # Returns
     /// The absolute path of the created directory.
@@ -138,20 +140,34 @@ pub trait ManagedWorktrees: Debug + Send + Sync {
     /// # Errors
     /// Returns `Invalid` for a name that is not a worktree name containing a hyphen, which
     /// keeps it apart from repository directories, and filesystem failures.
-    fn create_super_directory(&self, name: &str) -> Result<String, WorktreeError>;
+    fn create_super_directory(
+        &self,
+        name: &str,
+        repo_roots: &[String],
+    ) -> Result<String, WorktreeError>;
 
     /// Create one managed linked checkout at `slot` inside a super workspace directory.
     ///
-    /// `input.slug` only names the fallback branch; the checkout directory is `slot.name`.
+    /// `input.mode` must branch off: the member starts from its base on a new branch of
+    /// exactly that name. The checkout directory is `slot.name`, not `input.slug`.
     ///
     /// # Errors
     /// Returns `NotAllowed` for a slot outside a super workspace directory of the managed
-    /// root, and the failures of [`Self::create`], with the same rollback.
+    /// root, `Invalid` when the branch already exists or the mode does not branch off, and
+    /// the failures of [`Self::create`], with the same rollback.
     fn create_member(
         &self,
         input: &ManagedWorktreeCreate,
         slot: &SuperWorkspaceSlot,
     ) -> Result<CreatedManagedWorktree, WorktreeError>;
+
+    /// Delete the local branch `branch` of the repository at `repo_root`, undoing a member
+    /// whose checkout is already gone. A missing branch is not an error.
+    ///
+    /// # Errors
+    /// Returns `Invalid` and keeps the branch when it holds commits no other reference
+    /// reaches, and Git failures, including a branch that is still checked out.
+    fn discard_branch(&self, repo_root: &str, branch: &str) -> Result<(), WorktreeError>;
 
     /// Delete a super workspace directory with everything in it and unregister its
     /// worktrees from their repositories.

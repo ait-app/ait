@@ -153,14 +153,15 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
   [ADR-130](../decisions/workspace/adr-130-workspace-methods-owned-by-metadata.md)）。
 - `source.kind: "super_workspace"` 带 1 到 16 个互不相同的 `projectIds`，Host 以 feature
   `workspace-super-v1` 声明。目录是 `<data-dir>/worktrees/<name>`，名字必须含连字符，以此与同一层的仓库
-  哈希目录和点开头的内部目录区分；成员在 `<name>/<仓库目录名>`，各自新建名为 `<name>` 的分支。
+  哈希目录和点开头的内部目录区分；成员在 `<name>/<仓库目录名>`，各自从默认基准新建与目录同名的分支。
+  名字已被目录占用、或在任一成员仓库里已是本地分支时加数字后缀，成员不会接着已有分支继续。
   未知、已归档、不在 Git 中或指向同一仓库的 Project 在创建目录之前拒绝；任何成员或登记失败时移除整个
-  目录并注销已建成员。同一请求创建的初始 Agent 在这个目录中启动，忽略草稿的 `cwd`
-  （[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
+  目录、注销已建成员并删除为它们新建的分支。同一请求创建的初始 Agent 在这个目录中启动，忽略草稿的
+  `cwd`（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
 - super workspace 的 setup 与 teardown 按成员执行：读每个成员 checkout 里的 `ait.json`，在该成员目录中
-  运行并使用该成员的变量；super workspace 目录自身的 `ait.json` 不执行。任何成员的配置读不出来时一条命令
-  都不运行；运行时一个成员在第一条失败的命令处停止，其余成员继续，报告第一处失败
-  （[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
+  运行并使用该成员的变量；super workspace 目录自身的 `ait.json` 不执行。任何成员的配置读不出来时 setup
+  一条命令都不运行，teardown 只跳过那个成员；运行时一个成员在第一条失败的命令处停止，其余成员继续，
+  报告第一处失败（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
 - `workspace.get.request` 按准确 ID 读取单个 Workspace，返回 `ready`、`archived` 或 `missing`；
   不创建、不恢复，也不枚举完整目录（[ADR-126](../decisions/workspace/adr-126-workspace-target-read.md)）。
 - 打开 Workspace 的目录读取（`project.list`、同步模式 `workspace.list` 的冷读取与续读、`workspace.get`）
@@ -175,8 +176,8 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
   daemon 启动时清空上次未删完的 `.trash/`；无法改名（跨卷、Windows 上文件被占用）时退回原地同步删除。
 - super workspace 按整个目录清理：`cwd` 在这个目录之内的任何 Workspace 归档时，只有目录内已没有未归档的
   Workspace 才移除目录并注销每个成员，此时每个成员的 teardown 都会执行，成员分支保留。
-  `workspace.worktree.archive.request` 以 `scope: worktree` 指向目录之内的路径时拒绝；目录移除后不能恢复
-  （[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
+  `workspace.worktree.archive.request` 以 `scope: worktree` 指向目录之内的路径时拒绝；目录移除后，其中的
+  Workspace 都不能恢复（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
 
 ## Git 操作与重置
 

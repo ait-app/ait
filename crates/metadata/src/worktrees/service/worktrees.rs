@@ -723,6 +723,8 @@ impl Worktrees {
             .map(|workspace| workspace.project_id);
         if let Some(project_id) = source_project_id
             && let Some(project) = self.projects.get(&project_id).map_err(map_registry)?
+            // A repository made inside a super workspace directory is a project of its own.
+            && !is_super_project(&project)
         {
             return self.ensure_git_project(project, timestamp);
         }

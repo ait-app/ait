@@ -135,6 +135,7 @@ fn creation_places_one_member_per_project_under_the_super_project() {
     );
     let state = managed.state.lock().unwrap();
     assert_eq!(state.super_directories, ["brave-otter"]);
+    assert_eq!(state.super_repositories, [["/repo", "/elsewhere"]]);
     assert!(state.members.iter().all(|(input, slot)| {
         slot.directory == DIRECTORY
             && input.slug == "brave-otter"
@@ -194,8 +195,40 @@ fn names_keep_a_hyphen_in_the_directory_and_tell_equal_repository_names_apart() 
             .iter()
             .map(|member| (member.name.as_str(), member.branch.as_str()))
             .collect::<Vec<_>>(),
-        [("nested", "feature"), ("nested-2", "feature")]
+        [("nested", "super-feature"), ("nested-2", "super-feature")]
     );
+}
+
+#[test]
+fn a_name_that_is_a_branch_somewhere_moves_the_directory_and_every_branch_together() {
+    let (projects, workspaces, managed) = (projects(), Workspaces::default(), Managed::default());
+    // An earlier workspace of this name was archived: its branches stayed behind.
+    managed.state.lock().unwrap().taken_branches = vec!["brave-otter".to_owned()];
+    let service = service(&projects, &workspaces, &managed);
+    let workspace = service
+        .create_super(&creation(&["prj_repo", "prj_elsewhere"]), "created")
+        .unwrap()
+        .workspace;
+    assert_eq!(workspace.cwd, "/managed/brave-otter-1");
+    assert_eq!(workspace.display_name, "brave-otter-1");
+    assert_eq!(
+        workspace
+            .super_workspace
+            .unwrap()
+            .members
+            .iter()
+            .map(|member| member.branch.as_str())
+            .collect::<Vec<_>>(),
+        ["brave-otter-1", "brave-otter-1"]
+    );
+    let state = managed.state.lock().unwrap();
+    assert!(state.members.iter().all(|(input, _)| {
+        input.mode
+            == WorktreeCreateMode::BranchOff {
+                base_ref: None,
+                branch_name: "brave-otter-1".to_owned(),
+            }
+    }));
 }
 
 #[test]
@@ -281,6 +314,12 @@ fn a_failed_creation_removes_the_directory_and_registers_nothing() {
         [owned_directory(), owned_directory()]
     );
     assert!(workspaces.records.lock().unwrap().is_empty());
+    // Each attempt takes back the branches of the members it had created, and no others.
+    let branch = |repo_root: &str| (repo_root.to_owned(), "brave-otter".to_owned());
+    assert_eq!(
+        managed.state.lock().unwrap().discarded,
+        [branch("/repo"), branch("/repo"), branch("/elsewhere")]
+    );
 
     managed.state.lock().unwrap().fail_remove = true;
     let error = service.create_super(&input, "created").unwrap_err();
@@ -288,6 +327,24 @@ fn a_failed_creation_removes_the_directory_and_registers_nothing() {
         matches!(&error, WorktreesError::Rollback { cause, .. } if **cause == WorktreesError::Registry),
         "{error}"
     );
+    // A checkout that could not be removed keeps its branch.
+    assert_eq!(managed.state.lock().unwrap().discarded.len(), 3);
+}
+
+#[test]
+fn a_listener_failure_after_the_record_is_stored_keeps_the_workspace() {
+    let (projects, workspaces, managed) = (projects(), Workspaces::default(), Managed::default());
+    *workspaces.fail_observer.lock().unwrap() = true;
+    let service = service(&projects, &workspaces, &managed);
+    let created = service
+        .create_super(&creation(&["prj_repo"]), "created")
+        .unwrap();
+    assert_eq!(
+        workspaces.get("wks_super").unwrap(),
+        Some(created.workspace)
+    );
+    let state = managed.state.lock().unwrap();
+    assert!(state.removed_super.is_empty() && state.discarded.is_empty());
 }
 
 #[test]
@@ -420,4 +477,25 @@ fn the_super_project_owns_no_ordinary_worktree() {
         ))
     );
     assert!(managed.state.lock().unwrap().created_inputs.is_empty());
+
+    // `git init` in the super workspace directory makes it a repository of its own: a
+    // worktree of it, created without naming a project, starts a project for that repository.
+    {
+        let mut state = managed.state.lock().unwrap();
+        DIRECTORY.clone_into(&mut state.create_result.source_cwd);
+        DIRECTORY.clone_into(&mut state.create_result.repo_root);
+    }
+    let created = service
+        .create(
+            &CreateWorktree {
+                cwd: DIRECTORY.to_owned(),
+                ..create_input(None)
+            },
+            "later",
+        )
+        .unwrap();
+    assert_ne!(created.project.project_id, super_project);
+    assert_eq!(created.project.root_path, DIRECTORY);
+    let kept = projects.get(&super_project).unwrap().unwrap();
+    assert_eq!(kept.kind, PersistedProjectKind::NonGit);
 }

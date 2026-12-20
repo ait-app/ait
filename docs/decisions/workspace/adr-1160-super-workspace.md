@@ -4,6 +4,7 @@ status: accepted
 date: 2026-12-21
 amends:
   - workspace/adr-060-workspace-create-worktree.md
+  - workspace/adr-130-workspace-methods-owned-by-metadata.md
 paths:
   - crates/domain/src/workspace
   - crates/model/src/workspace/worktrees.rs
@@ -45,9 +46,12 @@ paths:
 2. 目录布局为 `<data-dir>/worktrees/<name>/<成员名>`。托管根目录的第一层原本只有仓库哈希目录（十六进制，
    不含连字符）和以点开头的内部目录，所以 super workspace 的目录名必须含连字符且不以点开头，两类目录只凭
    名字就能区分。`<name>` 取请求的 `worktreeSlug`，缺省时与 worktree 一样随机生成，不含连字符时加
-   `super-` 前缀。目录用“创建即占用”分配：同名已存在时依次尝试数字后缀，两次并发创建不会共用一个目录。
+   `super-` 前缀。这个名字同时是每个成员的分支名，所以它在托管根目录下已被占用、或在任一成员仓库里
+   已经是本地分支时，依次尝试数字后缀，直到两处都空闲。目录用“创建即占用”分配，两次并发创建不会共用
+   一个目录。
 3. 成员目录名取该 Project 仓库根目录的名字，按不区分大小写比较，重名时加 `-2`、`-3`。每个成员都从各自
-   仓库的默认基准新建一个名为 `<name>` 的分支，所以同一个 super workspace 在各仓库里的分支同名。
+   仓库的默认基准新建一个与目录同名的分支，所以同一个 super workspace 在各仓库里的分支同名。分支已经
+   存在时该成员创建失败，不会接着已有分支继续：归档保留分支，重用名字不应把旧工作带进新的 Workspace。
 4. 每台 Host 有一个合成 Project 承载全部 super workspace：`projectKey` 固定为 `ait-super-workspace`，
    `kind: non_git`。它的根目录是托管根目录下专用的空目录 `.super-workspaces`，不是托管根目录本身：
    Project 分享让访客可达 Project 根目录之下的全部路径（[ADR-1048](../daemon/adr-1048-share-permissions.md)），
@@ -59,11 +63,13 @@ paths:
 
 5. `workspace.create.request` 接受 `source.kind: "super_workspace"`，带 1 到 16 个互不相同的 `projectIds`
    和可选的 `worktreeSlug`。未知或已归档的 Project、不在 Git 仓库中的 Project、两个 Project 指向同一个
-   仓库、选中合成 Project 自身，都在创建目录和执行任何 Git 命令之前拒绝，错误码沿用 worktree 来源的
+   仓库、选中合成 Project 自身，都在创建目录和改动任何仓库之前拒绝，错误码沿用 worktree 来源的
    `unknown_project`、`archived_project`、`not_git_repository` 和 `invalid_request`。
 6. 成员逐个执行 `git worktree add`（沿用 Host 的工作树子命令设置），全部成功后才登记 Workspace。任何
-   一步失败，包括登记失败，都移除整个目录并注销已建成员；回滚本身失败时返回单独的回滚错误，不报告
-   创建成功。创建回执、幂等重放和 `workspaceId` 预留与 ADR-060 相同。
+   一步失败，包括登记失败，都移除整个目录、注销已建成员，并删除为它们新建的分支（分支上已有别处到达
+   不了的提交时保留）；回滚本身失败时返回单独的回滚错误，不报告创建成功。Registry 在记录落盘之后才
+   通知观察者，观察者失败时记录已经存在，此时不回滚，创建按成功返回。创建回执、幂等重放和
+   `workspaceId` 预留与 ADR-060 相同。
 7. Host 以 feature `workspace-super-v1` 声明这项能力，客户端只在声明时提供该类型并发送该来源。
    `WorktreeProvisioning::create_super` 有默认实现，返回 `unsupported_capability`，没有托管 worktree
    适配器的宿主不需要改动。
@@ -75,8 +81,10 @@ paths:
 9. `worktree.setup` 与 `worktree.teardown` 按成员执行：读取每个成员 checkout 里的 `ait.json`，在该成员的
    目录中运行，分支、checkout 路径和源仓库等变量取该成员的值。super workspace 目录自身不属于任何仓库，
    其中的 `ait.json` 不执行。整个 Workspace 仍只分配一个端口。
-10. 配置读取要么全部成功要么不执行：任何一个成员的 `ait.json` 读不出来，setup 在运行第一条命令之前失败。
-    运行时一个成员在自己第一条失败的命令处停止，其余成员照常执行，最终报告第一处失败；取消则停止全部。
+10. setup 可以在修好配置后重跑，所以它要么完整开始要么不开始：任何一个成员的 `ait.json` 读不出来，
+    setup 在运行第一条命令之前失败。teardown 之后 checkout 就被删除，是每个成员唯一的清理机会，所以读不出
+    配置的成员只跳过它自己，其余成员照常执行。运行时一个成员在自己第一条失败的命令处停止，其余成员照常
+    执行，最终报告第一处失败；取消则停止全部。
 
 ### 归档
 
@@ -90,7 +98,10 @@ paths:
 ### 访客
 
 13. Project 分享的访客请求 `super_workspace` 来源时返回 `forbidden`，因为它跨越 Project；整台 Host 的分享
-    不受限。访客对项目配置文件的保护扩展到每个成员 checkout 的 `ait.json`。
+    不受限。访客对项目配置文件的保护覆盖这台 Host 上每个 super workspace 的每个成员 checkout，不论
+    super workspace 属于哪个 Project、是否已归档：访客可以经由另一个 Project 的 Workspace 到达成员目录，
+    而目录移除之前成员的 teardown 仍会执行。Project 分享的访客也不能归档位于其他 Project 的
+    super workspace 目录之内的 Workspace，因为那可能移除整个目录并执行其他成员的 teardown。
 
 ### 客户端
 
@@ -105,5 +116,6 @@ paths:
   因此每次归档都确认。
 - 没有沙箱化或只读变体：`sandbox` 与 `readOnly` 仍只用于 worktree 与 directory 来源。
 - MCP `workspace_create` 不支持这个来源。
-- 归档并移除目录后不能恢复：`workspace.recovery` 只重建单个托管 worktree。成员分支仍留在各自仓库里，
-  可以重新检出。
+- 归档并移除目录后不能恢复：`workspace.recovery` 只重建单个托管 worktree，目录内的 Workspace（包括单独
+  打开的成员）都报告为不可恢复。成员分支仍留在各自仓库里，可以重新检出。
+- daemon 在创建中途被终止时，已建的目录和成员没有记录，启动时也不会清理，需要手工移除。

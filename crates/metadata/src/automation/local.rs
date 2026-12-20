@@ -60,14 +60,12 @@ impl LocalWorkspaceAutomation {
 
     /// Read the `phase` commands of every checkout that runs the worktree lifecycle of
     /// `workspace`: the members of a super workspace in order, otherwise the Workspace itself.
-    ///
-    /// # Errors
-    /// Returns the first unreadable configuration; no command of any checkout runs then.
+    /// A checkout whose configuration cannot be read yields its error in place.
     fn lifecycle_steps(
         &self,
         workspace: &WorkspacePlacement,
         phase: Phase,
-    ) -> Result<Vec<LifecycleStep>, WorkspaceAutomationError> {
+    ) -> Vec<Result<LifecycleStep, WorkspaceAutomationError>> {
         let checkouts = if workspace.members.is_empty() {
             std::slice::from_ref(workspace)
         } else {
@@ -365,15 +363,27 @@ impl WorkspaceAutomationRuntime for LocalWorkspaceAutomation {
         &self,
         workspace: &WorkspacePlacement,
     ) -> Result<Option<TeardownJob>, WorkspaceAutomationError> {
-        let steps = self.lifecycle_steps(workspace, Phase::Teardown)?;
+        // The checkouts are deleted after teardown, so this is each one's only chance to
+        // clean up: a configuration that cannot be read costs that checkout alone its turn.
+        let mut unreadable = None;
+        let mut steps = Vec::new();
+        for step in self.lifecycle_steps(workspace, Phase::Teardown) {
+            match step {
+                Ok(step) => steps.push(step),
+                Err(error) => {
+                    unreadable.get_or_insert(error);
+                }
+            }
+        }
         if steps.iter().all(|step| step.commands.is_empty()) {
-            return Ok(None);
+            return unreadable.map_or(Ok(None), Err);
         }
         let port = workspace_port(&mut lock(&self.inner.state), &workspace.workspace_id)?;
         let inner = Arc::downgrade(&self.inner);
         let workspace_id = workspace.workspace_id.clone();
         Ok(Some(TeardownJob::new(move || {
-            run_teardown(&inner, &workspace_id, &steps, port)
+            let ran = run_teardown(&inner, &workspace_id, &steps, port);
+            unreadable.map_or(ran, Err)
         })))
     }
 
@@ -381,7 +391,12 @@ impl WorkspaceAutomationRuntime for LocalWorkspaceAutomation {
         &self,
         workspace: &WorkspacePlacement,
     ) -> Result<bool, WorkspaceAutomationError> {
-        let steps = match self.lifecycle_steps(workspace, Phase::Setup) {
+        // Setup can be run again once the configuration is fixed, so it starts only whole.
+        let steps = match self
+            .lifecycle_steps(workspace, Phase::Setup)
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()
+        {
             Ok(steps) => steps,
             Err(error) => {
                 lock(&self.inner.state).store_setup(

@@ -166,3 +166,37 @@ fn teardown_lets_every_member_clean_up_and_returns_the_first_failure() {
     assert!(!root.path().join("api/never.txt").exists());
     assert!(root.path().join("web/cleaned.txt").exists());
 }
+
+#[test]
+fn an_unreadable_member_configuration_costs_only_that_member_its_teardown() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let workspace = super_workspace(
+        root.path(),
+        "wks_half",
+        &[
+            ("api", "not json"),
+            ("web", r#"{"worktree":{"teardown":["touch cleaned.txt"]}}"#),
+        ],
+    );
+    let automation = automation();
+    let error = automation
+        .prepare_teardown(&workspace)
+        .expect("prepare")
+        .expect("the readable member still cleans up")
+        .run()
+        .unwrap_err();
+    assert!(matches!(error, WorkspaceAutomationError::InvalidConfig(_)));
+    assert!(root.path().join("web/cleaned.txt").exists());
+
+    // With nothing left to run, the unreadable configuration is the whole answer.
+    let other = tempfile::tempdir().expect("tempdir");
+    let broken = super_workspace(
+        other.path(),
+        "wks_broken",
+        &[("api", "not json"), ("web", "")],
+    );
+    assert!(matches!(
+        automation.prepare_teardown(&broken),
+        Err(WorkspaceAutomationError::InvalidConfig(_))
+    ));
+}
