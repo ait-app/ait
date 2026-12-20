@@ -168,7 +168,7 @@ pub(super) struct Socket(WebSocketStream<Deflated<TokioIo<Upgraded>>>);
 impl Stream for Socket {
     type Item = Result<Message, axum::Error>;
 
-    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context) -> Poll<Option<Self::Item>> {
+    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         loop {
             let message = match ready!(Pin::new(&mut self.0).poll_next(context)) {
                 Some(Ok(message)) => message,
@@ -187,7 +187,7 @@ impl Sink<Message> for Socket {
 
     fn poll_ready(
         mut self: Pin<&mut Self>,
-        context: &mut Context,
+        context: &mut Context<'_>,
     ) -> Poll<Result<(), Self::Error>> {
         Pin::new(&mut self.0)
             .poll_ready(context)
@@ -203,7 +203,7 @@ impl Sink<Message> for Socket {
 
     fn poll_flush(
         mut self: Pin<&mut Self>,
-        context: &mut Context,
+        context: &mut Context<'_>,
     ) -> Poll<Result<(), Self::Error>> {
         Pin::new(&mut self.0)
             .poll_flush(context)
@@ -212,7 +212,7 @@ impl Sink<Message> for Socket {
 
     fn poll_close(
         mut self: Pin<&mut Self>,
-        context: &mut Context,
+        context: &mut Context<'_>,
     ) -> Poll<Result<(), Self::Error>> {
         Pin::new(&mut self.0)
             .poll_close(context)

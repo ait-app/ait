@@ -148,7 +148,7 @@ struct Tee<R> {
 impl<R: AsyncRead + Unpin> AsyncRead for Tee<R> {
     fn poll_read(
         self: Pin<&mut Self>,
-        context: &mut Context,
+        context: &mut Context<'_>,
         buffer: &mut tokio::io::ReadBuf<'_>,
     ) -> Poll<std::io::Result<()>> {
         let this = self.get_mut();

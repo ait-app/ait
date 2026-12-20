@@ -578,7 +578,7 @@ impl<S> Deflated<S> {
 
 impl<S: AsyncWrite + Unpin> Deflated<S> {
     /// Hands every encoded byte to the socket before more are accepted.
-    fn poll_drain(&mut self, context: &mut Context) -> Poll<io::Result<()>> {
+    fn poll_drain(&mut self, context: &mut Context<'_>) -> Poll<io::Result<()>> {
         while !self.writer.pending.pending().is_empty() {
             let pending = self.writer.pending.pending();
             let written = ready!(Pin::new(&mut self.inner).poll_write(context, pending))?;
@@ -594,7 +594,7 @@ impl<S: AsyncWrite + Unpin> Deflated<S> {
 impl<S: AsyncRead + Unpin> AsyncRead for Deflated<S> {
     fn poll_read(
         self: Pin<&mut Self>,
-        context: &mut Context,
+        context: &mut Context<'_>,
         buffer: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
         let this = self.get_mut();
@@ -627,7 +627,7 @@ impl<S: AsyncRead + Unpin> AsyncRead for Deflated<S> {
 impl<S: AsyncWrite + Unpin> AsyncWrite for Deflated<S> {
     fn poll_write(
         self: Pin<&mut Self>,
-        context: &mut Context,
+        context: &mut Context<'_>,
         buffer: &[u8],
     ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
@@ -635,13 +635,13 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Deflated<S> {
         Poll::Ready(Ok(this.writer.accept(buffer)))
     }
 
-    fn poll_flush(self: Pin<&mut Self>, context: &mut Context) -> Poll<io::Result<()>> {
+    fn poll_flush(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
         let this = self.get_mut();
         ready!(this.poll_drain(context))?;
         Pin::new(&mut this.inner).poll_flush(context)
     }
 
-    fn poll_shutdown(self: Pin<&mut Self>, context: &mut Context) -> Poll<io::Result<()>> {
+    fn poll_shutdown(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
         let this = self.get_mut();
         ready!(this.poll_drain(context))?;
         Pin::new(&mut this.inner).poll_shutdown(context)
