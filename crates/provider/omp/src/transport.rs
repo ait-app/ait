@@ -681,6 +681,35 @@ impl Transport {
         Ok(())
     }
 
+    /// Wait for replies already queued to reach OMP before writing a new prompt.
+    pub(super) async fn flush_replies(&mut self) {
+        if let Some(task) = self.reply_write.take() {
+            let _ = task.await;
+        }
+    }
+
+    /// Discard frames from an aborted run until `id`'s response arrives, so the next prompt
+    /// starts from a clean reply stream.
+    pub(super) async fn settle_abort(
+        &mut self,
+        id: &str,
+        limit: Duration,
+    ) -> Result<(), AgentSessionError> {
+        let deadline = Instant::now() + limit;
+        loop {
+            let frame = match self.events.pop_front() {
+                Some(frame) => frame,
+                None => tokio::time::timeout_at(deadline, self.messages.recv())
+                    .await
+                    .map_err(|_| AgentSessionError::Failed)?
+                    .ok_or(AgentSessionError::Failed)?,
+            };
+            if frame.value["type"] == "response" && frame.value["id"] == id {
+                return Ok(());
+            }
+        }
+    }
+
     /// Queue a correlated command of `kind` behind earlier replies, without blocking event
     /// polling, for work that continues from a native reply, such as `/autocompact toggle`.
     ///

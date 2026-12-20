@@ -25,6 +25,10 @@ use provider_core::protocol::prompt::AgentPrompt;
 
 const STATE_CHECK_INTERVAL: Duration = Duration::from_secs(2);
 const CANCEL_GRACE: Duration = Duration::from_secs(5);
+/// Bound on provider silence during an in-flight turn, as Paseo's OMP idle deadline.
+const PROVIDER_IDLE_DEADLINE: Duration = Duration::from_secs(600);
+/// Shown when an in-flight turn produces no native activity before the idle deadline.
+const PROVIDER_IDLE_MESSAGE: &str = "OMP provider idle deadline exceeded";
 /// Characters of partial assistant output quoted in a failure, as Paseo quotes.
 const FAILURE_PARTIAL_CHARS: usize = 500;
 /// Shown when OMP refuses input it had already accepted for writing during a turn.
@@ -84,6 +88,63 @@ impl Cancellation {
     }
 }
 
+/// Provider silence during an in-flight turn. A model request that never returns produces no
+/// native events, so OMP's own idle reconciliation cannot see it; this bounds that silence.
+#[derive(Debug, Clone, Copy)]
+struct Silence {
+    /// When the active turn last showed native activity or was submitted.
+    last_activity: Instant,
+    /// The last assistant message stopped for tool use; OMP sends no events while tools run.
+    awaiting_tool_results: bool,
+    /// OMP ended its run; the existing idle reconciliation now owns the outcome.
+    suspended: bool,
+}
+
+impl Silence {
+    fn new() -> Self {
+        Self {
+            last_activity: Instant::now(),
+            awaiting_tool_results: false,
+            suspended: false,
+        }
+    }
+
+    /// Start the silence clock for a new turn.
+    fn reset(&mut self) {
+        self.last_activity = Instant::now();
+        self.awaiting_tool_results = false;
+        self.suspended = false;
+    }
+
+    /// Record activity that does not change what OMP is waiting for.
+    fn touch(&mut self) {
+        self.last_activity = Instant::now();
+    }
+
+    /// Record one native event as activity and update whether silence is expected.
+    fn observe(&mut self, event: &Value) {
+        self.touch();
+        match event["type"].as_str() {
+            Some("agent_start" | "turn_start") => {
+                self.awaiting_tool_results = false;
+                self.suspended = false;
+            }
+            Some("message_end") if event["message"]["role"] == "assistant" => {
+                self.awaiting_tool_results = event["message"]["stopReason"]
+                    .as_str()
+                    .is_some_and(|reason| reason.eq_ignore_ascii_case("tooluse"));
+            }
+            Some("agent_end") => self.suspended = true,
+            _ => {}
+        }
+    }
+
+    /// Whether the active turn has exceeded `deadline` without expected provider output.
+    fn expired(&self, deadline: Duration) -> bool {
+        !self.suspended && !self.awaiting_tool_results && self.last_activity.elapsed() >= deadline
+    }
+}
+
 #[derive(Debug)]
 struct StateCheck {
     id: String,
@@ -136,6 +197,10 @@ pub(super) struct Session {
     next_state_check: Instant,
     idle_without_outcome: Option<Instant>,
     cancellation: Cancellation,
+    silence: Silence,
+    /// Response id of the abort queued for a silent turn; discard its frames before a
+    /// new prompt.
+    idle_abort: Option<String>,
     cancel_requests: BTreeMap<String, String>,
     input_requests: BTreeMap<String, String>,
     submitted: bool,
@@ -396,6 +461,11 @@ async fn connect_session(
     Ok((transport, state, overlay))
 }
 
+/// Host tools OMP advertises before Vibe's own extension tools are appended.
+fn host_tools(mcp: Option<&super::mcp::Mcp>) -> Vec<Value> {
+    mcp.map_or_else(Vec::new, |mcp| mcp.definitions().to_vec())
+}
+
 async fn open_scoped(
     client: &OmpClient,
     spec: &AgentSessionSpec,
@@ -457,9 +527,7 @@ async fn open_scoped(
         None
     };
     if let Some(host) = &mut vibe {
-        host.base_tools = mcp
-            .as_ref()
-            .map_or_else(Vec::new, |mcp| mcp.definitions().to_vec());
+        host.base_tools = host_tools(mcp.as_ref());
     }
     let mut commands = command_catalog::Commands::default();
     commands.observe_state(&state);
@@ -485,6 +553,8 @@ async fn open_scoped(
         next_state_check: Instant::now(),
         idle_without_outcome: None,
         cancellation: Cancellation::None,
+        silence: Silence::new(),
+        idle_abort: None,
         cancel_requests: BTreeMap::new(),
         input_requests: BTreeMap::new(),
         submitted: false,
@@ -657,10 +727,7 @@ impl Session {
             ));
         }
         if let Some(host) = &mut self.vibe {
-            host.base_tools = self
-                .mcp
-                .as_ref()
-                .map_or_else(Vec::new, |mcp| mcp.definitions().to_vec());
+            host.base_tools = host_tools(self.mcp.as_ref());
         }
         self.state = state;
         self.stream.state_todos(&self.state);
@@ -719,6 +786,17 @@ impl Session {
         config::validate(config)?;
         if self.closed || self.active.is_some() || prompt.output_schema.is_some() {
             return Err(AgentSessionError::Rejected);
+        }
+        if let Some(id) = self.idle_abort.take() {
+            self.transport.flush_replies().await;
+            let limit = self.transport.timeouts().request;
+            if let Err(error) = self.transport.settle_abort(&id, limit).await {
+                tracing::warn!(
+                    provider = LABEL,
+                    error = ?error,
+                    "OMP did not acknowledge the idle abort"
+                );
+            }
         }
         let previous_process = self.transport.process_id();
         self.configure(config).await?;
@@ -816,6 +894,7 @@ impl Session {
         self.prompt_id = Some(prompt_id);
         self.phase = TurnPhase::AwaitingAdmission;
         self.cancellation = Cancellation::None;
+        self.silence.reset();
         // Paseo treats a local prompt as the end of any replay.
         self.live = true;
         self.next_state_check = Instant::now() + STATE_CHECK_INTERVAL;
@@ -899,6 +978,18 @@ impl Session {
             &failure_text(reason, message),
             "turn",
         );
+    }
+
+    /// Frames of a turn aborted at the idle deadline belong to that failed turn; drop them
+    /// until OMP answers the queued abort.
+    fn discard_idle_abort(&mut self, event: &Value) -> bool {
+        let Some(id) = self.idle_abort.as_deref() else {
+            return false;
+        };
+        if event["type"] == "response" && event["id"] == id {
+            self.idle_abort = None;
+        }
+        true
     }
 
     fn control_response(&mut self, event: &Value) -> Result<bool, AgentSessionError> {
@@ -1014,6 +1105,7 @@ impl Session {
         self.stream.start_run();
         self.active = Some(turn.clone());
         self.phase = TurnPhase::AwaitingSettlement;
+        self.silence.reset();
         self.next_state_check = Instant::now() + STATE_CHECK_INTERVAL;
         self.usage.start_turn();
         self.stream.events.push_back(AgentTurnEvent::Started(turn));
@@ -1061,6 +1153,14 @@ impl Session {
     }
 
     fn consume(&mut self, event: &Value) -> Result<(), AgentSessionError> {
+        if self.discard_idle_abort(event) {
+            return Ok(());
+        }
+        // RPC responses answer control requests such as state checks; they are not provider
+        // output and must not hide a hung turn. Every other native frame proves activity.
+        if event["type"] != "response" {
+            self.silence.observe(event);
+        }
         if self.consume_host_tool(event)? {
             return Ok(());
         }
@@ -1466,6 +1566,37 @@ impl Session {
         Ok(())
     }
 
+    /// End an in-flight turn that has produced no native activity within
+    /// [`PROVIDER_IDLE_DEADLINE`]. Time waiting for tool results or for the user is not
+    /// provider silence, and after `agent_end` the existing idle reconciliation owns the
+    /// outcome through the native state checks.
+    fn poll_silence(&mut self) {
+        if self.closed || self.active.is_none() {
+            return;
+        }
+        if !self.pending_permissions().is_empty() {
+            self.silence.touch();
+            return;
+        }
+        if !self.silence.expired(PROVIDER_IDLE_DEADLINE) {
+            return;
+        }
+        self.stream.failed = true;
+        self.transport.diagnostics.observe_failure(
+            Diagnostic::new(Category::Timeout, "provider_idle"),
+            PROVIDER_IDLE_MESSAGE,
+            "silence",
+        );
+        // OMP still owns the turn when the deadline expires; abort it before the next
+        // prompt so OMP does not reject that prompt as already processing.
+        if let Ok(id) = self.transport.queue("abort", json!({})) {
+            self.idle_abort = Some(id);
+        } else {
+            tracing::debug!(provider = LABEL, "the idle OMP abort could not be queued");
+        }
+        self.finish();
+    }
+
     fn poll_state_check(&mut self) -> Result<(), AgentSessionError> {
         if let Some(check) = &mut self.state_check
             && let Some(written) = &mut check.written
@@ -1745,6 +1876,7 @@ impl AgentSession for Session {
             return Err(AgentSessionError::Rejected);
         }
         let id = self.transport.begin("steer", payload.fields(None)).await?;
+        self.silence.touch();
         self.input_requests.insert(id.clone(), turn.to_owned());
         self.invalidate_state_check();
         self.stream
@@ -1823,12 +1955,14 @@ impl AgentSession for Session {
             && host.owns_permission(id)
         {
             host.permission(id, response).await?;
+            self.silence.touch();
             self.stream
                 .events
                 .push_back(AgentTurnEvent::PermissionResolved(id.to_owned()));
             return Ok(());
         }
         let answer = self.dialogs.response(id, response)?;
+        self.silence.touch();
         self.transport.send(&answer.native).await?;
         self.dialogs.resolve(id, answer);
         self.stream
@@ -1902,6 +2036,7 @@ impl Session {
             let Some(event) = self.transport.poll()? else {
                 self.poll_identity();
                 self.poll_state_check()?;
+                self.poll_silence();
                 let limit = self.transport.timeouts().request;
                 self.usage.poll(&mut self.transport, limit);
                 return Ok(self.next_event());

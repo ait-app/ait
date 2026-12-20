@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Oh My Pi** turns that stop producing output now fail after ten minutes instead of
+  staying running forever. Extension requests Ait cannot show are cancelled so they no
+  longer leave the turn waiting.
+
 - **MiniMax Code** can now steer a running turn with a text message. If the installed
   `mcode` lacks native steering, Ait queues the message until the turn finishes.
 

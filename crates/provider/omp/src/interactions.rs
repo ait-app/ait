@@ -19,6 +19,15 @@ use provider_core::ports::agent_session::{AgentSessionError, AgentTurnEvent};
 const MAX_ANSWER: usize = 65536;
 /// Bound on one published question; a tool approval bounds its detail instead.
 const MAX_REQUEST: usize = 65536;
+/// Extension UI methods OMP sends without expecting a reply; the stream may still show them.
+const NO_REPLY_METHODS: &[&str] = &[
+    "notify",
+    "open_url",
+    "setStatus",
+    "setWidget",
+    "setTitle",
+    "set_editor_text",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -40,12 +49,12 @@ struct Dialog {
 /// What a native `extension_ui_request` needs from the session.
 #[derive(Debug, PartialEq)]
 pub(super) enum Captured {
-    /// Not a dialog, such as `notify` or `open_url`; the stream may still show it.
+    /// A no-reply method such as `notify` or `open_url`; the stream may still show it.
     Ignored,
     /// Host events: a published request, or a resolution after OMP cancelled one.
     Events(Vec<AgentTurnEvent>),
-    /// A request answered without the host: a follow-up of an answered `ask` card, or a
-    /// `form` without named fields.
+    /// A request answered without the host: a follow-up of an answered `ask` card, a
+    /// `form` without named fields, or a method Ait does not render.
     Reply(Value),
     /// A question too large to publish, cancelled with this reply; the turn continues.
     Declined(Value),
@@ -84,10 +93,11 @@ impl Dialogs {
     ///
     /// # Errors
     ///
-    /// Returns `AgentSessionError::Failed` for a dialog without a method or a valid identity,
-    /// beyond 32 open dialogs, for a repeated identity, malformed options or questions, or a
-    /// form without HTML. A question over 64 KiB is declined, and so is a form whose card is;
-    /// a tool approval shows bounded detail instead.
+    /// Returns `AgentSessionError::Failed` for a dialog or unknown request without a method or
+    /// a valid identity, beyond 32 open dialogs, for a repeated identity, malformed options or
+    /// questions, or a form without HTML. A question over 64 KiB is declined, and so is a form
+    /// whose card is; a tool approval shows bounded detail instead. An unsupported request
+    /// method is cancelled.
     pub(super) fn capture(&mut self, native: &Value) -> Result<Captured, AgentSessionError> {
         if native["method"] == "cancel" {
             return Ok(Captured::Events(
@@ -107,7 +117,20 @@ impl Dialogs {
             method,
             "select" | "confirm" | "input" | "editor" | "ask" | "form"
         ) {
-            return Ok(Captured::Ignored);
+            if NO_REPLY_METHODS.contains(&method) {
+                return Ok(Captured::Ignored);
+            }
+            // OMP waits for a reply to any other request, such as a dialog from a newer
+            // extension, so cancel it instead of leaving the turn waiting forever.
+            let id = super::config::text(native, "id")?;
+            tracing::debug!(
+                provider = super::LABEL,
+                method,
+                "Cancelling an unsupported OMP extension request"
+            );
+            return Ok(Captured::Reply(
+                json!({"type":"extension_ui_response","id":id,"cancelled":true}),
+            ));
         }
         if let Some(reply) = self.ask.replay(native) {
             return Ok(Captured::Reply(reply));

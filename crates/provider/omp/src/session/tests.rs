@@ -1159,3 +1159,191 @@ async fn an_acknowledged_local_prompt_awaits_settlement_and_checks_native_state_
     assert!(session.next_state_check <= Instant::now());
     session.close().await.unwrap();
 }
+
+/// Poll `session` until `ready` holds, waking on native frames instead of sleeping.
+async fn poll_until(session: &mut Session, mut ready: impl FnMut(&Session) -> bool) {
+    let mut frames = crate::transport::subscribe_frames();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !ready(session) {
+            let _ = session.poll_turn().unwrap();
+            if ready(session) {
+                return;
+            }
+            let _ = frames.recv().await;
+        }
+    })
+    .await
+    .expect("the native session did not reach the expected state");
+}
+
+/// Start a prompt OMP accepts without producing any provider events.
+async fn silent_turn(session: &mut Session, config: &StoredAgentConfig) -> String {
+    let turn = session
+        .start_turn("no-provider-events", config)
+        .await
+        .unwrap();
+    poll_until(session, |session| session.phase == TurnPhase::Running).await;
+    session.stream.events.clear();
+    turn
+}
+
+#[tokio::test]
+async fn a_silent_turn_fails_at_the_provider_idle_deadline_and_recovers() {
+    let (_root, client, spec) = fixture();
+    let mut session = open(&client, &spec, None).await.unwrap();
+    let turn = silent_turn(&mut session, &spec.config).await;
+
+    session.silence.last_activity =
+        Instant::now() - PROVIDER_IDLE_DEADLINE.saturating_sub(Duration::from_secs(30));
+    assert_eq!(session.poll_turn().unwrap(), None);
+    assert_eq!(session.active.as_deref(), Some(turn.as_str()));
+
+    session.silence.last_activity = Instant::now() - PROVIDER_IDLE_DEADLINE;
+    // A control response, such as the periodic state check, is not provider activity.
+    session
+        .consume(
+            &json!({"type":"response","id":"check","command":"get_state",
+            "success":true,"data":{"isStreaming":true}}),
+        )
+        .unwrap();
+    assert_eq!(
+        complete(&mut session).await.last(),
+        Some(&AgentTurnEvent::Failed)
+    );
+    assert!(session.active.is_none());
+    let diagnostic = session.failure_diagnostic().unwrap();
+    assert_eq!(diagnostic.category, Category::Timeout);
+    assert_eq!(diagnostic.source, "provider_idle");
+    assert!(
+        session
+            .failure_message()
+            .unwrap()
+            .contains("OMP provider idle deadline exceeded")
+    );
+    session.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_silent_turn_aborts_omp_before_the_next_prompt_is_accepted() {
+    let (root, client, spec) = fixture();
+    let mut session = open(&client, &spec, None).await.unwrap();
+    silent_turn(&mut session, &spec.config).await;
+
+    session.silence.last_activity = Instant::now() - PROVIDER_IDLE_DEADLINE;
+    session.poll_silence();
+    assert!(session.active.is_none());
+    assert!(matches!(
+        complete(&mut session).await.last(),
+        Some(AgentTurnEvent::Failed)
+    ));
+
+    session.start_turn("hello", &spec.config).await.unwrap();
+    assert!(session.idle_abort.is_none());
+    let events = complete(&mut session).await;
+    assert!(
+        matches!(events.last(), Some(AgentTurnEvent::Completed(_))),
+        "{events:?} failure={:?} calls={:?}",
+        session.failure_message(),
+        calls_after(root.path(), 0)
+    );
+
+    let calls = calls_after(root.path(), 0);
+    assert_eq!(count(&calls, "abort"), 1);
+    let abort = calls
+        .iter()
+        .position(|call| call["type"] == "abort")
+        .unwrap();
+    let prompt = calls
+        .iter()
+        .position(|call| call["type"] == "prompt" && call["message"] == "hello")
+        .unwrap();
+    assert!(abort < prompt, "{calls:?}");
+    session.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_silent_turn_waiting_for_tool_results_does_not_expire() {
+    let (_root, client, spec) = fixture();
+    let mut session = open(&client, &spec, None).await.unwrap();
+    let turn = silent_turn(&mut session, &spec.config).await;
+    session
+        .consume(&json!({"type":"message_end",
+            "message":{"role":"assistant","timestamp":1_792_540_800_300_u64,
+                "stopReason":"toolUse","content":[]}}))
+        .unwrap();
+    session.stream.events.clear();
+
+    session.silence.last_activity = Instant::now() - PROVIDER_IDLE_DEADLINE * 2;
+    assert!(!session.silence.expired(PROVIDER_IDLE_DEADLINE));
+    assert_eq!(session.poll_turn().unwrap(), None);
+    assert_eq!(session.active.as_deref(), Some(turn.as_str()));
+
+    session.consume(&json!({"type":"turn_start"})).unwrap();
+    session.stream.events.clear();
+    session.silence.last_activity = Instant::now() - PROVIDER_IDLE_DEADLINE;
+    session.poll_silence();
+    assert!(session.active.is_none());
+    assert!(matches!(
+        session.stream.events.back(),
+        Some(AgentTurnEvent::Failed)
+    ));
+    session.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_silent_turn_waiting_for_a_user_answer_does_not_expire() {
+    let (_root, client, spec) = fixture();
+    let mut session = open(&client, &spec, None).await.unwrap();
+    let turn = silent_turn(&mut session, &spec.config).await;
+    session
+        .consume(
+            &json!({"type":"extension_ui_request","id":"question","method":"input",
+            "title":"Answer"}),
+        )
+        .unwrap();
+    session.stream.events.clear();
+
+    session.silence.last_activity = Instant::now() - PROVIDER_IDLE_DEADLINE * 2;
+    assert_eq!(session.poll_turn().unwrap(), None);
+    assert_eq!(session.active.as_deref(), Some(turn.as_str()));
+
+    // Answering gives the provider a fresh deadline before the watchdog can fire.
+    session.silence.last_activity = Instant::now() - PROVIDER_IDLE_DEADLINE * 2;
+    session
+        .respond_permission("question", &json!({"behavior":"deny"}))
+        .await
+        .unwrap();
+    session.poll_silence();
+    assert_eq!(session.active.as_deref(), Some(turn.as_str()));
+
+    session.silence.last_activity = Instant::now() - PROVIDER_IDLE_DEADLINE;
+    session.poll_silence();
+    assert!(session.active.is_none());
+    assert!(matches!(
+        session.stream.events.back(),
+        Some(AgentTurnEvent::Failed)
+    ));
+    session.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_native_agent_end_suspends_the_provider_silence_watchdog() {
+    let (_root, client, spec) = fixture();
+    let mut session = open(&client, &spec, None).await.unwrap();
+    let turn = silent_turn(&mut session, &spec.config).await;
+
+    session
+        .consume(&json!({"type":"agent_end","messages":[]}))
+        .unwrap();
+    session.stream.events.clear();
+    session.silence.last_activity = Instant::now() - PROVIDER_IDLE_DEADLINE;
+    session.poll_silence();
+    assert_eq!(session.active.as_deref(), Some(turn.as_str()));
+    assert!(session.stream.events.is_empty());
+
+    session.consume(&json!({"type":"turn_start"})).unwrap();
+    session.silence.last_activity = Instant::now() - PROVIDER_IDLE_DEADLINE;
+    session.poll_silence();
+    assert!(session.active.is_none());
+    session.close().await.unwrap();
+}
