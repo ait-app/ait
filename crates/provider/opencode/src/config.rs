@@ -98,6 +98,9 @@ pub(super) fn runtime(id: &str, options: &Value) -> StoredAgentRuntimeInfo {
     }
 }
 
+/// Bound spent waiting for a freshly opened `OpenCode` session to advertise its configured model.
+const MODEL_DISCOVERY_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Apply explicit selected values. A thought level the selected model does not offer, as a
 /// whole option or as one of its values, is left at the model's own level.
 pub(super) async fn apply(
@@ -105,6 +108,27 @@ pub(super) async fn apply(
     id: &str,
     options: &mut Value,
     config: &StoredAgentConfig,
+) -> Result<(), AgentSessionError> {
+    apply_inner(transport, id, options, config, false).await
+}
+
+/// Apply explicit selected values right after opening or resuming a session, waiting briefly
+/// for an asynchronous model catalog refresh before rejecting a missing model.
+pub(super) async fn apply_on_open(
+    transport: &mut Transport,
+    id: &str,
+    options: &mut Value,
+    config: &StoredAgentConfig,
+) -> Result<(), AgentSessionError> {
+    apply_inner(transport, id, options, config, true).await
+}
+
+async fn apply_inner(
+    transport: &mut Transport,
+    id: &str,
+    options: &mut Value,
+    config: &StoredAgentConfig,
+    await_model: bool,
 ) -> Result<(), AgentSessionError> {
     validate(config)?;
     for (category, selected) in [
@@ -115,6 +139,9 @@ pub(super) async fn apply(
         let Some(value) = selected else { continue };
         if category == "thought_level" && !offers(options, category, value)? {
             continue;
+        }
+        if await_model && category == "model" {
+            wait_for_choice(transport, id, options, category, value).await?;
         }
         select(transport, id, options, category, value).await?;
     }
@@ -129,6 +156,42 @@ fn offers(options: &Value, category: &str, value: &str) -> Result<bool, AgentSes
     Ok(choices(native)?
         .iter()
         .any(|choice| choice["value"] == value))
+}
+
+/// Wait briefly for an asynchronous `config_option_update` that advertises `value` for `category`.
+/// If the choice is already advertised or the wait expires, return so `select` applies or rejects it.
+async fn wait_for_choice(
+    transport: &mut Transport,
+    id: &str,
+    options: &mut Value,
+    category: &str,
+    value: &str,
+) -> Result<(), AgentSessionError> {
+    if option(options, category)
+        .and_then(|native| choices(native).ok())
+        .is_some_and(|list| list.iter().any(|choice| choice["value"] == value))
+    {
+        return Ok(());
+    }
+    let wait = transport.control_deadline().min(MODEL_DISCOVERY_WAIT);
+    let deadline = tokio::time::Instant::now() + wait;
+    let result = tokio::time::timeout_at(deadline, async {
+        loop {
+            let message = transport.receive().await?;
+            if let Some(updated) = choice_update(&message, id, category, value)? {
+                *options = updated;
+                return Ok(());
+            }
+            if message.get("id").is_some() {
+                return Err(AgentSessionError::Failed);
+            }
+        }
+    })
+    .await;
+    match result {
+        Ok(Err(error)) => Err(error),
+        Ok(Ok(())) | Err(_) => Ok(()),
+    }
 }
 
 /// Select a native value and await its confirmed state, including asynchronous option updates.
@@ -201,12 +264,7 @@ pub(super) async fn select(
     Err(AgentSessionError::Failed)
 }
 
-fn confirmation(
-    message: &Value,
-    id: &str,
-    category: &str,
-    value: &str,
-) -> Result<Option<Value>, AgentSessionError> {
+fn config_update(message: &Value, id: &str) -> Result<Option<Value>, AgentSessionError> {
     if message["method"] != "session/update"
         || message["params"]["update"]["sessionUpdate"] != "config_option_update"
     {
@@ -215,7 +273,33 @@ fn confirmation(
     if message["params"]["sessionId"] != id {
         return Err(AgentSessionError::Failed);
     }
-    let options = state(&message["params"]["update"])?;
+    state(&message["params"]["update"]).map(Some)
+}
+
+fn choice_update(
+    message: &Value,
+    id: &str,
+    category: &str,
+    value: &str,
+) -> Result<Option<Value>, AgentSessionError> {
+    let Some(options) = config_update(message, id)? else {
+        return Ok(None);
+    };
+    Ok(option(&options, category)
+        .and_then(|native| choices(native).ok())
+        .is_some_and(|list| list.iter().any(|choice| choice["value"] == value))
+        .then_some(options))
+}
+
+fn confirmation(
+    message: &Value,
+    id: &str,
+    category: &str,
+    value: &str,
+) -> Result<Option<Value>, AgentSessionError> {
+    let Some(options) = config_update(message, id)? else {
+        return Ok(None);
+    };
     Ok(option(&options, category)
         .is_some_and(|native| native["currentValue"] == value)
         .then_some(options))

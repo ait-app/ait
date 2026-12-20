@@ -224,7 +224,8 @@ pub(super) async fn open(
             )
         };
     if !history_only
-        && let Err(error) = config::apply(&mut transport, &id, &mut options, &spec.config).await
+        && let Err(error) =
+            config::apply_on_open(&mut transport, &id, &mut options, &spec.config).await
     {
         if binding.is_none() && capabilities["sessionCapabilities"]["delete"].is_object() {
             // A rejected initial selection must not leave an empty native session behind.

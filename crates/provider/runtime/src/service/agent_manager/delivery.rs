@@ -566,7 +566,12 @@ impl AgentManager {
                 Ok(false) => continue,
                 Err(_) => {
                     timeline.claim_input(&input.agent, &input.message)?;
-                    self.fail_queued_input(&timeline, &input, &AgentManagerError::InvalidRequest)?;
+                    self.fail_queued_input(
+                        &timeline,
+                        &input,
+                        &AgentManagerError::InvalidRequest,
+                        Receipt::Rejected,
+                    )?;
                     if selected.is_none() {
                         self.publish_queue_updated(&input.agent);
                     }
@@ -632,7 +637,8 @@ impl AgentManager {
                 Self::report_command_catalog_change(timeline, input, provider)?;
             }
             Err(error) => {
-                self.fail_queued_input(timeline, input, &error)?;
+                let state = failed_receipt(&error);
+                self.fail_queued_input(timeline, input, &error, state)?;
                 if selected.is_none() {
                     self.publish_queue_updated(&input.agent);
                 }
@@ -649,9 +655,9 @@ impl AgentManager {
     /// Nothing of the input has reached the provider while its session is still starting, so
     /// with `retry_start` a start failure that may pass (see [`retry::transient`]) leaves the
     /// input queued for a later drain, a bounded number of times and with a growing wait in
-    /// between. Any other start failure, and the last transient one, fails the input as before.
-    /// An input that continues a turn after a host restart is left to its recovering resume,
-    /// which is not repeated.
+    /// between. Any other start failure, and the last transient one, fails the input as
+    /// rejected: no part of it was delivered. An input that continues a turn after a host
+    /// restart is left to its recovering resume, which is not repeated.
     ///
     /// # Returns
     ///
@@ -705,7 +711,9 @@ impl AgentManager {
         }
         self.start_retries.clear(&input.agent);
         timeline.claim_input(&input.agent, &input.message)?;
-        self.fail_queued_input(timeline, input, &error)?;
+        // The session never started, so none of the input reached the provider: the receipt
+        // records a definitive rejection rather than an uncertain outcome.
+        self.fail_queued_input(timeline, input, &error, Receipt::Rejected)?;
         if selected.is_none() {
             self.publish_queue_updated(&input.agent);
         }
@@ -827,17 +835,8 @@ impl AgentManager {
         timeline: &Timeline,
         input: &QueuedInput,
         error: &AgentManagerError,
+        state: Receipt,
     ) -> Result<(), ErrorCode> {
-        let state = if matches!(
-            error,
-            AgentManagerError::InvalidRequest
-                | AgentManagerError::Busy
-                | AgentManagerError::NotFound(_)
-        ) {
-            Receipt::Rejected
-        } else {
-            Receipt::Uncertain
-        };
         timeline.finish_input(&input.agent, &input.message, state)?;
         let queued = timeline.has_queued_input(&input.agent)?;
         let previous = self
@@ -964,5 +963,19 @@ fn resolve_behavior_policy(
             }
             Ok("idle")
         }
+    }
+}
+
+/// Whether a failure after the session started proves the input never reached the provider.
+fn failed_receipt(error: &AgentManagerError) -> Receipt {
+    if matches!(
+        error,
+        AgentManagerError::InvalidRequest
+            | AgentManagerError::Busy
+            | AgentManagerError::NotFound(_)
+    ) {
+        Receipt::Rejected
+    } else {
+        Receipt::Uncertain
     }
 }
