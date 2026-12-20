@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The command palette can now list archived workspaces and restore them without visiting
+  their old links. Entries show the project, branch and archive time, and only workspaces
+  that the host can recover are listed. Upgrade the Host daemon to use this.
+
 - **MiniMax Code** can now steer a running turn with a text message. If the installed
   `mcode` lacks native steering, Ait queues the message until the turn finishes.
 

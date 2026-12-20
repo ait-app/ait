@@ -146,6 +146,7 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   有本地线路预算：`crates/metadata/src/directory/service/directory/tests/wire_budgets.rs` 用 200 个带 Git
   与 PR 事实的 Workspace 测量编码后的结果字节与返回行数，读法和提高上限的方式见
   [Provider 规格](provider.md#时间线与历史投影)。同步模式忽略 `page.limit`，冷读取随目录规模增长。
+- `workspace.recovery.list.request` 按归档时间从新到旧列出可恢复的归档 Workspace（默认 20 条，上限 50 条），跳过当前无法恢复的记录，每条给出项目、分支和恢复动作；命令面板的“已归档工作区”入口用它在弹层里展示并调用 `workspace.recovery.restore.request` 恢复，旧宿主通过 `workspaceRecoveryList` 能力位判断是否支持。
 - 归档托管 worktree 时先把 Workspace 记录标记为已归档，再由宿主实现的 `WorktreeArchiveCleanup` 关闭
   相关资源；清理失败保留 checkout，仍有未归档 Workspace 引用时也不删除 checkout
   （[ADR-130](../decisions/workspace/adr-130-workspace-methods-owned-by-metadata.md)）。

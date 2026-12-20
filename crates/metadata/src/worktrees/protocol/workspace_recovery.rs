@@ -8,6 +8,15 @@ pub(crate) struct WorkspaceRecoveryRequest {
     pub(crate) workspace_id: String,
 }
 
+/// Archived Workspace browsing request.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WorkspaceRecoveryListRequest {
+    /// Maximum entries, from 1 through 50; absent means 20.
+    #[serde(default)]
+    pub(crate) limit: Option<usize>,
+}
+
 /// Recovery action selected from durable placement and local filesystem state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -70,6 +79,33 @@ pub(crate) enum WorkspaceRecoveryState {
 pub(crate) struct WorkspaceRecoveryInspectResult {
     /// Current recoverability.
     pub(crate) state: WorkspaceRecoveryState,
+}
+
+/// One recoverable archived Workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ArchivedWorkspaceEntry {
+    /// Workspace identity.
+    pub(crate) workspace_id: String,
+    /// Stored Workspace display name.
+    pub(crate) workspace_name: String,
+    /// Owning Project identity.
+    pub(crate) project_id: String,
+    /// Owning Project display name.
+    pub(crate) project_name: String,
+    /// Archive timestamp.
+    pub(crate) archived_at: String,
+    /// Action restore will perform.
+    pub(crate) action: WorkspaceRecoveryAction,
+    /// Saved branch, or null.
+    pub(crate) branch: Option<String>,
+}
+
+/// Archived Workspace browsing response payload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct WorkspaceRecoveryListResult {
+    /// Recoverable archived Workspaces, most recently archived first.
+    pub(crate) entries: Vec<ArchivedWorkspaceEntry>,
 }
 
 /// Recovery mutation response payload.

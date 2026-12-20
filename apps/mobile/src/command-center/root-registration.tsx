@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { router, type Href } from "expo-router";
 import { useTranslation } from "react-i18next";
 import {
+  ArchiveRestore,
   CalendarClock,
   CircleDashed,
   Folder,
@@ -21,6 +22,7 @@ import { getIsElectronRuntime, useIsCompactFormFactor } from "@/constants/layout
 import { useKeyboardShortcutOverrides } from "@/hooks/use-keyboard-shortcut-overrides";
 import { useOpenAddProject } from "@/hooks/use-open-add-project";
 import { useImportSession } from "@/components/use-import-session";
+import { useArchivedWorkspacesSheet } from "@/workspace-recovery/use-archived-workspaces-sheet";
 import { useKeyboardActionDispatcher } from "@/keyboard/keyboard-action-dispatcher-context";
 import { useKeyboardShortcutsAvailable } from "@/keyboard/availability";
 import { resolveShortcutKeysForAction } from "@/keyboard/keyboard-shortcuts";
@@ -56,6 +58,7 @@ const PlusIcon = strokedIcon(Plus, 2.4);
 const AddProjectIcon = strokedIcon(FolderPlus, 2.2);
 const SettingsIcon = strokedIcon(Settings, 2.2);
 const HistoryIcon = strokedIcon(History, 2.2);
+const ArchivedWorkspacesIcon = strokedIcon(ArchiveRestore, 2.2);
 const SchedulesIcon = strokedIcon(CalendarClock, 2.2);
 const TasksIcon = strokedIcon(LayoutDashboard, 2.2);
 const KeyboardIcon = strokedIcon(Keyboard, 2.2);
@@ -72,6 +75,8 @@ export function CommandCenterRootActions() {
   const shortcutsAvailable = useKeyboardShortcutsAvailable();
   const openAddProject = useOpenAddProject();
   const { open: openImportSession, sheet: importSessionSheet } = useImportSession();
+  const { open: openArchivedWorkspaces, sheet: archivedWorkspacesSheet } =
+    useArchivedWorkspacesSheet();
   const settingsRoute = useMemo<Href>(() => buildSettingsRoute(), []);
   const homeRoute = useMemo<Href>(() => buildOpenProjectRoute(), []);
   const sessionsRoute = useMemo<Href>(() => buildSessionsRoute(), []);
@@ -181,6 +186,24 @@ export function CommandCenterRootActions() {
           title: t("sidebar.sections.sessions"),
           sectionTitle: t("shell.commandCenter.actions"),
           icon: HistoryIcon,
+        },
+      },
+      {
+        id: "archived-workspaces",
+        group: "actions",
+        groupRank: 0,
+        rank: 4.2,
+        keywords: ["archived", "archive", "restore", "workspace", "workspaces"],
+        visibility: "always",
+        run: () => {
+          clearCommandCenterFocusRestoreElement();
+          openArchivedWorkspaces();
+        },
+        presentation: {
+          kind: "action",
+          title: t("workspace.archivedList.title"),
+          sectionTitle: t("shell.commandCenter.actions"),
+          icon: ArchivedWorkspacesIcon,
         },
       },
       {
@@ -309,6 +332,7 @@ export function CommandCenterRootActions() {
     homeRoute,
     keyboardActionDispatcher,
     openAddProject,
+    openArchivedWorkspaces,
     openImportSession,
     overrides,
     schedulesRoute,
@@ -323,5 +347,10 @@ export function CommandCenterRootActions() {
   ]);
 
   useCommandCenterActions({ sourceId: "root", enabled: true, actions });
-  return importSessionSheet;
+  return (
+    <>
+      {importSessionSheet}
+      {archivedWorkspacesSheet}
+    </>
+  );
 }

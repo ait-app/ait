@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   setGroupMode: vi.fn(),
   openAddProject: vi.fn(),
   openImportSession: vi.fn(),
+  openArchivedWorkspaces: vi.fn(),
   dispatch: vi.fn(),
   toggleAgentList: vi.fn(),
   toggleAgentListCompact: [] as boolean[],
@@ -50,6 +51,7 @@ vi.mock("lucide-react-native", async (importOriginal) => {
     ...(await importOriginal<typeof import("lucide-react-native")>()),
     // The shared stub has no CircleDashed export, which the grouping action's icon needs.
     CircleDashed: glyph("circle-dashed"),
+    ArchiveRestore: glyph("archive-restore"),
     Plus: glyph("plus"),
     Settings: glyph("settings"),
   };
@@ -64,6 +66,12 @@ vi.mock("@/components/use-import-session", () => ({
   useImportSession: () => ({
     open: mocks.openImportSession,
     sheet: <div data-testid="import-session-sheet" />,
+  }),
+}));
+vi.mock("@/workspace-recovery/use-archived-workspaces-sheet", () => ({
+  useArchivedWorkspacesSheet: () => ({
+    open: mocks.openArchivedWorkspaces,
+    sheet: <div data-testid="archived-workspaces-sheet" />,
   }),
 }));
 vi.mock("@/keyboard/keyboard-action-dispatcher-context", () => ({
@@ -141,6 +149,7 @@ describe("CommandCenterRootActions", () => {
       "Import session",
       "Home",
       "History",
+      "Archived workspaces",
       "Task overview",
       "Schedules",
       "Settings",
@@ -163,6 +172,7 @@ describe("CommandCenterRootActions", () => {
       "root:new-workspace",
       "root:import-session",
       "root:history",
+      "root:archived-workspaces",
       "root:tasks",
       "root:schedules",
       "root:settings",
@@ -173,6 +183,14 @@ describe("CommandCenterRootActions", () => {
   it("renders the import session sheet so the import action has somewhere to open", () => {
     const view = renderRootActions();
     expect(view.getByTestId("import-session-sheet")).toBeTruthy();
+  });
+
+  it("renders the archived workspaces sheet and opens it from the action", () => {
+    const view = renderRootActions();
+    expect(view.getByTestId("archived-workspaces-sheet")).toBeTruthy();
+    void action("archived-workspaces").run();
+    expect(mocks.openArchivedWorkspaces).toHaveBeenCalledOnce();
+    expect(mocks.clearFocusRestore).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -232,7 +250,7 @@ describe("CommandCenterRootActions", () => {
     expect(published.map((contribution) => contribution.id)).not.toContain(
       "root:keyboard-shortcuts",
     );
-    expect(published).toHaveLength(10);
+    expect(published).toHaveLength(11);
   });
 
   it("offers the grouping the sidebar is not using, and switches to it", () => {

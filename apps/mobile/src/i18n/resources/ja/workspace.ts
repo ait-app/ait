@@ -41,6 +41,13 @@ export const workspace = {
     unavailable: "{{host}} で Cua Driver とデスクトップセッションが必要です。",
     pill: "デスクトップ · {{host}}",
   },
+  archivedList: {
+    title: "アーカイブ済みワークスペース",
+    empty: "アーカイブ済みワークスペースはありません",
+    loading: "アーカイブ済みワークスペースを読み込み中",
+    hostDisconnected: "アーカイブ済みワークスペースを表示するにはホストに接続してください。",
+    needsHostUpgrade: "アーカイブ済みワークスペースを閲覧するにはこのホストを更新してください。",
+  },
   route: {
     loading: "ワークスペースを読み込み中",
     connecting: "接続中",

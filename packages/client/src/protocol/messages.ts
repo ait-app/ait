@@ -216,6 +216,7 @@ export function serverInfo(
     projectAdd: has("project.add.request"),
     worktreeRestore: has("workspace.recovery.restore.request"),
     workspaceRecovery: has("workspace.recovery.inspect.request"),
+    workspaceRecoveryList: has("workspace.recovery.list.request"),
     workspaceFileEditing: has("fs.file.write.request"),
     providerUsageList: has("provider.usage.list.request"),
     providerUsageLedger: has("provider.usage.ledger.request"),

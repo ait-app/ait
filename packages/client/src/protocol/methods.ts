@@ -297,6 +297,12 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     channel: 1,
     response: "workspace.recovery.inspect.response",
   },
+  "workspace.recovery.list.request": {
+    method: "workspace.recovery.list.request",
+    kind: "request",
+    channel: 1,
+    response: "workspace.recovery.list.response",
+  },
   "workspace.recovery.restore.request": {
     method: "workspace.recovery.restore.request",
     kind: "request",

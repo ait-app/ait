@@ -66,6 +66,38 @@ describe("workspace recovery protocol", () => {
     }
   });
 
+  test("parses the archived workspace list exchange", () => {
+    expect(
+      SessionInboundMessageSchema.parse({
+        type: "workspace.recovery.list.request",
+        requestId: "list-1",
+        limit: 20,
+      }),
+    ).toMatchObject({ type: "workspace.recovery.list.request", limit: 20 });
+
+    expect(
+      SessionOutboundMessageSchema.parse({
+        type: "workspace.recovery.list.response",
+        payload: {
+          requestId: "list-1",
+          entries: [
+            {
+              workspaceId: "wks_1",
+              workspaceName: "Codex TDD reproduction",
+              projectId: "repo",
+              projectName: "Repo",
+              archivedAt: "2026-09-22T11:00:00.000Z",
+              action: "restore",
+              branch: "diagnose-repro-tdd",
+            },
+          ],
+        },
+      }),
+    ).toMatchObject({
+      payload: { entries: [{ workspaceId: "wks_1", action: "restore" }] },
+    });
+  });
+
   test("keeps the capability optional for older daemons", () => {
     expect(
       ServerInfoStatusPayloadSchema.parse({

@@ -41,6 +41,13 @@ export const workspace = {
     unavailable: "「{{host}}」需要安装 Cua Driver 并登录图形桌面。",
     pill: "桌面 · {{host}}",
   },
+  archivedList: {
+    title: "已归档工作区",
+    empty: "没有已归档的工作区",
+    loading: "正在加载已归档工作区",
+    hostDisconnected: "连接主机后即可查看已归档工作区。",
+    needsHostUpgrade: "请更新此主机以浏览已归档工作区。",
+  },
   route: {
     loading: "正在加载工作区",
     connecting: "正在连接",

@@ -42,6 +42,13 @@ export const workspace = {
     unavailable: "{{host}} needs Cua Driver and a desktop session.",
     pill: "Desktop · {{host}}",
   },
+  archivedList: {
+    title: "Archived workspaces",
+    empty: "No archived workspaces",
+    loading: "Loading archived workspaces",
+    hostDisconnected: "Connect to the host to see its archived workspaces.",
+    needsHostUpgrade: "Update this host to browse archived workspaces.",
+  },
   route: {
     loading: "Loading workspace",
     connecting: "Connecting",
