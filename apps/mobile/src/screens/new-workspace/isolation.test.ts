@@ -4,12 +4,70 @@ import {
   createsWorktree,
   parseIsolationOptionId,
   resolveEffectiveIsolation,
+  resolveWorktreeSupport,
+  type WorktreeProbe,
 } from "./isolation";
 
 const full = { canCreateWorktree: true, canSandboxWorktree: true, canReadOnly: true };
 const noSandbox = { canCreateWorktree: true, canSandboxWorktree: false, canReadOnly: false };
 const noWorktree = { canCreateWorktree: false, canSandboxWorktree: false, canReadOnly: false };
 const readOnlyNonGit = { canCreateWorktree: false, canSandboxWorktree: false, canReadOnly: true };
+
+function probe(overrides: Partial<WorktreeProbe> = {}): WorktreeProbe {
+  return {
+    isGit: true,
+    error: null,
+    branchStatus: { headSha: "abc123", hasConflicts: false, remoteRef: null, aheadBehind: null },
+    ...overrides,
+  };
+}
+
+describe("resolveWorktreeSupport", () => {
+  it("uses the recorded kind until the directory has been read", () => {
+    expect(resolveWorktreeSupport("supported", null)).toBe("supported");
+    expect(resolveWorktreeSupport("unsupported", null)).toBe("unsupported");
+    expect(resolveWorktreeSupport("unknown", null)).toBe("unknown");
+  });
+
+  it("lets the live status overrule a recorded kind that has gone stale", () => {
+    // Recorded as a Git project, but the repository is gone.
+    expect(resolveWorktreeSupport("supported", probe({ isGit: false, branchStatus: null }))).toBe(
+      "unsupported",
+    );
+    // Recorded as a plain directory before `git init` and a first commit.
+    expect(resolveWorktreeSupport("unsupported", probe())).toBe("supported");
+    expect(resolveWorktreeSupport("unknown", probe())).toBe("supported");
+  });
+
+  it("rules out a repository whose HEAD has no commit to branch from", () => {
+    // A new repository or a clone of an empty remote. A same-named remote branch does not
+    // change it: the default base is the current branch, which has no commit.
+    for (const remoteRef of [null, "refs/remotes/origin/main"]) {
+      const unborn = probe({
+        branchStatus: { headSha: null, hasConflicts: false, remoteRef, aheadBehind: null },
+      });
+      expect(resolveWorktreeSupport("supported", unborn)).toBe("unsupported");
+    }
+  });
+
+  it("accepts a Git checkout from a host that reports no branch status", () => {
+    expect(resolveWorktreeSupport("unsupported", probe({ branchStatus: undefined }))).toBe(
+      "supported",
+    );
+    expect(resolveWorktreeSupport("unsupported", probe({ branchStatus: null }))).toBe("supported");
+  });
+
+  it("keeps the recorded kind when the read failed", () => {
+    // A failed read carries `isGit: false` whatever the directory holds.
+    const failed = probe({
+      isGit: false,
+      branchStatus: null,
+      error: { code: "UNKNOWN", message: "git timed out" },
+    });
+    expect(resolveWorktreeSupport("supported", failed)).toBe("supported");
+    expect(resolveWorktreeSupport("unsupported", failed)).toBe("unsupported");
+  });
+});
 
 describe("resolveEffectiveIsolation", () => {
   it("keeps a supported choice", () => {
