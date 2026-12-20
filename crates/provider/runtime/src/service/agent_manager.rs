@@ -262,6 +262,13 @@ pub struct AgentManager {
     daemon_config: Option<Arc<dyn model::storage::daemon_config::DaemonConfigStore>>,
 }
 
+/// Visible Bot assistant messages and an optional refreshed cursor after epoch replacement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BotMessages {
+    pub(crate) messages: Vec<(String, String)>,
+    pub(crate) cursor: Option<TimelineCursor>,
+}
+
 impl AgentManager {
     pub(crate) fn validate_provider(&self, provider: &str) -> Result<(), AgentManagerError> {
         if self.clients.contains_key(provider) {
@@ -443,14 +450,14 @@ impl AgentManager {
         &self,
         agent_id: &str,
         after: &TimelineCursor,
-    ) -> Result<(Vec<(String, String)>, Option<TimelineCursor>), model::ErrorCode> {
+    ) -> Result<BotMessages, model::ErrorCode> {
         let timeline = self.timeline.as_ref().ok_or(model::ErrorCode::AgentIo)?;
         let (epoch, rows) = timeline.since(agent_id, after.seq)?;
         if epoch == after.epoch {
-            return Ok((
-                crate::timeline_projection::assistant_messages(&rows, after.seq),
-                None,
-            ));
+            return Ok(BotMessages {
+                messages: crate::timeline_projection::assistant_messages(&rows, after.seq),
+                cursor: None,
+            });
         }
         let Some(client_message_id) = after.client_message_id.as_deref() else {
             return Err(model::ErrorCode::BotConflict);
@@ -461,7 +468,10 @@ impl AgentManager {
         let (turn_epoch, turn_rows) = timeline.turn_rows(agent_id, &native_turn_id)?;
         if turn_rows.is_empty() {
             if self.active_turn(agent_id) == Some(native_turn_id.as_str()) {
-                return Ok((Vec::new(), None));
+                return Ok(BotMessages {
+                    messages: Vec::new(),
+                    cursor: None,
+                });
             }
             return Err(model::ErrorCode::BotConflict);
         }
@@ -470,10 +480,10 @@ impl AgentManager {
             seq: turn_rows[0].seq.saturating_sub(1),
             client_message_id: after.client_message_id.clone(),
         };
-        Ok((
-            crate::timeline_projection::assistant_messages(&turn_rows, 0),
-            Some(updated),
-        ))
+        Ok(BotMessages {
+            messages: crate::timeline_projection::assistant_messages(&turn_rows, 0),
+            cursor: Some(updated),
+        })
     }
 
     /// Discover models and capabilities through the registered native adapters.

@@ -60,10 +60,10 @@ impl ExecutionState {
                     return Err(ErrorCode::AgentNotFound);
                 }
                 let mut status = self.wait_result(&agent_id)?;
-                let (messages, cursor) = self.manager.bot_messages(&agent_id, &after)?;
+                let output = self.manager.bot_messages(&agent_id, &after)?;
                 status["messages"] =
-                    serde_json::to_value(messages).map_err(|_| ErrorCode::AgentIo)?;
-                if let Some(cursor) = cursor {
+                    serde_json::to_value(output.messages).map_err(|_| ErrorCode::AgentIo)?;
+                if let Some(cursor) = output.cursor {
                     status["cursor"] =
                         serde_json::to_value(cursor).map_err(|_| ErrorCode::AgentIo)?;
                 }
