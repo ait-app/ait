@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import React, { type ComponentProps, type ReactNode } from "react";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Switch } from "@/components/ui/switch";
@@ -261,6 +261,68 @@ describe("LocalDaemonSection", () => {
     expect(screen.getByText("desktop.daemon.lifecycle.attached")).toBeTruthy();
     expect(screen.getByText("desktop.daemon.versionMismatch")).toBeTruthy();
     expect(screen.getByText(/desktop\.daemon\.listen\.override.*0\.0\.0\.0:9000/)).toBeTruthy();
+  });
+
+  it("reads the daemon again when the desktop says it replaced the process", async () => {
+    const listeners = new Map<string, (value: unknown) => void>();
+    const stop = vi.fn();
+    window.paseoDesktop!.events = {
+      on(event, listener) {
+        listeners.set(event, listener);
+        return stop;
+      },
+    };
+    desktop.status = runningStatus({ version: "1.1.0" });
+    const view = await renderLoadedSection();
+    expect(screen.getByText("desktop.daemon.versionMismatch")).toBeTruthy();
+
+    desktop.status = runningStatus({ pid: 5151 });
+    act(() => listeners.get("desktop-daemon-status-changed")?.({}));
+
+    const row = screen.getByTestId("daemon-status-row");
+    await waitFor(() =>
+      expect(within(row).getByText('desktop.daemon.status.pid{"pid":5151}')).toBeTruthy(),
+    );
+    expect(screen.queryByText("desktop.daemon.versionMismatch")).toBeNull();
+    view.unmount();
+    await waitFor(() => expect(stop).toHaveBeenCalledOnce());
+  });
+
+  it("drops a status read that began before the desktop replaced the daemon", async () => {
+    const listeners = new Map<string, (value: unknown) => void>();
+    window.paseoDesktop!.events = {
+      on(event, listener) {
+        listeners.set(event, listener);
+        return () => {};
+      },
+    };
+    desktop.status = runningStatus({ version: "1.1.0" });
+    const invoke = window.paseoDesktop!.invoke!;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let holdNext = true;
+    window.paseoDesktop!.invoke = async (command, args) => {
+      const result = await invoke(command, args);
+      if (command === "desktop_daemon_status" && holdNext) {
+        holdNext = false;
+        await held;
+      }
+      return result;
+    };
+    renderSection();
+    await waitFor(() => expect(invocationsOf("desktop_daemon_status")).toHaveLength(1));
+
+    desktop.status = runningStatus({ pid: 5151 });
+    act(() => listeners.get("desktop-daemon-status-changed")?.({}));
+    release();
+
+    const row = await screen.findByTestId("daemon-status-row");
+    await waitFor(() =>
+      expect(within(row).getByText('desktop.daemon.status.pid{"pid":5151}')).toBeTruthy(),
+    );
+    expect(screen.queryByText("desktop.daemon.versionMismatch")).toBeNull();
   });
 
   it("reports a failed status load once and disables the log viewer", async () => {

@@ -338,6 +338,48 @@ describe("daemon-manager commands", () => {
     mocks.upgradePending.mockReturnValue(false);
   });
 
+  it("tells windows when it replaced or adopted the daemon by itself", async () => {
+    const handlers = createDaemonCommandHandlers();
+    mocks.start.mockResolvedValue({ status: "running" });
+    await handlers.start_desktop_daemon();
+    const send = vi.fn();
+    mocks.windows = [
+      { isDestroyed: () => false, webContents: { send } },
+      { isDestroyed: () => true, webContents: { send: vi.fn() } },
+    ];
+    const changed = ["paseo:event:desktop-daemon-status-changed", {}];
+    mocks.settings = DEFAULT_DESKTOP_SETTINGS;
+
+    mocks.upgradePending.mockReturnValue(true);
+    mocks.upgradeWhenIdle.mockReset();
+    mocks.upgradeWhenIdle.mockResolvedValueOnce("busy");
+    await upgradeAdoptedDaemonWhenIdle();
+    expect(send).not.toHaveBeenCalled();
+
+    mocks.upgradeWhenIdle.mockResolvedValueOnce("upgraded");
+    await upgradeAdoptedDaemonWhenIdle();
+    expect(send.mock.calls).toEqual([changed]);
+
+    // A failed restart may have stopped the old daemon already.
+    mocks.upgradeWhenIdle.mockRejectedValueOnce(new Error("Rust daemon exited before ready."));
+    await upgradeAdoptedDaemonWhenIdle();
+    expect(send.mock.calls).toEqual([changed, changed]);
+    mocks.upgradePending.mockReturnValue(false);
+
+    // A retry that verified the kept daemon may have stopped it before failing.
+    mocks.adoptionPending.mockReturnValue(true);
+    mocks.start.mockRejectedValueOnce(new Error("Address already in use"));
+    await retryPendingDaemonAdoption();
+    expect(send.mock.calls).toEqual([changed, changed, changed]);
+
+    mocks.start.mockResolvedValue({ status: "running" });
+    await retryPendingDaemonAdoption();
+    expect(send.mock.calls).toEqual([changed, changed, changed, changed]);
+    expect(mocks.windows[1]!.webContents.send).not.toHaveBeenCalled();
+    mocks.adoptionPending.mockReturnValue(false);
+    mocks.windows = [];
+  });
+
   it("retries a kept daemon whose adoption failed only while built-in management is on", async () => {
     const handlers = createDaemonCommandHandlers();
     mocks.start.mockReset();

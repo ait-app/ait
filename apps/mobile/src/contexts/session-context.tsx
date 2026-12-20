@@ -291,23 +291,28 @@ export function SessionProvider({ children, serverId, client }: SessionProviderP
     [serverId],
   );
 
-  useEffect(() => {
-    const serverInfo = client.getLastServerInfoMessage();
-    if (!serverInfo) {
-      return;
-    }
+  useEffect(
+    () =>
+      // A handshake's server info reaches no event feed, and a daemon restarted on another
+      // build reconnects through this same client, so every connect is read here.
+      client.subscribeConnectionStatus(({ status }) => {
+        if (status !== "connected") return;
+        const serverInfo = client.getLastServerInfoMessage();
+        if (!serverInfo) return;
 
-    updateSessionServerInfo(serverId, {
-      serverId: serverInfo.serverId,
-      hostname: serverInfo.hostname,
-      version: serverInfo.version,
-      ...(serverInfo.desktopManaged !== undefined
-        ? { desktopManaged: serverInfo.desktopManaged }
-        : {}),
-      ...(serverInfo.capabilities ? { capabilities: serverInfo.capabilities } : {}),
-      ...(serverInfo.features ? { features: serverInfo.features } : {}),
-    });
-  }, [client, serverId, updateSessionServerInfo]);
+        updateSessionServerInfo(serverId, {
+          serverId: serverInfo.serverId,
+          hostname: serverInfo.hostname,
+          version: serverInfo.version,
+          ...(serverInfo.desktopManaged !== undefined
+            ? { desktopManaged: serverInfo.desktopManaged }
+            : {}),
+          ...(serverInfo.capabilities ? { capabilities: serverInfo.capabilities } : {}),
+          ...(serverInfo.features ? { features: serverInfo.features } : {}),
+        });
+      }),
+    [client, serverId, updateSessionServerInfo],
+  );
 
   useEffect(() => {
     const unregister = voiceRuntime?.registerSession({

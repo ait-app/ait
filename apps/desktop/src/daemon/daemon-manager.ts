@@ -302,6 +302,13 @@ let daemonOwnershipTimer: NodeJS.Timeout | null = null;
 let daemonAdoptionInFlight = false;
 let daemonUpgradeInFlight = false;
 
+/** No window asked for this change of the daemon process, so each is told to read the status again. */
+function announceDaemonStatusChange(): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send("paseo:event:desktop-daemon-status-changed", {});
+  }
+}
+
 /**
  * One retry of a kept daemon whose identity check failed at start. The renderer asks for a start
  * only once, so without this the daemon would stay unowned until the user acted. Once adopted,
@@ -315,8 +322,11 @@ export async function retryPendingDaemonAdoption(): Promise<void> {
   try {
     await manager.start();
     log.info("[desktop daemon] adopted the kept daemon on a retry");
+    announceDaemonStatusChange();
   } catch (error) {
     log.warn("[desktop daemon] the kept daemon still cannot be adopted", error);
+    // A retry that verified the daemon may have stopped it for a changed listen address.
+    announceDaemonStatusChange();
   } finally {
     daemonAdoptionInFlight = false;
   }
@@ -334,9 +344,12 @@ export async function upgradeAdoptedDaemonWhenIdle(): Promise<void> {
       log.info("[desktop daemon] restarted the adopted daemon on the updated binary", {
         version: manager.status().version,
       });
+      announceDaemonStatusChange();
     }
   } catch (error) {
     log.warn("[desktop daemon] deferred daemon upgrade failed", error);
+    // The old daemon may already be stopped.
+    announceDaemonStatusChange();
   } finally {
     daemonUpgradeInFlight = false;
   }

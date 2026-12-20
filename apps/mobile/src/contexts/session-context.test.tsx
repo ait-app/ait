@@ -225,6 +225,8 @@ function message(type: string, payload: unknown): SessionOutboundMessage {
 }
 
 function fakeClient(serverInfo: Record<string, unknown> | null = null) {
+  let handshakeInfo = serverInfo;
+  const statusListeners = new Set<(state: { status: string }) => void>();
   const feedObservers = new Set<FeedObserver>();
   const handlers = new Map<string, Set<(message: SessionOutboundMessage) => unknown>>();
   const feedRelease = vi.fn(async () => {});
@@ -238,7 +240,12 @@ function fakeClient(serverInfo: Record<string, unknown> | null = null) {
     observer: undefined as FeedObserver | undefined,
   };
   const raw = {
-    getLastServerInfoMessage: vi.fn(() => serverInfo),
+    getLastServerInfoMessage: vi.fn(() => handshakeInfo),
+    subscribeConnectionStatus: vi.fn((listener: (state: { status: string }) => void) => {
+      statusListeners.add(listener);
+      listener({ status: handshakeInfo ? "connected" : "connecting" });
+      return () => statusListeners.delete(listener);
+    }),
     observeEvents: vi.fn((_selector: FeedSelector) => ({
       subscribe: (observer: FeedObserver) => {
         feedObservers.add(observer);
@@ -267,6 +274,14 @@ function fakeClient(serverInfo: Record<string, unknown> | null = null) {
     snapshotFeeds: () => {
       for (const observer of feedObservers) observer.snapshot();
     },
+    /** This same client drops any connection it had and completes a handshake reporting `next`. */
+    connect: (next: Record<string, unknown>) => {
+      handshakeInfo = null;
+      for (const listener of statusListeners) listener({ status: "disconnected" });
+      handshakeInfo = next;
+      for (const listener of statusListeners) listener({ status: "connected" });
+      for (const observer of feedObservers) observer.snapshot();
+    },
     emitFeed: (next: SessionOutboundMessage) => {
       for (const observer of feedObservers) observer.update(next);
     },
@@ -274,6 +289,7 @@ function fakeClient(serverInfo: Record<string, unknown> | null = null) {
       await Promise.all([...(handlers.get(type) ?? [])].map((h) => h(message(type, payload))));
     },
     feedObserverCount: () => feedObservers.size,
+    statusListenerCount: () => statusListeners.size,
     handlerCount: () => [...handlers.values()].reduce((sum, set) => sum + set.size, 0),
   };
 }
@@ -382,6 +398,30 @@ describe("SessionProvider daemon events", () => {
 
     act(() => fixture.emitFeed(message("status", { status: "something_else" })));
     expect(useSessionStore.getState().sessions[serverId]!.serverInfo?.serverId).toBe("daemon-2");
+  });
+
+  test("reads the daemon's version and features from every handshake of one client", () => {
+    useSessionStore.getState().initializeSession(serverId, null);
+    fakeOwner();
+    const fixture = fakeClient();
+    const view = renderProvider(fixture.client);
+    const serverInfo = () => useSessionStore.getState().sessions[serverId]!.serverInfo;
+    expect(serverInfo()).toBeNull();
+
+    const daemon = { serverId: "daemon-1", hostname: "studio" };
+    act(() => fixture.connect({ ...daemon, version: "0.3.23", features: { forgeSearch: false } }));
+    expect(serverInfo()).toEqual({
+      ...daemon,
+      version: "0.3.23",
+      features: { forgeSearch: false },
+    });
+
+    // The daemon restarts on a newer build.
+    act(() => fixture.connect({ ...daemon, version: "0.3.24", features: { forgeSearch: true } }));
+    expect(serverInfo()).toEqual({ ...daemon, version: "0.3.24", features: { forgeSearch: true } });
+
+    view.unmount();
+    expect(fixture.statusListenerCount()).toBe(0);
   });
 
   test("requests feeds that match the daemon's features", () => {

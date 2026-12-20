@@ -1,5 +1,12 @@
 # Ait changelog
 
+## Unreleased
+
+- After an app update restarts the built-in daemon on the new version, **Settings › About**,
+  the Host page and the sidebar version list show the daemon's new version, and features the
+  new daemon adds appear without restarting Ait again. They kept the old version until the
+  next restart, which made the daemon look as if it had not been updated.
+
 ## 0.3.24 - 2026-12-20
 
 - Agents in a sandboxed Workspace can no longer read the Host's daemon data directory:

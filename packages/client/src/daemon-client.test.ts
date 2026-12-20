@@ -426,7 +426,11 @@ function createMockTransport() {
   return {
     transport,
     sent,
-    triggerOpen: (options?: { preserveSent?: boolean; features?: Record<string, boolean> }) => {
+    triggerOpen: (options?: {
+      preserveSent?: boolean;
+      features?: Record<string, boolean>;
+      version?: string;
+    }) => {
       onOpen();
       if (!options?.preserveSent) {
         // Ignore HELLO handshake payloads in assertions.
@@ -441,7 +445,7 @@ function createMockTransport() {
               status: "server_info",
               serverId: `srv_test_${serverInfoOrdinal++}`,
               hostname: null,
-              version: null,
+              version: options?.version ?? null,
               features: options?.features ?? { ownedSubscriptions: true },
             },
           },
@@ -4143,6 +4147,36 @@ test("one transport failure reported as error then close schedules a single retr
   await vi.advanceTimersByTimeAsync(1_000);
   expect(factory).toHaveBeenCalledTimes(2);
   expect(client.getConnectionState().status).toBe("connecting");
+});
+
+test("a connection listener reads each handshake's server info when it reports connected", async () => {
+  useHeartbeatClock();
+  const first = createMockTransport();
+  const second = createMockTransport();
+  const factory = vi.fn().mockReturnValueOnce(first.transport).mockReturnValue(second.transport);
+  const client = new DaemonClient({
+    url: "ws://server.test/v1/ws",
+    clientId: "restarted-daemon",
+    logger: noopLogger,
+    reconnect: { enabled: true, baseDelayMs: 1_000, maxDelayMs: 10_000 },
+    transportFactory: factory,
+  });
+  clients.push(client);
+  const seen: Array<string | null | undefined> = [];
+  client.subscribeConnectionStatus(({ status }) => {
+    if (status === "connected") seen.push(client.getLastServerInfoMessage()?.version);
+  });
+  const connected = client.connect();
+  first.triggerOpen({ version: "0.3.23" });
+  await connected;
+
+  // The daemon restarts on a newer build behind the same address.
+  first.triggerClose({ code: 1006, reason: "daemon restarted" });
+  expect(client.getLastServerInfoMessage()).toBeNull();
+  await vi.advanceTimersByTimeAsync(1_000);
+  second.triggerOpen({ version: "0.3.24" });
+
+  expect(seen).toEqual(["0.3.23", "0.3.24"]);
 });
 
 test("close rejects a connect that is still waiting for the handshake", async () => {

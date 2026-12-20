@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
@@ -8,6 +8,7 @@ import {
   type DesktopDaemonLogs,
   type DesktopDaemonStatus,
 } from "@/desktop/daemon/desktop-daemon";
+import { listenToDesktopEvent } from "@/desktop/electron/events";
 import { useDesktopIpcQueryErrorToast } from "@/desktop/hooks/desktop-ipc-error";
 
 const DAEMON_STATUS_QUERY_KEY = ["desktopDaemonStatus"] as const;
@@ -33,6 +34,21 @@ export function useDaemonStatus() {
       return { status, logs };
     },
   });
+  useEffect(() => {
+    if (!enabled) return;
+    // The desktop retries adopting a kept daemon (ADR-207) and restarts an adopted one on an
+    // updated binary (ADR-341) by itself.
+    const unsubscribe = listenToDesktopEvent("desktop-daemon-status-changed", () => {
+      // A read already in flight may have sampled the daemon before the change, and an
+      // invalidation alone would wait for a first load to finish, so that read is dropped.
+      void queryClient
+        .cancelQueries({ queryKey: DAEMON_STATUS_QUERY_KEY })
+        .then(() => queryClient.invalidateQueries({ queryKey: DAEMON_STATUS_QUERY_KEY }));
+    }).catch(() => undefined);
+    return () => {
+      void unsubscribe.then((stop) => stop?.());
+    };
+  }, [enabled, queryClient]);
   useDesktopIpcQueryErrorToast({
     error: query.error,
     message: t("desktop.daemon.loadFailed"),
