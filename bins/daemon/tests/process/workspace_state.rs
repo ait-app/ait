@@ -55,6 +55,18 @@ async fn binary_serves_workspace_attention_and_recovery_methods() {
     assert_eq!(marked["result"]["markedAgentId"], "root");
     assert_eq!(marked["result"]["success"], true);
 
+    let listed = request(
+        &mut client,
+        "workspace.recovery.list.request",
+        json!({"limit": 1}),
+    )
+    .await;
+    assert_eq!(
+        listed["result"]["entries"][0]["workspaceId"],
+        "wks-archived"
+    );
+    assert_eq!(listed["result"]["entries"][0]["action"], "unarchive");
+
     let inspected = request(
         &mut client,
         "workspace.recovery.inspect.request",
@@ -75,6 +87,9 @@ async fn binary_serves_workspace_attention_and_recovery_methods() {
     assert_eq!(event["type"], "event");
     assert_eq!(event["method"], "workspace.update");
     assert_eq!(event["params"]["workspace"]["id"], "wks-archived");
+
+    let remaining = request(&mut client, "workspace.recovery.list.request", json!({})).await;
+    assert_eq!(remaining["result"]["entries"], json!([]));
 
     let no_longer_archived = request(
         &mut client,

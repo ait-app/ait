@@ -1,43 +1,42 @@
-//! Request branches tried in order by this crate; each owns recognition and consumption.
+//! Branches entered after `dispatch` routes a method prefix to them; each matches the remaining
+//! segments it owns.
 
-use model::methods::MethodSpec;
-use model::{Context, DispatchError, ErrorCode};
+use model::methods::Method;
+use model::outbound::QueueError;
+use model::{Context, ErrorCode};
 
 use super::{Completion, State};
 
-/// Try the skills request branch and consume `pending` only on a match.
-/// `state` supplies installed services; any `connection` argument owns subscriptions.
-/// Returns the branch's completion after execution or response admission.
+/// Execute a routed host-wide skills request.
 /// # Errors
-/// Returns `NotImplemented` without consuming the request, or propagates delivery failure.
+/// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn skills(
-    pending: &mut Option<Context<'_>>,
+    method: Method,
+    context: Context<'_>,
     state: &State,
-) -> Result<(), DispatchError> {
-    let context = claim(pending, crate::skills::service::METHODS)?;
+) -> Result<(), QueueError> {
     context
         .rpc(
+            method,
             state.skills.clone(),
             ErrorCode::RegistryIo,
-            crate::skills::service::Skills::execute,
+            |skills, method, params| skills.execute(method.as_str(), params),
         )
         .await
-        .map_err(Into::into)
 }
 
-/// Try the runtime request branch and consume `pending` only on a match.
-/// `state` supplies installed services; any `connection` argument owns subscriptions.
-/// Returns the branch's completion after execution or response admission.
+/// Execute a routed Agent directory request; list pages and subscriptions stay on `connection`.
+/// `method` is positioned after `agent`.
 /// # Errors
-/// Returns `NotImplemented` without consuming the request, or propagates delivery failure.
+/// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn runtime(
-    pending: &mut Option<Context<'_>>,
+    method: Method,
+    mut context: Context<'_>,
     state: &State,
     connection: &mut crate::connection::Connection,
-) -> Result<Option<Completion>, DispatchError> {
-    let mut context = claim(pending, crate::rpc::agent_runtime::METHODS)?;
+) -> Result<Option<Completion>, QueueError> {
     let mut sync_query = None;
-    if context.request.method == "agent.list.request" {
+    if method.split() == ("list", "") {
         let params = &context.request.params;
         if let Some(page) = connection.directory_pages.resume(params) {
             context.respond(page)?;
@@ -52,7 +51,7 @@ pub(super) async fn runtime(
         }
     }
     let params = std::mem::take(&mut context.request.params);
-    match super::agent_runtime::dispatch(&context.request.method, params, state).await {
+    match super::agent_runtime::dispatch(&method, params, state).await {
         Ok(reply) if !reply.terminals.is_empty() => Ok(Some(Completion::CloseTerminals {
             request_id: context.request.id,
             value: reply.value,
@@ -73,111 +72,68 @@ pub(super) async fn runtime(
     }
 }
 
-/// Try the execution request branch and consume `pending` only on a match.
-/// `state` supplies installed services; any `connection` argument owns subscriptions.
-/// Returns the branch's completion after execution or response admission.
+/// Execute a routed native Agent or provider request.
 /// # Errors
-/// Returns `NotImplemented` without consuming the request, or propagates delivery failure.
+/// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn execution(
-    pending: &mut Option<Context<'_>>,
+    method: Method,
+    mut context: Context<'_>,
     state: &State,
-) -> Result<(), DispatchError> {
-    let mut context = claim(pending, super::agent_execution::METHODS)?;
-    if matches!(
-        context.request.method.as_str(),
-        "agent.create.request" | "agent.message.send.request"
-    ) && let Some(params) = context.request.params.as_object_mut()
+) -> Result<(), QueueError> {
+    if matches!(method.split(), ("agent", "create" | "message.send"))
+        && let Some(params) = context.request.params.as_object_mut()
     {
         params.remove("author");
         if let Some(author) = context.actor.message_author() {
             params.insert("author".into(), serde_json::json!(author));
         }
     }
-    if context.request.method == "agent.create.request" {
-        return crate::connection::Connection::create(context, state)
-            .await
-            .map_err(Into::into);
-    }
-    if context.request.method == "agent.finish.wait.request" {
-        return super::agent_execution::wait(
+    match method.split() {
+        ("agent", "create") => crate::connection::Connection::create(&method, context, state).await,
+        ("agent", "finish.wait") => super::agent_execution::wait(
             context.request.id,
             context.request.params,
             state,
             context.outbound,
-        )
-        .map_err(Into::into);
+        ),
+        ("agent", "context.compact") => {
+            let params = std::mem::take(&mut context.request.params);
+            let result = super::agent_execution::compact(params, state).await;
+            context.respond(result)
+        }
+        _ => super::agent_execution::request(&method, context, state),
     }
-    if context.request.method == "agent.context.compact.request" {
-        let params = std::mem::take(&mut context.request.params);
-        let result = super::agent_execution::compact(params, state).await;
-        return context.respond(result).map_err(Into::into);
-    }
-    super::agent_execution::request(context, state).map_err(Into::into)
 }
 
-/// Try the timeline request branch and consume `pending` only on a match.
-/// `state` supplies installed services; any `connection` argument owns subscriptions.
-/// Returns the branch's completion after execution or response admission.
+/// Execute a routed Agent timeline request; subscriptions stay on `connection`.
+/// `method` is positioned after `agent.timeline`.
 /// # Errors
-/// Returns `NotImplemented` without consuming the request, or propagates delivery failure.
+/// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn timeline(
-    pending: &mut Option<Context<'_>>,
+    method: Method,
+    mut context: Context<'_>,
     state: &State,
     connection: &mut crate::connection::Connection,
-) -> Result<(), DispatchError> {
-    let mut context = claim(pending, crate::rpc::timeline::METHODS)?;
-    if context.request.method == "agent.timeline.set_subscription.request" {
-        return connection
-            .subscribe(context, state)
-            .await
-            .map_err(Into::into);
-    }
-    if context.request.method == "agent.timeline.append.request" {
-        let Some(plugin) = connection.plugin() else {
-            return context
-                .respond(Err(ErrorCode::UnsupportedCapability))
-                .map_err(Into::into);
-        };
-        context.request.params =
-            serde_json::json!({"request":context.request.params,"plugin":plugin});
-        "internal.timeline.append".clone_into(&mut context.request.method);
-    }
+) -> Result<(), QueueError> {
+    let method = match method.split() {
+        ("set_subscription", "") => return connection.subscribe(context, state).await,
+        ("append", "") => {
+            let Some(plugin) = connection.plugin() else {
+                return context.respond(Err(ErrorCode::UnsupportedCapability));
+            };
+            context.request.params =
+                serde_json::json!({"request":context.request.params,"plugin":plugin});
+            Method::from("internal.timeline.append")
+        }
+        _ => method,
+    };
     if connection.knows_ticket_origins() {
-        return super::agent_execution::request(context, state).map_err(Into::into);
+        return super::agent_execution::request(&method, context, state);
     }
     super::agent_execution::request_projected(
+        &method,
         context,
         state,
         crate::timeline_projection::hide_newer_origins,
     )
-    .map_err(Into::into)
-}
-
-/// Try the catalog request branch and consume `pending` only on a match.
-/// `state` supplies installed services; any `connection` argument owns subscriptions.
-/// Returns the branch's completion after execution or response admission.
-/// # Errors
-/// Returns `NotImplemented` without consuming the request, or propagates delivery failure.
-pub(super) fn catalog(
-    pending: &mut Option<Context<'_>>,
-    state: &State,
-) -> Result<(), DispatchError> {
-    let context = claim(pending, super::catalog::METHODS)?;
-    super::catalog::request(context, state).map_err(Into::into)
-}
-
-/// Take `pending` when its method is one of `methods`, the owning component's declared set.
-/// # Errors
-/// Returns `NotImplemented` and leaves `pending` in place for any other method.
-fn claim<'a>(
-    pending: &mut Option<Context<'a>>,
-    methods: &[MethodSpec],
-) -> Result<Context<'a>, DispatchError> {
-    pending
-        .take_if(|context| {
-            methods
-                .iter()
-                .any(|method| method.name == context.request.method)
-        })
-        .ok_or(DispatchError::NotImplemented)
 }

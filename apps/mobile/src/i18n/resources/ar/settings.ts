@@ -517,15 +517,6 @@ export const settings = {
         updateFailed: "تعذّر تحديث مساحات العمل",
       },
     },
-    terminalAgents: {
-      title: "وكلاء الطرفية",
-    },
-    terminalAgentHooks: {
-      title: "تفعيل خطافات وكلاء الطرفية",
-      hint: "الحصول على الإشعارات والحالة من وكلاء الطرفية. يضيف هذا الخطافات في ملفات إعدادات الوكلاء لديك.",
-      accessibilityLabel: "تفعيل خطافات وكلاء الطرفية",
-      updateFailed: "تعذّر تحديث خطافات وكلاء الطرفية",
-    },
     terminalProfiles: {
       unavailable: "اتصل بهذا المضيف لإدارة ملفات تعريف الطرفية",
       sectionTitle: "ملفات تعريف الطرفية",

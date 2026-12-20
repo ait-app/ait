@@ -5,6 +5,11 @@
 - The command palette can now list archived workspaces and restore them without visiting
   their old links. Entries show the project, branch and archive time, and only workspaces
   that the host can recover are listed. Upgrade the Host daemon to use this.
+- Codex web searches now list the pages they found under the search row, with title
+  and link, instead of showing only the query. Older transcripts keep their saved
+  output.
+- Host settings no longer show **Enable terminal agent hooks**. The switch installed no hooks
+  and had no effect; existing `config.json` files with `enableTerminalAgentHooks` still load.
 
 - **MiniMax Code** can now steer a running turn with a text message. If the installed
   `mcode` lacks native steering, Ait queues the message until the turn finishes.

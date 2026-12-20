@@ -149,7 +149,6 @@ it("advertises the compatibility feature aliases supported by the daemon methods
     "checkout.github.set_auto_merge.request",
     "checkout.github.get_check_details.request",
     "workspace.recovery.list.request",
-    "workspace.recovery.list.request",
     "workspace.recovery.restore.request",
     "workspace.script.list.request",
     "workspace.script.start.request",
@@ -185,6 +184,11 @@ it("advertises the compatibility feature aliases supported by the daemon methods
     agentTurnIdentity: true,
     workspaceRecoveryList: true,
   });
+});
+it("does not infer archived listing support from inspect and restore", () => {
+  expect(
+    info(["workspace.recovery.inspect.request", "workspace.recovery.restore.request"])?.features,
+  ).toMatchObject({ workspaceRecovery: true, workspaceRecoveryList: false });
 });
 describe("Rust daemon software version", () => {
   it.each(["0.0.10", "v0.0.11"])("preserves the connected server's version %s", (version) => {

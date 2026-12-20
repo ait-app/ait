@@ -4,7 +4,7 @@ mod summary;
 
 use std::sync::{Arc, Mutex};
 
-use model::{Context, DispatchError, ErrorCode, Runtime};
+use model::{Context, ErrorCode, Runtime};
 
 mod requests;
 
@@ -32,151 +32,106 @@ impl std::ops::Deref for State {
 }
 
 use crate::connection::Connection;
+use model::methods::{Method, split};
+use model::outbound::QueueError;
 use model::valid_id;
 use serde_json::{Value, json};
 
-/// Dispatch an admitted request through filesystem-owned services and connection state.
-/// Leaves `context` unchanged for other crates; takes it when this crate handles the method.
-/// Returns `DispatchError::NotImplemented` while leaving an unmatched Context available.
+/// Dispatch a request routed to this crate by its method namespace.
+/// The leading segments select the owning service. Checkout consumes its namespace; forge and
+/// files span several namespaces and match theirs from the start.
 ///
 /// # Arguments
-/// * `context` - Pending request, consumed only when this crate recognizes its method.
+/// * `method` - The request's method, split on entry, with nothing consumed yet.
+/// * `context` - Request payload whose namespace belongs to this crate.
 /// * `state` - Installed services and resources used to execute the request.
 /// * `connection` - Connection-owned subscriptions and streams for this capability.
 ///
 /// # Errors
-/// Returns `NotImplemented` for an unmatched method and `Delivery` for an outbound failure.
-/// Business failures use the request's error envelope.
+/// Returns an encoding or queue failure when the response cannot be delivered.
+/// Business failures, including unknown methods, use the request's error envelope.
 pub async fn dispatch(
-    context: &mut Option<Context<'_>>,
+    method: Method,
+    context: Context<'_>,
     state: &State,
     connection: &mut Connection,
-) -> Result<(), DispatchError> {
-    if context.is_none() {
-        return Ok(());
-    }
-    match checkout(context, state, connection).await {
-        Ok(()) => return Ok(()),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "filesystem::checkout");
+) -> Result<(), QueueError> {
+    let (root, path) = method.split();
+    match (root, split(path).0) {
+        ("checkout", "pr" | "forge" | "github") | ("forge" | "github", _) => {
+            requests::forge(method, context, state).await
         }
-        Err(error) => return Err(error),
-    }
-    match requests::forge(context, state).await {
-        Ok(()) => return Ok(()),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "filesystem::forge");
+        ("checkout", _) => checkout(method.rest(), context, state, connection).await,
+        ("directory" | "fs" | "file", _) => {
+            requests::files(method, context, state, connection).await
         }
-        Err(error) => return Err(error),
+        _ => context.respond(Err(ErrorCode::MethodNotFound)),
     }
-    match requests::files(context, state, connection).await {
-        Ok(()) => return Ok(()),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(context, "filesystem::files");
-        }
-        Err(error) => return Err(error),
-    }
-    Err(DispatchError::NotImplemented)
 }
 
+/// Run a checkout request; `method` is positioned after `checkout`.
 async fn checkout(
-    pending: &mut Option<Context<'_>>,
+    method: Method,
+    mut context: Context<'_>,
     state: &State,
     connection: &mut Connection,
-) -> Result<(), DispatchError> {
-    let Some(mut context) = pending.take_if(|context| {
-        matches!(
-            context.request.method.as_str(),
-            "checkout.status.get.request"
-                | "checkout.refresh.request"
-                | "checkout.diff.get.request"
-                | "checkout.diff.subscribe.request"
-                | "checkout.diff.unsubscribe.request"
-                | "checkout.commits.list.request"
-                | "checkout.commits.file_diff.request"
-                | "checkout.branch.validate.request"
-                | "checkout.branch.suggestions.request"
-                | "checkout.branch.switch.request"
-                | "checkout.rename_branch.request"
-                | "checkout.commit.request"
-                | "checkout.merge.request"
-                | "checkout.merge_from_base.request"
-                | "checkout.reset_workspace.request"
-                | "checkout.set_base.request"
-                | "checkout.pull.request"
-                | "checkout.rebase.request"
-                | "checkout.push.request"
-                | "checkout.discard_changes.request"
-                | "checkout.stash.save.request"
-                | "checkout.stash.pop.request"
-                | "checkout.stash.list.request"
+) -> Result<(), QueueError> {
+    if method.split() == ("commit", "")
+        && let Err(error) = summary::fill(
+            state,
+            domain::summary::SummaryKind::CommitMessage,
+            &mut context.request.params,
         )
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
-    if let Err(error) =
-        summary::fill(state, &context.request.method, &mut context.request.params).await
+        .await
     {
-        return context.respond(Err(error)).map_err(Into::into);
-    }
-
-    if context.request.method == "checkout.diff.unsubscribe.request" {
-        let request = serde_json::from_value::<crate::git::protocol::CheckoutDiffUnsubscribeRequest>(
-            std::mem::take(&mut context.request.params),
-        );
-        let request = match request {
-            Ok(request) if valid_id(&request.subscription_id) => request,
-            _ => {
-                return context
-                    .respond(Err(ErrorCode::InvalidMessage))
-                    .map_err(Into::into);
-            }
-        };
-        if connection.diffs.remove(&request.subscription_id).is_none() {
-            return context
-                .respond(Err(ErrorCode::SubscriptionNotFound))
-                .map_err(Into::into);
-        }
-        return context
-            .respond(Ok(json!({"subscriptionId":request.subscription_id})))
-            .map_err(Into::into);
-    }
-    if context.request.method == "checkout.diff.subscribe.request" {
-        let replacement = context
-            .request
-            .params
-            .get("subscriptionId")
-            .and_then(Value::as_str)
-            .is_some_and(|id| connection.diffs.contains_key(id));
-        if context.available_subscriptions == 0 && !replacement {
-            return context
-                .respond(Err(ErrorCode::ResourceExhausted))
-                .map_err(Into::into);
-        }
+        return context.respond(Err(error));
     }
     let params = std::mem::take(&mut context.request.params);
-    let reply = crate::git::connection::dispatch(
-        &context.request.method,
-        params,
-        state,
-        context.outbound.clone(),
-    )
-    .await;
-    match reply {
-        Ok(reply) => {
-            context
-                .outbound
-                .send_waiting(&model::ServerMessage::Response {
-                    request_id: context.request.id,
-                    result: reply.value,
-                })
-                .await?;
-            if let Some(pending) = reply.subscription {
-                let (id, subscription) = pending.activate();
-                connection.diffs.insert(id, subscription);
+    let reply = match method.split() {
+        ("diff", "unsubscribe") => return unsubscribe_diff(context, params, connection),
+        ("diff", "subscribe") => {
+            let replacement = params
+                .get("subscriptionId")
+                .and_then(Value::as_str)
+                .is_some_and(|id| connection.diffs.contains_key(id));
+            if context.available_subscriptions == 0 && !replacement {
+                return context.respond(Err(ErrorCode::ResourceExhausted));
             }
-            Ok(())
+            crate::git::connection::subscribe(params, state, context.outbound.clone()).await
         }
-        Err(error) => context.respond(Err(error)).map_err(Into::into),
+        _ => crate::git::connection::dispatch(method, params, state).await,
+    };
+    let reply = match reply {
+        Ok(reply) => reply,
+        Err(error) => return context.respond(Err(error)),
+    };
+    context
+        .outbound
+        .send_waiting(&model::ServerMessage::Response {
+            request_id: context.request.id,
+            result: reply.value,
+        })
+        .await?;
+    if let Some(pending) = reply.subscription {
+        let (id, subscription) = pending.activate();
+        connection.diffs.insert(id, subscription);
     }
+    Ok(())
+}
+
+fn unsubscribe_diff(
+    context: Context<'_>,
+    params: Value,
+    connection: &mut Connection,
+) -> Result<(), QueueError> {
+    let request =
+        serde_json::from_value::<crate::git::protocol::CheckoutDiffUnsubscribeRequest>(params);
+    let request = match request {
+        Ok(request) if valid_id(&request.subscription_id) => request,
+        _ => return context.respond(Err(ErrorCode::InvalidMessage)),
+    };
+    if connection.diffs.remove(&request.subscription_id).is_none() {
+        return context.respond(Err(ErrorCode::SubscriptionNotFound));
+    }
+    context.respond(Ok(json!({"subscriptionId":request.subscription_id})))
 }

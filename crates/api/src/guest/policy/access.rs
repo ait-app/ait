@@ -51,7 +51,7 @@ pub(super) fn request(
     request: &model::Request,
     resource: Resource<'_>,
 ) -> Option<MethodSpec> {
-    let spec = authorize(session, &request.method, resource)?;
+    let spec = authorize(session, request.method.as_str(), resource)?;
     if spec.kind != InboundKind::Request {
         return None;
     }

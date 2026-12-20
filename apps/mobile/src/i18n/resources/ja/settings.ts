@@ -521,15 +521,6 @@ export const settings = {
         updateFailed: "ワークスペースを更新できません",
       },
     },
-    terminalAgents: {
-      title: "ターミナルエージェント",
-    },
-    terminalAgentHooks: {
-      title: "ターミナルエージェントのフックを有効にする",
-      hint: "ターミナルエージェントから通知とステータスを取得します。エージェントの設定ファイルにフックがインストールされます。",
-      accessibilityLabel: "ターミナルエージェントのフックを有効にする",
-      updateFailed: "ターミナルエージェントのフックを更新できません",
-    },
     terminalProfiles: {
       unavailable: "ターミナルプロファイルを管理するにはこのホストに接続してください",
       sectionTitle: "ターミナルプロファイル",

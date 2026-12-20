@@ -150,6 +150,7 @@ fn worker_lanes_keep_streams_and_subscriptions_with_their_connection_owner() {
         ("workspace.worktree.create.request", 2),
         ("workspace.worktree.archive.request", 2),
         ("workspace.recovery.inspect.request", 2),
+        ("workspace.recovery.list.request", 2),
         ("workspace.recovery.restore.request", 2),
         ("workspace.github.search_repositories.request", 2),
         ("project.github.clone.request", 2),

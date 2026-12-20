@@ -18,7 +18,7 @@ use crate::ports::Observation;
 use crate::protocol::{self as wire, Input, Opcode};
 use crate::rpc::decode;
 use crate::service::Terminals;
-use model::methods::{GuestTarget, MethodSpec};
+use model::methods::{GuestTarget, Method, MethodSpec};
 use model::{ErrorCode, ServerMessage};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -50,7 +50,7 @@ struct Listing {
 
 pub(crate) struct Request {
     pub(crate) id: String,
-    pub(crate) method: String,
+    pub(crate) method: Method,
     pub(crate) params: Value,
     pub(crate) actor: model::share::Actor,
     pub(crate) available: usize,
@@ -95,25 +95,25 @@ impl TerminalConnection {
             actor,
             available,
         } = request;
-        let result = match method.as_str() {
-            "terminal.subscribe.request" => {
+        let result = match method.split() {
+            ("subscribe", "") => {
                 return self
                     .subscribe((id, params, available), state, outbound)
                     .await;
             }
-            "terminal.list.subscribe.request" => {
+            ("list", "subscribe") => {
                 return self
                     .subscribe_list((id, params, available), state, outbound)
                     .await;
             }
-            "terminal.unsubscribe.request" => decode::<wire::TerminalRequest>(params)
+            ("unsubscribe", "") => decode::<wire::TerminalRequest>(params)
                 .map(|request| {
                     self.streams
                         .retain(|_, stream| stream.terminal != request.terminal_id);
                     json!({"terminalId":request.terminal_id})
                 })
                 .map_err(Into::into),
-            "terminal.list.unsubscribe.request" => decode::<wire::ListRequest>(params)
+            ("list", "unsubscribe") => decode::<wire::ListRequest>(params)
                 .and_then(|request| {
                     if request.cwd.is_none() {
                         return Err(crate::Error::Invalid);
@@ -124,7 +124,7 @@ impl TerminalConnection {
                 .map_err(Into::into),
             _ => {
                 run(state, move |service| {
-                    crate::rpc::execute(service, &method, params, actor)
+                    crate::rpc::execute(service, method.as_str(), params, actor)
                 })
                 .await
             }

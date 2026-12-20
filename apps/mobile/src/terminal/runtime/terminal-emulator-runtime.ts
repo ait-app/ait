@@ -156,6 +156,18 @@ function prependTerminalOutput(
   return output;
 }
 
+/** The `index;spec` pairs of an OSC 4 payload that set a color, dropping `index;?` queries. */
+export function withoutPaletteQueries(data: string): string {
+  const fields = data.split(";");
+  const sets: string[] = [];
+  for (let index = 0; index + 1 < fields.length; index += 2) {
+    if (fields[index + 1] !== "?") {
+      sets.push(fields[index], fields[index + 1]);
+    }
+  }
+  return sets.length === fields.length ? data : sets.join(";");
+}
+
 function withOverviewRulerBorderHidden(theme: ITheme): ITheme {
   return {
     ...theme,
@@ -561,6 +573,19 @@ export class TerminalEmulatorRuntime {
         { prefix: "?", intermediates: "$", final: "p" },
         () => true,
       );
+      // ANSI palette queries (OSC 4 `?`) are not answered here: apps such as Pi send DA1 after
+      // them as a sentinel, the daemon answers DA1 at once, and a later reply from this renderer
+      // lands in the app's input. Palette changes in the same sequence still apply.
+      terminal.parser.registerOscHandler(4, (data) => {
+        const sets = withoutPaletteQueries(data);
+        if (sets === data) {
+          return false;
+        }
+        if (sets) {
+          terminal.write(`\x1b]4;${sets}\x07`);
+        }
+        return true;
+      });
     };
     registerProtocolQuerySuppression();
 

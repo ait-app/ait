@@ -826,11 +826,7 @@ function DaemonConfigSwitchCard({
   hideWhenAbsent = false,
 }: {
   serverId: string;
-  configKey:
-    | "autoArchiveAfterMerge"
-    | "enableTerminalAgentHooks"
-    | "backgroundAgentNotifications"
-    | "promptSuggestions";
+  configKey: "autoArchiveAfterMerge" | "backgroundAgentNotifications" | "promptSuggestions";
   labels: { title: string; hint: string; accessibilityLabel: string; updateFailed: string };
   logLabel: string;
   testID: string;
@@ -922,24 +918,6 @@ function PromptSuggestionsCard({ serverId }: { serverId: string }) {
       logLabel="prompt suggestions"
       testID="host-page-prompt-suggestions"
       hideWhenAbsent
-    />
-  );
-}
-
-function EnableTerminalAgentHooksCard({ serverId }: { serverId: string }) {
-  const { t } = useTranslation();
-  return (
-    <DaemonConfigSwitchCard
-      serverId={serverId}
-      configKey="enableTerminalAgentHooks"
-      labels={{
-        title: t("settings.host.terminalAgentHooks.title"),
-        hint: t("settings.host.terminalAgentHooks.hint"),
-        accessibilityLabel: t("settings.host.terminalAgentHooks.accessibilityLabel"),
-        updateFailed: t("settings.host.terminalAgentHooks.updateFailed"),
-      }}
-      logLabel="terminal agent hooks"
-      testID="host-page-terminal-agent-hooks"
     />
   );
 }
@@ -1575,7 +1553,6 @@ function TerminalProfilesSection({ serverId }: { serverId: string }) {
 }
 
 export function HostTerminalsPage({ serverId }: { serverId: string }) {
-  const { t } = useTranslation();
   const host = useHostProfile(serverId);
 
   if (!host) {
@@ -1585,9 +1562,6 @@ export function HostTerminalsPage({ serverId }: { serverId: string }) {
   return (
     <View>
       <HostConfigError serverId={serverId} />
-      <SettingsSection title={t("settings.host.terminalAgents.title")}>
-        <EnableTerminalAgentHooksCard serverId={serverId} />
-      </SettingsSection>
       <TerminalProfilesSection serverId={serverId} />
     </View>
   );

@@ -1430,26 +1430,10 @@ describe("HostTerminalsPage", () => {
     return patch.terminalProfiles;
   }
 
-  it("toggles terminal agent hooks through the daemon config", () => {
+  it("offers no terminal agent hooks switch, since the daemon installs no hooks", () => {
     const view = render(<HostTerminalsPage serverId="remote" />);
-    const toggle = view.getByTestId("host-page-terminal-agent-hooks-switch");
-    expect(toggle.getAttribute("aria-label")).toBe("Enable terminal agent hooks");
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    fireEvent.click(toggle);
-    expect(mocks.patchConfig).toHaveBeenCalledExactlyOnceWith({ enableTerminalAgentHooks: true });
-  });
-
-  it("reports a hooks change that could not be saved", async () => {
-    mocks.patchConfig.mockRejectedValue(new Error("hooks file is read-only"));
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const view = render(<HostTerminalsPage serverId="remote" />);
-    fireEvent.click(view.getByTestId("host-page-terminal-agent-hooks-switch"));
-    await waitFor(() =>
-      expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith(
-        "Unable to update terminal agent hooks",
-        "hooks file is read-only",
-      ),
-    );
+    expect(view.queryByTestId("host-page-terminal-agent-hooks-switch")).toBeNull();
+    expect(view.queryByText("Enable terminal agent hooks")).toBeNull();
   });
 
   it("explains that profiles need a connection", () => {

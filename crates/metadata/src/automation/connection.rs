@@ -132,11 +132,14 @@ pub(crate) async fn subscribe(
         Ok(subscription) => subscription,
         Err(error) => return context.respond(Err(error)),
     };
-    let result = context
-        .call(
+    let params = std::mem::take(&mut context.request.params);
+    let result = state
+        .run_queued(
             state.workspace_automation.clone(),
             ErrorCode::RegistryIo,
-            |service, _, params| rpc::execute(service, "workspace.setup.status.request", params),
+            move |service| {
+                rpc::execute(service, "workspace.setup.status.request", params).map_err(Into::into)
+            },
         )
         .await;
     let mut snapshot = match result {

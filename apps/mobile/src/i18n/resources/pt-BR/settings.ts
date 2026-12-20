@@ -523,15 +523,6 @@ export const settings = {
         updateFailed: "Não foi possível atualizar os workspaces",
       },
     },
-    terminalAgents: {
-      title: "Agentes de terminal",
-    },
-    terminalAgentHooks: {
-      title: "Ativar hooks de agentes de terminal",
-      hint: "Receba notificações e status dos agentes de terminal. Isso instala hooks nos arquivos de configuração de agentes.",
-      accessibilityLabel: "Ativar hooks de agentes de terminal",
-      updateFailed: "Não foi possível atualizar os hooks de agentes de terminal",
-    },
     terminalProfiles: {
       unavailable: "Conecte-se a este host para gerenciar perfis de terminal",
       sectionTitle: "Perfis de terminal",

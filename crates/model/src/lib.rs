@@ -28,7 +28,7 @@ pub mod storage;
 pub mod summary;
 pub mod workspace;
 
-pub use context::{Context, DispatchError, Request};
+pub use context::{Context, Payload, Request};
 pub use runtime::{LifecycleIntent, Runtime};
 pub use server::{ErrorCode, Lifecycle, Limits, ServerInfo, ServerMessage, VERSION, valid_id};
 
