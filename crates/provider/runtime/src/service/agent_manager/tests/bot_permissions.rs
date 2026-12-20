@@ -113,3 +113,84 @@ async fn bot_stops_when_denial_fails_or_a_request_has_no_identity() {
         manager.close_all().await.unwrap();
     }
 }
+
+#[test]
+fn bot_messages_recovers_turn_output_after_epoch_replacement() {
+    use crate::storage::timeline::Timeline;
+    use provider_core::protocol::timeline::NativeItem;
+
+    let timeline = Timeline::memory().unwrap();
+    let (manager, _, _) = make_manager();
+    let manager = manager.with_timeline(timeline.clone());
+    let turn1_user = NativeItem {
+        key: "native:opencode:msg_u1:user_message:0".into(),
+        turn_id: Some("turn-1".into()),
+        timestamp: "2026-12-20T02:00:00Z".into(),
+        item: json!({"type":"user_message","text":"first"}),
+    };
+    let turn1_reply = NativeItem {
+        key: "native:opencode:msg_a1:assistant_message:0".into(),
+        turn_id: Some("turn-1".into()),
+        timestamp: "2026-12-20T02:00:01Z".into(),
+        item: json!({"type":"assistant_message","text":"first reply","messageId":"msg_a1"}),
+    };
+    timeline
+        .append("agent-1", "opencode", &[turn1_user.clone(), turn1_reply.clone()])
+        .unwrap();
+    let (old_epoch, old_seq) = timeline.tip("agent-1").unwrap();
+    let cursor = TimelineCursor {
+        epoch: old_epoch.clone(),
+        seq: old_seq,
+        turn_id: Some("turn-2".into()),
+    };
+    // Simulate OpenCode submitting a provisional user message before native history reconciliation.
+    timeline
+        .append(
+            "agent-1",
+            "opencode",
+            &[NativeItem {
+                key: "native:opencode:submitted:turn-2:user_message:0".into(),
+                turn_id: Some("turn-2".into()),
+                timestamp: "2026-12-20T02:01:49Z".into(),
+                item: json!({"type":"user_message","text":"second"}),
+            }],
+        )
+        .unwrap();
+    // Native reconciliation replaces the provisional key with the provider-assigned ID, rotating epoch.
+    let new_epoch = timeline
+        .reconcile(
+            "agent-1",
+            "opencode",
+            &[
+                turn1_user,
+                turn1_reply,
+                NativeItem {
+                    key: "native:opencode:msg_u2:user_message:0".into(),
+                    turn_id: Some("turn-2".into()),
+                    timestamp: "2026-12-20T02:01:49Z".into(),
+                    item: json!({"type":"user_message","text":"second"}),
+                },
+                NativeItem {
+                    key: "native:opencode:msg_a2:assistant_message:0".into(),
+                    turn_id: Some("turn-2".into()),
+                    timestamp: "2026-12-20T02:01:50Z".into(),
+                    item: json!({"type":"assistant_message","text":"second reply","messageId":"msg_a2"}),
+                },
+            ],
+        )
+        .unwrap();
+    assert_ne!(new_epoch, old_epoch);
+    assert_eq!(
+        manager.bot_messages("agent-1", &cursor).unwrap(),
+        vec![("msg_a2".to_owned(), "second reply".to_owned())]
+    );
+    let legacy_cursor = TimelineCursor {
+        epoch: old_epoch,
+        seq: old_seq,
+        turn_id: None,
+    };
+    assert_eq!(
+        manager.bot_messages("agent-1", &legacy_cursor),
+        Err(ErrorCode::BotConflict)
+    );
+}

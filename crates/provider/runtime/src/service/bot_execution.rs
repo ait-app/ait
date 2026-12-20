@@ -86,6 +86,10 @@ pub struct TimelineCursor {
     pub epoch: String,
     /// Last source sequence observed before the Bot input.
     pub seq: u64,
+    /// Client turn identity admitted after this cursor, used to locate this turn's output
+    /// if native history reconciliation replaces the timeline epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<String>,
 }
 
 /// Result of [`Action::Create`].

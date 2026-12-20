@@ -272,9 +272,11 @@ impl ExecutionState {
             .manager
             .timeline()
             .map(|timeline| {
-                timeline
-                    .tip(&agent_id)
-                    .map(|(epoch, seq)| TimelineCursor { epoch, seq })
+                timeline.tip(&agent_id).map(|(epoch, seq)| TimelineCursor {
+                    epoch,
+                    seq,
+                    turn_id: Some(message_id.clone()),
+                })
             })
             .transpose()?;
         self.manager

@@ -36,7 +36,14 @@ pub(crate) async fn run(bots: Bots, executor: Arc<dyn Executor>, mut run: Run) {
         let _ = bots
             .progress(run.turn.id, TurnStatus::Cancelled, None, None)
             .await;
-    } else if result.is_err() {
+    } else if let Err(error) = &result {
+        tracing::warn!(
+            conversation_id = %conversation,
+            turn_id = %run.turn.id,
+            agent_id = %run.conversation.session_id,
+            ?error,
+            "Bot turn execution outcome could not be confirmed"
+        );
         let _ = bots.progress(run.turn.id, TurnStatus::Uncertain, None,
             Some("Native execution outcome could not be confirmed; inspect and reset this conversation".into())).await;
     }

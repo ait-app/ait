@@ -441,11 +441,21 @@ impl AgentManager {
     ) -> Result<Vec<(String, String)>, model::ErrorCode> {
         let timeline = self.timeline.as_ref().ok_or(model::ErrorCode::AgentIo)?;
         let (epoch, rows) = timeline.since(agent_id, after.seq)?;
-        if epoch != after.epoch {
-            return Err(model::ErrorCode::BotConflict);
+        if epoch == after.epoch {
+            return Ok(crate::timeline_projection::assistant_messages(
+                &rows, after.seq,
+            ));
         }
+        let Some(turn_id) = after.turn_id.as_deref() else {
+            return Err(model::ErrorCode::BotConflict);
+        };
+        let (_, all_rows) = timeline.read(agent_id)?;
+        let turn_rows: Vec<_> = all_rows
+            .into_iter()
+            .filter(|row| row.entry.turn_id.as_deref() == Some(turn_id))
+            .collect();
         Ok(crate::timeline_projection::assistant_messages(
-            &rows, after.seq,
+            &turn_rows, 0,
         ))
     }
 
