@@ -104,3 +104,95 @@ async fn a_cancelled_github_review_awaits_native_session_close() {
     closing.await;
     bots.shutdown().await.unwrap();
 }
+
+async fn wait_turn(
+    bots: &crate::service::Bots,
+    turn_id: &str,
+    mut predicate: impl FnMut(&serde_json::Value) -> bool,
+) -> serde_json::Value {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let turn = bots
+                .execute(
+                    "bot.turn.get.request",
+                    serde_json::json!({"workspaceId": WORKSPACE, "turnId": turn_id}),
+                )
+                .await
+                .unwrap()["turn"]
+                .clone();
+            if predicate(&turn) {
+                return turn;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn empty_replacement_snapshot_clears_retracted_streaming_messages_before_and_after_cancel() {
+    use serde_json::json;
+
+    let fixture = Fixture::new();
+    let bots = fixture.bots();
+    bots.execute(
+        "bot.setup.request",
+        json!({"workspaceId": WORKSPACE, "execution": {"provider": "opencode"}}),
+    )
+    .await
+    .unwrap();
+    let conversation = bots
+        .execute(
+            "bot.conversation.open.request",
+            json!({"workspaceId": WORKSPACE}),
+        )
+        .await
+        .unwrap()["conversation"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    *fixture.native.status.lock().unwrap() = Some(json!({
+        "status": "running",
+        "messages": [["msg-1", "retracted draft"]],
+    }));
+    let turn_id = bots
+        .execute(
+            "bot.message.send.request",
+            json!({"workspaceId": WORKSPACE, "conversationId": conversation, "messageId": "m1", "text": "hi"}),
+        )
+        .await
+        .unwrap()["turn"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let streamed = wait_turn(&bots, &turn_id, |t| t["reply"] == "retracted draft").await;
+    assert_eq!(streamed["messages"].as_array().unwrap().len(), 1);
+
+    // Provider retracts the streamed draft and rotates the epoch; poll returns an empty replaced snapshot.
+    *fixture.native.status.lock().unwrap() = Some(json!({
+        "status": "running",
+        "messages": [],
+        "messagesReplaced": true,
+    }));
+    let cleared = wait_turn(&bots, &turn_id, |t| {
+        t["reply"].is_null() && t["messages"].as_array().unwrap().is_empty()
+    })
+    .await;
+    assert!(cleared["reply"].is_null());
+    assert!(cleared["messages"].as_array().unwrap().is_empty());
+
+    // Cancelling afterward must not resurrect the retracted draft.
+    bots.execute(
+        "bot.turn.cancel.request",
+        json!({"workspaceId": WORKSPACE, "turnId": turn_id}),
+    )
+    .await
+    .unwrap();
+    let cancelled = wait_turn(&bots, &turn_id, |t| t["status"] == "cancelled").await;
+    assert!(cancelled["reply"].is_null());
+    assert!(cancelled["messages"].as_array().unwrap().is_empty());
+    bots.shutdown().await.unwrap();
+}

@@ -244,15 +244,13 @@ async fn wait_for_completion(
             }
             // The turn was marked running before polling began.
             Some("running") => {
-                if !messages.is_empty() {
-                    let reply = messages
-                        .last()
-                        .map(|message| message.text.clone())
-                        .ok_or(model::ErrorCode::BotIo)?;
+                let replaced = status["messagesReplaced"].as_bool().unwrap_or(false);
+                if !messages.is_empty() || replaced {
+                    let reply = messages.last().map(|message| message.text.clone());
                     bots.progress_with_messages(
                         run.turn.id,
                         TurnStatus::Running,
-                        Some(reply),
+                        reply,
                         messages,
                         None,
                     )

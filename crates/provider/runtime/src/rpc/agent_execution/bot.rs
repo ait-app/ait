@@ -67,6 +67,9 @@ impl ExecutionState {
                     status["cursor"] =
                         serde_json::to_value(cursor).map_err(|_| ErrorCode::AgentIo)?;
                 }
+                if output.replaced {
+                    status["messagesReplaced"] = json!(true);
+                }
                 Ok(status)
             }
             Action::Status { agent_id } => self.wait_result(&agent_id),

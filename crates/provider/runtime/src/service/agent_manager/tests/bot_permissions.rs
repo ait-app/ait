@@ -219,6 +219,7 @@ async fn bot_messages_recovers_multiple_messages_when_client_and_native_turn_ids
     assert_ne!(new_epoch, old_epoch);
 
     let output = manager.bot_messages("agent-1", &cursor).unwrap();
+    assert!(output.replaced);
     assert_eq!(
         output.messages,
         vec![
@@ -238,6 +239,7 @@ async fn bot_messages_recovers_multiple_messages_when_client_and_native_turn_ids
     let next = manager.bot_messages("agent-1", &updated).unwrap();
     assert_eq!(next.messages, output.messages);
     assert_eq!(next.cursor, None);
+    assert!(!next.replaced);
 
     for bad in [Some("client-unmapped".into()), None] {
         let bad_cursor = TimelineCursor {
@@ -317,7 +319,75 @@ async fn bot_messages_returns_empty_while_confirmed_turn_is_active_without_rows(
         BotMessages {
             messages: Vec::new(),
             cursor: None,
+            replaced: true,
         }
+    );
+    manager.close_all().await.unwrap();
+}
+
+#[tokio::test]
+async fn bot_messages_conflicts_when_finished_turn_only_matches_host_plugin_rows() {
+    let (mut manager, timeline, client) = bot_manager_with_timeline().await;
+    let (old_epoch, old_seq) = timeline.tip("agent-1").unwrap();
+    let cursor = TimelineCursor {
+        epoch: old_epoch.clone(),
+        seq: old_seq,
+        client_message_id: Some("client-1".into()),
+    };
+
+    deliver_bot_input(&mut manager, "client-1", "second").await;
+    client
+        .0
+        .lock()
+        .unwrap()
+        .events
+        .push_back(AgentTurnEvent::Completed(None));
+    manager.poll().await.unwrap();
+    assert!(manager.active_turn("agent-1").is_none());
+
+    timeline
+        .append(
+            "agent-1",
+            "claude",
+            &[native_item(
+                "native:claude:provisional:0",
+                "native-turn",
+                json!({"type":"user_message","text":"second"}),
+            )],
+        )
+        .unwrap();
+    // Replaced epoch has Claude native messages without turn_id, plus a host turn-changes plugin
+    // row stamped with native-turn. Only matching the host plugin row must still return BotConflict.
+    let new_epoch = timeline
+        .reconcile(
+            "agent-1",
+            "claude",
+            &[
+                provider_core::protocol::timeline::NativeItem {
+                    key: "native:claude:msg-a".into(),
+                    turn_id: None,
+                    timestamp: "2026-12-20T02:01:50Z".into(),
+                    item: json!({"type":"assistant_message","text":"A","messageId":"msg-a"}),
+                },
+                provider_core::protocol::timeline::NativeItem {
+                    key: "native:claude:msg-b".into(),
+                    turn_id: None,
+                    timestamp: "2026-12-20T02:01:51Z".into(),
+                    item: json!({"type":"assistant_message","text":"B","messageId":"msg-b"}),
+                },
+                native_item(
+                    "host:turn-changes:native-turn",
+                    "native-turn",
+                    json!({"type":"plugin","pluginId":"turn-changes","id":"native-turn"}),
+                ),
+            ],
+        )
+        .unwrap();
+    assert_ne!(new_epoch, old_epoch);
+
+    assert_eq!(
+        manager.bot_messages("agent-1", &cursor),
+        Err(ErrorCode::BotConflict)
     );
     manager.close_all().await.unwrap();
 }

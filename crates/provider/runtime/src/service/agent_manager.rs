@@ -267,6 +267,12 @@ pub struct AgentManager {
 pub(crate) struct BotMessages {
     pub(crate) messages: Vec<(String, String)>,
     pub(crate) cursor: Option<TimelineCursor>,
+    /// True when the snapshot comes from a replaced epoch and must replace prior streamed messages.
+    pub(crate) replaced: bool,
+}
+
+fn is_host_entry(entry: &provider_core::protocol::timeline::NativeItem) -> bool {
+    entry.item["type"] == "plugin" || entry.key.starts_with("host:")
 }
 
 impl AgentManager {
@@ -457,6 +463,7 @@ impl AgentManager {
             return Ok(BotMessages {
                 messages: crate::timeline_projection::assistant_messages(&rows, after.seq),
                 cursor: None,
+                replaced: false,
             });
         }
         let Some(client_message_id) = after.client_message_id.as_deref() else {
@@ -466,23 +473,29 @@ impl AgentManager {
             return Err(model::ErrorCode::BotConflict);
         };
         let (turn_epoch, turn_rows) = timeline.turn_rows(agent_id, &native_turn_id)?;
-        if turn_rows.is_empty() {
+        let native_rows: Vec<_> = turn_rows
+            .into_iter()
+            .filter(|row| !is_host_entry(&row.entry))
+            .collect();
+        if native_rows.is_empty() {
             if self.active_turn(agent_id) == Some(native_turn_id.as_str()) {
                 return Ok(BotMessages {
                     messages: Vec::new(),
                     cursor: None,
+                    replaced: true,
                 });
             }
             return Err(model::ErrorCode::BotConflict);
         }
         let updated = TimelineCursor {
             epoch: turn_epoch,
-            seq: turn_rows[0].seq.saturating_sub(1),
+            seq: native_rows[0].seq.saturating_sub(1),
             client_message_id: after.client_message_id.clone(),
         };
         Ok(BotMessages {
-            messages: crate::timeline_projection::assistant_messages(&turn_rows, 0),
+            messages: crate::timeline_projection::assistant_messages(&native_rows, 0),
             cursor: Some(updated),
+            replaced: true,
         })
     }
 
