@@ -1,6 +1,5 @@
 //! Native execution and discovery lanes. Blocking registry work stays off HTTP/WS reactors.
 
-use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -176,8 +175,8 @@ impl AgentExecution {
             pending_voices: Vec::new(),
             pending_creations: Vec::new(),
             pending_preparations: Vec::new(),
-            message_observers: BTreeMap::new(),
-            child_controls: BTreeMap::new(),
+            message_observers: std::collections::BTreeMap::new(),
+            child_controls: std::collections::BTreeMap::new(),
             owners: crate::service::agent_manager::ownership::Owners::default().with_changes(
                 dependencies
                     .import_directory
@@ -242,11 +241,11 @@ impl AgentExecution {
         &self,
         workspace_ids: &[String],
         except: Option<&str>,
-    ) -> Result<BTreeMap<String, u32>, ErrorCode> {
+    ) -> Result<std::collections::BTreeMap<String, u32>, ErrorCode> {
         let records = self.0.registry.list().map_err(|_| ErrorCode::AgentIo)?;
         let selected: std::collections::BTreeSet<&str> =
             workspace_ids.iter().map(String::as_str).collect();
-        let mut running = BTreeMap::new();
+        let mut running = std::collections::BTreeMap::new();
         for record in records {
             if record.archived_at.is_some()
                 || except.is_some_and(|except| record.id == except)
