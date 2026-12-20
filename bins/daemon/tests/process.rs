@@ -33,7 +33,7 @@ use tracing_subscriber as _;
 fn help_and_invalid_credentials_do_not_create_state() {
     let directory = tempfile::tempdir().unwrap();
     let state = directory.path().join("state");
-    let help = Command::new(env!("CARGO_BIN_EXE_daemon"))
+    let help = Command::new(env!("CARGO_BIN_EXE_aitd"))
         .arg("--help")
         .env_remove("AIT_SERVER_TOKEN")
         .output()
@@ -42,14 +42,14 @@ fn help_and_invalid_credentials_do_not_create_state() {
     let help_text = String::from_utf8_lossy(&help.stdout);
     assert!(help_text.contains("--data-dir"));
     assert!(help_text.contains("Usage: aitd [OPTIONS] [COMMAND]"));
-    let subcommand_help = Command::new(env!("CARGO_BIN_EXE_daemon"))
+    let subcommand_help = Command::new(env!("CARGO_BIN_EXE_aitd"))
         .args(["login", "--help"])
         .env_remove("AIT_SERVER_TOKEN")
         .output()
         .unwrap();
     assert!(subcommand_help.status.success());
     assert!(String::from_utf8_lossy(&subcommand_help.stdout).contains("Usage: aitd login"));
-    let version = Command::new(env!("CARGO_BIN_EXE_daemon"))
+    let version = Command::new(env!("CARGO_BIN_EXE_aitd"))
         .arg("--version")
         .env_remove("AIT_SERVER_TOKEN")
         .output()
@@ -59,7 +59,7 @@ fn help_and_invalid_credentials_do_not_create_state() {
         String::from_utf8_lossy(&version.stdout).trim(),
         format!("aitd {}", model::BUILD_VERSION)
     );
-    let failure = Command::new(env!("CARGO_BIN_EXE_daemon"))
+    let failure = Command::new(env!("CARGO_BIN_EXE_aitd"))
         .args(["--data-dir", state.to_str().unwrap()])
         .env("AIT_SERVER_TOKEN", "invalid-token")
         .output()
@@ -79,7 +79,7 @@ fn authorization_commands_are_explicit_and_status_never_requires_or_displays_sec
     use std::process::Stdio;
     let directory = tempfile::tempdir().unwrap();
     let data = directory.path().join("absent");
-    let status = Command::new(env!("CARGO_BIN_EXE_daemon"))
+    let status = Command::new(env!("CARGO_BIN_EXE_aitd"))
         .args(["status", "--json", "--data-dir", data.to_str().unwrap()])
         .env_remove("AIT_SERVER_TOKEN")
         .output()
@@ -90,7 +90,7 @@ fn authorization_commands_are_explicit_and_status_never_requires_or_displays_sec
     assert_eq!(json["credentials_present"], false);
     assert!(!data.exists());
     for token in ["", "bad token", "x\nsecret marker", &"x".repeat(8193)] {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_daemon"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_aitd"))
             .args([
                 "login",
                 "--token-stdin",
@@ -127,7 +127,7 @@ fn occupied_port_does_not_create_credentials_or_diagnostics() {
     let directory = root.path().join("absent");
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap().to_string();
-    let result = Command::new(env!("CARGO_BIN_EXE_daemon"))
+    let result = Command::new(env!("CARGO_BIN_EXE_aitd"))
         .args([
             "--data-dir",
             directory.to_str().unwrap(),
@@ -160,7 +160,7 @@ fn owned_data_directory_is_not_modified_before_lock_acquisition() {
     for incident in &incidents {
         std::fs::write(incident, "preserve the running daemon's evidence").unwrap();
     }
-    let result = Command::new(env!("CARGO_BIN_EXE_daemon"))
+    let result = Command::new(env!("CARGO_BIN_EXE_aitd"))
         .args([
             "--data-dir",
             root.path().to_str().unwrap(),

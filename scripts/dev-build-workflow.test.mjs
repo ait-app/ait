@@ -46,14 +46,14 @@ test("dev Linux desktop builds its daemon on the release glibc baseline", () => 
   const toolchain = steps.find((step) => step.uses?.startsWith("dtolnay/rust-toolchain@"));
   assert(linux.run.endsWith(` ${toolchain.uses.split("@")[1]}`));
   const build = steps.find((step) => step.name === "Build desktop");
-  assert.match(build.env.AITD_BIN, /target\/\$\{\{ matrix.rust_target \}\}\/release\/daemon$/);
+  assert.match(build.env.AITD_BIN, /target\/\$\{\{ matrix.rust_target \}\}\/release\/aitd$/);
 });
 
 test("dev builds package both standalone daemons and explain the macOS quarantine", () => {
   const steps = devBuild.jobs.desktop.steps;
   const names = steps.map((step) => step.name);
   const pack = steps.find((step) => step.name === "Package standalone daemon");
-  assert.match(pack.env.DAEMON_BIN, /target\/\$\{\{ matrix.rust_target \}\}\/release\/daemon$/);
+  assert.match(pack.env.DAEMON_BIN, /target\/\$\{\{ matrix.rust_target \}\}\/release\/aitd$/);
   assert.match(pack.run, /release-assets\.mjs daemon .* release-assets --dev "\$DEV_BUILD_LABEL"/);
   assert.match(pack.run, /codesign --verify/);
   // The archive must be in release-assets before the artifact upload picks it up.

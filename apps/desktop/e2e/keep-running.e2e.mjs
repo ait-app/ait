@@ -18,7 +18,7 @@ const env = {
   AIT_SERVER_DATA_DIR: serverHome,
   AITD_BIN:
     process.env.AITD_BIN ||
-    path.join(root, "target/debug", process.platform === "win32" ? "daemon.exe" : "daemon"),
+    path.join(root, "target/debug", process.platform === "win32" ? "aitd.exe" : "aitd"),
   AIT_ELECTRON_USER_DATA_DIR: path.join(temporary, "electron"),
 };
 delete env.ELECTRON_RUN_AS_NODE;

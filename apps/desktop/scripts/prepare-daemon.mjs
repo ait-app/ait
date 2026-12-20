@@ -15,7 +15,6 @@ export function stageDaemon({ binary, directory, version }) {
   // This directory is generated packaging input. Never carry old sidecars forward.
   rmSync(directory, { recursive: true, force: true });
   mkdirSync(directory, { recursive: true });
-  // Cargo builds `daemon`; packages ship it as `aitd` (ADR-212).
   const staged = path.join(directory, "aitd");
   copyFileSync(binary, staged);
   chmodSync(staged, 0o755);
@@ -28,7 +27,7 @@ function main() {
   }
   // COMPAT(daemonBinEnv): AIT_SERVER_BIN renamed to AITD_BIN in v0.2.12; remove after 2027-05-14.
   const override = process.env.AITD_BIN || process.env.AIT_SERVER_BIN;
-  const binary = override || path.join(root, "target/release/daemon");
+  const binary = override || path.join(root, "target/release/aitd");
   if (!override) {
     execFileSync(
       "cargo",
@@ -41,7 +40,7 @@ function main() {
         "-p",
         "daemon",
         "--bin",
-        "daemon",
+        "aitd",
       ],
       { cwd: root, stdio: "inherit" },
     );

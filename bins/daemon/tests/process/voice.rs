@@ -20,7 +20,7 @@ fn speech_worker_rejects_empty_and_malformed_input_without_starting_a_host() {
     use std::io::Write;
     for input in [b"".as_slice(), b"not-json\n".as_slice()] {
         let root = tempfile::tempdir().unwrap();
-        let mut worker = Command::new(env!("CARGO_BIN_EXE_daemon"))
+        let mut worker = Command::new(env!("CARGO_BIN_EXE_aitd"))
             .arg("--speech-worker")
             .current_dir(root.path())
             .stdin(Stdio::piped())
@@ -53,7 +53,7 @@ fn start_server(
     endpoint: &str,
 ) -> (Process, std::path::PathBuf) {
     let log = root.join("server.log");
-    let child = Command::new(env!("CARGO_BIN_EXE_daemon"))
+    let child = Command::new(env!("CARGO_BIN_EXE_aitd"))
         .current_dir(root)
         .arg("--data-dir")
         .arg(root.join("state"))

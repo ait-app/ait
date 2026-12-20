@@ -60,13 +60,13 @@ export async function prepareAitE2E(): Promise<void> {
       "-p",
       "daemon",
       "--bin",
-      "daemon",
+      "aitd",
     ]);
   }
   const binary = path.resolve(
     repoRoot,
     configuredBinary ??
-      path.join("target", "debug", process.platform === "win32" ? "daemon.exe" : "daemon"),
+      path.join("target", "debug", process.platform === "win32" ? "aitd.exe" : "aitd"),
   );
   await access(binary);
   process.env.E2E_AITD_BIN = binary;

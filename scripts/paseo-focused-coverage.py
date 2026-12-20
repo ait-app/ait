@@ -41,7 +41,7 @@ SCOPES = [
         "terminal_activity::", "listener::", "capabilities::", "auth::", "browser_auth::",
         "tests::session::", "tests::paseo::",
     ]),
-    ("daemon", ["--bin", "daemon"], [
+    ("daemon", ["--bin", "aitd"], [
         "host::tests::workspace_attention::", "config::", "instance::", "diagnostics::store::",
     ]),
     ("daemon", ["--test", "process"], [

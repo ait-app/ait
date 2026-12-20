@@ -192,7 +192,7 @@ jobs:
           rm -rf target/sherpa-onnx-prebuilt
       - run: npm ci
       - name: Build daemon
-        run: cargo build --locked -p daemon --bin daemon
+        run: cargo build --locked -p daemon --bin aitd
       # Chromium is keyed by the installed Playwright version; the system libraries it needs
       # come from apt on every run, since the runner image is fresh.
       - name: Resolve Playwright version
@@ -224,7 +224,7 @@ jobs:
           restore-keys: metro-e2e-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
       - name: Run web client smoke test
         env:
-          E2E_AITD_BIN: ${{ github.workspace }}/target/debug/daemon
+          E2E_AITD_BIN: ${{ github.workspace }}/target/debug/aitd
           # A selected root survives worker teardown, which keeps server.log for the next step.
           E2E_AIT_DATA_ROOT: ${{ runner.temp }}/ait-e2e
         run: npm run test:e2e:smoke --workspace=@ait/mobile
@@ -232,7 +232,7 @@ jobs:
       # reload, daemon restart and sign-out. About three minutes; first-use breakage blocks the merge.
       - name: Run new-user onboarding journey
         env:
-          E2E_AITD_BIN: ${{ github.workspace }}/target/debug/daemon
+          E2E_AITD_BIN: ${{ github.workspace }}/target/debug/aitd
         run: npm run test:e2e:onboarding --workspace=@ait/mobile
       - name: Save Metro cache
         if: github.ref == 'refs/heads/main' && steps.metro-cache.outputs.cache-hit != 'true'

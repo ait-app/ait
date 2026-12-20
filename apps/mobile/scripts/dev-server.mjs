@@ -24,7 +24,7 @@ for (const [command, args] of [
     ? [
         [
           "cargo",
-          ["build", "--target-dir", path.join(root, "target"), "-p", "daemon", "--bin", "daemon"],
+          ["build", "--target-dir", path.join(root, "target"), "-p", "daemon", "--bin", "aitd"],
         ],
       ]
     : []),
@@ -67,7 +67,7 @@ process.once("SIGINT", () => stop(0));
 process.once("SIGTERM", () => stop(0));
 launch(
   process.env.AITD_BIN ??
-    path.join(root, "target/debug", process.platform === "win32" ? "daemon.exe" : "daemon"),
+    path.join(root, "target/debug", process.platform === "win32" ? "aitd.exe" : "aitd"),
   [
     "--data-dir",
     process.env.AIT_SERVER_DATA_DIR ?? path.join(root, ".tmp/app/server"),

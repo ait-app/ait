@@ -48,9 +48,9 @@ Arch Linux 用户也可以从 AUR 安装：[`ait-bin`](https://aur.archlinux.org
 没有桌面环境的 Linux/macOS 服务器或云主机，可使用 Release 中的独立 daemon 归档（可执行文件 `aitd`）、AUR 中的 `aitd-bin` / `aitd-git`（可与桌面包并存，需手动启用用户服务，见[Arch Linux / AUR 说明](docs/operations/headless-daemon.md#arch-linux--aur)），或从源码构建：
 
 ```sh
-cargo build --locked --release -p daemon --bin daemon
-./target/release/daemon login
-./target/release/daemon run
+cargo build --locked --release -p daemon --bin aitd
+./target/release/aitd login
+./target/release/aitd run
 ```
 
 先在主机上安装并认证需要的 Agent。首次登录按终端提示完成网页授权，之后 daemon 自行续租和重连。
@@ -88,7 +88,7 @@ npm run dev:desktop
 
 ```bash
 export AIT_SERVER_TOKEN="$(openssl rand -hex 32)"
-cargo run -p daemon --bin daemon -- --listen 127.0.0.1:7316
+cargo run -p daemon --bin aitd -- --listen 127.0.0.1:7316
 ```
 
 客户端连接时填写主机地址、端口 `7316` 和上述 `AIT_SERVER_TOKEN` 的值。`127.0.0.1` 仅允许本机连接。

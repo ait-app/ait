@@ -94,7 +94,7 @@ function daemonBinary(): string {
       : path.resolve(
           __dirname,
           "../../../../target/debug",
-          process.platform === "win32" ? "daemon.exe" : "daemon",
+          process.platform === "win32" ? "aitd.exe" : "aitd",
         ))
   );
 }

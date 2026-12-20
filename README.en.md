@@ -48,9 +48,9 @@ Arch Linux users can also install from the AUR: [`ait-bin`](https://aur.archlinu
 For Linux/macOS servers without a desktop environment, use the standalone daemon archive from Releases (executable `aitd`), install `aitd-bin` or `aitd-git` from the AUR (can coexist with the desktop package; requires manual user-service activation, see the [Arch Linux / AUR guide](docs/operations/headless-daemon.md#arch-linux--aur)), or build from source:
 
 ```sh
-cargo build --locked --release -p daemon --bin daemon
-./target/release/daemon login
-./target/release/daemon run
+cargo build --locked --release -p daemon --bin aitd
+./target/release/aitd login
+./target/release/aitd run
 ```
 
 Install and authenticate the agents you need on the host first. On first sign-in, follow the terminal prompts to complete web authorization; after that the daemon renews its lease and reconnects on its own.
@@ -88,7 +88,7 @@ To run the daemon on its own:
 
 ```bash
 export AIT_SERVER_TOKEN="$(openssl rand -hex 32)"
-cargo run -p daemon --bin daemon -- --listen 127.0.0.1:7316
+cargo run -p daemon --bin aitd -- --listen 127.0.0.1:7316
 ```
 
 When connecting a client, enter the host address, port `7316`, and the value of `AIT_SERVER_TOKEN` above. `127.0.0.1` accepts local connections only.

@@ -89,7 +89,7 @@ EXPO_DEV_URL=http://localhost:8082 npm run test:e2e:settings-rust --workspace=@a
 The test launches a separate Electron profile and Rust data directory, visits all 19 settings pages,
 checks project details, Skills and Agent profile editors, saves host and terminal configuration,
 and opens the native Provider settings. It removes its temporary data when finished.
-The daemon binary defaults to `target/debug/daemon`; set `AITD_BIN` to use another build.
+The daemon binary defaults to `target/debug/aitd`; set `AITD_BIN` to use another build.
 
 ### Server listen settings
 
@@ -146,7 +146,7 @@ Online Hub, direct TCP and SSH connections use authenticated daemon transports;
 remote profiles never fall back to client networking. Update both Electron and the remote
 daemon. Browser profiles are isolated by Host and connection target.
 
-After building `target/debug/daemon` and desktop main, run the focused network test:
+After building `target/debug/aitd` and desktop main, run the focused network test:
 
 ```sh
 env -u ELECTRON_RUN_AS_NODE npm exec --workspace=@ait/desktop -- electron e2e/browser-relay-network.e2e.mjs

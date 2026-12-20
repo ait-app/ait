@@ -1,4 +1,4 @@
-// Run with Electron after building desktop main and target/debug/daemon.
+// Run with Electron after building desktop main and target/debug/aitd.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -31,7 +31,7 @@ let deadline;
 app.whenReady().then(async () => {
   try {
     daemon = spawn(
-      process.env.AITD_BIN ?? path.join(root, "target/debug/daemon"),
+      process.env.AITD_BIN ?? path.join(root, "target/debug/aitd"),
       ["--data-dir", path.join(temporary, "daemon"), "--listen", "127.0.0.1:0"],
       { env: { ...process.env, AIT_SERVER_TOKEN: token }, stdio: ["ignore", "pipe", "pipe"] },
     );

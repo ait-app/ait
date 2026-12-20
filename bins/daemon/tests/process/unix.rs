@@ -20,7 +20,7 @@ fn start(directory: &Path, log: &Path) -> Process {
 }
 
 fn start_with_path(directory: &Path, log: &Path, path: Option<&std::ffi::OsStr>) -> Process {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_daemon"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_aitd"));
     command
         .args([
             "--data-dir",
@@ -228,7 +228,7 @@ async fn signal_shutdown_releases_process_lock_and_preserves_identity() {
         .json()
         .await
         .unwrap();
-    let second = Command::new(env!("CARGO_BIN_EXE_daemon"))
+    let second = Command::new(env!("CARGO_BIN_EXE_aitd"))
         .args([
             "--data-dir",
             directory.to_str().unwrap(),
@@ -242,7 +242,7 @@ async fn signal_shutdown_releases_process_lock_and_preserves_identity() {
     assert!(String::from_utf8_lossy(&second.stderr).contains("already in use"));
     assert!(!String::from_utf8_lossy(&second.stderr).contains(TOKEN));
     // The directory claim precedes binding, so the same port reports the directory conflict.
-    let same_port = Command::new(env!("CARGO_BIN_EXE_daemon"))
+    let same_port = Command::new(env!("CARGO_BIN_EXE_aitd"))
         .args([
             "--data-dir",
             directory.to_str().unwrap(),

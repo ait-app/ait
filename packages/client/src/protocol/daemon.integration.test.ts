@@ -12,7 +12,7 @@ import { createWebSocketTransportFactory } from "../daemon-client-websocket-tran
 import type { WebSocketLike } from "../daemon-client-transport-types.js";
 import type { SessionOutboundMessage } from "@ait/protocol/messages";
 
-// Opt in with AIT_TEST_RUST_SERVER=/absolute/path/to/target/debug/daemon.
+// Opt in with AIT_TEST_RUST_SERVER=/absolute/path/to/target/debug/aitd.
 // The only Provider executable is the repository's offline stdio fixture.
 it.runIf(Boolean(process.env.AIT_TEST_RUST_SERVER) && process.platform !== "win32")(
   "preserves Paseo SDK creation, directory, permission, resume and terminal behavior",

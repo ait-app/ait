@@ -30,7 +30,7 @@ async fn daemon_process_restarts_with_saved_local_token_without_environment() {
     let mut first_token = None;
     for iteration in 0..2 {
         let log_path = root.path().join(format!("run-{iteration}.log"));
-        let child = Command::new(env!("CARGO_BIN_EXE_daemon"))
+        let child = Command::new(env!("CARGO_BIN_EXE_aitd"))
             .args([
                 "--data-dir",
                 data.to_str().unwrap(),

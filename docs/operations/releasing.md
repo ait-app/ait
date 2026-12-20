@@ -429,8 +429,8 @@ Linux x86_64：
 
 ```bash
 npm ci
-cargo build --locked --release -p daemon --bin daemon --target x86_64-unknown-linux-gnu
-AITD_BIN="$PWD/target/x86_64-unknown-linux-gnu/release/daemon" \
+cargo build --locked --release -p daemon --bin aitd --target x86_64-unknown-linux-gnu
+AITD_BIN="$PWD/target/x86_64-unknown-linux-gnu/release/aitd" \
   AIT_DESKTOP_SMOKE=1 npm run package:linux
 ```
 

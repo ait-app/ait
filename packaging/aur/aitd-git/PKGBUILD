@@ -39,11 +39,11 @@ prepare() {
 build() {
   cd "$srcdir/ait"
   _build_env
-  cargo build --locked --release -p daemon --bin daemon
+  cargo build --locked --release -p daemon --bin aitd
 }
 
 package() {
-  install -Dm755 "$srcdir/target/release/daemon" "$pkgdir/usr/bin/aitd"
+  install -Dm755 "$srcdir/target/release/aitd" "$pkgdir/usr/bin/aitd"
   install -Dm644 "$srcdir/ait/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 "$srcdir/aitd.service" "$pkgdir/usr/lib/systemd/user/aitd.service"
 }

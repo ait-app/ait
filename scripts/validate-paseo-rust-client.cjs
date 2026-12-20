@@ -20,7 +20,7 @@ const filesOnly = process.argv.includes("--files");
 const focused = terminalOnly || filesOnly;
 const upstream = repo;
 const deps = process.env.PASEO_TEST_DEPS || path.join(repo, "node_modules");
-const serverBinary = process.env.AITD_BIN || path.join(repo, "target/debug/daemon");
+const serverBinary = process.env.AITD_BIN || path.join(repo, "target/debug/aitd");
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "ait-paseo-validation-"));
 const resolve = (name) => require.resolve(name, { paths: [deps, repo] });
 const esbuild = require(resolve("esbuild"));

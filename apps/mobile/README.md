@@ -25,7 +25,7 @@ daemon 默认数据目录为 `.tmp/app/server`，可用 `AIT_SERVER_DATA_DIR` �
 ## 分别启动
 
 ```sh
-cargo run -p daemon --bin daemon -- \
+cargo run -p daemon --bin aitd -- \
   --data-dir .tmp/app/server --listen 127.0.0.1:7316 \
   --web-origin http://localhost:8081 --web-origin http://127.0.0.1:8081
 ```
@@ -89,7 +89,7 @@ APP_BROWSER_UI=1 node scripts/validate-app-rust-browser.mjs
 HTML 报告写入 `apps/mobile/coverage/`（不入库）。统计范围只排除测试文件、类型声明、基准文件（`*.bench.ts`）、`src/test/`
 和浏览器项目的 harness 页面，平台专属文件（`*.native.*`、`*.web.*` 等）计入。
 
-最后一条从仓库根运行，需要已编译的 `target/debug/daemon`、Web 导出和 Playwright Chromium；
+最后一条从仓库根运行，需要已编译的 `target/debug/aitd`、Web 导出和 Playwright Chromium；
 可用 `AITD_BIN` 指定 binary。测试使用临时数据目录，覆盖实际浏览器鉴权、SDK RPC、
 重连、错误令牌、页面连接及刷新恢复，结束后清理。
 

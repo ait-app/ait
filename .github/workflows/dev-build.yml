@@ -102,14 +102,14 @@ jobs:
           fi
       - name: Build daemon
         if: matrix.platform == 'mac'
-        run: cargo build --locked --release -p daemon --bin daemon --target "${{ matrix.rust_target }}"
+        run: cargo build --locked --release -p daemon --bin aitd --target "${{ matrix.rust_target }}"
       # Match release builds: the runner's glibc 2.39 would lock dev builds out of older distributions.
       - name: Build daemon (glibc 2.28 baseline)
         if: matrix.platform == 'linux'
         run: bash scripts/build-linux-daemon.sh daemon daemon "${{ matrix.rust_target }}" 1.98.1
       - name: Build desktop
         env:
-          AITD_BIN: ${{ github.workspace }}/target/${{ matrix.rust_target }}/release/daemon
+          AITD_BIN: ${{ github.workspace }}/target/${{ matrix.rust_target }}/release/aitd
           # The web bundle peaks near 2.7 GB; Node's default heap on the 7 GB macOS runner is too small.
           NODE_OPTIONS: --max-old-space-size=4096
         run: |
@@ -135,7 +135,7 @@ jobs:
       - name: Package standalone daemon
         env:
           PLATFORM: ${{ matrix.platform }}
-          DAEMON_BIN: ${{ github.workspace }}/target/${{ matrix.rust_target }}/release/daemon
+          DAEMON_BIN: ${{ github.workspace }}/target/${{ matrix.rust_target }}/release/aitd
         run: |
           version=$(node -p 'require("./package.json").version')
           node scripts/release-assets.mjs collect "$PLATFORM" "$version" apps/desktop/release release-assets --dev "$DEV_BUILD_LABEL"
