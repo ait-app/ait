@@ -43,6 +43,7 @@ export const message = {
     textAttachment: "文本附件",
     text: "文本",
     file: "文件",
+    quote: "引用",
   },
   speak: {
     header: "已朗读",

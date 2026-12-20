@@ -60,6 +60,8 @@ export const composer = {
     removeBrowserElement: "Supprimer la pièce jointe d'un élément de navigateur",
     openReview: "Ouvrir la pièce jointe de revue",
     removeReview: "Supprimer la pièce jointe de revue",
+    quoteLabel: "Citation : {{title}}",
+    removeQuote: "Supprimer la citation jointe",
   },
   errors: {
     failedToSend: "Échec de l'envoi du message",

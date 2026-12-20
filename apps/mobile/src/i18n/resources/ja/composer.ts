@@ -60,6 +60,8 @@ export const composer = {
     removeBrowserElement: "ブラウザ要素の添付ファイルを削除",
     openReview: "レビュー添付ファイルを開く",
     removeReview: "レビュー添付ファイルを削除",
+    quoteLabel: "引用：{{title}}",
+    removeQuote: "引用の添付を削除",
   },
   errors: {
     failedToSend: "メッセージの送信に失敗しました",

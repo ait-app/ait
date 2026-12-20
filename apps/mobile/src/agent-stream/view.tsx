@@ -15,6 +15,7 @@ import {
 } from "@/assistant-file-links";
 import { createAssistantImageOccurrenceKey } from "@/assistant-image/acquisition-cache";
 import { AssistantSelectionCopySurface } from "@/assistant-selection-copy/surface";
+import { ChatQuoteSurface } from "@/chat-quote/surface";
 import {
   AssistantMessage,
   CompactionMarker,
@@ -1276,63 +1277,68 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       >
         <ToolCallSheetProvider>
           <TurnChangesProvider value={turnChangesActions}>
-            <AssistantSelectionCopySurface style={stylesheet.container}>
-              <MessageOuterSpacingProvider disableOuterSpacing>
-                {streamRenderStrategy.render({
-                  agentId,
-                  segments: renderModel.segments,
-                  historyRowRevision,
-                  liveHeadRowRevision: expandedToolCallGroupIds,
-                  boundary,
-                  renderers,
-                  listEmptyComponent,
-                  viewportRef,
-                  routeBottomAnchorRequest,
-                  isAuthoritativeHistoryReady,
-                  onNearBottomChange: setIsNearBottom,
-                  onReadingPositionChange: handleReadingPositionChange,
-                  onNearHistoryStart: loadOlder,
-                  isLoadingOlderHistory: isLoadingOlder,
-                  hasOlderHistory: hasOlder,
-                  olderHistoryProgressKey: progressKey,
-                  listStyle: stylesheet.list,
-                  baseListContentContainerStyle: stylesheet.listContentContainer,
-                  contentMaxWidth,
-                  imageContext: { serverId: resolvedServerId, workspaceRoot },
-                })}
-              </MessageOuterSpacingProvider>
-              {bottomOverlayTailClearance > 0 ? (
-                // Rows dissolve into the surface under the floating pills and button instead of
-                // running straight beneath them. It ends where the resting tail ends, so it never
-                // touches text at the bottom of the timeline.
-                <EdgeFade
-                  edge="bottom"
-                  solidFraction={0.7}
-                  backdrop="surface0"
-                  style={[stylesheet.bottomOverlayFade, { height: bottomOverlayTailClearance }]}
+            <ChatQuoteSurface>
+              <AssistantSelectionCopySurface style={stylesheet.container}>
+                <MessageOuterSpacingProvider disableOuterSpacing>
+                  {streamRenderStrategy.render({
+                    agentId,
+                    segments: renderModel.segments,
+                    historyRowRevision,
+                    liveHeadRowRevision: expandedToolCallGroupIds,
+                    boundary,
+                    renderers,
+                    listEmptyComponent,
+                    viewportRef,
+                    routeBottomAnchorRequest,
+                    isAuthoritativeHistoryReady,
+                    onNearBottomChange: setIsNearBottom,
+                    onReadingPositionChange: handleReadingPositionChange,
+                    onNearHistoryStart: loadOlder,
+                    isLoadingOlderHistory: isLoadingOlder,
+                    hasOlderHistory: hasOlder,
+                    olderHistoryProgressKey: progressKey,
+                    listStyle: stylesheet.list,
+                    baseListContentContainerStyle: stylesheet.listContentContainer,
+                    contentMaxWidth,
+                    imageContext: { serverId: resolvedServerId, workspaceRoot },
+                  })}
+                </MessageOuterSpacingProvider>
+                {bottomOverlayTailClearance > 0 ? (
+                  // Rows dissolve into the surface under the floating pills and button instead of
+                  // running straight beneath them. It ends where the resting tail ends, so it never
+                  // touches text at the bottom of the timeline.
+                  <EdgeFade
+                    edge="bottom"
+                    solidFraction={0.7}
+                    backdrop="surface0"
+                    style={[stylesheet.bottomOverlayFade, { height: bottomOverlayTailClearance }]}
+                  />
+                ) : null}
+                <ChatOutlineRail
+                  prompts={chatOutline.prompts}
+                  activePrompt={chatOutline.activePrompt}
+                  onJumpToPrompt={chatOutline.jumpToPrompt}
                 />
-              ) : null}
-              <ChatOutlineRail
-                prompts={chatOutline.prompts}
-                activePrompt={chatOutline.activePrompt}
-                onJumpToPrompt={chatOutline.jumpToPrompt}
-              />
-              {(!isNearBottom || isTimelineDetached) && (
-                <View style={scrollToBottomContainerStyle} pointerEvents="box-none">
-                  <Animated.View entering={scrollIndicatorFadeIn} exiting={scrollIndicatorFadeOut}>
-                    <Pressable
-                      style={stylesheet.scrollToBottomButton}
-                      onPress={scrollToBottom}
-                      accessibilityRole="button"
-                      accessibilityLabel={t("agentStream.scrollToBottom")}
-                      testID="scroll-to-bottom-button"
+                {(!isNearBottom || isTimelineDetached) && (
+                  <View style={scrollToBottomContainerStyle} pointerEvents="box-none">
+                    <Animated.View
+                      entering={scrollIndicatorFadeIn}
+                      exiting={scrollIndicatorFadeOut}
                     >
-                      <ChevronDown size={24} color={stylesheet.scrollToBottomIcon.color} />
-                    </Pressable>
-                  </Animated.View>
-                </View>
-              )}
-            </AssistantSelectionCopySurface>
+                      <Pressable
+                        style={stylesheet.scrollToBottomButton}
+                        onPress={scrollToBottom}
+                        accessibilityRole="button"
+                        accessibilityLabel={t("agentStream.scrollToBottom")}
+                        testID="scroll-to-bottom-button"
+                      >
+                        <ChevronDown size={24} color={stylesheet.scrollToBottomIcon.color} />
+                      </Pressable>
+                    </Animated.View>
+                  </View>
+                )}
+              </AssistantSelectionCopySurface>
+            </ChatQuoteSurface>
           </TurnChangesProvider>
         </ToolCallSheetProvider>
       </ChatFind>

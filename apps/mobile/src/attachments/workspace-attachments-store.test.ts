@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { WorkspaceComposerAttachment } from "./types";
 import {
   appendWorkspaceAttachment,
+  buildAgentAttachmentScopeKey,
   buildDraftWorkspaceAttachmentScopeKey,
   buildWorkspaceAttachmentScopeKey,
   collectWorkspaceAttachmentsForScopes,
@@ -77,6 +78,19 @@ function chatHistoryAttachment(id: string, text = "Previous chat."): WorkspaceCo
   };
 }
 
+function quoteAttachment(passage: string): WorkspaceComposerAttachment {
+  return {
+    kind: "quote",
+    scopeKey: "this-conversation",
+    attachment: {
+      type: "text",
+      mimeType: "text/plain",
+      title: passage,
+      text: `<quoted-text>\n${passage}\n</quoted-text>`,
+    },
+  };
+}
+
 describe("workspace attachments store", () => {
   it("scopes workspace attachments by server and workspace before cwd fallback", () => {
     expect(
@@ -99,6 +113,12 @@ describe("workspace attachments store", () => {
   it("scopes draft attachments by draft id", () => {
     expect(buildDraftWorkspaceAttachmentScopeKey("draft-1")).toBe(
       "workspace-attachments:draft=draft-1",
+    );
+  });
+
+  it("scopes a conversation's own attachments by server and agent", () => {
+    expect(buildAgentAttachmentScopeKey({ serverId: " local ", agentId: "agent/1" })).toBe(
+      "workspace-attachments:server=local:agent=agent%2F1",
     );
   });
 
@@ -140,6 +160,16 @@ describe("workspace attachments store", () => {
     };
 
     expect(appendWorkspaceAttachment([original], replacement)).toEqual([replacement]);
+  });
+
+  it("keeps one quote of a passage, and a quote of every other passage", () => {
+    const first = quoteAttachment("Use the cache here.");
+    const second = quoteAttachment("It is warm.");
+
+    expect(appendWorkspaceAttachment([first], quoteAttachment("Use the cache here."))).toEqual([
+      first,
+    ]);
+    expect(appendWorkspaceAttachment([first], second)).toEqual([first, second]);
   });
 
   it("dedupes repeated chat history attachments by id", () => {

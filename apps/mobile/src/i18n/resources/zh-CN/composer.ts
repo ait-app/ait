@@ -60,6 +60,8 @@ export const composer = {
     removeBrowserElement: "移除浏览器元素附件",
     openReview: "打开审查附件",
     removeReview: "移除审查附件",
+    quoteLabel: "引用：{{title}}",
+    removeQuote: "移除引用附件",
   },
   errors: {
     failedToSend: "发送消息失败",

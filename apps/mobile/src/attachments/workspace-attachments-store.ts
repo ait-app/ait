@@ -60,6 +60,15 @@ export function buildDraftWorkspaceAttachmentScopeKey(draftId: string): string {
   return ["workspace-attachments", `draft=${encodeScopePart(draftId)}`].join(":");
 }
 
+/** One conversation's own attachments, which the other conversations of its workspace do not show. */
+export function buildAgentAttachmentScopeKey(input: { serverId: string; agentId: string }): string {
+  return [
+    "workspace-attachments",
+    `server=${encodeScopePart(input.serverId)}`,
+    `agent=${encodeScopePart(input.agentId)}`,
+  ].join(":");
+}
+
 function areWorkspaceAttachmentsEqual(
   left: readonly WorkspaceComposerAttachment[],
   right: readonly WorkspaceComposerAttachment[],
@@ -74,6 +83,14 @@ function areWorkspaceAttachmentsEqual(
 }
 
 function getContextAttachmentKey(attachment: WorkspaceComposerAttachment): string | null {
+  if (attachment.kind === "quote") {
+    // The same passage quoted twice in one conversation is one quote.
+    return JSON.stringify({
+      kind: attachment.kind,
+      scopeKey: attachment.scopeKey,
+      text: attachment.attachment.text,
+    });
+  }
   if (
     attachment.kind !== "chat_history" &&
     attachment.kind !== "forge.change_request_comment" &&

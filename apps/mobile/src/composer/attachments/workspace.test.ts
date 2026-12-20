@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { WorkspaceComposerAttachment } from "@/attachments/types";
+import type { QuoteContextAttachment, WorkspaceComposerAttachment } from "@/attachments/types";
 import {
   buildDraftWorkspaceAttachmentScopeKey,
   resetWorkspaceAttachmentsStore,
@@ -34,6 +34,19 @@ function pullRequestContextAttachment(): WorkspaceComposerAttachment {
   };
 }
 
+function quoteAttachment(scopeKey = "this-conversation"): QuoteContextAttachment {
+  return {
+    kind: "quote",
+    scopeKey,
+    attachment: {
+      type: "text",
+      mimeType: "text/plain",
+      title: "Use the cache here.",
+      text: "<quoted-text>\nUse the cache here.\n</quoted-text>",
+    },
+  };
+}
+
 function browserElementAttachment(): WorkspaceComposerAttachment {
   return {
     kind: "browser_element",
@@ -60,14 +73,54 @@ describe("workspace composer attachment cleanup", () => {
     const chatHistory = chatHistoryAttachment();
     const pullRequestContext = pullRequestContextAttachment();
     const browserElement = browserElementAttachment();
+    const quote = quoteAttachment(scopeKey);
     useWorkspaceAttachmentsStore.getState().setWorkspaceAttachments({
       scopeKey,
-      attachments: [chatHistory, pullRequestContext, browserElement],
+      attachments: [chatHistory, pullRequestContext, browserElement, quote],
     });
 
-    removeSentContextAttachments([chatHistory, pullRequestContext, browserElement]);
+    removeSentContextAttachments([chatHistory, pullRequestContext, browserElement, quote]);
 
     expect(useWorkspaceAttachmentsStore.getState().attachmentsByScope[scopeKey]).toBeUndefined();
+  });
+
+  it("leaves the same passage quoted in another conversation where it is", () => {
+    resetWorkspaceAttachmentsStore();
+    const here = quoteAttachment("this-conversation");
+    const there = quoteAttachment("another-conversation");
+    const { setWorkspaceAttachments } = useWorkspaceAttachmentsStore.getState();
+    setWorkspaceAttachments({ scopeKey: here.scopeKey, attachments: [here] });
+    setWorkspaceAttachments({ scopeKey: there.scopeKey, attachments: [there] });
+
+    removeSentContextAttachments([here]);
+
+    expect(useWorkspaceAttachmentsStore.getState().attachmentsByScope).toEqual({
+      "another-conversation": [there],
+    });
+  });
+
+  it("returns a quote to its own conversation and other context to the scope it is given", () => {
+    resetWorkspaceAttachmentsStore();
+    const quote = quoteAttachment("this-conversation");
+    const pullRequestContext = pullRequestContextAttachment();
+
+    restoreSentContextAttachments([quote, pullRequestContext], "the-workspace");
+
+    expect(useWorkspaceAttachmentsStore.getState().attachmentsByScope).toEqual({
+      "this-conversation": [quote],
+      "the-workspace": [pullRequestContext],
+    });
+  });
+
+  it("returns a quote to its conversation even when the composer has no other scope", () => {
+    resetWorkspaceAttachmentsStore();
+    const quote = quoteAttachment("this-conversation");
+
+    restoreSentContextAttachments([quote, pullRequestContextAttachment()], undefined);
+
+    expect(useWorkspaceAttachmentsStore.getState().attachmentsByScope).toEqual({
+      "this-conversation": [quote],
+    });
   });
 
   it("restores context attachments cleared by queueing when the message is edited", () => {
@@ -77,6 +130,7 @@ describe("workspace composer attachment cleanup", () => {
       chatHistoryAttachment(),
       pullRequestContextAttachment(),
       browserElementAttachment(),
+      quoteAttachment(scopeKey),
     ];
     useWorkspaceAttachmentsStore.getState().setWorkspaceAttachments({ scopeKey, attachments });
 

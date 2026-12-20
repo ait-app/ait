@@ -60,6 +60,8 @@ export const composer = {
     removeBrowserElement: "Remove browser element attachment",
     openReview: "Open review attachment",
     removeReview: "Remove review attachment",
+    quoteLabel: "Quote: {{title}}",
+    removeQuote: "Remove quote attachment",
   },
   errors: {
     failedToSend: "Failed to send message",

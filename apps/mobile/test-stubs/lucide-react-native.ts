@@ -153,6 +153,7 @@ export const SquareTerminal = StubIcon;
 export const Star = StubIcon;
 export const Sun = StubIcon;
 export const Terminal = StubIcon;
+export const TextQuote = StubIcon;
 export const TimerReset = StubIcon;
 export const Trash2 = StubIcon;
 export const TriangleAlert = StubIcon;

@@ -26,6 +26,13 @@ export function getAttachmentKey(attachment: WorkspaceComposerAttachment): strin
       id: attachment.id,
     });
   }
+  if (attachment.kind === "quote") {
+    return JSON.stringify({
+      kind: attachment.kind,
+      scopeKey: attachment.scopeKey,
+      text: attachment.attachment.text,
+    });
+  }
   return JSON.stringify({
     type: "review",
     cwd: attachment.attachment.cwd,
@@ -59,18 +66,24 @@ function isSentContextAttachment(
   return (
     attachment.kind === "browser_element" ||
     attachment.kind === "chat_history" ||
+    attachment.kind === "quote" ||
     isPullRequestContextAttachment(attachment)
   );
 }
 
-/** Returns context attachments that queueing cleared to the draft when the message is edited. */
+/**
+ * Returns context attachments that queueing cleared to the draft when the message is edited.
+ * A quote goes back to the conversation it was quoted in; the rest go to `scopeKey`, and have
+ * nowhere to go in a composer that has none.
+ */
 export function restoreSentContextAttachments(
   attachments: readonly ComposerAttachment[],
-  scopeKey: string,
+  scopeKey: string | undefined,
 ): void {
   const { addWorkspaceAttachment } = useWorkspaceAttachmentsStore.getState();
   for (const attachment of attachments.filter(isSentContextAttachment)) {
-    addWorkspaceAttachment({ scopeKey, attachment });
+    const target = attachment.kind === "quote" ? attachment.scopeKey : scopeKey;
+    if (target) addWorkspaceAttachment({ scopeKey: target, attachment });
   }
 }
 

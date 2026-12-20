@@ -5,6 +5,10 @@ export const agentStream = {
   historyLoadFailed: "无法加载智能体历史记录",
   thinking: "思考过程",
   messageCapped: "此消息已被截断（{{bytes}} 字节）。",
+  selection: {
+    quote: "引用",
+    quoteTooLong: "内容过长，无法引用",
+  },
   permission: {
     waitingForHost: "正在等待主机确认…",
     unconfirmed: "审批结果待确认，请检查状态后再操作。",
