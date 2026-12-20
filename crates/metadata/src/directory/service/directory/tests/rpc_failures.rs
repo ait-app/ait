@@ -36,13 +36,13 @@ fn registry_outages_fail_reads_and_mutations_without_claiming_success() {
         ("workspace.open.request", json!({"cwd":"/tmp/alpha"})),
     ] {
         assert_eq!(
-            execute(&mut directory, method, params),
+            execute(&mut directory, &method.into(), params),
             Err(crate::support::error::ErrorCode::RegistryIo),
             "{method}"
         );
     }
     assert_eq!(
-        execute(&mut directory, "unknown", json!({})),
+        execute(&mut directory, &"unknown".into(), json!({})),
         Err(crate::support::error::ErrorCode::MethodNotFound)
     );
     assert_eq!(directory.workspaces.list().unwrap().len(), 1);
@@ -63,7 +63,7 @@ fn uncoordinated_creation_and_list_subscriptions_require_the_owning_capability()
         ),
     ] {
         assert_eq!(
-            execute(&mut directory, method, params),
+            execute(&mut directory, &method.into(), params),
             Err(crate::support::error::ErrorCode::UnsupportedCapability),
             "{method}"
         );
@@ -104,7 +104,7 @@ fn configuration_failures_are_inline_and_do_not_replace_saved_content() {
                 json!({"repoRoot":root,"config":{},"expectedRevision":null}),
             ),
         ] {
-            let result = execute(&mut directory, method, params).unwrap();
+            let result = execute(&mut directory, &method.into(), params).unwrap();
             assert_eq!(result["ok"], false);
             assert_eq!(result["error"]["code"], "project_not_found");
             assert_eq!(result["repoRoot"], root);
@@ -114,13 +114,13 @@ fn configuration_failures_are_inline_and_do_not_replace_saved_content() {
     directory.config_store = store.clone();
     let written = execute(
         &mut directory,
-        "project.config.write.request",
+        &"project.config.write.request".into(),
         json!({"repoRoot":"/tmp/alpha","config":{"future":true},"expectedRevision":null}),
     )
     .unwrap();
     let stale = execute(
         &mut directory,
-        "project.config.write.request",
+        &"project.config.write.request".into(),
         json!({"repoRoot":"/tmp/alpha","config":{},"expectedRevision":null}),
     )
     .unwrap();
@@ -130,7 +130,7 @@ fn configuration_failures_are_inline_and_do_not_replace_saved_content() {
         store.read("/tmp/alpha").unwrap().config,
         Some(json!({"future":true}))
     );
-    let updated = execute(&mut directory, "project.config.write.request", json!({"repoRoot":"/tmp/alpha","config":{"future":"updated"},"expectedRevision":written["revision"]})).unwrap();
+    let updated = execute(&mut directory, &"project.config.write.request".into(), json!({"repoRoot":"/tmp/alpha","config":{"future":"updated"},"expectedRevision":written["revision"]})).unwrap();
     assert_eq!(updated["ok"], true);
     assert_eq!(
         store.read("/tmp/alpha").unwrap().config,
@@ -139,7 +139,7 @@ fn configuration_failures_are_inline_and_do_not_replace_saved_content() {
     store.0.lock().unwrap().as_mut().unwrap().0 = json!({"worktree":false});
     let result = execute(
         &mut directory,
-        "project.config.read.request",
+        &"project.config.read.request".into(),
         json!({"repoRoot":"/tmp/alpha"}),
     )
     .unwrap();
@@ -151,14 +151,14 @@ fn configuration_failures_are_inline_and_do_not_replace_saved_content() {
         directory.config_store = Arc::new(BrokenConfig(error));
         let result = execute(
             &mut directory,
-            "project.config.read.request",
+            &"project.config.read.request".into(),
             json!({"repoRoot":"/tmp/alpha"}),
         )
         .unwrap();
         assert_eq!(result["error"]["code"], "invalid_project_config");
         let result = execute(
             &mut directory,
-            "project.config.write.request",
+            &"project.config.write.request".into(),
             json!({"repoRoot":"/tmp/alpha","config":{},"expectedRevision":null}),
         )
         .unwrap();
@@ -197,7 +197,7 @@ fn icon_failures_keep_the_previous_revision_and_never_claim_acceptance() {
     ] {
         let result = execute(
             &mut directory,
-            "project.icon.set.request",
+            &"project.icon.set.request".into(),
             json!({"projectId":project,"source":source}),
         )
         .unwrap();
@@ -207,7 +207,7 @@ fn icon_failures_keep_the_previous_revision_and_never_claim_acceptance() {
     assert_eq!(
         execute(
             &mut directory,
-            "project.icon.get.request",
+            &"project.icon.get.request".into(),
             json!({"projectId":"missing"})
         )
         .unwrap()["error"],
@@ -221,7 +221,7 @@ fn icon_failures_keep_the_previous_revision_and_never_claim_acceptance() {
         ] {
             let result = execute(
                 &mut directory,
-                "project.icon.set.request",
+                &"project.icon.set.request".into(),
                 json!({"projectId":"prj_a","source":source}),
             )
             .unwrap();
@@ -239,7 +239,7 @@ fn icon_failures_keep_the_previous_revision_and_never_claim_acceptance() {
         }
         let result = execute(
             &mut directory,
-            "project.icon.get.request",
+            &"project.icon.get.request".into(),
             json!({"projectId":"prj_a"}),
         )
         .unwrap();
@@ -264,7 +264,7 @@ fn unreadable_directories_return_business_errors_without_registering_partial_rec
         rollback: Mutex::new(Vec::new()),
     });
     for method in ["project.add.request", "workspace.open.request"] {
-        let result = execute(&mut directory, method, json!({"cwd":"/unreadable"})).unwrap();
+        let result = execute(&mut directory, &method.into(), json!({"cwd":"/unreadable"})).unwrap();
         assert!(result["error"].is_string());
         assert!(result["project"].is_null() && result["workspace"].is_null());
     }
@@ -328,7 +328,7 @@ fn directory_creation_reports_the_failed_stage_and_retains_unremoved_paths() {
             directory.source = source.clone();
             let result = execute(
                 &mut directory,
-                "project.create_directory.request",
+                &"project.create_directory.request".into(),
                 json!({"parentPath":"/parent","name":"child"}),
             )
             .unwrap();
@@ -364,25 +364,25 @@ fn missing_mutation_targets_remain_inline_and_invalid_creation_has_no_effects() 
             json!({"workspaceId":"missing","pinned":true}),
         ),
     ] {
-        let result = execute(&mut directory, method, params).unwrap();
+        let result = execute(&mut directory, &method.into(), params).unwrap();
         assert_eq!(result["accepted"], false);
         assert!(result["error"].is_string());
     }
     let result = execute(
         &mut directory,
-        "workspace.archive.request",
+        &"workspace.archive.request".into(),
         json!({"workspaceId":"missing"}),
     )
     .unwrap();
     assert!(result["archivedAt"].is_null());
     for method in ["workspace.open.request", "project.add.request"] {
-        let result = execute(&mut directory, method, json!({"cwd":"/missing"})).unwrap();
+        let result = execute(&mut directory, &method.into(), json!({"cwd":"/missing"})).unwrap();
         assert_eq!(result["errorCode"], "directory_not_found");
     }
     for name in ["", "..", "a/b", " name "] {
         let result = execute(
             &mut directory,
-            "project.create_directory.request",
+            &"project.create_directory.request".into(),
             json!({"parentPath":"/parent","name":name}),
         )
         .unwrap();

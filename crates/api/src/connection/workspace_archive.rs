@@ -100,7 +100,7 @@ fn prepare_metadata(
     } else {
         Vec::new()
     };
-    let value = metadata::directory::rpc::directory::execute(directory, method.as_str(), params)?;
+    let value = metadata::directory::rpc::directory::execute(directory, method, params)?;
     if method.split() == ("workspace", "archive")
         && value["archivedAt"].is_string()
         && let Some(id) = value["workspaceId"].as_str()

@@ -90,6 +90,10 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 - **`cwd` 与 `worktreeRoot`**：用户选中的目录和 checkout 的根。选中的是仓库子目录时两者不同。
 - **`baseBranch` 与 `baseRefName`**：记录上的 `baseBranch` 是创建时定下的比较基准；checkout 快照里变更请求的
   `baseRefName` 是那个变更请求的目标分支。两者可以不同。
+- **Project 的 `kind` 与目录此刻的 Git 状态**：`kind` 是 daemon 创建、打开或恢复该 Project 的 Workspace 时写下的记录，
+  之后在目录里执行 `git init` 或删掉 `.git` 都不会更新它。判断此刻能否新建 worktree 要读
+  `checkout.status.get`：新建 Workspace 页选中 Project 后重新读取其目录，据此列出隔离级别
+  （[`isolation.ts`](../../apps/mobile/src/screens/new-workspace/isolation.ts)），读取返回前暂用记录的 `kind`。
 - **`PullSnapshot` 与 `WorkspacePullRequestSnapshot`**：前者是 Forge 适配器对一个变更请求的一次读取，
   后者是 checkout 快照里“这个 Workspace 当前的变更请求”。
 - **Workspace 标签与 Agent 标签**：Workspace 的 `labels` 是一组标签名，名字和颜色的目录在整台 Host 上共用，

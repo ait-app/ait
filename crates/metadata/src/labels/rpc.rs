@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use domain::workspace::labels::{
     WorkspaceLabelColor as DomainColor, WorkspaceLabelDefinition as DomainDefinition,
 };
-use model::methods::{GuestTarget, MethodSpec};
+use model::methods::{GuestTarget, Method, MethodSpec, split};
 use serde::Serialize;
 use serde_json::Value;
 use uuid::Uuid;
@@ -134,16 +134,22 @@ impl Delivery {
 /// Returns validation, catalog, assignment or subscription errors.
 pub(crate) fn execute(
     labels: &WorkspaceLabels,
-    method: &str,
+    method: &Method,
     params: Value,
     outbound: EventSink,
 ) -> Result<Dispatch, ErrorCode> {
-    match method {
-        "workspace.label.list.request" => list(labels, &decode(params)?, outbound),
-        "workspace.label.assignment.set.request" => assignment(labels, decode(params)?),
-        "workspace.label.update.request" => update(labels, &decode(params)?),
-        "workspace.label.delete.inspect.request" => inspect_delete(labels, &decode(params)?),
-        "workspace.label.delete.request" => delete(labels, &decode(params)?),
+    let ("workspace", path) = method.split() else {
+        return Err(ErrorCode::MethodNotFound);
+    };
+    let ("label", action) = split(path) else {
+        return Err(ErrorCode::MethodNotFound);
+    };
+    match action {
+        "list" => list(labels, &decode(params)?, outbound),
+        "assignment.set" => assignment(labels, decode(params)?),
+        "update" => update(labels, &decode(params)?),
+        "delete.inspect" => inspect_delete(labels, &decode(params)?),
+        "delete" => delete(labels, &decode(params)?),
         _ => Err(ErrorCode::MethodNotFound),
     }
 }

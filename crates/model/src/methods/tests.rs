@@ -65,3 +65,13 @@ fn split_yields_empty_remainder_for_last_segment() {
     assert_eq!(super::split("stash.save"), ("stash", "save"));
     assert_eq!(super::split("refresh"), ("refresh", ""));
 }
+
+#[test]
+fn routable_strips_only_the_request_suffix() {
+    assert_eq!(super::routable("agent.get.request"), "agent.get");
+    assert_eq!(
+        super::routable("internal.provider.availability"),
+        "internal.provider.availability"
+    );
+    assert_eq!(super::routable("request"), "request");
+}

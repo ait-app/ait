@@ -13,31 +13,34 @@ pub(crate) const METHODS: &[MethodSpec] = &[
 ];
 
 use model::ErrorCode;
-use model::methods::{GuestTarget, MethodSpec};
+use model::methods::{GuestTarget, Method, MethodSpec};
 use serde_json::Value;
 
 use crate::daemon::rpc;
 use crate::dispatch::State as Shared;
 
+/// Execute a daemon or server lifecycle request; `method` has nothing consumed.
+///
+/// # Errors
+/// Returns lifecycle validation, missing-service, daemon or configuration failures.
 pub(crate) async fn dispatch(
-    method: &str,
+    method: Method,
     params: Value,
     state: &Shared,
 ) -> Result<Value, ErrorCode> {
-    if let Some(request) = rpc::lifecycle(method, &params)? {
+    if let Some(request) = rpc::lifecycle(&method, &params)? {
         state.request_lifecycle(request.intent);
         return Ok(request.value);
     }
-    if method == "daemon.host_stats.request" {
+    if method.split() == ("daemon", "host_stats") {
         let daemon = state
             .daemon
             .as_ref()
             .ok_or(ErrorCode::UnsupportedCapability)?;
         rpc::validate_host_stats(&params)?;
         daemon.refresh_host_stats(&state.runtime);
-        return Ok(rpc::execute(daemon, method, params)?.value);
+        return Ok(rpc::execute(daemon, &method, params)?.value);
     }
-    let method = method.to_owned();
     let events = state.session_events.clone();
     state
         .run_shared(state.daemon.clone(), ErrorCode::DaemonIo, move |daemon| {

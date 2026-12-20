@@ -17,9 +17,10 @@ export interface CheckoutStatusClient {
   getCheckoutStatus: (cwd: string) => Promise<CheckoutStatusPayload>;
 }
 
-// Checkout status enters the app through exactly two doors: daemon pushes
-// (applyCheckoutStatusUpdateFromEvent) and query fetches (fetchCheckoutStatus). Both run
-// the dirty-state reactions, so they hold regardless of which screens are mounted.
+// Checkout status enters the app through three doors: daemon pushes
+// (applyCheckoutStatusUpdateFromEvent), query fetches (fetchCheckoutStatus) and re-reads of
+// a cached directory (refreshCheckoutStatus). All run the dirty-state reactions, so they
+// hold regardless of which screens are mounted.
 
 export async function fetchCheckoutStatus({
   client,
@@ -33,6 +34,38 @@ export async function fetchCheckoutStatus({
   const payload = await client.getCheckoutStatus(cwd);
   expireWorkingDiffComparisons({ serverId, cwd, isDirty: payload.isGit && payload.isDirty });
   return payload;
+}
+
+/**
+ * Read a directory that may already have a cached status and store the answer like a push,
+ * only when the read worked. A failed read reports `isGit: false` whatever the directory
+ * holds, and other screens share the cached status: on failure the status, its error state
+ * and any pending invalidation all stay as they were. So does anything that reached the
+ * cache while the read was under way, which is newer than what the read found.
+ */
+export async function refreshCheckoutStatus({
+  queryClient,
+  client,
+  serverId,
+  cwd,
+}: {
+  queryClient: QueryClient;
+  client: CheckoutStatusClient;
+  serverId: string;
+  cwd: string;
+}): Promise<void> {
+  const queryKey = checkoutStatusQueryKey(serverId, cwd);
+  const before = queryClient.getQueryState(queryKey);
+  const payload = await client.getCheckoutStatus(cwd).catch(() => null);
+  if (!payload || payload.error) return;
+  const after = queryClient.getQueryState(queryKey);
+  // A push or a query fetch stored a status meanwhile, or the entry was marked for a new read.
+  const overtaken =
+    after?.dataUpdateCount !== before?.dataUpdateCount ||
+    (after?.isInvalidated === true && before?.isInvalidated !== true);
+  if (overtaken) return;
+  queryClient.setQueryData(queryKey, payload);
+  expireWorkingDiffComparisons({ serverId, cwd, isDirty: payload.isGit && payload.isDirty });
 }
 
 export async function ensureCheckoutStatus({

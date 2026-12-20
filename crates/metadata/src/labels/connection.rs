@@ -2,6 +2,7 @@
 use std::sync::Arc;
 
 use crate::labels::rpc::{DeliveryError, Dispatch};
+use model::methods::Method;
 use model::{ErrorCode, ServerMessage};
 use serde_json::Value;
 
@@ -9,12 +10,11 @@ use crate::dispatch::State as Shared;
 use model::outbound::Outbound;
 
 pub(crate) async fn dispatch(
-    method: &str,
+    method: Method,
     params: Value,
     state: &Shared,
     outbound: Outbound,
 ) -> Result<Dispatch, ErrorCode> {
-    let method = method.to_owned();
     let sink = Arc::new(move |params| {
         outbound
             .send(&ServerMessage::Event {

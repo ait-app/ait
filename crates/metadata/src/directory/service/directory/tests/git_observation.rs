@@ -50,7 +50,7 @@ fn git_observation_requires_activation_and_tracks_filter_archive_and_release() {
         .workspaces
         .upsert(&other, WorkspaceMutationContext::default())
         .unwrap();
-    execute(&mut directory, "workspace.list.request", json!({})).unwrap();
+    execute(&mut directory, &"workspace.list.request".into(), json!({})).unwrap();
     let request = serde_json::from_value(json!({"filter":{"query":"main"}})).unwrap();
     let (_, mut interest) = listing::prepare(&directory, request, "sub".to_owned()).unwrap();
     assert!(observer.0.lock().unwrap().updates.is_empty());

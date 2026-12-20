@@ -52,6 +52,30 @@ fn setup_is_idempotent_and_single_per_workspace() {
 }
 
 #[test]
+fn methods_match_whole_segments_under_bot() {
+    let fixture = Fixture::new();
+    let mut state = fixture.state();
+    for method in [
+        "bot.get.extra.request",
+        "bot.channel.list.extra.request",
+        "bot.webhook.message.request",
+        "bot.ticket.answer.request",
+        "botget.request",
+        "agent.get.request",
+    ] {
+        assert_eq!(
+            state.execute(method, json!({"workspaceId":WORKSPACE})),
+            Err(ErrorCode::MethodNotFound),
+            "{method}"
+        );
+    }
+    assert_eq!(
+        state.execute("bot.get", json!({"workspaceId":WORKSPACE})),
+        Ok(json!({"bot":null}))
+    );
+}
+
+#[test]
 fn removed_v1_methods_are_unknown() {
     let fixture = Fixture::new();
     let mut state = fixture.state();

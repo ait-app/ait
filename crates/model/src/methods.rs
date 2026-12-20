@@ -35,7 +35,7 @@ impl Method {
     /// Split `name` into segments; nothing is consumed yet.
     #[must_use]
     pub fn new(name: String) -> Self {
-        let end = name.strip_suffix(".request").map_or(name.len(), str::len);
+        let end = routable(&name).len();
         Self {
             name,
             start: 0,
@@ -106,6 +106,30 @@ impl std::fmt::Display for Method {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&self.name)
     }
+}
+
+/// The routable dotted path of a canonical method name: the name without its `.request` suffix.
+///
+/// Used where a full name arrives as a string, such as a host-internal command, and is then
+/// matched segment by segment with [`split`] the same way [`Method::split`] matches it.
+///
+/// # Arguments
+/// * `name` - Full canonical method name, such as `agent.get.request` or `internal.bot`.
+///
+/// # Returns
+/// The name without `.request`, or the whole name when it has no such suffix.
+///
+/// # Examples
+///
+/// ```
+/// use model::methods::routable;
+///
+/// assert_eq!(routable("agent.get.request"), "agent.get");
+/// assert_eq!(routable("internal.bot"), "internal.bot");
+/// ```
+#[must_use]
+pub fn routable(name: &str) -> &str {
+    name.strip_suffix(".request").unwrap_or(name)
 }
 
 /// Split a dotted method path at its first segment.

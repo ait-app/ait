@@ -12,10 +12,8 @@ use crate::connection::Connection;
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) fn editor(method: &Method, mut context: Context<'_>) -> Result<(), QueueError> {
-    let result = crate::server::rpc::editor::execute(
-        method.as_str(),
-        std::mem::take(&mut context.request.params),
-    );
+    let result =
+        crate::server::rpc::editor::execute(method, std::mem::take(&mut context.request.params));
     context.respond(result)
 }
 
@@ -51,7 +49,7 @@ pub(super) async fn directory(
             state.directory.clone(),
             ErrorCode::RegistryIo,
             |directory, method, params| {
-                crate::directory::rpc::directory::execute(directory, method.as_str(), params)
+                crate::directory::rpc::directory::execute(directory, method, params)
             },
         )
         .await
@@ -76,17 +74,17 @@ pub(super) async fn daemon(
         }
         return Ok(Some(Completion::DaemonSnapshot {
             request_id: context.request.id,
-            method: method.into_string(),
+            method,
             params: context.request.params,
         }));
     }
     let params = std::mem::take(&mut context.request.params);
-    let result = crate::daemon::connection::dispatch(method.as_str(), params, state).await;
+    let result = crate::daemon::connection::dispatch(method, params, state).await;
     context.respond(result)?;
     Ok(None)
 }
 
-/// Execute a routed Workspace setup or script request; `method` is positioned after `workspace`.
+/// Execute a routed Workspace setup or script request.
 /// `connection` owns setup subscriptions.
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
@@ -97,10 +95,12 @@ pub(super) async fn automation(
     connection: &mut Connection,
 ) -> Result<(), QueueError> {
     match method.split() {
-        ("setup", "subscribe") => {
+        ("workspace", "setup.subscribe") => {
             return crate::automation::connection::subscribe(context, state, connection).await;
         }
-        ("script", "run.wait") => return crate::automation::connection::wait(context, state),
+        ("workspace", "script.run.wait") => {
+            return crate::automation::connection::wait(context, state);
+        }
         _ => {}
     }
     context
@@ -108,9 +108,7 @@ pub(super) async fn automation(
             method,
             state.workspace_automation.clone(),
             ErrorCode::RegistryIo,
-            |service, method, params| {
-                crate::automation::rpc::execute(service, method.as_str(), params)
-            },
+            |service, method, params| crate::automation::rpc::execute(service, method, params),
         )
         .await
 }
@@ -128,9 +126,7 @@ pub(super) async fn notepad(
             method,
             state.workspace_notepads.clone(),
             ErrorCode::RegistryIo,
-            |service, method, params| {
-                crate::notepad::rpc::execute(service, method.as_str(), params)
-            },
+            |service, method, params| crate::notepad::rpc::execute(service, method, params),
         )
         .await
 }
@@ -149,7 +145,7 @@ pub(super) async fn workspace_state(
             state.workspace_state.clone(),
             ErrorCode::RegistryIo,
             |service, method, params| {
-                crate::directory::rpc::workspace_state::execute(service, method.as_str(), params)
+                crate::directory::rpc::workspace_state::execute(service, method, params)
             },
         )
         .await
@@ -170,7 +166,7 @@ pub(super) async fn worktrees(
             state.worktrees.clone(),
             ErrorCode::RegistryIo,
             |service, method, params| {
-                crate::worktrees::rpc::worktrees::execute(service, method.as_str(), params)
+                crate::worktrees::rpc::worktrees::execute(service, method, params)
             },
         )
         .await;
@@ -210,7 +206,7 @@ pub(super) async fn workspace_recovery(
             state.workspace_recovery.clone(),
             ErrorCode::RegistryIo,
             |service, method, params| {
-                crate::worktrees::rpc::workspace_recovery::execute(service, method.as_str(), params)
+                crate::worktrees::rpc::workspace_recovery::execute(service, method, params)
             },
         )
         .await;
@@ -237,7 +233,7 @@ pub(super) async fn github_projects(
             state.github_projects.clone(),
             ErrorCode::RegistryIo,
             |service, method, params| {
-                crate::directory::rpc::github_projects::execute(service, method.as_str(), params)
+                crate::directory::rpc::github_projects::execute(service, method, params)
             },
         )
         .await
@@ -260,7 +256,7 @@ async fn clone_github_project(
             move |service| {
                 crate::directory::rpc::github_projects::execute_with_progress(
                     service,
-                    method.as_str(),
+                    &method,
                     params,
                     &mut |repo, progress| {
                         let params = crate::directory::rpc::github_projects::progress_payload(

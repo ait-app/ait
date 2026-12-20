@@ -236,7 +236,7 @@ async fn complete_metadata(
 
 async fn daemon_snapshot(
     state: &Shared,
-    method: String,
+    method: Method,
     params: serde_json::Value,
 ) -> Result<serde_json::Value, ErrorCode> {
     let providers = match &state.provider.agent_execution {

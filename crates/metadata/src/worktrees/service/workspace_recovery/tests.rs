@@ -21,7 +21,7 @@ fn recovery_rpc_exposes_restore_intent_and_failed_restores_never_publish_an_upda
     let request = serde_json::json!({"workspaceId":"archived"});
     let rejected = crate::worktrees::rpc::workspace_recovery::execute(
         &service,
-        "workspace.recovery.restore.request",
+        &"workspace.recovery.restore.request".into(),
         request.clone(),
     )
     .unwrap();
@@ -45,7 +45,7 @@ fn recovery_rpc_exposes_restore_intent_and_failed_restores_never_publish_an_upda
         .insert("/repo".to_owned());
     let inspection = crate::worktrees::rpc::workspace_recovery::execute(
         &service,
-        "workspace.recovery.inspect.request",
+        &"workspace.recovery.inspect.request".into(),
         request,
     )
     .unwrap();
