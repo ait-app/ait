@@ -9,7 +9,7 @@ fn archive_rpc_keeps_cleanup_failure_inline_and_a_retry_can_finish() {
     let params = serde_json::json!({"worktreePath":"/managed/hash/topic","scope":"worktree"});
     let failed = execute(
         &mut service,
-        "workspace.worktree.archive.request",
+        &"workspace.worktree.archive.request".into(),
         params.clone(),
     )
     .unwrap();
@@ -22,11 +22,16 @@ fn archive_rpc_keeps_cleanup_failure_inline_and_a_retry_can_finish() {
     );
     assert!(failed.event.is_none());
     managed.state.lock().unwrap().fail_remove = false;
-    let retried = execute(&mut service, "workspace.worktree.archive.request", params).unwrap();
+    let retried = execute(
+        &mut service,
+        &"workspace.worktree.archive.request".into(),
+        params,
+    )
+    .unwrap();
     assert_eq!(retried.value["success"], true);
     assert!(retried.value["error"].is_null());
     assert!(matches!(
-        execute(&mut service, "unknown", serde_json::json!({})),
+        execute(&mut service, &"unknown".into(), serde_json::json!({})),
         Err(crate::support::error::ErrorCode::MethodNotFound)
     ));
 }

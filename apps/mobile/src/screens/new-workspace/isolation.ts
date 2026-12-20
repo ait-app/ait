@@ -1,4 +1,30 @@
 import type { WorkspaceIsolation } from "@/create-agent-preferences/preferences";
+import type { CheckoutStatusPayload } from "@/git/checkout-status-cache";
+import type { WorkspaceStructureHostPlacement } from "@/projects/workspace-structure";
+
+export type WorktreeSupport = WorkspaceStructureHostPlacement["worktreeSupport"];
+
+/** The facts of a live checkout status that decide whether its directory can host a worktree. */
+export type WorktreeProbe = Pick<CheckoutStatusPayload, "isGit" | "error" | "branchStatus">;
+
+/**
+ * Whether the selected project can host a worktree. The live status of its directory decides
+ * once it has been read. Until then, and when the read failed, the kind recorded with the
+ * project stands in: the host updates that record only as it creates or refreshes the
+ * project's workspaces, so it can lag behind a `git init` or a removed repository.
+ */
+export function resolveWorktreeSupport(
+  recorded: WorktreeSupport,
+  probe: WorktreeProbe | null,
+): WorktreeSupport {
+  if (!probe || probe.error) return recorded;
+  if (!probe.isGit) return "unsupported";
+  // A new worktree starts from the current branch unless another ref is picked, and a HEAD
+  // with no commit cannot be branched from. That is a new repository or an empty clone; the
+  // rarer states where other refs exist (an orphan branch, a fetch with nothing checked out)
+  // end with the first commit or checkout.
+  return probe.branchStatus?.headSha === null ? "unsupported" : "supported";
+}
 
 export interface IsolationAvailability {
   canCreateWorktree: boolean;

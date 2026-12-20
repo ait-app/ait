@@ -198,7 +198,7 @@ fn rpc_reports_missing_workspaces_inline_and_keeps_absent_setup_distinct() {
     let (service, _, runtime) = service();
     let status = execute(
         &service,
-        "workspace.setup.status.request",
+        &"workspace.setup.status.request".into(),
         json!({"workspaceId":"missing"}),
     )
     .unwrap();
@@ -212,7 +212,7 @@ fn rpc_reports_missing_workspaces_inline_and_keeps_absent_setup_distinct() {
     ] {
         let result = execute(
             &service,
-            method,
+            &method.into(),
             json!({"workspaceId":"missing", "scriptName":"web"}),
         )
         .unwrap();
@@ -227,7 +227,7 @@ fn rpc_reports_missing_workspaces_inline_and_keeps_absent_setup_distinct() {
     assert!(runtime.setups.lock().unwrap().is_empty());
     assert!(runtime.scripts.lock().unwrap().is_empty());
     assert_eq!(
-        execute(&service, "unknown", json!({})),
+        execute(&service, &"unknown".into(), json!({})),
         Err(crate::support::error::ErrorCode::MethodNotFound)
     );
 }
@@ -321,14 +321,14 @@ fn script_runs_require_an_active_workspace_and_a_selector() {
     assert_eq!(
         execute(
             &service,
-            "workspace.script.run.get.request",
+            &"workspace.script.run.get.request".into(),
             json!({"workspaceId":"trusted"})
         ),
         Err(crate::support::error::ErrorCode::InvalidMessage)
     );
     let result = execute(
         &service,
-        "workspace.script.run.get.request",
+        &"workspace.script.run.get.request".into(),
         json!({"workspaceId":"trusted","scriptName":"web"}),
     )
     .unwrap();
@@ -417,7 +417,7 @@ fn setup_status_reports_registry_failure_as_a_failed_snapshot_and_recovers_on_re
     *workspaces.1.lock().unwrap() = true;
     let result = execute(
         &service,
-        "workspace.setup.status.request",
+        &"workspace.setup.status.request".into(),
         json!({"workspaceId":"trusted"}),
     )
     .unwrap();
@@ -428,7 +428,7 @@ fn setup_status_reports_registry_failure_as_a_failed_snapshot_and_recovers_on_re
     *workspaces.1.lock().unwrap() = false;
     let retry = execute(
         &service,
-        "workspace.setup.status.request",
+        &"workspace.setup.status.request".into(),
         json!({"workspaceId":"trusted"}),
     )
     .unwrap();
@@ -447,7 +447,7 @@ fn setup_summary_bootstrap_keeps_absent_blocked_and_finished_workspaces_distinct
     ] {
         let result = crate::automation::rpc::execute(
             &service,
-            "workspace.setup.summary.request",
+            &"workspace.setup.summary.request".into(),
             serde_json::json!({"workspaceId":workspace}),
         )
         .unwrap();

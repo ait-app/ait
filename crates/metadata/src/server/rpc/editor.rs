@@ -1,6 +1,7 @@
 //! Compatibility responses for editor operations moved to the desktop application.
 
 use model::ErrorCode;
+use model::methods::Method;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -26,13 +27,13 @@ enum Mode {
 /// Validate the legacy request and return Paseo's desktop migration response.
 /// # Errors
 /// Returns invalid-message for malformed parameters, or method-not-found for other methods.
-pub(crate) fn execute(method: &str, params: Value) -> Result<Value, ErrorCode> {
-    match method {
-        "editor.available.list.request" if params.is_object() => {
+pub(crate) fn execute(method: &Method, params: Value) -> Result<Value, ErrorCode> {
+    match method.split() {
+        ("editor", "available.list") if params.is_object() => {
             Ok(json!({"editors":[], "error":MOVED}))
         }
-        "editor.available.list.request" => Err(ErrorCode::InvalidMessage),
-        "editor.open.request" => {
+        ("editor", "available.list") => Err(ErrorCode::InvalidMessage),
+        ("editor", "open") => {
             let request: OpenRequest =
                 serde_json::from_value(params).map_err(|_| ErrorCode::InvalidMessage)?;
             if request.editor_id.trim().is_empty() {

@@ -31,7 +31,7 @@ pub async fn dispatch(
         Err(ErrorCode::ServerDraining)
     } else if let Some(bots) = &state.bots {
         let params = std::mem::take(&mut context.request.params);
-        bots.execute(method.as_str(), params).await
+        bots.execute(method, params).await
     } else {
         Err(ErrorCode::UnsupportedCapability)
     };

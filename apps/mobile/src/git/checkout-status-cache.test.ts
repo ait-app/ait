@@ -22,6 +22,7 @@ import {
   type CheckoutPrStatusPayload,
   type CheckoutStatusPayload,
   fetchCheckoutStatus,
+  refreshCheckoutStatus,
 } from "./checkout-status-cache";
 
 vi.mock("@react-native-async-storage/async-storage", () => ({
@@ -131,6 +132,123 @@ describe("fetchCheckoutStatus", () => {
 
     expect(resolveComparison(false)).toBe("base");
     expect(resolveComparison(true)).toBe("uncommitted");
+  });
+});
+
+describe("refreshCheckoutStatus", () => {
+  const failed = {
+    ...checkoutStatus(),
+    isGit: false,
+    isDirty: null,
+    error: { code: "UNKNOWN", message: "git timed out" },
+  } as CheckoutStatusPayload;
+
+  it("stores a read that worked and expires a comparison whose dirty state flipped", async () => {
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(checkoutStatusQueryKey(serverId, cwd), checkoutStatus());
+    selectBaseComparison(true);
+    const fetched = checkoutStatus({ currentBranch: "feature/current", isDirty: false });
+    const client = { getCheckoutStatus: vi.fn(async () => fetched) };
+
+    await refreshCheckoutStatus({ queryClient, client, serverId, cwd });
+
+    expect(queryClient.getQueryData(checkoutStatusQueryKey(serverId, cwd))).toEqual(fetched);
+    expect(client.getCheckoutStatus).toHaveBeenCalledExactlyOnceWith(cwd);
+    expect(resolveComparison(true)).toBe("uncommitted");
+  });
+
+  it.each([
+    ["reports a failure", async () => failed],
+    [
+      "is rejected",
+      async (): Promise<CheckoutStatusPayload> => {
+        throw new Error("request timed out");
+      },
+    ],
+  ])("changes nothing when the read %s", async (_name, getCheckoutStatus) => {
+    const queryClient = createQueryClient();
+    const key = checkoutStatusQueryKey(serverId, cwd);
+    queryClient.setQueryData(key, checkoutStatus({ isDirty: true }));
+    // A reconnect marks the status for a new read by whichever screen mounts next.
+    await queryClient.invalidateQueries({ queryKey: key, refetchType: "none" });
+    selectBaseComparison(true);
+    const before = queryClient.getQueryState(key);
+
+    await refreshCheckoutStatus({ queryClient, client: { getCheckoutStatus }, serverId, cwd });
+
+    expect(queryClient.getQueryState(key)).toEqual(before);
+    expect(before?.isInvalidated).toBe(true);
+    // The failed read reports a clean tree it never looked at.
+    expect(resolveComparison(true)).toBe("base");
+  });
+
+  // Whatever reached the cache while the read was under way is newer than what it found.
+  it.each([
+    [
+      "a push arrived",
+      (queryClient: QueryClient) =>
+        applyCheckoutStatusUpdateFromEvent({
+          queryClient,
+          serverId,
+          message: checkoutStatusUpdate(checkoutStatus({ currentBranch: "pushed" })),
+        }),
+    ],
+    [
+      "the status was marked for a new read",
+      (queryClient: QueryClient) =>
+        queryClient.invalidateQueries({
+          queryKey: checkoutStatusQueryKey(serverId, cwd),
+          refetchType: "none",
+        }),
+    ],
+  ])("drops its answer when %s during the read", async (_name, overtake) => {
+    const queryClient = createQueryClient();
+    const key = checkoutStatusQueryKey(serverId, cwd);
+    queryClient.setQueryData(key, checkoutStatus());
+    let finishRead: (status: CheckoutStatusPayload) => void = () => {};
+    const client = {
+      getCheckoutStatus: vi.fn(
+        () =>
+          new Promise<CheckoutStatusPayload>((resolve) => {
+            finishRead = resolve;
+          }),
+      ),
+    };
+
+    const refreshed = refreshCheckoutStatus({ queryClient, client, serverId, cwd });
+    await overtake(queryClient);
+    const overtaken = queryClient.getQueryState(key);
+    finishRead(checkoutStatus({ currentBranch: "read-earlier" }));
+    await refreshed;
+
+    expect(queryClient.getQueryState(key)).toEqual(overtaken);
+  });
+
+  it("stores a read of a status that was already marked for a new read", async () => {
+    const queryClient = createQueryClient();
+    const key = checkoutStatusQueryKey(serverId, cwd);
+    queryClient.setQueryData(key, checkoutStatus());
+    await queryClient.invalidateQueries({ queryKey: key, refetchType: "none" });
+    const fetched = checkoutStatus({ currentBranch: "feature/current" });
+
+    await refreshCheckoutStatus({
+      queryClient,
+      client: { getCheckoutStatus: async () => fetched },
+      serverId,
+      cwd,
+    });
+
+    expect(queryClient.getQueryData(key)).toEqual(fetched);
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+  });
+
+  it("stores nothing for a directory whose first read fails", async () => {
+    const queryClient = createQueryClient();
+    const client = { getCheckoutStatus: vi.fn(async () => failed) };
+
+    await refreshCheckoutStatus({ queryClient, client, serverId, cwd });
+
+    expect(queryClient.getQueryData(checkoutStatusQueryKey(serverId, cwd))).toBeUndefined();
   });
 });
 

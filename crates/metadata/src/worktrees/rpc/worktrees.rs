@@ -7,7 +7,7 @@ pub const METHODS: &[MethodSpec] = &[
     MethodSpec::request("workspace.worktree.archive.request").write(GuestTarget::WorktreeArchive),
 ];
 
-use model::methods::{GuestTarget, MethodSpec};
+use model::methods::{GuestTarget, Method, MethodSpec, split};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -40,13 +40,16 @@ pub(crate) struct Dispatched {
 /// Rejects invalid parameters, unknown methods, or failed result encoding.
 pub(crate) fn execute(
     worktrees: &mut Worktrees,
-    method: &str,
+    method: &Method,
     params: Value,
 ) -> Result<Dispatched, ErrorCode> {
-    match method {
-        "workspace.worktree.list.request" => list(worktrees, decode(params)?),
-        "workspace.worktree.create.request" => create(worktrees, decode(params)?),
-        "workspace.worktree.archive.request" => archive(worktrees, decode(params)?),
+    let ("workspace", path) = method.split() else {
+        return Err(ErrorCode::MethodNotFound);
+    };
+    match split(path) {
+        ("worktree", "list") => list(worktrees, decode(params)?),
+        ("worktree", "create") => create(worktrees, decode(params)?),
+        ("worktree", "archive") => archive(worktrees, decode(params)?),
         _ => Err(ErrorCode::MethodNotFound),
     }
 }

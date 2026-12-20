@@ -108,7 +108,7 @@ fn snapshots_report_provider_availability_without_backend_secrets() {
     ];
     let status = snapshot(
         &daemon,
-        "daemon.get_status.request",
+        &"daemon.get_status.request".into(),
         json!({}),
         &providers,
         (&[], Lifecycle::Ready),
@@ -120,7 +120,7 @@ fn snapshots_report_provider_availability_without_backend_secrets() {
     );
     let result = snapshot(
         &daemon,
-        "diagnostics.request",
+        &"diagnostics.request".into(),
         json!({}),
         &providers,
         (&[], Lifecycle::Draining),
@@ -140,7 +140,7 @@ fn snapshots_report_provider_availability_without_backend_secrets() {
     assert_eq!(
         snapshot(
             &daemon,
-            "unknown",
+            &"unknown".into(),
             json!({}),
             &providers,
             (&[], Lifecycle::Ready)
@@ -150,7 +150,7 @@ fn snapshots_report_provider_availability_without_backend_secrets() {
     assert_eq!(
         snapshot(
             &daemon,
-            "daemon.get_status.request",
+            &"daemon.get_status.request".into(),
             Value::Null,
             &providers,
             (&[], Lifecycle::Ready)
@@ -207,7 +207,7 @@ async fn host_monitor_rpc_validates_input_and_returns_opt_in_history() {
     runtime.tasks.wait().await;
     let call = |daemon: &Daemon, params| {
         crate::daemon::rpc::validate_host_stats(&params)?;
-        crate::daemon::rpc::execute(daemon, "daemon.host_stats.request", params)
+        crate::daemon::rpc::execute(daemon, &"daemon.host_stats.request".into(), params)
             .map(|executed| executed.value)
     };
     let summary = call(&daemon, json!({})).unwrap();

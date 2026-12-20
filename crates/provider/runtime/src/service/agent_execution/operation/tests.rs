@@ -64,3 +64,30 @@ fn ledger_summaries_are_host_reads_without_an_agent_target() {
     assert_eq!(Operation::UsageLedger.access(), Access::Read);
     assert_eq!(Operation::UsageLedger.target(), None);
 }
+
+#[test]
+fn parsing_matches_whole_segments_under_each_root() {
+    for method in [
+        "agent.subagents.unknown.request",
+        "agent.timeline.get.extra.request",
+        "agent.get.extra.request",
+        "provider.usage.request",
+        "internal.voice.request",
+        "internal.workspace.agent.create.extra",
+        "agentget.request",
+    ] {
+        assert_eq!(
+            Operation::parse(method),
+            Err(ErrorCode::MethodNotFound),
+            "{method}"
+        );
+    }
+    assert_eq!(
+        Operation::parse("internal.voice.cancel"),
+        Ok(Operation::VoiceCancel)
+    );
+    assert_eq!(
+        Operation::parse("agent.commands.list.v2.request"),
+        Ok(Operation::CommandsV2)
+    );
+}

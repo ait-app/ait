@@ -5,6 +5,11 @@
 - **Oh My Pi** turns that stop producing output now fail after ten minutes instead of
   staying running forever. Extension requests Ait cannot show are cancelled so they no
   longer leave the turn waiting.
+- **New workspace** now checks the selected project's directory before listing isolation
+  levels. A directory that is not a Git repository, or a repository whose current branch has
+  no commits yet, offers only **Local** and **Read-only**; a directory that became a
+  repository after it was added offers the worktree levels without a restart.
+
 - Codex web searches now list the pages they found under the search row, with title
   and link, instead of showing only the query. Older transcripts keep their saved
   output.

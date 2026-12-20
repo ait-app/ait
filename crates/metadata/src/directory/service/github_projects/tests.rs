@@ -38,7 +38,7 @@ fn direct_github_urls_preserve_the_requested_transport_and_reject_ambiguous_urls
     }
     let (_root, service) = service();
     assert_eq!(
-        execute(&service, "unknown", serde_json::json!({})),
+        execute(&service, &"unknown".into(), serde_json::json!({})),
         Err(ErrorCode::MethodNotFound)
     );
     for params in [
@@ -46,7 +46,7 @@ fn direct_github_urls_preserve_the_requested_transport_and_reject_ambiguous_urls
         serde_json::json!({"repo":"owner/repo","targetDirectory":" "}),
     ] {
         assert_eq!(
-            execute(&service, "project.github.clone.request", params),
+            execute(&service, &"project.github.clone.request".into(), params),
             Err(ErrorCode::InvalidMessage)
         );
     }
@@ -240,7 +240,7 @@ fn repository_search_preserves_availability_and_authentication_error_categories(
         });
         let result = execute(
             &service,
-            "workspace.github.search_repositories.request",
+            &"workspace.github.search_repositories.request".into(),
             serde_json::json!({"query":"repo","limit":1}),
         )
         .unwrap();
@@ -440,7 +440,7 @@ fn clone_progress_is_opt_in_and_projects_a_bounded_connection_payload() {
     let mut enabled = Vec::new();
     execute_with_progress(
         &service,
-        "project.github.clone.request",
+        &"project.github.clone.request".into(),
         serde_json::json!({
             "repo":"owner/repo",
             "cloneProtocol":"https",
@@ -468,7 +468,7 @@ fn clone_progress_is_opt_in_and_projects_a_bounded_connection_payload() {
     let mut disabled = Vec::new();
     execute_with_progress(
         &service,
-        "project.github.clone.request",
+        &"project.github.clone.request".into(),
         serde_json::json!({
             "repo":"owner/repo",
             "cloneProtocol":"https",

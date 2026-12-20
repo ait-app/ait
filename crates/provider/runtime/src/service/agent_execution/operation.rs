@@ -1,5 +1,7 @@
 //! Closed worker operations and their ownership requirements. Wire names are decoded at admission.
 
+use model::methods::{routable, split};
+
 use crate::rpc::ErrorCode;
 
 /// The resource an operation must read or exclusively own.
@@ -117,82 +119,132 @@ pub(crate) enum Operation {
 
 impl Operation {
     /// Decode a wire method before reserving or mutating native resources.
+    ///
+    /// The name is matched segment by segment: the root selects the `agent`, `provider` or
+    /// host-only `internal` table, and each table matches only the segments after it.
+    ///
+    /// # Arguments
+    /// * `name` - Full canonical method name, with or without its `.request` suffix.
+    ///
     /// # Errors
     /// Unknown and connection-owned methods are not worker operations.
-    pub(crate) fn parse(method: &str) -> Result<Self, ErrorCode> {
-        match method {
-            "agent.create.request" => Ok(Self::Create),
-            "agent.resume.request" => Ok(Self::Resume),
-            "agent.message.send.request" => Ok(Self::Send),
-            "agent.cancel.request" => Ok(Self::Cancel),
-            "agent.finish.wait.request" => Ok(Self::Wait),
-            "agent.model.set.request" => Ok(Self::Model),
-            "agent.model_preset.select.request" => Ok(Self::ModelPreset),
-            "agent.model_preset.context.request" => Ok(Self::ModelPresetContext),
-            "agent.thinking.set.request" => Ok(Self::Thinking),
-            "agent.config.apply.request" => Ok(Self::Configure),
-            "agent.mode.set.request" => Ok(Self::Mode),
-            "agent.feature.set.request" => Ok(Self::Feature),
-            "agent.permission.resolve.request" => Ok(Self::Permission),
-            "provider.sessions.recent.list.request" => Ok(Self::RecentSessions),
-            "provider.sessions.preview.get.request" => Ok(Self::SessionPreview),
-            "agent.import.request" => Ok(Self::Import),
-            "agent.refresh.request" => Ok(Self::Refresh),
-            "agent.fork_context.request" => Ok(Self::ForkContext),
-            "agent.rewind.request" => Ok(Self::Rewind),
-            "agent.commands.list.request" => Ok(Self::Commands),
-            "agent.commands.list.v2.request" => Ok(Self::CommandsV2),
-            "agent.provider_subagents.list.request" => Ok(Self::Subagents),
-            "agent.subagents.list.request" => Ok(Self::UnifiedSubagents),
-            "agent.subagents.guide.request" => Ok(Self::ChildGuide),
-            "agent.subagents.stop.request" => Ok(Self::ChildStop),
-            "agent.provider_subagents.timeline.get.request" => Ok(Self::ChildTimeline),
-            "provider.connection.request" => Ok(Self::Connection),
-            "provider.diagnostic.request" => Ok(Self::Diagnostic),
-            "provider.mcp.list.request" => Ok(Self::McpServers),
-            "provider.presets.describe.request" => Ok(Self::PresetDescribe),
-            "provider.presets.list.request" => Ok(Self::PresetList),
-            "provider.presets.save.request" => Ok(Self::PresetSave),
-            "provider.presets.delete.request" => Ok(Self::PresetDelete),
-            "provider.usage.list.request" => Ok(Self::Usage),
-            "provider.usage.get.request" => Ok(Self::UsageGet),
-            "provider.usage.ledger.request" => Ok(Self::UsageLedger),
-            "provider.available.list.request" => Ok(Self::Available),
-            "provider.models.list.request" => Ok(Self::Models),
-            "provider.modes.list.request" => Ok(Self::Modes),
-            "provider.features.list.request" => Ok(Self::Features),
-            "provider.snapshot.get.request" => Ok(Self::Snapshot),
-            "provider.snapshot.refresh.request" => Ok(Self::RefreshSnapshot),
-            "agent.get.request" => Ok(Self::Get),
-            "agent.list.request" => Ok(Self::List),
-            "agent.history.get.request" => Ok(Self::History),
-            "agent.update.request" => Ok(Self::Update),
-            "agent.archive.request" => Ok(Self::Archive),
-            "agent.delete.request" => Ok(Self::Delete),
-            "agent.detach.request" => Ok(Self::Detach),
-            "agent.attention.clear.request" => Ok(Self::ClearAttention),
-            "agent.items.close.request" => Ok(Self::CloseItems),
-            "agent.timeline.get.request" => Ok(Self::Timeline),
-            "agent.timeline.search.request" => Ok(Self::SearchTimeline),
-            "agent.timeline.list_prompts.request" => Ok(Self::Prompts),
-            "agent.side_question.ask.request" => Ok(Self::SideAsk),
-            "agent.side_question.cancel.request" => Ok(Self::SideCancel),
-            "agent.side_question.history.request" => Ok(Self::SideHistory),
-            "agent.side_question.transfer.request" => Ok(Self::SideTransfer),
-            "internal.bot" => Ok(Self::Bot),
-            "internal.workspace.agent.create" => Ok(Self::WorkspaceCreate),
-            "internal.workspace.retire" => Ok(Self::RetireWorkspaces),
-            "internal.agent.directory.prepare" => Ok(Self::PrepareDirectory),
-            "internal.agent.identities.resolve" => Ok(Self::ResolveIdentities),
-            "internal.voice.send" => Ok(Self::VoiceSend),
-            "internal.voice.status" => Ok(Self::VoiceStatus),
-            "internal.voice.cancel" => Ok(Self::VoiceCancel),
-            "internal.realtime.start" => Ok(Self::Realtime),
-            "internal.timeline.append" => Ok(Self::AppendTimeline),
-            "internal.execution.wake" => Ok(Self::Wake),
-            "internal.provider.availability" => Ok(Self::KnownAvailable),
-            _ => Err(ErrorCode::MethodNotFound),
+    pub(crate) fn parse(name: &str) -> Result<Self, ErrorCode> {
+        match split(routable(name)) {
+            ("agent", path) => Self::agent(path),
+            ("provider", path) => Self::provider(path),
+            ("internal", path) => Self::internal(path),
+            _ => None,
         }
+        .ok_or(ErrorCode::MethodNotFound)
+    }
+
+    /// Match the segments after `agent`.
+    fn agent(path: &str) -> Option<Self> {
+        Some(match split(path) {
+            ("create", "") => Self::Create,
+            ("resume", "") => Self::Resume,
+            ("message", "send") => Self::Send,
+            ("cancel", "") => Self::Cancel,
+            ("finish", "wait") => Self::Wait,
+            ("model", "set") => Self::Model,
+            ("model_preset", "select") => Self::ModelPreset,
+            ("model_preset", "context") => Self::ModelPresetContext,
+            ("thinking", "set") => Self::Thinking,
+            ("config", "apply") => Self::Configure,
+            ("mode", "set") => Self::Mode,
+            ("feature", "set") => Self::Feature,
+            ("permission", "resolve") => Self::Permission,
+            ("import", "") => Self::Import,
+            ("refresh", "") => Self::Refresh,
+            ("fork_context", "") => Self::ForkContext,
+            ("rewind", "") => Self::Rewind,
+            ("commands", "list") => Self::Commands,
+            ("commands", "list.v2") => Self::CommandsV2,
+            ("provider_subagents", "list") => Self::Subagents,
+            ("provider_subagents", "timeline.get") => Self::ChildTimeline,
+            ("subagents", action) => match action {
+                "list" => Self::UnifiedSubagents,
+                "guide" => Self::ChildGuide,
+                "stop" => Self::ChildStop,
+                _ => return None,
+            },
+            ("get", "") => Self::Get,
+            ("list", "") => Self::List,
+            ("history", "get") => Self::History,
+            ("update", "") => Self::Update,
+            ("archive", "") => Self::Archive,
+            ("delete", "") => Self::Delete,
+            ("detach", "") => Self::Detach,
+            ("attention", "clear") => Self::ClearAttention,
+            ("items", "close") => Self::CloseItems,
+            ("timeline", action) => match action {
+                "get" => Self::Timeline,
+                "search" => Self::SearchTimeline,
+                "list_prompts" => Self::Prompts,
+                _ => return None,
+            },
+            ("side_question", action) => match action {
+                "ask" => Self::SideAsk,
+                "cancel" => Self::SideCancel,
+                "history" => Self::SideHistory,
+                "transfer" => Self::SideTransfer,
+                _ => return None,
+            },
+            _ => return None,
+        })
+    }
+
+    /// Match the segments after `provider`.
+    fn provider(path: &str) -> Option<Self> {
+        Some(match split(path) {
+            ("sessions", "recent.list") => Self::RecentSessions,
+            ("sessions", "preview.get") => Self::SessionPreview,
+            ("connection", "") => Self::Connection,
+            ("diagnostic", "") => Self::Diagnostic,
+            ("mcp", "list") => Self::McpServers,
+            ("presets", action) => match action {
+                "describe" => Self::PresetDescribe,
+                "list" => Self::PresetList,
+                "save" => Self::PresetSave,
+                "delete" => Self::PresetDelete,
+                _ => return None,
+            },
+            ("usage", action) => match action {
+                "list" => Self::Usage,
+                "get" => Self::UsageGet,
+                "ledger" => Self::UsageLedger,
+                _ => return None,
+            },
+            ("available", "list") => Self::Available,
+            ("models", "list") => Self::Models,
+            ("modes", "list") => Self::Modes,
+            ("features", "list") => Self::Features,
+            ("snapshot", "get") => Self::Snapshot,
+            ("snapshot", "refresh") => Self::RefreshSnapshot,
+            _ => return None,
+        })
+    }
+
+    /// Match the segments after `internal`: trusted host commands that no client can send.
+    fn internal(path: &str) -> Option<Self> {
+        Some(match split(path) {
+            ("bot", "") => Self::Bot,
+            ("workspace", "agent.create") => Self::WorkspaceCreate,
+            ("workspace", "retire") => Self::RetireWorkspaces,
+            ("agent", "directory.prepare") => Self::PrepareDirectory,
+            ("agent", "identities.resolve") => Self::ResolveIdentities,
+            ("voice", action) => match action {
+                "send" => Self::VoiceSend,
+                "status" => Self::VoiceStatus,
+                "cancel" => Self::VoiceCancel,
+                _ => return None,
+            },
+            ("realtime", "start") => Self::Realtime,
+            ("timeline", "append") => Self::AppendTimeline,
+            ("execution", "wake") => Self::Wake,
+            ("provider", "availability") => Self::KnownAvailable,
+            _ => return None,
+        })
     }
 
     /// Return the canonical wire name for downstream protocol projection and diagnostics.

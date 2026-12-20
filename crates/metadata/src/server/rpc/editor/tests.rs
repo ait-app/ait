@@ -3,12 +3,12 @@ use super::*;
 #[test]
 fn legacy_editors_return_desktop_migration_without_opening_paths() {
     assert_eq!(
-        execute("editor.available.list.request", json!({})).unwrap(),
+        execute(&"editor.available.list.request".into(), json!({})).unwrap(),
         json!({"editors":[],"error":MOVED})
     );
     assert_eq!(
         execute(
-            "editor.open.request",
+            &"editor.open.request".into(),
             json!({"path":"/missing","editorId":"code","mode":"reveal"})
         )
         .unwrap(),
@@ -20,16 +20,16 @@ fn legacy_editors_return_desktop_migration_without_opening_paths() {
         json!({"path":"/x","editorId":"code","mode":"execute"}),
     ] {
         assert_eq!(
-            execute("editor.open.request", params),
+            execute(&"editor.open.request".into(), params),
             Err(ErrorCode::InvalidMessage)
         );
     }
     assert_eq!(
-        execute("editor.available.list.request", Value::Null),
+        execute(&"editor.available.list.request".into(), Value::Null),
         Err(ErrorCode::InvalidMessage)
     );
     assert_eq!(
-        execute("unknown", json!({})),
+        execute(&"unknown".into(), json!({})),
         Err(ErrorCode::MethodNotFound)
     );
 }

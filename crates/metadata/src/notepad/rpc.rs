@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use domain::workspace::notepad::{Author, AuthorKind, NotepadError, Write};
-use model::methods::{GuestTarget, MethodSpec};
+use model::methods::{GuestTarget, Method, MethodSpec, split};
 use model::rpc::{decode, encode};
 use model::workspace::notepad::NotepadStoreError;
 use serde_json::Value;
@@ -29,12 +29,15 @@ pub(crate) const METHODS: &[MethodSpec] = &[
 /// revision or for size is a successful response with `accepted: false`.
 pub(crate) fn execute(
     notepads: &WorkspaceNotepads,
-    method: &str,
+    method: &Method,
     params: Value,
 ) -> Result<Value, ErrorCode> {
-    match method {
-        "workspace.notepad.get.request" => get(notepads, &decode(params)?),
-        "workspace.notepad.write.request" => write(notepads, decode(params)?),
+    let ("workspace", path) = method.split() else {
+        return Err(ErrorCode::MethodNotFound);
+    };
+    match split(path) {
+        ("notepad", "get") => get(notepads, &decode(params)?),
+        ("notepad", "write") => write(notepads, decode(params)?),
         _ => Err(ErrorCode::MethodNotFound),
     }
 }

@@ -57,6 +57,7 @@ use crate::directory::protocol::project_icon::{
 use crate::directory::service::directory::{Directory, DirectoryError, normalize_optional_text};
 use crate::support::error::ErrorCode;
 use crate::support::time::now_timestamp;
+use model::methods::{Method, split};
 use model::rpc::{decode, encode};
 
 pub(crate) mod listing;
@@ -66,28 +67,51 @@ mod target;
 
 /// Decode and execute one metadata directory request.
 ///
+/// # Arguments
+/// * `directory` - Project and Workspace registry.
+/// * `method` - Full method, nothing consumed; matched under `project` or `workspace`.
+/// * `params` - Request parameters, decoded by the selected operation.
+///
 /// # Errors
 /// Returns safe validation, capability or registry errors; expected business failures stay inline.
-pub fn execute(directory: &mut Directory, method: &str, params: Value) -> Result<Value, ErrorCode> {
-    match method {
-        "project.add.request" => project_add(directory, &decode(params)?),
-        "project.create_directory.request" => project_create_directory(directory, &decode(params)?),
-        "project.config.read.request" => project_config_read(directory, decode(params)?),
-        "project.config.write.request" => project_config_write(directory, decode(params)?),
-        "project.icon.set.request" => project_icon_set(directory, decode(params)?),
-        "project.icon.get.request" => project_icon_get(directory, decode(params)?),
-        "project.list.request" => project_list(directory, &decode(params)?),
-        "project.rename.request" => project_rename(directory, decode(params)?),
-        "project.remove.request" => project_remove(directory, decode(params)?),
-        "workspace.open.request" => workspace_open(directory, &decode(params)?),
-        "workspace.create.request" => {
-            workspace_creation(directory, params).map(|reply| reply.value)
-        }
-        "workspace.list.request" => workspace_list(directory, &decode(params)?),
-        "workspace.get.request" => target::get(directory, decode(params)?),
-        "workspace.archive.request" => workspace_archive(directory, decode(params)?),
-        "workspace.title.set.request" => workspace_title_set(directory, decode(params)?),
-        "workspace.pin.set.request" => workspace_pin_set(directory, decode(params)?),
+pub fn execute(
+    directory: &mut Directory,
+    method: &Method,
+    params: Value,
+) -> Result<Value, ErrorCode> {
+    match method.split() {
+        ("project", path) => project(directory, path, params),
+        ("workspace", path) => workspace(directory, path, params),
+        _ => Err(ErrorCode::MethodNotFound),
+    }
+}
+
+/// Match the segments after `project`.
+fn project(directory: &mut Directory, path: &str, params: Value) -> Result<Value, ErrorCode> {
+    match split(path) {
+        ("add", "") => project_add(directory, &decode(params)?),
+        ("create_directory", "") => project_create_directory(directory, &decode(params)?),
+        ("config", "read") => project_config_read(directory, decode(params)?),
+        ("config", "write") => project_config_write(directory, decode(params)?),
+        ("icon", "set") => project_icon_set(directory, decode(params)?),
+        ("icon", "get") => project_icon_get(directory, decode(params)?),
+        ("list", "") => project_list(directory, &decode(params)?),
+        ("rename", "") => project_rename(directory, decode(params)?),
+        ("remove", "") => project_remove(directory, decode(params)?),
+        _ => Err(ErrorCode::MethodNotFound),
+    }
+}
+
+/// Match the segments after `workspace`.
+fn workspace(directory: &mut Directory, path: &str, params: Value) -> Result<Value, ErrorCode> {
+    match split(path) {
+        ("open", "") => workspace_open(directory, &decode(params)?),
+        ("create", "") => workspace_creation(directory, params).map(|reply| reply.value),
+        ("list", "") => workspace_list(directory, &decode(params)?),
+        ("get", "") => target::get(directory, decode(params)?),
+        ("archive", "") => workspace_archive(directory, decode(params)?),
+        ("title", "set") => workspace_title_set(directory, decode(params)?),
+        ("pin", "set") => workspace_pin_set(directory, decode(params)?),
         _ => Err(ErrorCode::MethodNotFound),
     }
 }

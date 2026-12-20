@@ -7,7 +7,7 @@ use crate::support::error::ErrorCode;
 fn call(fixture: &Fixture, method: &str, params: Value) -> Result<Value, ErrorCode> {
     execute(
         &fixture.notepads,
-        &format!("workspace.notepad.{method}.request"),
+        &format!("workspace.notepad.{method}.request").into(),
         params,
     )
 }
@@ -186,7 +186,7 @@ fn invalid_requests_and_unknown_workspaces_are_errors() {
     assert_eq!(
         execute(
             &fixture.notepads,
-            "workspace.notepad.list.request",
+            &"workspace.notepad.list.request".into(),
             json!({})
         ),
         Err(ErrorCode::MethodNotFound)

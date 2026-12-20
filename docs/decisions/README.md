@@ -46,7 +46,8 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 ## Daemon 与协议
 
-- [ADR-1135：按方法名分段逐级路由请求](daemon/adr-1135-segmented-method-routing.md)
+- [ADR-1144：bot、provider、metadata 内部执行表按方法分段匹配](daemon/adr-1144-segmented-service-tables.md)
+- [ADR-1135：按方法名分段逐级路由请求](daemon/adr-1135-segmented-method-routing.md)（经 [ADR-1144](daemon/adr-1144-segmented-service-tables.md) 修订）
 - [ADR-1133：能力清单与 feature 不再按服务安装筛选](daemon/adr-1133-capabilities-without-installation-filter.md)
 - [ADR-1112：macOS 主机报告内核内存压力](daemon/adr-1112-macos-memory-pressure.md)
 - [ADR-1080：注入的 Agent MCP 使用每个会话一个的 Agent 令牌，调用者由令牌决定](daemon/adr-1080-per-agent-mcp-tokens.md)

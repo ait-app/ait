@@ -64,9 +64,8 @@ workspace 等命名空间归 metadata。没有所属组件的命名空间返回 
 ## 后果与验证
 
 新增方法只需在所属组件声明并在对应分段下加一个分支；新增命名空间还需在 API 路由中登记。
-方法名只在入口分配一次，路由过程不再分配内存，`rest()` 只移动位置。尚未改写的组件内部执行表
-（如 bot、provider `Operation::parse`、metadata rpc `execute`）通过 `as_str()` 仍按完整名称匹配，
-可在后续改动中按同一方式分段。
+方法名只在入口分配一次，路由过程不再分配内存，`rest()` 只移动位置。bot、provider 与 metadata 的组件内部执行表
+也已按同一方式分段（[ADR-1144](adr-1144-segmented-service-tables.md)）。
 
 测试覆盖：`Method` 去后缀与逐段消费；每个已声明请求都路由到声明它的组件并且不落到
 `method_not_found`；未知命名空间没有所属组件并只回复一次 `not_implemented`；`relay.stop` 随发布

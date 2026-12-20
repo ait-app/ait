@@ -26,7 +26,7 @@ fn restart_reason_defaults_and_empty_requests_follow_canonical_params() {
 
 #[test]
 fn lifecycle_requests_return_host_intents_with_compatible_acknowledgements() {
-    let restart = lifecycle("server.restart.request", &json!({"reason":"  "}))
+    let restart = lifecycle(&"server.restart.request".into(), &json!({"reason":"  "}))
         .unwrap()
         .unwrap();
     assert_eq!(
@@ -39,18 +39,18 @@ fn lifecycle_requests_return_host_intents_with_compatible_acknowledgements() {
         restart.value,
         json!({"status":"restart_requested","reason":"websocket_request"})
     );
-    let shutdown = lifecycle("server.shutdown.request", &json!({}))
+    let shutdown = lifecycle(&"server.shutdown.request".into(), &json!({}))
         .unwrap()
         .unwrap();
     assert_eq!(shutdown.intent, LifecycleIntent::Shutdown);
     assert_eq!(shutdown.value["status"], "shutdown_requested");
     assert!(
-        lifecycle("daemon.config.get.request", &json!({}))
+        lifecycle(&"daemon.config.get.request".into(), &json!({}))
             .unwrap()
             .is_none()
     );
     assert!(matches!(
-        lifecycle("server.restart.request", &json!({"reason":5})),
+        lifecycle(&"server.restart.request".into(), &json!({"reason":5})),
         Err(ErrorCode::InvalidMessage)
     ));
 }

@@ -137,9 +137,7 @@ pub(crate) async fn subscribe(
         .run_queued(
             state.workspace_automation.clone(),
             ErrorCode::RegistryIo,
-            move |service| {
-                rpc::execute(service, "workspace.setup.status.request", params).map_err(Into::into)
-            },
+            move |service| rpc::status(service, params).map_err(Into::into),
         )
         .await;
     let mut snapshot = match result {
