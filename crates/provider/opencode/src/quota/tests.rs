@@ -1,0 +1,455 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use axum::Router;
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::get;
+use chrono::{DateTime, TimeZone, Utc};
+use secrecy::{ExposeSecret, SecretString};
+use serde_json::json;
+use tempfile::tempdir;
+use tokio::net::TcpListener;
+
+use super::{
+    MAX_RESPONSE_BYTES, fetch_from, login_key, parse_auth_export, parse_auth_file, prepare,
+    project, retry_after_timestamp,
+};
+use crate::client::OpenCodeClient;
+use provider_core::ports::agent_session::AgentSessionError;
+
+fn fixed_now() -> DateTime<Utc> {
+    Utc.with_ymd_and_hms(2026, 12, 20, 12, 0, 0)
+        .single()
+        .expect("valid timestamp")
+}
+
+async fn spawn_mock_server(app: Router) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind loopback");
+    let addr = listener.local_addr().expect("local addr");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    format!("http://{addr}/zen/go/v1/usage")
+}
+
+#[test]
+fn parse_auth_export_prefers_opencode_go_and_extracts_oauth_metadata() {
+    let now = fixed_now();
+    let future_ms = (now + chrono::TimeDelta::hours(2)).timestamp_millis();
+    let raw = json!([
+        {
+            "integrationID": "opencode",
+            "active": true,
+            "value": {
+                "type": "oauth",
+                "access": "st_general",
+                "expires": future_ms,
+                "metadata": { "email": "general@example.com" }
+            }
+        },
+        {
+            "integrationID": "opencode-go",
+            "active": false,
+            "value": { "type": "api", "key": "sk_inactive" }
+        },
+        {
+            "integrationID": "opencode-go",
+            "active": true,
+            "value": {
+                "type": "oauth",
+                "access": "st_go_active",
+                "expires": future_ms,
+                "metadata": { "email": "go@example.com" }
+            }
+        }
+    ])
+    .to_string();
+
+    let cred = parse_auth_export(&raw, now).expect("should resolve opencode-go");
+    assert_eq!(cred.token.expose_secret(), "st_go_active");
+    assert_eq!(cred.account_label.as_deref(), Some("go@example.com"));
+    assert!(cred.expired_at.is_none());
+}
+
+#[test]
+fn parse_auth_export_marks_expired_oauth_token() {
+    let now = fixed_now();
+    let past_ms = (now - chrono::TimeDelta::minutes(5)).timestamp_millis();
+    let raw = json!([
+        {
+            "integrationID": "opencode",
+            "active": true,
+            "value": {
+                "type": "oauth",
+                "access": "st_expired",
+                "expires": past_ms,
+                "metadata": { "email": "user@example.com" }
+            }
+        }
+    ])
+    .to_string();
+
+    let cred = parse_auth_export(&raw, now).expect("should resolve expired credential");
+    assert_eq!(cred.token.expose_secret(), "st_expired");
+    assert_eq!(cred.expired_at.as_deref(), Some("2026-12-20T11:55:00Z"));
+}
+
+#[test]
+fn parse_auth_file_falls_back_from_opencode_go_to_opencode() {
+    let now = fixed_now();
+    let bytes = serde_json::to_vec(&json!({
+        "opencode": { "type": "api", "key": "sk_from_file" }
+    }))
+    .expect("json bytes");
+
+    let cred = parse_auth_file(&bytes, now).expect("should resolve opencode api key");
+    assert_eq!(cred.token.expose_secret(), "sk_from_file");
+    assert!(cred.account_label.is_none());
+
+    assert!(parse_auth_file(b"{}", now).is_none());
+}
+
+#[test]
+fn project_maps_all_windows_and_tones() {
+    let native = json!({
+        "usage": {
+            "rolling": { "status": "ok", "percent": 12.5, "resetsAt": "2026-12-20T17:00:00.000Z" },
+            "weekly": { "status": "ok", "percent": 75, "resetsAt": "2026-12-21T00:00:00.000Z" },
+            "monthly": { "status": "limited", "percent": 95, "resetsAt": "2027-01-19T12:43:56.000Z" }
+        }
+    });
+
+    let report = project(&native, Some("dev@example.com")).expect("valid projection");
+    assert_eq!(report["providerId"], "opencode");
+    assert_eq!(report["displayName"], "OpenCode");
+    assert_eq!(report["planLabel"], "Go");
+    assert_eq!(report["status"], "available");
+    assert_eq!(report["accountLabel"], "dev@example.com");
+    assert_eq!(report["sourceLabel"], "OpenCode Go");
+
+    let windows = report["windows"].as_array().expect("windows array");
+    assert_eq!(windows.len(), 3);
+
+    assert_eq!(windows[0]["id"], "rolling");
+    assert_eq!(windows[0]["shortLabel"], "5h");
+    assert_eq!(windows[0]["summary"], true);
+    assert_eq!(windows[0]["usedPct"], 12.5);
+    assert_eq!(windows[0]["remainingPct"], 87.5);
+    assert_eq!(windows[0]["tone"], "ok");
+    assert_eq!(windows[0]["resetsAt"], "2026-12-20T17:00:00Z");
+
+    assert_eq!(windows[1]["id"], "weekly");
+    assert_eq!(windows[1]["shortLabel"], "wk");
+    assert_eq!(windows[1]["summary"], false);
+    assert_eq!(windows[1]["tone"], "warning");
+
+    assert_eq!(windows[2]["id"], "monthly");
+    assert_eq!(windows[2]["shortLabel"], "mo");
+    assert_eq!(windows[2]["summary"], false);
+    assert_eq!(windows[2]["tone"], "danger");
+}
+
+#[test]
+fn project_rejects_empty_or_out_of_range_windows() {
+    assert_eq!(
+        project(&json!({"usage": {}}), None),
+        Err(AgentSessionError::Failed)
+    );
+    assert_eq!(
+        project(&json!({"usage": {"rolling": {"percent": 101}}}), None),
+        Err(AgentSessionError::Failed)
+    );
+    assert_eq!(
+        project(&json!({"usage": {"rolling": {"percent": -1}}}), None),
+        Err(AgentSessionError::Failed)
+    );
+}
+
+#[test]
+fn parse_auth_export_rejects_control_characters_in_token() {
+    let now = fixed_now();
+    let raw = json!([
+        {
+            "integrationID": "opencode",
+            "active": true,
+            "value": { "type": "api", "key": "sk_bad\r\nX-Injected: 1" }
+        }
+    ])
+    .to_string();
+    assert!(parse_auth_export(&raw, now).is_none());
+}
+
+#[test]
+fn identity_changes_when_oauth_token_expires() {
+    let before = fixed_now();
+    let expires_at = before + chrono::TimeDelta::minutes(10);
+    let after = expires_at + chrono::TimeDelta::seconds(1);
+    let raw = json!([
+        {
+            "integrationID": "opencode",
+            "active": true,
+            "value": {
+                "type": "oauth",
+                "access": "st_same_token",
+                "expires": expires_at.timestamp_millis()
+            }
+        }
+    ])
+    .to_string();
+
+    let active_cred = parse_auth_export(&raw, before).expect("active");
+    let expired_cred = parse_auth_export(&raw, after).expect("expired");
+    assert_ne!(active_cred.identity(), expired_cred.identity());
+}
+
+#[test]
+fn retry_after_parses_numeric_and_clamps_rfc2822_dates() {
+    let now = fixed_now();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        reqwest::header::RETRY_AFTER,
+        reqwest::header::HeaderValue::from_static("120"),
+    );
+    assert_eq!(
+        retry_after_timestamp(&headers, now).as_deref(),
+        Some("2026-12-20T12:02:00Z")
+    );
+
+    headers.insert(
+        reqwest::header::RETRY_AFTER,
+        reqwest::header::HeaderValue::from_static("Thu, 01 Jan 2099 00:00:00 GMT"),
+    );
+    assert_eq!(
+        retry_after_timestamp(&headers, now).as_deref(),
+        Some("2026-12-21T12:00:00Z")
+    );
+
+    headers.insert(
+        reqwest::header::RETRY_AFTER,
+        reqwest::header::HeaderValue::from_static("Sun, 20 Dec 2026 11:00:00 GMT"),
+    );
+    assert_eq!(retry_after_timestamp(&headers, now), None);
+}
+
+#[tokio::test]
+async fn fetch_from_reads_usage_and_sends_bearer_token() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen_calls = calls.clone();
+    let app = Router::new().route(
+        "/zen/go/v1/usage",
+        get(move |headers: HeaderMap| {
+            let seen_calls = seen_calls.clone();
+            async move {
+                seen_calls.fetch_add(1, Ordering::SeqCst);
+                let auth = headers
+                    .get("authorization")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or_default();
+                if auth != "Bearer st_test_secret" {
+                    return (StatusCode::UNAUTHORIZED, "bad token".to_owned());
+                }
+                (
+                    StatusCode::OK,
+                    json!({
+                        "usage": {
+                            "rolling": {"status": "ok", "percent": 0, "resetsAt": "2026-12-20T15:00:00.000Z"},
+                            "weekly": {"status": "ok", "percent": 68, "resetsAt": "2026-12-21T00:00:00.000Z"},
+                            "monthly": {"status": "ok", "percent": 29, "resetsAt": "2027-01-19T12:43:56.000Z"}
+                        }
+                    })
+                    .to_string(),
+                )
+            }
+        }),
+    );
+
+    let url = spawn_mock_server(app).await;
+    let token = SecretString::from("st_test_secret".to_owned());
+    let report = fetch_from(&token, Some("a@b.com"), &url, Duration::from_secs(5), false)
+        .await
+        .expect("should succeed");
+
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(report["status"], "available");
+    assert_eq!(report["planLabel"], "Go");
+    assert_eq!(report["windows"][1]["usedPct"], 68.0);
+    assert_eq!(report["windows"][1]["remainingPct"], 32.0);
+
+    let downgraded = fetch_from(&token, None, &url, Duration::from_secs(5), true).await;
+    assert_eq!(downgraded, Err(AgentSessionError::Failed));
+}
+
+#[tokio::test]
+async fn fetch_from_maps_auth_rejection_not_found_and_rate_limit() {
+    let app = Router::new()
+        .route(
+            "/401",
+            get(|| async { (StatusCode::UNAUTHORIZED, "secret upstream error body") }),
+        )
+        .route(
+            "/404",
+            get(|| async { (StatusCode::NOT_FOUND, "not subscribed") }),
+        )
+        .route(
+            "/429",
+            get(|| async {
+                let mut headers = HeaderMap::new();
+                headers.insert("retry-after", "60".parse().expect("header"));
+                (StatusCode::TOO_MANY_REQUESTS, headers, "slow down")
+            }),
+        )
+        .route(
+            "/redirect",
+            get(|| async {
+                let mut headers = HeaderMap::new();
+                headers.insert(
+                    "location",
+                    "https://example.invalid".parse().expect("header"),
+                );
+                (StatusCode::FOUND, headers, "")
+            }),
+        )
+        .route(
+            "/oversized",
+            get(|| async { (StatusCode::OK, "x".repeat(MAX_RESPONSE_BYTES + 16)) }),
+        );
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind loopback");
+    let addr = listener.local_addr().expect("local addr");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    let base = format!("http://{addr}");
+    let token = SecretString::from("st_token".to_owned());
+
+    let rejected = fetch_from(
+        &token,
+        None,
+        &format!("{base}/401"),
+        Duration::from_secs(5),
+        false,
+    )
+    .await
+    .expect("401 returns structured unavailable report");
+    assert_eq!(rejected["status"], "unavailable");
+    assert_eq!(rejected["problem"]["kind"], "rejected");
+    assert_eq!(rejected["problem"]["status"], 401);
+    assert!(!rejected.to_string().contains("secret upstream error body"));
+
+    let not_found = fetch_from(
+        &token,
+        None,
+        &format!("{base}/404"),
+        Duration::from_secs(5),
+        false,
+    )
+    .await;
+    assert_eq!(not_found, Err(AgentSessionError::Unavailable));
+
+    let limited = fetch_from(
+        &token,
+        None,
+        &format!("{base}/429"),
+        Duration::from_secs(5),
+        false,
+    )
+    .await
+    .expect("429 returns rate limited error report");
+    assert_eq!(limited["status"], "error");
+    assert!(limited["nextRefreshAt"].as_str().is_some());
+
+    let redirected = fetch_from(
+        &token,
+        None,
+        &format!("{base}/redirect"),
+        Duration::from_secs(5),
+        false,
+    )
+    .await;
+    assert_eq!(redirected, Err(AgentSessionError::Failed));
+
+    let oversized = fetch_from(
+        &token,
+        None,
+        &format!("{base}/oversized"),
+        Duration::from_secs(5),
+        false,
+    )
+    .await;
+    assert_eq!(oversized, Err(AgentSessionError::Failed));
+}
+
+#[tokio::test]
+async fn prepare_reads_auth_file_fallback_and_short_circuits_expired_oauth() {
+    let dir = tempdir().expect("tempdir");
+    let opencode_dir = dir.path().join("opencode");
+    tokio::fs::create_dir_all(&opencode_dir)
+        .await
+        .expect("create opencode dir");
+    let past_ms = (Utc::now() - chrono::TimeDelta::hours(1)).timestamp_millis();
+    let auth_payload = json!({
+        "opencode": {
+            "type": "oauth",
+            "access": "st_expired_local",
+            "expires": past_ms,
+            "metadata": { "email": "expired@example.com" }
+        }
+    });
+    tokio::fs::write(
+        opencode_dir.join("auth.json"),
+        serde_json::to_vec(&auth_payload).expect("serialize"),
+    )
+    .await
+    .expect("write auth.json");
+
+    let mut client = OpenCodeClient::new(PathBuf::from("/nonexistent-opencode-bin"));
+    client.environment.insert(
+        "XDG_DATA_HOME".to_owned(),
+        dir.path().to_string_lossy().into_owned(),
+    );
+    client
+        .environment
+        .insert("OPENCODE_GO_API_KEY".to_owned(), String::new());
+    client
+        .environment
+        .insert("OPENCODE_API_KEY".to_owned(), String::new());
+
+    let key = login_key(&client, None).await;
+    assert!(key.is_some());
+
+    let prepared = prepare(&client, None).await.expect("prepare succeeds");
+    assert_eq!(prepared.identity, key);
+    let report = prepared.report.await.expect("expired report");
+    assert_eq!(report["status"], "unavailable");
+    assert_eq!(report["problem"]["kind"], "expired");
+    assert_eq!(report["accountLabel"], "expired@example.com");
+}
+
+#[tokio::test]
+async fn prepare_returns_unavailable_when_no_credentials_exist() {
+    let dir = tempdir().expect("tempdir");
+    let mut client = OpenCodeClient::new(PathBuf::from("/nonexistent-opencode-bin"));
+    client.environment.insert(
+        "XDG_DATA_HOME".to_owned(),
+        dir.path().to_string_lossy().into_owned(),
+    );
+    client
+        .environment
+        .insert("HOME".to_owned(), dir.path().to_string_lossy().into_owned());
+    client
+        .environment
+        .insert("OPENCODE_GO_API_KEY".to_owned(), String::new());
+    client
+        .environment
+        .insert("OPENCODE_API_KEY".to_owned(), String::new());
+
+    assert!(login_key(&client, None).await.is_none());
+    let err = prepare(&client, None).await.unwrap_err();
+    assert_eq!(err, AgentSessionError::Unavailable);
+}

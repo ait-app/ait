@@ -19,9 +19,11 @@ use super::{
     client::OpenCodeClient,
     config, history, launcher,
     observation::{Observation, Source},
+    quota,
     streaming::Stream,
     subagents::live::Live,
 };
+use provider_core::ports::account_usage::PreparedUsage;
 use provider_core::ports::diagnostics::{Category, Diagnostic};
 use provider_core::{
     ports::agent_session::{
@@ -1197,6 +1199,12 @@ impl AgentSession for Session {
     }
     fn provider(&self) -> &'static str {
         PROVIDER
+    }
+    async fn prepare_account_usage(&self) -> Result<PreparedUsage<'_>, AgentSessionError> {
+        quota::prepare(&self.client, Some(&self.spec.cwd)).await
+    }
+    async fn account_usage(&self) -> Result<Value, AgentSessionError> {
+        self.prepare_account_usage().await?.report.await
     }
     async fn runtime_info(&mut self) -> Result<StoredAgentRuntimeInfo, AgentSessionError> {
         Ok(self.info.clone())

@@ -9,9 +9,10 @@ use std::{
 use domain::agent_runtime::{AgentPersistenceHandle, StoredAgentConfig};
 use serde_json::{Value, json};
 
-use super::{PROVIDER, config, history, launcher, rewind, session};
+use super::{PROVIDER, config, history, launcher, quota, rewind, session};
 use provider_core::{
     ports::{
+        account_usage::{PreparedUsage, UsageIdentity},
         agent_session::{
             AgentClient, AgentResumePurpose, AgentSession, AgentSessionError, AgentSessionSpec,
         },
@@ -234,6 +235,21 @@ impl AgentClient for OpenCodeClient {
         Ok(launcher::refresh_version(self, &cwd.to_string_lossy())
             .await
             .is_ok_and(|version| launcher::supported(&version)))
+    }
+    async fn usage_cache_key(&self) -> Option<UsageIdentity> {
+        quota::login_key(self, None).await
+    }
+    async fn usage_cache_key_in(&self, cwd: &str) -> Option<UsageIdentity> {
+        quota::login_key(self, Some(cwd)).await
+    }
+    async fn prepare_usage(&self) -> Result<PreparedUsage<'_>, AgentSessionError> {
+        quota::prepare(self, None).await
+    }
+    async fn prepare_usage_in(&self, cwd: &str) -> Result<PreparedUsage<'_>, AgentSessionError> {
+        quota::prepare(self, Some(cwd)).await
+    }
+    async fn usage(&self) -> Result<Value, AgentSessionError> {
+        self.prepare_usage().await?.report.await
     }
     fn settings(&self, selected: &StoredAgentConfig) -> Value {
         let capabilities = self.capabilities.read().ok().and_then(|caps| *caps);
