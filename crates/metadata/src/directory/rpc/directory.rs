@@ -740,6 +740,7 @@ fn project_remove(
             accepted: true,
             removed_workspace_ids: active_workspace_ids,
             error: None,
+            blocked: Vec::new(),
         },
         ErrorCode::RegistryIo,
     )
@@ -770,6 +771,7 @@ fn workspace_archive(
                 workspace_id: request.workspace_id.clone(),
                 archived_at: None,
                 error: Some(format!("Workspace not found: {}", request.workspace_id)),
+                warnings: Vec::new(),
             },
             ErrorCode::RegistryIo,
         );
@@ -779,6 +781,7 @@ fn workspace_archive(
             workspace_id: request.workspace_id,
             archived_at: Some(archived_at),
             error: None,
+            warnings: Vec::new(),
         },
         ErrorCode::RegistryIo,
     )

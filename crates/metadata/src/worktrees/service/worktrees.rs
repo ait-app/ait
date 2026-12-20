@@ -1,5 +1,7 @@
 //! Managed worktree lifecycle coordinated over local Git and the shared registries.
 
+use std::collections::BTreeSet;
+
 use domain::workspace::identity::{basename, derive_project_key};
 use domain::workspace::provisioning::Checkout;
 use domain::workspace::records::{
@@ -11,7 +13,7 @@ use domain::workspace::registry::{
 };
 use domain::workspace::sandbox::WorkspaceSandbox;
 use domain::workspace::worktrees::{
-    CreatedManagedWorktree, ManagedWorktreeCreate, ManagedWorktreeInfo, OwnedWorktree,
+    CreatedManagedWorktree, ManagedWorktreeCreate, ManagedWorktreeInfo, OwnedWorktree, UnsavedWork,
     WorktreeChangeRequest, WorktreeCreateMode, WorktreeError,
 };
 use model::workspace::lifecycle::WorkspaceNaming;
@@ -110,6 +112,26 @@ pub struct ArchiveWorktree {
 pub struct ArchivedWorktree {
     /// Workspace identities archived by this operation.
     workspace_ids: Vec<String>,
+}
+
+/// What archiving a set of Workspaces would remove or interrupt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchiveGuard {
+    /// Requested Workspaces that exist and are not archived.
+    pub active_workspace_ids: Vec<String>,
+    /// Requested Workspaces that do not exist.
+    pub missing_workspace_ids: Vec<String>,
+    /// Managed checkouts archiving those Workspaces would delete, with their unsaved work.
+    pub disposing_checkouts: Vec<DisposingCheckout>,
+}
+
+/// One managed checkout that an archive would delete with unsaved work.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DisposingCheckout {
+    /// Active selected Workspaces on the checkout whose unsaved work would be lost.
+    pub workspace_ids: Vec<String>,
+    /// Unsaved work the checkout holds.
+    pub unsaved: UnsavedWork,
 }
 
 /// An archive marked in the registry, awaiting resource closure before disk removal.
@@ -386,9 +408,113 @@ impl Worktrees {
         input: &ArchiveWorktree,
         timestamp: &str,
     ) -> Result<PendingArchive, WorktreesError> {
+        let (selected, ownership) = self.select_archive(input)?;
+        let workspace_ids = selected
+            .iter()
+            .map(|workspace| workspace.workspace_id.clone())
+            .collect();
+        let mut archived = Vec::with_capacity(selected.len());
+        for workspace in selected
+            .into_iter()
+            .filter(|workspace| !workspace.is_archived())
+        {
+            self.workspaces
+                .archive(
+                    &workspace.workspace_id,
+                    timestamp,
+                    &WorkspaceArchiveContext::default(),
+                )
+                .map_err(map_registry)?;
+            archived.push(workspace.workspace_id);
+        }
+        Ok(PendingArchive {
+            workspace_ids,
+            archived: ArchivedWorktree {
+                workspace_ids: archived,
+            },
+            ownership,
+            scope: input.scope,
+        })
+    }
+
+    /// Report what archiving `workspace_ids` together would destroy or remove.
+    ///
+    /// # Errors
+    /// Returns registry, ownership, or Git inspection failures.
+    pub fn archive_guard(&self, workspace_ids: &[String]) -> Result<ArchiveGuard, WorktreesError> {
+        let records = self.workspaces.list().map_err(map_registry)?;
+        let requested: BTreeSet<&str> = workspace_ids.iter().map(String::as_str).collect();
+        let mut active_workspace_ids = Vec::new();
+        let mut missing_workspace_ids = Vec::new();
+        let mut seen = BTreeSet::new();
+        for id in workspace_ids {
+            if !seen.insert(id.as_str()) {
+                continue;
+            }
+            match records
+                .iter()
+                .find(|workspace| workspace.workspace_id == *id)
+            {
+                None => missing_workspace_ids.push(id.clone()),
+                Some(workspace) if !workspace.is_archived() => {
+                    active_workspace_ids.push(id.clone());
+                }
+                Some(_) => {}
+            }
+        }
+        let disposing_checkouts =
+            self.disposing_checkouts(&requested, &records, None, &active_workspace_ids)?;
+        Ok(ArchiveGuard {
+            active_workspace_ids,
+            missing_workspace_ids,
+            disposing_checkouts,
+        })
+    }
+
+    /// Report what archiving the Workspaces selected by `input` would destroy or remove.
+    ///
+    /// # Errors
+    /// Returns selection, ownership, registry, or Git inspection failures.
+    pub fn archive_guard_input(
+        &self,
+        input: &ArchiveWorktree,
+    ) -> Result<ArchiveGuard, WorktreesError> {
+        let (selected, ownership) = self.select_archive(input)?;
+        let records = self.workspaces.list().map_err(map_registry)?;
+        let ids: Vec<String> = selected
+            .iter()
+            .map(|workspace| workspace.workspace_id.clone())
+            .collect();
+        let requested: BTreeSet<&str> = ids.iter().map(String::as_str).collect();
+        let active_workspace_ids: Vec<String> = ids
+            .iter()
+            .filter(|id| {
+                records
+                    .iter()
+                    .any(|workspace| workspace.workspace_id == **id && !workspace.is_archived())
+            })
+            .cloned()
+            .collect();
+        let disposing_checkouts = self.disposing_checkouts(
+            &requested,
+            &records,
+            ownership.as_ref(),
+            &active_workspace_ids,
+        )?;
+        Ok(ArchiveGuard {
+            active_workspace_ids,
+            missing_workspace_ids: Vec::new(),
+            disposing_checkouts,
+        })
+    }
+
+    fn select_archive(
+        &self,
+        input: &ArchiveWorktree,
+    ) -> Result<(Vec<PersistedWorkspaceRecord>, Option<OwnedWorktree>), WorktreesError> {
         let target = self.resolve_archive_target(input)?;
         let records = self.workspaces.list().map_err(map_registry)?;
-        let (selected, ownership) = match input.scope {
+        Ok(match input.scope {
             ArchiveScope::Workspace => {
                 let workspace = if let Some(workspace_id) = &input.workspace_id {
                     records
@@ -428,34 +554,63 @@ impl Worktrees {
                     .collect::<Vec<_>>();
                 (selected, Some(owned))
             }
-        };
-
-        let workspace_ids = selected
-            .iter()
-            .map(|workspace| workspace.workspace_id.clone())
-            .collect();
-        let mut archived = Vec::with_capacity(selected.len());
-        for workspace in selected
-            .into_iter()
-            .filter(|workspace| !workspace.is_archived())
-        {
-            self.workspaces
-                .archive(
-                    &workspace.workspace_id,
-                    timestamp,
-                    &WorkspaceArchiveContext::default(),
-                )
-                .map_err(map_registry)?;
-            archived.push(workspace.workspace_id);
-        }
-        Ok(PendingArchive {
-            workspace_ids,
-            archived: ArchivedWorktree {
-                workspace_ids: archived,
-            },
-            ownership,
-            scope: input.scope,
         })
+    }
+
+    fn disposing_checkouts(
+        &self,
+        target_ids: &BTreeSet<&str>,
+        records: &[PersistedWorkspaceRecord],
+        extra_ownership: Option<&OwnedWorktree>,
+        active_ids: &[String],
+    ) -> Result<Vec<DisposingCheckout>, WorktreesError> {
+        if active_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let active: BTreeSet<&str> = active_ids.iter().map(String::as_str).collect();
+        let mut candidates: Vec<OwnedWorktree> = Vec::new();
+        for workspace in records {
+            if !active.contains(workspace.workspace_id.as_str()) {
+                continue;
+            }
+            if let Some(owned) = workspace_ownership(&*self.managed, workspace) {
+                push_owned(&mut candidates, owned);
+            }
+        }
+        if let Some(owned) = extra_ownership {
+            push_owned(&mut candidates, owned.clone());
+        }
+        let mut disposing = Vec::new();
+        for owned in candidates {
+            let remaining = records.iter().any(|workspace| {
+                !workspace.is_archived()
+                    && !target_ids.contains(workspace.workspace_id.as_str())
+                    && references(&*self.managed, workspace, &owned.path)
+            });
+            if remaining {
+                continue;
+            }
+            let unsaved = self.managed.unsaved_work(&owned)?;
+            if unsaved.is_empty() {
+                continue;
+            }
+            let workspace_ids = records
+                .iter()
+                .filter(|workspace| {
+                    active.contains(workspace.workspace_id.as_str())
+                        && references(&*self.managed, workspace, &owned.path)
+                })
+                .map(|workspace| workspace.workspace_id.clone())
+                .collect::<Vec<_>>();
+            if workspace_ids.is_empty() {
+                continue;
+            }
+            disposing.push(DisposingCheckout {
+                workspace_ids,
+                unsaved,
+            });
+        }
+        Ok(disposing)
     }
 
     /// Finish a prepared archive only after the host has closed Agents and terminals.
@@ -753,6 +908,15 @@ impl Worktrees {
             "worktreePath, worktreeSlug, or repoRoot+branchName is required".to_owned(),
         )
         .into())
+    }
+}
+
+fn push_owned(candidates: &mut Vec<OwnedWorktree>, owned: OwnedWorktree) {
+    if !candidates
+        .iter()
+        .any(|existing| existing.path == owned.path)
+    {
+        candidates.push(owned);
     }
 }
 

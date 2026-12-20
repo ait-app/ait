@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Archiving a Workspace or worktree, or removing a Project, now stops when it would discard
+  uncommitted changes or interrupt running agents, scripts, or terminals. The refusal lists
+  what would be lost; clients pass `force` after you confirm. Agents using the MCP
+  `workspace_archive` tool see the same refusal and warnings by default, and a new
+  `workspace.archive.inspect.request` method reports the risks without changing anything.
+
 - **MiniMax Code** can now steer a running turn with a text message. If the installed
   `mcode` lacks native steering, Ait queues the message until the turn finishes.
 

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildWorktreeArchiveConfirmationMessage,
   buildWorktreeArchiveRiskReasons,
+  hasUncommittedArchiveRisk,
   toWorktreeArchiveRisk,
 } from "@/git/worktree-archive-warning";
 
@@ -57,6 +58,18 @@ describe("workspace archive warning for worktree backing", () => {
         diffStat: { additions: 1, deletions: 3 },
       }),
     ).toBe("Uncommitted changes (1 added line, 3 deleted lines)\n1 unpushed commit");
+  });
+
+  it("identifies uncommitted risk from dirty state or nonzero diff stats", () => {
+    expect(hasUncommittedArchiveRisk({ isDirty: true, diffStat: null })).toBe(true);
+    expect(
+      hasUncommittedArchiveRisk({ isDirty: null, diffStat: { additions: 1, deletions: 0 } }),
+    ).toBe(true);
+    expect(
+      hasUncommittedArchiveRisk({ isDirty: false, diffStat: { additions: 1, deletions: 0 } }),
+    ).toBe(false);
+    expect(hasUncommittedArchiveRisk({ isDirty: null, diffStat: null })).toBe(false);
+    expect(hasUncommittedArchiveRisk({ isDirty: undefined, aheadOfOrigin: 2 })).toBe(false);
   });
 
   it("maps archive workspace fields into the shared worktree risk shape", () => {

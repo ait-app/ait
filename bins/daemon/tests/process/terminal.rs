@@ -306,7 +306,7 @@ async fn terminal_reconnect_archive_batch_close_and_restart_survival_are_observa
     let archived = client
         .request(
             "workspace.archive.request",
-            json!({"workspaceId":workspace}),
+            json!({"workspaceId":workspace,"force":true}),
         )
         .await;
     assert!(archived["result"]["error"].is_null(), "{archived}");

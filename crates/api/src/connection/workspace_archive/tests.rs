@@ -117,6 +117,27 @@ async fn archive_waits_for_shared_capacity_before_mutating_metadata() {
 }
 
 #[tokio::test]
+async fn inspect_reports_clean_workspaces_and_missing_ids() {
+    let fixture = Fixture::new();
+    let inspected = inspect(
+        &fixture.api.shared,
+        json!({"workspaceIds":[fixture.workspace,"missing"]}),
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(inspected["error"].is_null(), "{inspected}");
+    let results = inspected["results"].as_array().unwrap();
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0]["workspaceId"], fixture.workspace);
+    assert_eq!(results[0]["warnings"], json!([]));
+    assert!(results[0]["error"].is_null());
+    assert_eq!(results[1]["workspaceId"], "missing");
+    assert!(results[1]["error"].is_string());
+    assert_eq!(results[1]["warnings"], json!([]));
+}
+
+#[tokio::test]
 async fn shutdown_cancels_archive_wait_without_mutating_metadata() {
     let fixture = Fixture::new();
     let (outbound, _receiver) = Outbound::new();

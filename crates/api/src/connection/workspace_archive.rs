@@ -1,12 +1,24 @@
 //! Resource closure between metadata archive and owned checkout removal.
 
+use domain::workspace::protocol::directory::{
+    ArchiveWarning, ProjectRemoveRequest, ProjectRemoveResult, WorkspaceArchiveInspectEntry,
+    WorkspaceArchiveInspectRequest, WorkspaceArchiveInspectResult, WorkspaceArchiveRequest,
+    WorkspaceArchiveResult,
+};
 use metadata::worktrees::service::worktrees::{
     ArchiveScope, ArchiveWorktree, PendingArchive, WorktreesError,
 };
+use model::methods::{GuestTarget, MethodSpec};
 use model::{Context, DispatchError, ErrorCode};
 use serde_json::{Value, json};
 
 use crate::Shared;
+
+mod guard;
+
+/// Client methods owned by the API's archive guard.
+pub(crate) const METHODS: &[MethodSpec] =
+    &[MethodSpec::request("workspace.archive.inspect.request").read(GuestTarget::WorkspaceManage)];
 
 pub(super) async fn request(
     context: &mut Option<Context<'_>>,
@@ -21,14 +33,33 @@ pub(super) async fn request(
             "workspace.archive.request"
                 | "project.remove.request"
                 | "workspace.worktree.archive.request"
+                | "workspace.archive.inspect.request"
         )
     }) else {
         return Err(DispatchError::NotImplemented);
     };
-    let result = if context.request.method == "workspace.worktree.archive.request" {
-        worktree(state, std::mem::take(&mut context.request.params)).await
-    } else {
-        metadata(state, &mut context).await
+    let except_agent = match &context.actor {
+        model::share::Actor::Agent(id) => Some(id.clone()),
+        _ => None,
+    };
+    let result = match context.request.method.as_str() {
+        "workspace.worktree.archive.request" => {
+            worktree(
+                state,
+                std::mem::take(&mut context.request.params),
+                except_agent,
+            )
+            .await
+        }
+        "workspace.archive.inspect.request" => {
+            inspect(
+                state,
+                std::mem::take(&mut context.request.params),
+                except_agent,
+            )
+            .await
+        }
+        _ => metadata(state, &mut context).await,
     };
     context.respond(result).map_err(Into::into)
 }
@@ -36,7 +67,15 @@ pub(super) async fn request(
 async fn metadata(state: &Shared, context: &mut Context<'_>) -> Result<Value, ErrorCode> {
     let method = context.request.method.clone();
     let removes_project = method == "project.remove.request";
+    let except_agent = match &context.actor {
+        model::share::Actor::Agent(id) => Some(id.clone()),
+        _ => None,
+    };
     let params = std::mem::take(&mut context.request.params);
+    let _archive = state.archive.lock().await;
+    if let Some(blocked) = guard_metadata(state, &method, &params, except_agent).await? {
+        return Ok(blocked);
+    }
     let (value, workspace_ids) = state
         .runtime
         .run_queued(
@@ -83,6 +122,104 @@ async fn metadata(state: &Shared, context: &mut Context<'_>) -> Result<Value, Er
     Ok(value)
 }
 
+async fn guard_metadata(
+    state: &Shared,
+    method: &str,
+    params: &Value,
+    except_agent: Option<String>,
+) -> Result<Option<Value>, ErrorCode> {
+    if method == "workspace.archive.request"
+        && let Ok(request) = serde_json::from_value::<WorkspaceArchiveRequest>(params.clone())
+    {
+        let report = guard::report(
+            state,
+            std::slice::from_ref(&request.workspace_id),
+            except_agent,
+        )
+        .await?;
+        if !request.force && report.blocks() {
+            let result = WorkspaceArchiveResult {
+                workspace_id: request.workspace_id,
+                archived_at: None,
+                error: Some(guard::SUMMARY.to_owned()),
+                warnings: report.flat(),
+            };
+            return serde_json::to_value(result)
+                .map(Some)
+                .map_err(|_| ErrorCode::RegistryIo);
+        }
+    } else if method == "project.remove.request" {
+        let request: ProjectRemoveRequest =
+            serde_json::from_value(params.clone()).map_err(|_| ErrorCode::InvalidMessage)?;
+        let project_id = request.project_id.clone();
+        let ids: Vec<String> = state
+            .runtime
+            .run_queued(
+                state.metadata.directory.clone(),
+                ErrorCode::RegistryIo,
+                move |directory| {
+                    Ok(directory
+                        .list_workspaces()
+                        .map_err(|_| ErrorCode::RegistryIo)?
+                        .into_iter()
+                        .filter(|workspace| workspace.project_id == project_id)
+                        .map(|workspace| workspace.workspace_id)
+                        .collect())
+                },
+            )
+            .await?;
+        let report = guard::report(state, &ids, except_agent).await?;
+        if !request.force && report.blocks() {
+            let result = ProjectRemoveResult {
+                project_id: request.project_id,
+                accepted: false,
+                removed_workspace_ids: Vec::new(),
+                error: Some(guard::SUMMARY.to_owned()),
+                blocked: report.blocked(),
+            };
+            return serde_json::to_value(result)
+                .map(Some)
+                .map_err(|_| ErrorCode::RegistryIo);
+        }
+    }
+    Ok(None)
+}
+
+async fn inspect(
+    state: &Shared,
+    params: Value,
+    except_agent: Option<String>,
+) -> Result<Value, ErrorCode> {
+    let request: WorkspaceArchiveInspectRequest =
+        serde_json::from_value(params).map_err(|_| ErrorCode::InvalidMessage)?;
+    let _archive = state.archive.lock().await;
+    let report = guard::report(state, &request.workspace_ids, except_agent).await?;
+    let results = request
+        .workspace_ids
+        .into_iter()
+        .map(|workspace_id| {
+            if report.is_missing(&workspace_id) {
+                WorkspaceArchiveInspectEntry {
+                    error: Some(format!("Workspace not found: {workspace_id}")),
+                    workspace_id,
+                    warnings: Vec::new(),
+                }
+            } else {
+                WorkspaceArchiveInspectEntry {
+                    warnings: report.warnings_for(&workspace_id),
+                    workspace_id,
+                    error: None,
+                }
+            }
+        })
+        .collect();
+    serde_json::to_value(WorkspaceArchiveInspectResult {
+        results,
+        error: None,
+    })
+    .map_err(|_| ErrorCode::RegistryIo)
+}
+
 fn prepare_metadata(
     directory: &mut metadata::directory::service::directory::Directory,
     method: &str,
@@ -113,22 +250,42 @@ fn prepare_metadata(
     Ok((value, ids))
 }
 
-async fn worktree(state: &Shared, params: Value) -> Result<Value, ErrorCode> {
-    let request = serde_json::from_value(params).map_err(|_| ErrorCode::InvalidMessage)?;
-    let plan = match begin(
-        state,
-        metadata::worktrees::rpc::worktrees::archive_input(request),
-    )
-    .await?
-    {
+async fn worktree(
+    state: &Shared,
+    params: Value,
+    except_agent: Option<String>,
+) -> Result<Value, ErrorCode> {
+    let (input, force) = metadata::worktrees::rpc::worktrees::archive_input_from_params(params)?;
+    let _archive = state.archive.lock().await;
+    if state.metadata.worktrees.is_some() {
+        let probe = input.clone();
+        let guard = state
+            .runtime
+            .run_queued(
+                state.metadata.worktrees.clone(),
+                ErrorCode::RegistryIo,
+                move |worktrees| Ok(worktrees.archive_guard_input(&probe)),
+            )
+            .await?;
+        match guard {
+            Ok(selection) => {
+                let report = guard::report_from_selection(state, selection, except_agent).await?;
+                if !force && report.blocks() {
+                    return Ok(blocked_failure(&report.flat()));
+                }
+            }
+            Err(error) => return Ok(failure(&error, &[])),
+        }
+    }
+    let plan = match begin(state, input).await? {
         Ok(plan) => plan,
-        Err(error) => return Ok(failure(&error)),
+        Err(error) => return Ok(failure(&error, &[])),
     };
     let agents = retire(state, plan.workspace_ids.clone()).await?;
     let plan = teardown(state, plan).await?;
     match finish(state, plan).await? {
         Ok(()) => Ok(json!({"success":true,"removedAgents":agents,"error":null})),
-        Err(error) => Ok(failure(&error)),
+        Err(error) => Ok(failure(&error, &[])),
     }
 }
 
@@ -246,8 +403,25 @@ async fn retire(state: &Shared, workspace_ids: Vec<String>) -> Result<Vec<String
     Ok(agents)
 }
 
-fn failure(error: &WorktreesError) -> Value {
-    json!({"success":false,"removedAgents":[],"error":metadata::worktrees::rpc::worktrees::checkout_error(error)})
+fn failure(error: &WorktreesError, warnings: &[ArchiveWarning]) -> Value {
+    let mut value = json!({
+        "success": false,
+        "removedAgents": [],
+        "error": metadata::worktrees::rpc::worktrees::checkout_error(error),
+    });
+    if !warnings.is_empty() {
+        value["warnings"] = json!(warnings);
+    }
+    value
+}
+
+fn blocked_failure(warnings: &[ArchiveWarning]) -> Value {
+    json!({
+        "success": false,
+        "removedAgents": [],
+        "error": {"code": "NOT_ALLOWED", "message": guard::SUMMARY},
+        "warnings": warnings,
+    })
 }
 
 #[cfg(test)]

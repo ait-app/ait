@@ -120,6 +120,7 @@ import type {
   ProjectGithubCloneProtocol,
   ProjectGithubCloneResponse,
   ArchiveWorkspaceResponseMessage,
+  WorkspaceArchiveInspectResponseMessage,
   WorkspaceSetupStatusResponseMessage,
   ListCommandsResponse,
   ListProviderFeaturesResponseMessage,
@@ -858,6 +859,7 @@ export type WorkspaceGithubSearchRepositoriesPayload =
   WorkspaceGithubSearchRepositoriesResponse["payload"];
 type ProjectGithubClonePayload = ProjectGithubCloneResponse["payload"];
 type ArchiveWorkspacePayload = ArchiveWorkspaceResponseMessage["payload"];
+type WorkspaceArchiveInspectPayload = WorkspaceArchiveInspectResponseMessage["payload"];
 type WorkspaceSetupStatusPayload = WorkspaceSetupStatusResponseMessage["payload"];
 
 export interface FetchAgentResult {
@@ -2900,14 +2902,30 @@ export class DaemonClient {
   async archiveWorkspace(
     workspaceId: string,
     requestId?: string,
+    options?: { force?: boolean },
   ): Promise<ArchiveWorkspacePayload> {
     return this.sendCorrelatedSessionRequest({
       requestId,
       message: {
         type: "workspace.archive.request",
         workspaceId,
+        ...(options?.force === true ? { force: true } : {}),
       },
       responseType: "workspace.archive.response",
+    });
+  }
+
+  async inspectWorkspaceArchive(
+    workspaceIds: string[],
+    requestId?: string,
+  ): Promise<WorkspaceArchiveInspectPayload> {
+    return this.sendCorrelatedSessionRequest({
+      requestId,
+      message: {
+        type: "workspace.archive.inspect.request",
+        workspaceIds,
+      },
+      responseType: "workspace.archive.inspect.response",
     });
   }
 
@@ -5034,6 +5052,7 @@ export class DaemonClient {
       branchName?: string;
       workspaceId?: string;
       scope?: "workspace" | "worktree";
+      force?: boolean;
     },
     requestId?: string,
   ): Promise<PaseoWorktreeArchivePayload> {
@@ -5046,6 +5065,7 @@ export class DaemonClient {
         branchName: input.branchName,
         ...(input.workspaceId !== undefined ? { workspaceId: input.workspaceId } : {}),
         ...(input.scope !== undefined ? { scope: input.scope } : {}),
+        ...(input.force === true ? { force: true } : {}),
       },
       responseType: "workspace.worktree.archive.response",
     });

@@ -294,3 +294,101 @@ fn teardown_never_runs_for_a_checkout_that_still_awaits_setup_approval() {
     service.finish_archive(pending).unwrap();
     assert_eq!(managed.state.lock().unwrap().removed.len(), 1);
 }
+
+#[test]
+fn archive_guard_reports_unsaved_checkouts_only_when_the_group_removes_them() {
+    let workspaces = Workspaces::default();
+    workspaces.records.lock().unwrap().extend([
+        workspace("one", "/managed/hash/topic", "/managed/hash/topic", "prj"),
+        workspace("two", "/managed/hash/topic", "/managed/hash/topic", "prj"),
+    ]);
+    let managed = Managed::default();
+    managed.state.lock().unwrap().unsaved = UnsavedWork {
+        uncommitted_changes: true,
+        unreachable_commits: 2,
+    };
+    let service = service(&Projects::default(), &workspaces, &managed);
+
+    let single = service.archive_guard(&["one".to_owned()]).unwrap();
+    assert_eq!(single.active_workspace_ids, ["one"]);
+    assert!(
+        single.disposing_checkouts.is_empty(),
+        "a sibling Workspace keeps the checkout"
+    );
+
+    let group = service
+        .archive_guard(&["one".to_owned(), "two".to_owned(), "missing".to_owned()])
+        .unwrap();
+    assert_eq!(group.active_workspace_ids, ["one", "two"]);
+    assert_eq!(group.missing_workspace_ids, ["missing"]);
+    assert_eq!(group.disposing_checkouts.len(), 1);
+    assert_eq!(group.disposing_checkouts[0].workspace_ids, ["one", "two"]);
+    assert_eq!(
+        group.disposing_checkouts[0].unsaved,
+        UnsavedWork {
+            uncommitted_changes: true,
+            unreachable_commits: 2,
+        }
+    );
+
+    let worktree = service
+        .archive_guard_input(&archive_input(ArchiveScope::Worktree))
+        .unwrap();
+    assert_eq!(worktree.disposing_checkouts.len(), 1);
+
+    for record in workspaces.records.lock().unwrap().iter_mut() {
+        record.archived_at = Some("archived".to_owned());
+    }
+    let retry = service
+        .archive_guard(&["one".to_owned(), "two".to_owned()])
+        .unwrap();
+    assert!(retry.active_workspace_ids.is_empty());
+    assert!(retry.disposing_checkouts.is_empty());
+    let worktree_retry = service
+        .archive_guard_input(&archive_input(ArchiveScope::Worktree))
+        .unwrap();
+    assert!(worktree_retry.disposing_checkouts.is_empty());
+}
+
+#[test]
+fn archive_guard_reports_a_worktree_checkout_removed_by_a_directory_workspace() {
+    let workspaces = Workspaces::default();
+    let mut attached = workspace(
+        "attached",
+        "/managed/hash/topic",
+        "/managed/hash/topic",
+        "prj",
+    );
+    attached.kind = PersistedWorkspaceKind::Directory;
+    workspaces.records.lock().unwrap().extend([
+        workspace(
+            "creator",
+            "/managed/hash/topic",
+            "/managed/hash/topic",
+            "prj",
+        ),
+        attached,
+    ]);
+    let managed = Managed::default();
+    managed.state.lock().unwrap().unsaved = UnsavedWork {
+        uncommitted_changes: false,
+        unreachable_commits: 1,
+    };
+    let service = service(&Projects::default(), &workspaces, &managed);
+
+    let single = service.archive_guard(&["attached".to_owned()]).unwrap();
+    assert!(single.disposing_checkouts.is_empty());
+
+    let worktree = service
+        .archive_guard_input(&archive_input(ArchiveScope::Worktree))
+        .unwrap();
+    assert_eq!(worktree.disposing_checkouts.len(), 1);
+    assert_eq!(
+        worktree.disposing_checkouts[0].workspace_ids,
+        ["creator", "attached"]
+    );
+    assert_eq!(
+        worktree.disposing_checkouts[0].unsaved.unreachable_commits,
+        1
+    );
+}

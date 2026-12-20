@@ -147,4 +147,17 @@ describe("archiveWorkspaceOptimistically", () => {
       }),
     ).toBe(false);
   });
+
+  it("forwards force only when the archive was confirmed with an uncommitted-changes risk", async () => {
+    const archived = workspace();
+    getHostRuntimeStore().acceptWorkspaceSnapshots(SERVER_ID, [archived]);
+    const archiveWorkspace = vi.fn(async () => archivePayload({ workspaceId: archived.id }));
+    const client = createClient(archiveWorkspace);
+
+    await archiveWorkspaceOptimistically({ client, workspace: target() });
+    expect(archiveWorkspace).toHaveBeenLastCalledWith("workspace-1", undefined, undefined);
+
+    await archiveWorkspaceOptimistically({ client, workspace: target(), force: true });
+    expect(archiveWorkspace).toHaveBeenLastCalledWith("workspace-1", undefined, { force: true });
+  });
 });

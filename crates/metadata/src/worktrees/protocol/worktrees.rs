@@ -1,5 +1,6 @@
 //! Paseo worktree request and response payloads exposed under canonical method names.
 
+use domain::workspace::protocol::directory::ArchiveWarning;
 use domain::workspace::protocol::workspace::WorkspaceDescriptorPayload;
 use domain::workspace::protocol::worktree_source::ChangeRequestCheckoutSource;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -91,6 +92,9 @@ pub struct WorktreeArchiveRequest {
     /// Archive granularity; omission retains Paseo's workspace default.
     #[serde(default)]
     pub(crate) scope: WorktreeArchiveScope,
+    /// Archive even when unsaved work or running resources would refuse it.
+    #[serde(default)]
+    pub force: bool,
     /// Legacy compatibility field. Removal is derived from scope and active references.
     #[serde(default)]
     delete_worktree_from_disk: bool,
@@ -107,6 +111,9 @@ pub(crate) struct WorktreeArchiveResult {
     pub(crate) removed_agents: Option<Vec<String>>,
     /// Inline Paseo checkout error.
     pub(crate) error: Option<CheckoutError>,
+    /// Why the archive was refused; empty when it was not refused for unsaved or running work.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) warnings: Vec<ArchiveWarning>,
 }
 
 /// Worktree creation action.

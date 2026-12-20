@@ -31,6 +31,7 @@ async fn archive_resources(method: &str) {
         "terminal.create.request",
         "terminal.list.request",
         "workspace.script.start.request",
+        "workspace.archive.inspect.request",
         method,
     ]);
     let mut client = connect(&address, &methods).await;
@@ -50,12 +51,59 @@ async fn archive_resources(method: &str) {
     let records = std::fs::read_to_string(directory.join("native-requests.jsonl")).unwrap();
     let listing = request(&mut client, "workspace.list.request", json!({})).await;
     let project = &listing["result"]["entries"][0]["projectId"];
+    let inspected = request(
+        &mut client,
+        "workspace.archive.inspect.request",
+        json!({"workspaceIds":[workspace]}),
+    )
+    .await;
+    assert_eq!(inspected["type"], "response", "{inspected}");
+    assert!(inspected["result"]["error"].is_null(), "{inspected}");
+    let kinds: Vec<_> = inspected["result"]["results"][0]["warnings"]
+        .as_array()
+        .unwrap_or_else(|| panic!("missing inspect warnings: {inspected}"))
+        .iter()
+        .filter_map(|warning| warning["kind"].as_str())
+        .collect();
+    for kind in ["runningAgents", "runningScripts", "runningTerminals"] {
+        assert!(kinds.contains(&kind), "{kind} missing from {inspected}");
+    }
     let params = if method == "project.remove.request" {
         json!({"projectId":project})
     } else {
         json!({"workspaceId":workspace})
     };
-    let archived = request(&mut client, method, params.clone()).await;
+    let refused = request(&mut client, method, params.clone()).await;
+    assert_eq!(refused["type"], "response", "{refused}");
+    assert!(!refused["result"]["error"].is_null(), "{refused}");
+    if method == "project.remove.request" {
+        assert_eq!(refused["result"]["accepted"], false, "{refused}");
+        let blocked = refused["result"]["blocked"]
+            .as_array()
+            .unwrap_or_else(|| panic!("missing blocked workspaces: {refused}"));
+        assert_eq!(blocked.len(), 1, "{refused}");
+        assert!(
+            blocked[0]["warnings"]
+                .as_array()
+                .is_some_and(|warnings| !warnings.is_empty()),
+            "{refused}"
+        );
+    } else {
+        assert!(
+            refused["result"]["warnings"]
+                .as_array()
+                .is_some_and(|warnings| !warnings.is_empty()),
+            "{refused}"
+        );
+    }
+    assert!(
+        directory.exists(),
+        "{method} removed checkout without force"
+    );
+    assert!(!refused["result"]["archivedAt"].is_string(), "{refused}");
+    let mut forced = params.clone();
+    forced["force"] = json!(true);
+    let archived = request(&mut client, method, forced).await;
     assert_eq!(archived["type"], "response", "{archived}");
     assert!(archived["result"]["error"].is_null(), "{archived}");
     if method == "workspace.worktree.archive.request" {
@@ -157,7 +205,7 @@ async fn same_checkout_workspaces_keep_each_others_agents_terminals_and_files() 
     let archived = request(
         &mut client,
         "workspace.archive.request",
-        json!({"workspaceId":first_workspace}),
+        json!({"workspaceId":first_workspace,"force":true}),
     )
     .await;
     assert!(archived["result"]["error"].is_null(), "{archived}");
@@ -180,7 +228,7 @@ async fn same_checkout_workspaces_keep_each_others_agents_terminals_and_files() 
     let archived = request(
         &mut client,
         "workspace.archive.request",
-        json!({"workspaceId":second_workspace}),
+        json!({"workspaceId":second_workspace,"force":true}),
     )
     .await;
     assert!(archived["result"]["error"].is_null(), "{archived}");

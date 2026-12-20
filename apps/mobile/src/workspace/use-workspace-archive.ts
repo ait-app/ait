@@ -5,6 +5,7 @@ import { useToast } from "@/contexts/toast-context";
 import {
   confirmRiskyWorktreeArchive,
   DEFAULT_WORKTREE_ARCHIVE_WARNING_LABELS,
+  hasUncommittedArchiveRisk,
   type WorktreeArchiveWarningLabels,
 } from "@/git/worktree-archive-warning";
 import type { WorkspaceDescriptor } from "@/stores/session-store";
@@ -52,7 +53,7 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
   const { t } = useTranslation();
   const toast = useToast();
 
-  const archiveWorkspaceRecord = useCallback(async () => {
+  const archiveWorkspaceRecord = useCallback(async (force: boolean) => {
     const client = getHostRuntimeStore().getClient(serverId);
     if (!client) {
       toast.error(t("sidebar.workspace.toasts.hostDisconnected"));
@@ -67,6 +68,7 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
           serverId,
           workspaceId,
         },
+        ...(force ? { force: true } : {}),
       });
       purgeArchivedWorkspaceState({ serverId, workspaceId });
     } catch (error) {
@@ -80,6 +82,7 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
 
   const archive = useCallback(() => {
     void (async () => {
+      let force = false;
       if (workspaceKind === "worktree") {
         const confirmed = await confirmRiskyWorktreeArchive(
           {
@@ -93,8 +96,11 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
         if (!confirmed) {
           return;
         }
+        // Only uncommitted work is lost on archive; unpushed commits survive on the branch.
+        // Force only for that confirmed risk so the daemon guard still stops other archives.
+        force = hasUncommittedArchiveRisk({ isDirty, aheadOfOrigin, diffStat });
       }
-      await archiveWorkspaceRecord();
+      await archiveWorkspaceRecord(force);
     })();
   }, [
     aheadOfOrigin,

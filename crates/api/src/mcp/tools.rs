@@ -243,6 +243,16 @@ async fn dispatch(
             }
             rpc::execute(state, "workspace.title.set.request", arguments).await
         }
+        "workspace_archive" => {
+            // An Agent archiving its own Workspace must not count itself as running work.
+            let actor = match actor {
+                Actor::Agent(_) => actor,
+                other => caller
+                    .and_then(|caller| caller["id"].as_str())
+                    .map_or(other, |id| Actor::Agent(id.to_owned())),
+            };
+            rpc::execute_observed(state, "workspace.archive.request", arguments, actor, None).await
+        }
         "terminal_capture" => {
             if take(&mut arguments, "scrollback")? == Some(json!(true)) {
                 arguments["start"] = json!(0);

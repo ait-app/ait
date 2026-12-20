@@ -1,5 +1,6 @@
 //! Concrete service state and crate-owned request dispatch.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use model::{Context, DispatchError, ErrorCode, Runtime};
@@ -64,6 +65,45 @@ pub async fn contains_identity(state: &State, id: String) -> Result<bool, ErrorC
             },
         )
         .await
+}
+
+/// Count initializing or running Agents per selected Workspace, excluding an acting Agent.
+/// # Errors
+/// Returns unavailable-service, admission, or registry failures.
+pub async fn running_workspaces(
+    state: &State,
+    workspace_ids: Vec<String>,
+    except: Option<String>,
+) -> Result<BTreeMap<String, u32>, ErrorCode> {
+    if let Some(execution) = state.agent_execution.clone() {
+        return state
+            .runtime
+            .run_queued(
+                Some(Arc::new(Mutex::new(execution))),
+                ErrorCode::AgentIo,
+                move |execution| {
+                    execution
+                        .running_by_workspace(&workspace_ids, except.as_deref())
+                        .map_err(Into::into)
+                },
+            )
+            .await;
+    }
+    if let Some(directory) = state.agent_runtime.clone() {
+        return state
+            .runtime
+            .run_queued(
+                Some(directory),
+                ErrorCode::AgentIo,
+                move |directory: &mut crate::service::agent_runtime::AgentRuntimeDirectory| {
+                    directory
+                        .running_by_workspace(&workspace_ids, except.as_deref())
+                        .map_err(|_| ErrorCode::AgentIo)
+                },
+            )
+            .await;
+    }
+    Ok(BTreeMap::new())
 }
 
 /// Archive and close native Agents after their owning Workspace records become inactive.

@@ -12,7 +12,11 @@ export interface WorkspaceArchiveTarget {
 }
 
 interface WorkspaceArchiveClient {
-  archiveWorkspace: (workspaceId: string) => Promise<{ error: string | null }>;
+  archiveWorkspace: (
+    workspaceId: string,
+    requestId?: string,
+    options?: { force?: boolean },
+  ) => Promise<{ error: string | null }>;
 }
 
 interface OptimisticWorkspaceArchiveSnapshot {
@@ -53,8 +57,13 @@ function restoreOptimisticallyHiddenWorkspace(input: {
 async function archiveWorkspaceOrThrow(input: {
   client: WorkspaceArchiveClient;
   workspaceId: string;
+  force?: boolean;
 }): Promise<void> {
-  const payload = await input.client.archiveWorkspace(input.workspaceId);
+  const payload = await input.client.archiveWorkspace(
+    input.workspaceId,
+    undefined,
+    input.force ? { force: true } : undefined,
+  );
   if (payload.error) {
     throw new Error(payload.error);
   }
@@ -63,6 +72,7 @@ async function archiveWorkspaceOrThrow(input: {
 export async function archiveWorkspaceOptimistically(input: {
   client: WorkspaceArchiveClient;
   workspace: WorkspaceArchiveTarget;
+  force?: boolean;
 }): Promise<void> {
   const snapshot = hideWorkspaceOptimistically(input.workspace);
 
@@ -70,6 +80,7 @@ export async function archiveWorkspaceOptimistically(input: {
     await archiveWorkspaceOrThrow({
       client: input.client,
       workspaceId: input.workspace.workspaceId,
+      force: input.force,
     });
   } catch (error) {
     restoreOptimisticallyHiddenWorkspace({

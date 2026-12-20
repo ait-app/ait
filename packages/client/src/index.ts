@@ -156,6 +156,11 @@ export interface PaseoWorkspaceArchiveResult {
   error: string | null;
 }
 
+export interface PaseoWorkspaceArchiveOptions {
+  /** Archive past uncommitted changes or running resources the daemon would refuse. */
+  force?: boolean;
+}
+
 export type PaseoWorkspaceUpdate = Extract<
   SessionOutboundMessage,
   { type: "workspace.update" }
@@ -176,7 +181,10 @@ export interface PaseoWorkspaceHandle {
   current(): PaseoWorkspace | null;
   refresh(options?: { requestId?: string }): Promise<PaseoWorkspace | null>;
   setTitle(title: string | null, requestId?: string): Promise<{ title: string | null }>;
-  archive(requestId?: string): Promise<PaseoWorkspaceArchiveResult>;
+  archive(
+    requestId?: string,
+    options?: PaseoWorkspaceArchiveOptions,
+  ): Promise<PaseoWorkspaceArchiveResult>;
   /**
    * Subscribes to already-emitted daemon workspace.update events for this id.
    * This returns a local unsubscribe function; it does not own app cache state or
@@ -208,6 +216,7 @@ export interface PaseoWorkspaceActions {
   archive(
     workspace: string | PaseoWorkspaceHandle,
     requestId?: string,
+    options?: PaseoWorkspaceArchiveOptions,
   ): Promise<PaseoWorkspaceArchiveResult>;
   /**
    * Local event subscription over the low-level driver's workspace.update stream.
@@ -722,8 +731,8 @@ export function createPaseoApi(
         }
         return createWorkspaceHandle(result.workspace);
       },
-      archive: (workspace, requestId) =>
-        daemonClient.archiveWorkspace(resolveWorkspaceId(workspace), requestId),
+      archive: (workspace, requestId, options) =>
+        daemonClient.archiveWorkspace(resolveWorkspaceId(workspace), requestId, options),
       subscribe: listenWorkspaces,
     },
     agents: {
@@ -836,8 +845,8 @@ function createWorkspaceHandleFactory(
       current: () => current,
       refresh,
       setTitle: (title, requestId) => daemonClient.setWorkspaceTitle(id, title, requestId),
-      archive: async (requestId) => {
-        const result = await daemonClient.archiveWorkspace(id, requestId);
+      archive: async (requestId, options) => {
+        const result = await daemonClient.archiveWorkspace(id, requestId, options);
         if (current) {
           current = { ...current, archivingAt: result.archivedAt };
         }

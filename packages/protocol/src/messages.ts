@@ -1299,9 +1299,37 @@ export const ProjectIconSetRequestSchema = z.object({
   requestId: z.string(),
 });
 
+// What an archive would lose or interrupt; the daemon refuses without `force`.
+export const ArchiveWarningSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("uncommittedChanges") }),
+  z.object({ kind: z.literal("unreachableCommits"), count: z.number().int().positive() }),
+  z.object({
+    kind: z.literal("runningAgents"),
+    workspaceId: z.string(),
+    count: z.number().int().positive(),
+  }),
+  z.object({
+    kind: z.literal("runningScripts"),
+    workspaceId: z.string(),
+    count: z.number().int().positive(),
+  }),
+  z.object({ kind: z.literal("runningSetup"), workspaceId: z.string() }),
+  z.object({
+    kind: z.literal("runningTerminals"),
+    workspaceId: z.string(),
+    count: z.number().int().positive(),
+  }),
+]);
+
+const ArchiveBlockedWorkspaceSchema = z.object({
+  workspaceId: z.string(),
+  warnings: z.array(ArchiveWarningSchema),
+});
+
 export const ProjectRemoveRequestSchema = z.object({
   type: z.literal("project.remove.request"),
   projectId: z.string(),
+  force: z.boolean().optional(),
   requestId: z.string(),
 });
 
@@ -1369,6 +1397,12 @@ export const WorkspaceLabelDeleteInspectRequestSchema = z.object({
 export const WorkspaceRecoveryInspectRequestSchema = z.object({
   type: z.literal("workspace.recovery.inspect.request"),
   workspaceId: z.string(),
+  requestId: z.string(),
+});
+
+export const WorkspaceArchiveInspectRequestSchema = z.object({
+  type: z.literal("workspace.archive.inspect.request"),
+  workspaceIds: z.array(z.string()),
   requestId: z.string(),
 });
 
@@ -2612,6 +2646,7 @@ export const ProjectRemoveResponsePayloadSchema = z.object({
   accepted: z.boolean(),
   removedWorkspaceIds: z.array(z.string()).default([]),
   error: z.string().nullable(),
+  blocked: z.array(ArchiveBlockedWorkspaceSchema).optional(),
 });
 
 export const ProjectRemoveResponseSchema = z.object({
@@ -3103,6 +3138,8 @@ export const PaseoWorktreeArchiveRequestSchema = z.object({
   // (disk removal derived from scope + last-reference + ownership); field
   // retained for wire parse-compat, drop when floor >= v0.1.97.
   deleteWorktreeFromDisk: z.boolean().optional().default(false),
+  // Archive past unsaved work or running resources the daemon reports.
+  force: z.boolean().optional(),
   requestId: z.string(),
 });
 
@@ -3221,6 +3258,7 @@ export const ProjectGithubCloneRequestSchema = z.object({
 export const ArchiveWorkspaceRequestSchema = z.object({
   type: z.literal("workspace.archive.request"),
   workspaceId: z.string(),
+  force: z.boolean().optional(),
   requestId: z.string(),
 });
 
@@ -3760,6 +3798,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   WorkspaceLabelDeleteInspectRequestSchema,
   WorkspaceRecoveryInspectRequestSchema,
   WorkspaceRecoveryRestoreRequestSchema,
+  WorkspaceArchiveInspectRequestSchema,
   SetVoiceModeMessageSchema,
   SendAgentMessageRequestSchema,
   WaitForFinishRequestSchema,
@@ -5295,6 +5334,22 @@ export const ArchiveWorkspaceResponseMessageSchema = z.object({
     workspaceId: z.string(),
     archivedAt: z.string().nullable(),
     error: z.string().nullable(),
+    warnings: z.array(ArchiveWarningSchema).optional(),
+  }),
+});
+
+export const WorkspaceArchiveInspectResponseMessageSchema = z.object({
+  type: z.literal("workspace.archive.inspect.response"),
+  payload: z.object({
+    requestId: z.string(),
+    results: z.array(
+      z.object({
+        workspaceId: z.string(),
+        warnings: z.array(ArchiveWarningSchema),
+        error: z.string().nullable(),
+      }),
+    ),
+    error: z.string().nullable(),
   }),
 });
 
@@ -6747,6 +6802,7 @@ export const PaseoWorktreeArchiveResponseSchema = z.object({
     success: z.boolean(),
     removedAgents: z.array(z.string()).optional(),
     error: CheckoutErrorSchema.nullable(),
+    warnings: z.array(ArchiveWarningSchema).optional(),
     requestId: z.string(),
   }),
 });
@@ -7600,6 +7656,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   LegacyListAvailableEditorsResponseMessageSchema,
   LegacyOpenInEditorResponseMessageSchema,
   ArchiveWorkspaceResponseMessageSchema,
+  WorkspaceArchiveInspectResponseMessageSchema,
   FetchAgentResponseMessageSchema,
   AgentTimelineExportResponseMessageSchema,
   AgentTimelineExportCancelResponseMessageSchema,
@@ -7798,7 +7855,11 @@ export type WorkspaceGithubSearchRepositoriesResponse = z.infer<
   typeof WorkspaceGithubSearchRepositoriesResponseSchema
 >;
 export type ProjectGithubCloneResponse = z.infer<typeof ProjectGithubCloneResponseSchema>;
+export type ArchiveWarning = z.infer<typeof ArchiveWarningSchema>;
 export type ArchiveWorkspaceResponseMessage = z.infer<typeof ArchiveWorkspaceResponseMessageSchema>;
+export type WorkspaceArchiveInspectResponseMessage = z.infer<
+  typeof WorkspaceArchiveInspectResponseMessageSchema
+>;
 export type FetchAgentTimelineResponseMessage = z.infer<
   typeof FetchAgentTimelineResponseMessageSchema
 >;

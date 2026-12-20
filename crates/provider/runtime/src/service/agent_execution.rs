@@ -1,5 +1,6 @@
 //! Native execution and discovery lanes. Blocking registry work stays off HTTP/WS reactors.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -175,8 +176,8 @@ impl AgentExecution {
             pending_voices: Vec::new(),
             pending_creations: Vec::new(),
             pending_preparations: Vec::new(),
-            message_observers: std::collections::BTreeMap::new(),
-            child_controls: std::collections::BTreeMap::new(),
+            message_observers: BTreeMap::new(),
+            child_controls: BTreeMap::new(),
             owners: crate::service::agent_manager::ownership::Owners::default().with_changes(
                 dependencies
                     .import_directory
@@ -231,6 +232,41 @@ impl AgentExecution {
             .get(id)
             .map(|record| record.is_some())
             .map_err(|_| ErrorCode::AgentIo)
+    }
+
+    /// Count initializing or running Agents in each selected Workspace, excluding `except`.
+    ///
+    /// # Errors
+    /// Returns a registry error when the Agent snapshot cannot be read.
+    pub(crate) fn running_by_workspace(
+        &self,
+        workspace_ids: &[String],
+        except: Option<&str>,
+    ) -> Result<BTreeMap<String, u32>, ErrorCode> {
+        let records = self.0.registry.list().map_err(|_| ErrorCode::AgentIo)?;
+        let selected: std::collections::BTreeSet<&str> =
+            workspace_ids.iter().map(String::as_str).collect();
+        let mut running = BTreeMap::new();
+        for record in records {
+            if record.archived_at.is_some()
+                || except.is_some_and(|except| record.id == except)
+                || !matches!(
+                    record.last_status,
+                    domain::agent_runtime::AgentRuntimeStatus::Initializing
+                        | domain::agent_runtime::AgentRuntimeStatus::Running
+                )
+            {
+                continue;
+            }
+            let Some(workspace_id) = record.workspace_id.as_deref() else {
+                continue;
+            };
+            if !selected.contains(workspace_id) {
+                continue;
+            }
+            *running.entry(workspace_id.to_owned()).or_insert(0) += 1;
+        }
+        Ok(running)
     }
 
     /// Whether Agent `id` still awaits a continuation for quota failure `failure`.

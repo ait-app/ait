@@ -107,6 +107,8 @@ struct Shared {
     peers: Arc<dyn model::peer::Peers>,
     /// Receives what an Agent read through MCP of an Agent that no longer runs a turn.
     wait_observer: Option<Arc<dyn model::agent_wait::WaitObserver>>,
+    /// Serializes archive guards with the registry mutations of the same archive requests.
+    archive: tokio::sync::Mutex<()>,
 }
 
 impl std::ops::Deref for Shared {
@@ -466,6 +468,7 @@ impl Api {
                 },
                 bot: services.bots,
                 wait_observer: services.wait_observer,
+                archive: tokio::sync::Mutex::new(()),
                 browser: browser::dispatch::State {
                     broker: services.browser,
                 },

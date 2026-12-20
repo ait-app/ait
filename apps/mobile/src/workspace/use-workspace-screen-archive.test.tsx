@@ -216,6 +216,11 @@ describe("useWorkspaceScreenArchive", () => {
     });
 
     await waitFor(() => expect(mocks.archiveOptimistically).toHaveBeenCalledTimes(1));
+    expect(mocks.archiveOptimistically).toHaveBeenCalledWith({
+      client: mocks.client.current,
+      workspace: { serverId: "host", workspaceId: "ws-1" },
+      force: true,
+    });
     const prefix = "workspace.git.actions.archiveWarning";
     const diffStat = `${prefix}.addedLines {"count":4}, ${prefix}.deletedLine {"count":1}`;
     expect(mocks.confirmDialog.mock.calls[0]?.[0].message).toBe(
@@ -224,6 +229,26 @@ describe("useWorkspaceScreenArchive", () => {
         `${prefix}.unpushedCommit {"count":1}`,
       ].join("\n"),
     );
+  });
+
+  it("does not force the archive when only unpushed commits are at risk", async () => {
+    mocks.workspace.current = {
+      ...worktree,
+      gitRuntime: { isDirty: false, aheadOfOrigin: 2 },
+      diffStat: null,
+    };
+    const { result } = renderArchive();
+
+    act(() => {
+      result.current.archive();
+    });
+
+    await waitFor(() => expect(mocks.archiveOptimistically).toHaveBeenCalledTimes(1));
+    expect(mocks.confirmDialog).toHaveBeenCalledTimes(1);
+    expect(mocks.archiveOptimistically).toHaveBeenCalledWith({
+      client: mocks.client.current,
+      workspace: { serverId: "host", workspaceId: "ws-1" },
+    });
   });
 
   it("cannot archive a worktree until its archive risk is known", () => {

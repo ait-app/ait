@@ -100,7 +100,8 @@ async fn binary_creates_lists_and_archives_canonical_worktrees() {
         json!({
             "worktreePath":workspace_directory,
             "workspaceId":workspace_id,
-            "deleteWorktreeFromDisk":false
+            "deleteWorktreeFromDisk":false,
+            "force":true
         }),
     )
     .await;

@@ -526,6 +526,28 @@ impl Terminals {
         Ok(())
     }
 
+    /// Count live terminals per selected Workspace, skipping closed or exited processes.
+    ///
+    /// # Errors
+    /// Returns a native process inspection failure.
+    pub(crate) fn running_workspaces(
+        &mut self,
+        workspace_ids: &[String],
+    ) -> Result<BTreeMap<String, u32>, Error> {
+        let selected: BTreeSet<&str> = workspace_ids.iter().map(String::as_str).collect();
+        let mut running = BTreeMap::new();
+        for entry in self.entries.values_mut() {
+            if entry.closed || entry.process.exited()? {
+                continue;
+            }
+            let workspace_id = entry.info.workspace_id.as_str();
+            if selected.contains(workspace_id) {
+                *running.entry(workspace_id.to_owned()).or_insert(0) += 1;
+            }
+        }
+        Ok(running)
+    }
+
     /// Close all terminals owned by the selected Workspace identities, regardless of cwd.
     /// # Errors
     /// Returns native cleanup failure and retains failed processes for a later retry.

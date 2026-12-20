@@ -96,7 +96,7 @@ test.describe("Workspace archive risk warning for worktree backing", () => {
 
   test.afterEach(async () => {
     for (const directory of createdWorktreeDirectories) {
-      await archiveWorkspaceFromDaemon(client, directory).catch(() => undefined);
+      await archiveWorkspaceFromDaemon(client, directory, { force: true }).catch(() => undefined);
     }
     createdWorktreeDirectories.clear();
     await client?.close().catch(() => undefined);

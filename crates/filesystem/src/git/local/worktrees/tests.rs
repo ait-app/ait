@@ -489,6 +489,75 @@ fn seeds_legacy_config_under_ait_name_and_prefers_existing_ait_config() {
 }
 
 #[test]
+fn unsaved_work_reports_changes_and_detached_commits_but_not_branch_commits() {
+    let fixture = Fixture::new();
+    let adapter = fixture.adapter();
+    let created = adapter
+        .create(&ManagedWorktreeCreate {
+            cwd: path(&fixture.repository),
+            slug: "guard".to_owned(),
+            mode: WorktreeCreateMode::BranchOff {
+                base_ref: Some("main".to_owned()),
+                branch_name: "guard".to_owned(),
+            },
+        })
+        .expect("worktree created");
+    let worktree = OwnedWorktree {
+        path: created.worktree_path.clone(),
+        repo_root: Some(path(&fixture.repository)),
+    };
+    let checkout = Path::new(&created.worktree_path);
+    assert!(adapter.unsaved_work(&worktree).unwrap().is_empty());
+
+    std::fs::write(checkout.join("README.md"), "changed\n").unwrap();
+    std::fs::write(checkout.join("untracked.txt"), "new\n").unwrap();
+    let dirty = adapter.unsaved_work(&worktree).unwrap();
+    assert!(dirty.uncommitted_changes);
+    assert_eq!(dirty.unreachable_commits, 0);
+
+    run(checkout, &["add", "."]);
+    run(
+        checkout,
+        &[
+            "-c",
+            "user.name=Server Test",
+            "-c",
+            "user.email=server@example.invalid",
+            "commit",
+            "--quiet",
+            "-m",
+            "branch commit",
+        ],
+    );
+    let committed = adapter.unsaved_work(&worktree).unwrap();
+    assert!(committed.is_empty(), "branch commits survive removal");
+
+    run(checkout, &["checkout", "--quiet", "--detach"]);
+    std::fs::write(checkout.join("detached.txt"), "detached\n").unwrap();
+    run(checkout, &["add", "detached.txt"]);
+    run(
+        checkout,
+        &[
+            "-c",
+            "user.name=Server Test",
+            "-c",
+            "user.email=server@example.invalid",
+            "commit",
+            "--quiet",
+            "-m",
+            "detached commit",
+        ],
+    );
+    let detached = adapter.unsaved_work(&worktree).unwrap();
+    assert!(!detached.uncommitted_changes);
+    assert_eq!(detached.unreachable_commits, 1);
+
+    run(checkout, &["checkout", "--quiet", "guard"]);
+    run(checkout, &["checkout", "--quiet", "--detach"]);
+    assert!(adapter.unsaved_work(&worktree).unwrap().is_empty());
+}
+
+#[test]
 fn legacy_config_checked_out_at_target_is_not_shadowed_by_uncommitted_source() {
     let source = tempfile::tempdir().unwrap();
     let target = tempfile::tempdir().unwrap();

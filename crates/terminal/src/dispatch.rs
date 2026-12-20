@@ -148,6 +148,22 @@ pub async fn clear_attention(state: &State, terminal_id: String) -> Result<(), E
     .await
 }
 
+/// Count live terminals per selected Workspace for archive guards.
+/// # Errors
+/// Returns shutdown, admission, or native inspection errors.
+pub async fn running_workspaces(
+    state: &State,
+    workspace_ids: Vec<String>,
+) -> Result<std::collections::BTreeMap<String, u32>, ErrorCode> {
+    if state.terminals.is_none() {
+        return Ok(std::collections::BTreeMap::new());
+    }
+    crate::connection::run_queued(state, move |terminals| {
+        terminals.running_workspaces(&workspace_ids)
+    })
+    .await
+}
+
 /// Close processes whose Workspace or Project was archived before checkout removal.
 /// # Errors
 /// Returns admission, registry, or native cleanup failures while retaining failed ownership.
