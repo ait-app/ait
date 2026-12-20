@@ -167,10 +167,12 @@ RPC envelope 的 JSON 编解码由 `model::rpc` 统一提供；metadata 与 file
 
 每个功能 crate 对外提供完整 `Service`，API 按 crate 安装，组件声明方法和消息方向。
 `implemented_methods()` 提供能力清单；metadata 声明基础连接方法。
-请求进入系统时把方法名拆成 `model::methods::Method`，与只含请求 ID 和参数的 `Context` 并列传递；
+请求进入系统时把方法名拆成 `model::methods::Method`，与不带生命周期参数、持有 `Arc<Runtime>`
+和 `Outbound` 句柄的 `Context` 并列传递；
 按命名空间路由到唯一所属组件，组件内再按后续段逐级消费，业务执行表也逐段匹配。
 见 [ADR-1135](../decisions/daemon/adr-1135-segmented-method-routing.md)、
 [ADR-1144](../decisions/daemon/adr-1144-segmented-service-tables.md)、
+[ADR-1154](../decisions/daemon/adr-1154-owned-context-resources.md)、
 [ADR-100](../decisions/daemon/adr-100-crate-level-service-installation.md)。
 
 ## 共享数据与持久化

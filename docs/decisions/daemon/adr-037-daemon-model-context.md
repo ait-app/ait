@@ -19,6 +19,8 @@ paths:
 > workspace 依赖收敛为 model；下表已同步这一边界。
 > [ADR-093](adr-093-consumable-request-context.md) 随后改为 `Option<Context>` 逐级处理请求，
 > API 不再提前选择业务能力组。
+> [ADR-1154](adr-1154-owned-context-resources.md) 让 Context 持有 `Arc<Runtime>` 与
+> `Outbound` 句柄，不再借用，去掉生命周期参数。
 
 - 授权：用户要求直接使用 Tokio 简化分发，随后明确要求把 Context 放入公共结构层，删除因
   Context 定义在 api 而引入的 Host trait。
