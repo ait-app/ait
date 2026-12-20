@@ -88,7 +88,7 @@ async fn a_live_owner_thread_reopens_without_mcp_before_single_agent_guest_input
     assert_visit(&listed, device_id, &visitor);
     let send = || model::Request {
         id: "input".to_owned(),
-        method: "agent.message.send.request".to_owned(),
+        method: "agent.message.send.request".into(),
         params: json!({"agentId":id,"text":"check this","messageId":Uuid::new_v4(),"author":{"kind":"owner"}}),
     };
     let policy::Decision::Forward(request) = policy::request(&session, state, send()).await else {
@@ -96,7 +96,7 @@ async fn a_live_owner_thread_reopens_without_mcp_before_single_agent_guest_input
     };
     let result = rpc::execute_observed(
         state,
-        &request.method,
+        request.method.as_str(),
         request.params,
         session.actor(),
         None,

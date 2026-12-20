@@ -12,6 +12,7 @@ use crate::files::ports as port;
 use crate::files::protocol::files as wire;
 use crate::files::service::files::Files;
 use crate::support::error::ErrorCode;
+use model::methods::{self, Method};
 use model::rpc::{decode, encode};
 
 const INLINE_LIMIT: u64 = 512 * 1024;
@@ -20,16 +21,26 @@ const INLINE_LIMIT: u64 = 512 * 1024;
 ///
 /// # Errors
 /// Rejects invalid parameters, unknown methods, or failed result encoding.
-pub(crate) fn dispatch(files: &mut Files, method: &str, params: Value) -> Result<Value, ErrorCode> {
-    match method {
-        "directory.suggestions.request" => suggestions(files, decode(params)?),
-        "fs.explorer.request" => explorer(files, decode(params)?),
-        "fs.file.write.request" => write(files, decode(params)?),
-        "fs.entry.create.request" => create(files, decode(params)?),
-        "fs.entry.rename.request" => rename(files, decode(params)?),
-        "fs.entry.duplicate.request" => duplicate(files, decode(params)?),
-        "fs.entry.delete.request" => delete(files, decode(params)?),
-        "fs.file.download_token.request" => token(files, decode(params)?),
+pub(crate) fn dispatch(
+    files: &mut Files,
+    method: &Method,
+    params: Value,
+) -> Result<Value, ErrorCode> {
+    match method.split() {
+        ("directory", "suggestions") => suggestions(files, decode(params)?),
+        ("fs", path) => match methods::split(path) {
+            ("explorer", "") => explorer(files, decode(params)?),
+            ("file", "write") => write(files, decode(params)?),
+            ("file", "download_token") => token(files, decode(params)?),
+            ("entry", action) => match action {
+                "create" => create(files, decode(params)?),
+                "rename" => rename(files, decode(params)?),
+                "duplicate" => duplicate(files, decode(params)?),
+                "delete" => delete(files, decode(params)?),
+                _ => Err(ErrorCode::MethodNotFound),
+            },
+            _ => Err(ErrorCode::MethodNotFound),
+        },
         _ => Err(ErrorCode::MethodNotFound),
     }
 }

@@ -1,6 +1,6 @@
-use serde_json::json;
+use model::methods::Method;
+use serde_json::{Value, json};
 
-use super::execute;
 use crate::git::ports::checkout::{
     AheadBehind, CheckoutBranchResolution, CheckoutBranchSource, CheckoutBranchSuggestion,
     CheckoutCommit, CheckoutCommitFile, CheckoutCommitFileStatus, CheckoutCommits, CheckoutDiff,
@@ -8,6 +8,12 @@ use crate::git::ports::checkout::{
     CheckoutRuntime, CheckoutRuntimeError, CheckoutStashEntry, CheckoutStatus, ParsedDiffFile,
 };
 use crate::git::service::checkout::Checkout;
+use crate::support::error::ErrorCode;
+
+/// Route a full method name the way the checkout dispatcher does: after its `checkout` segment.
+fn execute(checkout: &Checkout, method: &str, params: Value) -> Result<Value, ErrorCode> {
+    super::execute(checkout, &Method::from(method).rest(), params)
+}
 
 #[test]
 fn absent_checkouts_report_inline_failures_for_reads_and_mutations() {
@@ -38,7 +44,7 @@ fn absent_checkouts_report_inline_failures_for_reads_and_mutations() {
     }
     assert_eq!(
         execute(&checkout, "unknown", json!({})),
-        Err(crate::support::error::ErrorCode::MethodNotFound)
+        Err(ErrorCode::MethodNotFound)
     );
 }
 
@@ -449,7 +455,7 @@ fn remote_and_absent_branches_keep_distinct_wire_results() {
                 "checkout.branch.suggestions.request",
                 json!({"cwd":"/repo","limit":limit})
             ),
-            Err(crate::support::error::ErrorCode::InvalidMessage)
+            Err(ErrorCode::InvalidMessage)
         );
     }
 }

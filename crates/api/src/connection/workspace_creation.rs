@@ -6,34 +6,28 @@ use domain::creation::protocol::{Kind, Phase, Snapshot};
 use metadata::directory::rpc::directory::WorkspaceCreated;
 use model::creation::Creations;
 use model::events::Subscription;
-use model::outbound::Outbound;
+use model::outbound::{Outbound, QueueError};
 use model::runtime::Runtime;
-use model::{Context, DispatchError, ErrorCode};
+use model::{Context, ErrorCode};
 use serde_json::{Value, json};
 use tracing::Instrument;
 
 use crate::Shared;
 
-pub(super) async fn request(
-    context: &mut Option<Context<'_>>,
-    state: &Shared,
-) -> Result<(), DispatchError> {
-    if context.is_none() {
-        return Ok(());
-    }
-    let Some(mut context) = context.take_if(|context| {
-        context.request.method == "workspace.create.request"
-            && context
-                .request
-                .params
-                .get("agent")
-                .is_some_and(|agent| !agent.is_null())
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
+/// Whether a `workspace.create` request also launches an initial Agent, which this module
+/// composes; a plain creation stays with metadata.
+pub(super) fn launches_agent(params: &Value) -> bool {
+    params.get("agent").is_some_and(|agent| !agent.is_null())
+}
+
+/// Provision a Workspace and its initial Agent under one creation receipt.
+///
+/// # Errors
+/// Returns an encoding or queue failure when the response cannot be delivered.
+pub(super) async fn request(mut context: Context<'_>, state: &Shared) -> Result<(), QueueError> {
     let input = match prepare(&mut context, state).await {
         Ok(input) => input,
-        Err(error) => return context.respond(Err(error)).map_err(Into::into),
+        Err(error) => return context.respond(Err(error)),
     };
     if let Some(subscription) = &input.subscription {
         subscription.activate()?;
