@@ -38,3 +38,30 @@ fn declarations_preserve_names_and_explicit_message_directions() {
         assert_eq!(method.kind, kind);
     }
 }
+
+#[test]
+fn method_strips_request_suffix_and_consumes_one_segment_at_a_time() {
+    let method = super::Method::from("checkout.diff.get.request");
+    assert_eq!(method.split(), ("checkout", "diff.get"));
+    let method = method.rest();
+    assert_eq!(method.path(), "diff.get");
+    let method = method.rest().rest();
+    assert_eq!(method.split(), ("", ""));
+    assert_eq!(method, "checkout.diff.get.request");
+}
+
+#[test]
+fn method_without_request_suffix_keeps_every_segment() {
+    let method = super::Method::from("server.info");
+    assert_eq!(method.split(), ("server", "info"));
+    assert_eq!(
+        super::Method::from("diagnostics.request").split(),
+        ("diagnostics", "")
+    );
+}
+
+#[test]
+fn split_yields_empty_remainder_for_last_segment() {
+    assert_eq!(super::split("stash.save"), ("stash", "save"));
+    assert_eq!(super::split("refresh"), ("refresh", ""));
+}

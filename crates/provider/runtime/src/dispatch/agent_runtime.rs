@@ -1,14 +1,16 @@
 use model::ErrorCode;
+use model::methods::Method;
 use serde_json::Value;
 
 use crate::dispatch::State as Shared;
 
+/// Run an Agent directory request; `method` is positioned after `agent`.
 pub(crate) async fn dispatch(
-    method: &str,
+    method: &Method,
     mut params: Value,
     state: &Shared,
 ) -> Result<Reply, ErrorCode> {
-    let terminal_ids = if method == "agent.items.close.request" {
+    let terminal_ids = if method.split() == ("items", "close") {
         let request: crate::protocol::agent_lifecycle::AgentItemsCloseRequest =
             serde_json::from_value(params.clone()).map_err(|_| ErrorCode::InvalidMessage)?;
         if !request.terminal_ids.is_empty() && !state.has_terminals {
@@ -19,7 +21,7 @@ pub(crate) async fn dispatch(
     } else {
         Vec::new()
     };
-    let value = dispatch_agents(method, params, state).await?;
+    let value = dispatch_agents(method.as_str(), params, state).await?;
     Ok(Reply {
         value,
         terminals: terminal_ids,

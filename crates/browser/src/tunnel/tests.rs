@@ -1,6 +1,6 @@
 use super::*;
 use model::outbound::{Frame, Outbound};
-use model::{Lifecycle, Request, Runtime, ServerInfo};
+use model::{Lifecycle, Payload, Runtime, ServerInfo};
 use tokio::net::TcpListener;
 
 fn runtime() -> Runtime {
@@ -21,17 +21,19 @@ fn runtime() -> Runtime {
 async fn request(tunnels: &mut Tunnels, runtime: &Runtime, method: &str, params: Value) -> Value {
     let (outbound, mut receiver) = Outbound::new();
     tunnels
-        .dispatch(Context {
-            request: Request {
-                id: "request".into(),
-                method: method.into(),
-                params,
+        .dispatch(
+            &Method::from(method).rest().rest(),
+            Context {
+                request: Payload {
+                    id: "request".into(),
+                    params,
+                },
+                runtime,
+                outbound: &outbound,
+                actor: model::share::Actor::Owner,
+                available_subscriptions: 16 - tunnels.len(),
             },
-            runtime,
-            outbound: &outbound,
-            actor: model::share::Actor::Owner,
-            available_subscriptions: 16 - tunnels.len(),
-        })
+        )
         .unwrap();
     let Frame::Text(text) = timeout(Duration::from_secs(2), receiver.recv())
         .await
@@ -198,17 +200,19 @@ async fn validation_capacity_and_ownership_are_enforced() {
     assert_eq!(request(&mut tunnels, &runtime, "browser.tunnel.write.request", json!({"subscriptionId":"foreign","dataBase64":STANDARD.encode(vec![0; MAX_CHUNK_BYTES+1])})).await["code"], "invalid_message");
     let (outbound, mut receiver) = Outbound::new();
     tunnels
-        .dispatch(Context {
-            request: Request {
-                id: "full".into(),
-                method: "browser.tunnel.open.request".into(),
-                params: json!({"host":"127.0.0.1","port":80}),
+        .dispatch(
+            &Method::from("browser.tunnel.open.request").rest().rest(),
+            Context {
+                request: Payload {
+                    id: "full".into(),
+                    params: json!({"host":"127.0.0.1","port":80}),
+                },
+                runtime: &runtime,
+                outbound: &outbound,
+                actor: model::share::Actor::Owner,
+                available_subscriptions: 0,
             },
-            runtime: &runtime,
-            outbound: &outbound,
-            actor: model::share::Actor::Owner,
-            available_subscriptions: 0,
-        })
+        )
         .unwrap();
     let Frame::Text(text) = receiver.recv().await.unwrap().message else {
         panic!("JSON expected")
@@ -236,17 +240,19 @@ async fn releasing_a_tunnel_cancels_pending_reads_and_closes_the_remote_socket()
     let (mut socket, _) = listener.accept().await.unwrap();
     let (outbound, mut receiver) = Outbound::new();
     tunnels
-        .dispatch(Context {
-            request: Request {
-                id: "read".into(),
-                method: "browser.tunnel.read.request".into(),
-                params: json!({"subscriptionId":id}),
+        .dispatch(
+            &Method::from("browser.tunnel.read.request").rest().rest(),
+            Context {
+                request: Payload {
+                    id: "read".into(),
+                    params: json!({"subscriptionId":id}),
+                },
+                runtime: &runtime,
+                outbound: &outbound,
+                actor: model::share::Actor::Owner,
+                available_subscriptions: 15,
             },
-            runtime: &runtime,
-            outbound: &outbound,
-            actor: model::share::Actor::Owner,
-            available_subscriptions: 15,
-        })
+        )
         .unwrap();
     tunnels.release(id);
     let _ = timeout(Duration::from_secs(1), receiver.recv())

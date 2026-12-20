@@ -1,8 +1,9 @@
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex};
 
+use model::methods::Method;
 use model::outbound::{Frame, Outbound};
-use model::{Context, Lifecycle, Limits, Request, Runtime, ServerInfo, VERSION};
+use model::{Context, Lifecycle, Limits, Payload, Runtime, ServerInfo, VERSION};
 use provider_codex::testing::Fixture;
 use serde_json::{Value, json};
 
@@ -76,10 +77,10 @@ async fn spawned_agent_responses_keep_request_span_without_logging_payload() {
                 wait("request-42".into(), params, &state, &outbound).unwrap();
             } else {
                 request(
+                    &Method::from(method),
                     Context {
-                        request: Request {
+                        request: Payload {
                             id: "request-42".into(),
-                            method: method.into(),
                             params,
                         },
                         runtime: &runtime,

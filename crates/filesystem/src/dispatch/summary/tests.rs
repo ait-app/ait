@@ -222,7 +222,7 @@ async fn missing_pr_fields_use_base_diff_without_holding_foreground_permit() {
     git(root.path(), &["commit", "-m", "Change"]);
     let (state, generator) = state(root.path(), false);
     let mut params = json!({"cwd":root.path(),"title":"Explicit PR","baseRef":"main"});
-    fill(&state, "checkout.pr.create.request", &mut params)
+    fill(&state, SummaryKind::PullRequest, &mut params)
         .await
         .unwrap();
     assert_eq!(params["title"], "Explicit PR");
@@ -233,7 +233,7 @@ async fn missing_pr_fields_use_base_diff_without_holding_foreground_permit() {
         assert_eq!(requests[0].kind, SummaryKind::PullRequest);
         assert!(requests[0].context.contains("committed behavior"));
     }
-    fill(&state, "checkout.pr.create.request", &mut params)
+    fill(&state, SummaryKind::PullRequest, &mut params)
         .await
         .unwrap();
     assert_eq!(generator.requests.lock().unwrap().len(), 1);
@@ -245,14 +245,14 @@ async fn malformed_git_and_provider_failures_have_distinct_fallbacks() {
     let (state, generator) = state(root.path(), true);
     let mut params = json!({"cwd":root.path()});
     assert_eq!(
-        fill(&state, "checkout.commit.request", &mut params).await,
+        fill(&state, SummaryKind::CommitMessage, &mut params).await,
         Err(ErrorCode::ProjectIo)
     );
     assert!(generator.requests.lock().unwrap().is_empty());
     assert_eq!(
         fill(
             &state,
-            "checkout.commit.request",
+            SummaryKind::CommitMessage,
             &mut json!({"message":23})
         )
         .await,
@@ -260,7 +260,7 @@ async fn malformed_git_and_provider_failures_have_distinct_fallbacks() {
     );
     git(root.path(), &["init", "-b", "main"]);
     std::fs::write(root.path().join("new.txt"), "new file\n").unwrap();
-    fill(&state, "checkout.commit.request", &mut params)
+    fill(&state, SummaryKind::CommitMessage, &mut params)
         .await
         .unwrap();
     assert_eq!(params["message"], "Update files");
@@ -279,7 +279,7 @@ async fn missing_summary_provider_uses_local_commit_wording() {
     let (mut state, generator) = state(root.path(), false);
     state.summary_source = None;
     let mut params = json!({"cwd":root.path()});
-    fill(&state, "checkout.commit.request", &mut params)
+    fill(&state, SummaryKind::CommitMessage, &mut params)
         .await
         .unwrap();
     assert_eq!(params["message"], "Update files");

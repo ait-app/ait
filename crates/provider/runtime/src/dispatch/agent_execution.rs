@@ -51,14 +51,19 @@ use tracing::Instrument;
 use crate::dispatch::State as Shared;
 use crate::service::agent_execution::{AdmittedResponse, AgentExecution};
 use model::Context;
+use model::methods::Method;
 use model::outbound::{Outbound, QueueError};
 
 /// Admit ordered native work without holding the connection's capability worker.
 /// Response ownership and task tracking remain bounded until delivery.
 /// # Errors
 /// Returns delivery failure; admission and execution errors use the original request ID.
-pub(super) fn request(context: Context<'_>, state: &Shared) -> Result<(), QueueError> {
-    respond_admitted(context, state, AgentExecution::admit_request, ())
+pub(super) fn request(
+    method: &Method,
+    context: Context<'_>,
+    state: &Shared,
+) -> Result<(), QueueError> {
+    respond_admitted(method, context, state, AgentExecution::admit_request, ())
 }
 
 /// Admit ordered native work like [`request`], then apply `project` to a successful result
@@ -66,11 +71,13 @@ pub(super) fn request(context: Context<'_>, state: &Shared) -> Result<(), QueueE
 /// # Errors
 /// Returns delivery failure; admission and execution errors use the original request ID.
 pub(super) fn request_projected(
+    method: &Method,
     context: Context<'_>,
     state: &Shared,
     project: fn(&mut Value),
 ) -> Result<(), QueueError> {
     respond_projected(
+        method,
         context,
         state,
         AgentExecution::admit_request,
@@ -83,7 +90,8 @@ pub(super) fn request_projected(
 /// tracked task so the connection's capability worker is never held.
 ///
 /// # Arguments
-/// * `context` - Pending request whose method and parameters are admitted.
+/// * `method` - Method admitted by name on the executor.
+/// * `context` - Pending request whose parameters are admitted.
 /// * `state` - Shared admission, cancellation, task tracking and the installed executor.
 /// * `admit` - Executor lane that reserves a bounded response slot for the request.
 /// * `retained` - Guard kept alive until the response is delivered, such as an operation
@@ -92,16 +100,18 @@ pub(super) fn request_projected(
 /// # Errors
 /// Returns delivery failure; admission and execution errors use the original request ID.
 pub(crate) fn respond_admitted<R: Send + 'static>(
+    method: &Method,
     context: Context<'_>,
     state: &Shared,
     admit: fn(&AgentExecution, &str, Value) -> Result<AdmittedResponse, crate::rpc::ErrorCode>,
     retained: R,
 ) -> Result<(), QueueError> {
-    respond_projected(context, state, admit, None, retained)
+    respond_projected(method, context, state, admit, None, retained)
 }
 
 /// [`respond_admitted`] that applies `project`, when given, to a successful result before delivery.
 fn respond_projected<R: Send + 'static>(
+    method: &Method,
     context: Context<'_>,
     state: &Shared,
     admit: fn(&AgentExecution, &str, Value) -> Result<AdmittedResponse, crate::rpc::ErrorCode>,
@@ -118,7 +128,7 @@ fn respond_projected<R: Send + 'static>(
     let Some(execution) = &state.agent_execution else {
         return context.respond(Err(ErrorCode::UnsupportedCapability));
     };
-    let mut response = match admit(execution, &context.request.method, context.request.params) {
+    let mut response = match admit(execution, method.as_str(), context.request.params) {
         Ok(response) => response,
         Err(error) => {
             return context

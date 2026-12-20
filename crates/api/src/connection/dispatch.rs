@@ -1,111 +1,175 @@
+use model::methods::{Method, split};
 use model::outbound::{Outbound, QueueError};
-use model::{Context, DispatchError, ErrorCode};
+use model::{Context, ErrorCode};
 
 use super::ConnectionSubscriptions;
 use crate::Shared;
 
+/// Component that owns a method namespace, or a composed operation inside one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Owner {
+    WorkspaceCreation,
+    WorkspaceArchive,
+    Shares,
+    Publication,
+    Relay,
+    Schedule,
+    Bot,
+    Browser,
+    Voice,
+    Filesystem,
+    Provider,
+    Terminal,
+    Metadata,
+}
+
+/// Choose the owner from the method's leading segments.
+///
+/// # Arguments
+/// * `method` - The admitted request's method, split on entry.
+/// * `params` - Its parameters; `workspace.create` depends on whether it launches an Agent.
+/// * `publication` - Whether publication control is installed and takes over `relay.stop`.
+///
+/// # Returns
+/// The owning component, or `None` when no component implements the namespace.
+fn owner(method: &Method, params: &serde_json::Value, publication: bool) -> Option<Owner> {
+    let (root, path) = method.split();
+    Some(match (root, split(path)) {
+        ("workspace", ("create", "")) if super::workspace_creation::launches_agent(params) => {
+            Owner::WorkspaceCreation
+        }
+        ("workspace", ("archive", "") | ("worktree", "archive")) | ("project", ("remove", "")) => {
+            Owner::WorkspaceArchive
+        }
+        ("share" | "rules", _) => Owner::Shares,
+        ("relay", ("stop", "")) if publication => Owner::Publication,
+        ("publication", _) => Owner::Publication,
+        ("relay", _) => Owner::Relay,
+        ("schedule", _) => Owner::Schedule,
+        ("bot", _) => Owner::Bot,
+        ("browser", _) => Owner::Browser,
+        ("voice", _) => Owner::Voice,
+        ("checkout" | "directory" | "file" | "forge" | "fs" | "github", _) => Owner::Filesystem,
+        ("agent" | "provider", _) => Owner::Provider,
+        ("terminal", _) => Owner::Terminal,
+        (
+            "connection" | "creation" | "daemon" | "diagnostics" | "editor" | "project" | "push"
+            | "server" | "session" | "subscription" | "workspace",
+            _,
+        ) => Owner::Metadata,
+        _ => return None,
+    })
+}
+
+/// Route an admitted request to its owner by the method's namespace. A component that owns a
+/// single namespace receives the method with that namespace consumed; one that spans several
+/// receives it whole and consumes its own segments.
+///
+/// # Arguments
+/// * `method` - The request's method, split when the request entered the system.
+/// * `context` - The request payload and its connection resources.
+/// * `state` - Installed services.
+/// * `subscriptions` - Connection-owned subscriptions of every component.
+///
+/// # Errors
+/// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn request(
+    method: Method,
     context: Context<'_>,
     state: &Shared,
     subscriptions: &mut ConnectionSubscriptions,
 ) -> Result<(), QueueError> {
-    if context.request.method == "creation.subscribe.request"
-        && let Err(error) = super::creation_receipts::validate(&context.request, state).await
+    let Some(owner) = owner(
+        &method,
+        &context.request.params,
+        state.publication_control.is_some(),
+    ) else {
+        return context.respond(Err(ErrorCode::NotImplemented));
+    };
+    if owner == Owner::Metadata
+        && method.split() == ("creation", "subscribe")
+        && let Err(error) = super::creation_receipts::validate(&context.request.params, state).await
     {
         return context.respond(Err(error));
     }
     let outbound = context.outbound;
-    let mut context = Some(context);
-    match super::workspace_creation::request(&mut context, state).await {
-        Ok(()) => return Ok(()),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(&context, "api::workspace_creation");
+    match owner {
+        Owner::WorkspaceCreation => super::workspace_creation::request(context, state).await,
+        Owner::WorkspaceArchive => super::workspace_archive::request(method, context, state).await,
+        Owner::Shares => crate::shares::rpc::request(&method, context, state).await,
+        Owner::Publication => crate::publication::request(&method, context, state).await,
+        Owner::Relay => relay::rpc::request(
+            &method.rest(),
+            context,
+            &state.relay,
+            Some(state.relay_management()),
+        ),
+        Owner::Schedule => {
+            schedule::dispatch::dispatch(method.rest(), context, &state.schedule).await
         }
-        Err(DispatchError::Delivery(error)) => return Err(error),
-    }
-    match super::workspace_archive::request(&mut context, state).await {
-        Ok(()) => return Ok(()),
-        Err(DispatchError::NotImplemented) => {
-            Context::assert_unhandled(&context, "api::workspace_archive");
+        Owner::Bot => bot::dispatch::dispatch(method, context, &state.bot).await,
+        Owner::Browser => browser::dispatch::dispatch(
+            method.rest(),
+            context,
+            &state.browser,
+            &mut subscriptions.browser,
+        ),
+        Owner::Voice => {
+            voice::dispatch::dispatch(
+                method.rest(),
+                context,
+                &state.voice,
+                &mut subscriptions.voice,
+            )
+            .await
         }
-        Err(DispatchError::Delivery(error)) => return Err(error),
-    }
-    match transport(&mut context, state).await {
-        Ok(()) => return Ok(()),
-        Err(DispatchError::NotImplemented) => Context::assert_unhandled(&context, "transport"),
-        Err(DispatchError::Delivery(error)) => return Err(error),
-    }
-    match schedule::dispatch::dispatch(&mut context, &state.schedule).await {
-        Ok(()) => return Ok(()),
-        Err(DispatchError::NotImplemented) => Context::assert_unhandled(&context, "schedule"),
-        Err(DispatchError::Delivery(error)) => return Err(error),
-    }
-    match bot::dispatch::dispatch(&mut context, &state.bot).await {
-        Ok(()) => return Ok(()),
-        Err(DispatchError::NotImplemented) => Context::assert_unhandled(&context, "bot"),
-        Err(DispatchError::Delivery(error)) => return Err(error),
-    }
-    match browser::dispatch::dispatch(&mut context, &state.browser, &mut subscriptions.browser) {
-        Ok(()) => return Ok(()),
-        Err(DispatchError::NotImplemented) => Context::assert_unhandled(&context, "browser"),
-        Err(DispatchError::Delivery(error)) => return Err(error),
-    }
-    match voice::dispatch::dispatch(&mut context, &state.voice, &mut subscriptions.voice).await {
-        Ok(()) => return Ok(()),
-        Err(DispatchError::NotImplemented) => Context::assert_unhandled(&context, "voice"),
-        Err(DispatchError::Delivery(error)) => return Err(error),
-    }
-    match metadata::dispatch::dispatch(&mut context, &state.metadata, &mut subscriptions.metadata)
-        .await
-    {
-        Ok(Some(completion)) => {
-            return complete_metadata(completion, state, subscriptions, outbound).await;
+        Owner::Filesystem => {
+            filesystem::dispatch::dispatch(
+                method,
+                context,
+                &state.filesystem,
+                &mut subscriptions.filesystem,
+            )
+            .await
         }
-        Ok(None) => return Ok(()),
-        Err(DispatchError::NotImplemented) => Context::assert_unhandled(&context, "metadata"),
-        Err(DispatchError::Delivery(error)) => return Err(error),
+        Owner::Provider => {
+            match provider::dispatch::dispatch(
+                method,
+                context,
+                &state.provider,
+                &mut subscriptions.provider,
+            )
+            .await?
+            {
+                Some(completion) => complete_provider(completion, state, outbound).await,
+                None => Ok(()),
+            }
+        }
+        Owner::Terminal => {
+            terminal::dispatch::dispatch(
+                method.rest(),
+                context,
+                &state.terminal,
+                &mut subscriptions.terminals,
+            )
+            .await
+        }
+        Owner::Metadata => {
+            match metadata::dispatch::dispatch(
+                method,
+                context,
+                &state.metadata,
+                &mut subscriptions.metadata,
+            )
+            .await?
+            {
+                Some(completion) => {
+                    complete_metadata(completion, state, subscriptions, outbound).await
+                }
+                None => Ok(()),
+            }
+        }
     }
-    match filesystem::dispatch::dispatch(
-        &mut context,
-        &state.filesystem,
-        &mut subscriptions.filesystem,
-    )
-    .await
-    {
-        Ok(()) => return Ok(()),
-        Err(DispatchError::NotImplemented) => Context::assert_unhandled(&context, "filesystem"),
-        Err(DispatchError::Delivery(error)) => return Err(error),
-    }
-    match provider::dispatch::dispatch(&mut context, &state.provider, &mut subscriptions.provider)
-        .await
-    {
-        Ok(Some(completion)) => return complete_provider(completion, state, outbound).await,
-        Ok(None) => return Ok(()),
-        Err(DispatchError::NotImplemented) => Context::assert_unhandled(&context, "provider"),
-        Err(DispatchError::Delivery(error)) => return Err(error),
-    }
-    match terminal::dispatch::dispatch(&mut context, &state.terminal, &mut subscriptions.terminals)
-        .await
-    {
-        Ok(()) => return Ok(()),
-        Err(DispatchError::NotImplemented) => Context::assert_unhandled(&context, "terminal"),
-        Err(DispatchError::Delivery(error)) => return Err(error),
-    }
-    context
-        .expect("All handlers declined without consuming the request")
-        .respond(Err(ErrorCode::NotImplemented))
-}
-
-async fn transport(context: &mut Option<Context<'_>>, state: &Shared) -> Result<(), DispatchError> {
-    match crate::shares::rpc::request(context, state).await {
-        Err(DispatchError::NotImplemented) => Context::assert_unhandled(context, "shares"),
-        result => return result,
-    }
-    match crate::publication::request(context, state).await {
-        Err(DispatchError::NotImplemented) => Context::assert_unhandled(context, "publication"),
-        result => return result,
-    }
-    relay::rpc::request(context, &state.relay, Some(state.relay_management()))
 }
 
 async fn complete_provider(

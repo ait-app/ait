@@ -73,13 +73,12 @@
 
 - 每个业务连接在升级前取得准入：draining 时返回 503，同时连接数达到 `MAX_CONNECTIONS`（64）时
   返回 429。`/readyz` 在 draining 时同样返回 503（[daemon 手册](../operations/daemon.md#http-与浏览器认证)）。
-- 校验通过的请求放入 `Some(Context)`，依次交给 API 跨能力入口和各 crate 的
-  `&mut Option<Context>` 入口。只有 `DispatchError::NotImplemented` 进入下一层，且该层必须保留
-  Context（`Context::assert_unhandled` 在 release 构建中同样断言）；已匹配的业务错误只响应一次，
-  投递失败立即传播；全部入口均未匹配时返回 `not_implemented`
-  （[ADR-093](../decisions/daemon/adr-093-consumable-request-context.md)，修订
-  [ADR-036](../decisions/daemon/adr-036-daemon-crate-dispatch.md)、
-  [ADR-037](../decisions/daemon/adr-037-daemon-model-context.md)）。
+- 校验通过的请求在入口把方法名拆成 `model::methods::Method`，一次拆分、逐级消费；`Context` 只携带
+  `Payload`（请求 ID 与参数），方法与它并列传递。API 按命名空间（必要时加第二段）选出唯一所属组件，
+  crate 内每级用 `method.split()` 选择分支，再把 `method.rest()` 交给下一级。所属命名空间下的未知方法回复
+  `method_not_found`，没有所属组件的命名空间回复 `not_implemented`；业务错误只响应一次，投递失败立即传播
+  （[ADR-1135](../decisions/daemon/adr-1135-segmented-method-routing.md)，修订
+  [ADR-093](../decisions/daemon/adr-093-consumable-request-context.md)）。
 - 建立连接时按协商的能力设置 Provider 连接的 `with_ticket_origins`：没有协商 `bot.ticket.answer.request` 的旧客户端，
   其 `agent.timeline.get`／`search` 结果中 Bot 工单输入（`ticket_pull`、`ticket_answer`）的用户消息不带 `origin`，
   因为旧客户端封闭的来源 schema 会使整页失败；新客户端的来源 schema 把未知种类降级为 `other`。
@@ -89,7 +88,7 @@
   （[ADR-287](../decisions/bot/adr-287-ticket-pull-request-follow-and-answers.md) 第 13 节）。
 - hello 的 `required_capabilities` 含 `connection.single.v1` 时，一个 socket 承载四个有界 worker
   （默认、终端与语音、文件与长耗时操作、Provider）。worker 按所属 crate 的方法声明选择，只负责
-  并发与订阅隔离，worker 内仍走同一 Context 处理链（[ADR-093](../decisions/daemon/adr-093-consumable-request-context.md)）。
+  并发与订阅隔离，worker 内仍走同一分段路由（[ADR-1135](../decisions/daemon/adr-1135-segmented-method-routing.md)）。
 - 单连接每个 worker 队列容量为 16，组内保持顺序。RPC 超出队列时返回可重试的
   `resource_exhausted`，不自动重放。队列满时允许丢弃活动快照 `session.heartbeat`，其他事件、
   响应或二进制帧无法入队时结束连接。`connection.ping` 在路由层直接回答，不等待业务 worker。

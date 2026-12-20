@@ -2,8 +2,9 @@
 
 use std::sync::{Arc, Mutex};
 
-use model::methods::InboundKind;
-use model::{Context, DispatchError, ErrorCode, Runtime};
+use model::methods::Method;
+use model::outbound::QueueError;
+use model::{Context, ErrorCode, Runtime};
 
 /// Services installed for this capability crate, sharing server-wide runtime resources.
 #[derive(Debug)]
@@ -22,38 +23,29 @@ impl std::ops::Deref for State {
     }
 }
 
-/// Dispatch an admitted terminal request using its connection-owned streams.
-/// Leaves `context` unchanged for other crates; takes it when this crate handles the method.
-/// Returns `DispatchError::NotImplemented` while leaving an unmatched Context available.
+/// Dispatch a request routed to this crate by its `terminal` namespace using the connection's
+/// streams.
 ///
 /// # Arguments
-/// * `context` - Pending request, consumed only when this crate recognizes its method.
+/// * `method` - The request's method, split on entry, positioned after its namespace.
+/// * `context` - Request payload whose namespace belongs to this crate.
 /// * `state` - Installed services and resources used to execute the request.
 /// * `connection` - Connection-owned subscriptions and streams for this capability.
 ///
 /// # Errors
-/// Returns `NotImplemented` for an unmatched method and `Delivery` for an outbound failure.
+/// Returns an encoding or queue failure when the response cannot be delivered.
 /// Terminal errors are sent as protocol responses.
 pub async fn dispatch(
-    context: &mut Option<Context<'_>>,
+    method: Method,
+    context: Context<'_>,
     state: &State,
     connection: &mut crate::connection::TerminalConnection,
-) -> Result<(), DispatchError> {
-    if context.is_none() {
-        return Ok(());
-    }
-    let Some(context) = context.take_if(|context| {
-        crate::connection::METHODS.iter().any(|method| {
-            method.kind == InboundKind::Request && method.name == context.request.method
-        })
-    }) else {
-        return Err(DispatchError::NotImplemented);
-    };
+) -> Result<(), QueueError> {
     connection
         .request(
             crate::connection::Request {
                 id: context.request.id,
-                method: context.request.method,
+                method,
                 params: context.request.params,
                 actor: context.actor,
                 available: context.available_subscriptions,
@@ -62,7 +54,6 @@ pub async fn dispatch(
             context.outbound,
         )
         .await
-        .map_err(Into::into)
 }
 
 /// Resolve a retained terminal's Workspace without requiring its process to be running.

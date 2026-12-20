@@ -46,6 +46,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 ## Daemon 与协议
 
+- [ADR-1135：按方法名分段逐级路由请求](daemon/adr-1135-segmented-method-routing.md)
 - [ADR-1133：能力清单与 feature 不再按服务安装筛选](daemon/adr-1133-capabilities-without-installation-filter.md)
 - [ADR-1112：macOS 主机报告内核内存压力](daemon/adr-1112-macos-memory-pressure.md)
 - [ADR-1080：注入的 Agent MCP 使用每个会话一个的 Agent 令牌，调用者由令牌决定](daemon/adr-1080-per-agent-mcp-tokens.md)
@@ -91,7 +92,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 - [ADR-103：Terminal 仅依赖 model 的共享契约](daemon/adr-103-terminal-model-dependency.md)（经 [ADR-111](daemon/adr-111-domain-values-and-server-protocol.md) 修订）
 - [ADR-100：功能 crate 作为完整服务安装](daemon/adr-100-crate-level-service-installation.md)（经 [ADR-108](daemon/adr-108-relay-rpc-and-metadata-connection-methods.md)、[ADR-129](providers/adr-129-provider-owned-skills.md)、[ADR-130](workspace/adr-130-workspace-methods-owned-by-metadata.md)、[ADR-1133](daemon/adr-1133-capabilities-without-installation-filter.md) 修订）
 - [ADR-095：组件自行声明方法元数据](daemon/adr-095-component-method-declarations.md)（经 [ADR-100](daemon/adr-100-crate-level-service-installation.md)、[ADR-1133](daemon/adr-1133-capabilities-without-installation-filter.md) 修订）
-- [ADR-093：以可消费 Context 逐级处理请求](daemon/adr-093-consumable-request-context.md)
+- [ADR-093：以可消费 Context 逐级处理请求](daemon/adr-093-consumable-request-context.md)（经 [ADR-1135](daemon/adr-1135-segmented-method-routing.md) 修订）
 - [ADR-072：Workspace 名称与当前文档边界](daemon/adr-072-workspace-names-and-documentation.md)（经 [ADR-111](daemon/adr-111-domain-values-and-server-protocol.md)、[ADR-112](daemon/adr-112-persistence-crate.md)、[ADR-273](providers/adr-273-provider-crate-directory.md) 修订）
 - [ADR-064：默认离线语音与模型准备](daemon/adr-064-offline-speech.md)（经 [ADR-191](providers/adr-191-codex-native-realtime-voice.md) 修订）
 - [ADR-047：移除 Plugin 接口并独立实现 Schedule 与 Browser](daemon/adr-047-daemon-schedule-browser.md)（经 [ADR-138](workspace/adr-138-workspace-owned-schedules.md)、[ADR-335](daemon/adr-335-agent-browser-tools.md) 修订）
