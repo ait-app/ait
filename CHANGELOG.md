@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Select text in a conversation and right-click it to **Quote** it in the message box. The
+  passage is added as a Markdown quote under what you have already typed. Desktop and web only.
 - Codex web searches now list the pages they found under the search row, with title
   and link, instead of showing only the query. Older transcripts keep their saved
   output.

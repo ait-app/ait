@@ -2,7 +2,10 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAssistantSelectionClipboardContent } from "./content.web";
+import {
+  createAssistantSelectionClipboardContent,
+  selectedAssistantCodeLines,
+} from "./content.web";
 
 // jsdom has no CSS.escape; the transcript lookup only needs ids escaped for a selector.
 beforeEach(() => {
@@ -475,6 +478,48 @@ describe("code selections", () => {
     expect(copyTexts(mountCode(), "const", "After the block.")?.plainText).toBe(
       "```typescript\nconst answer = 1;\n  if (answer) {\n    doThing();\n```\n\nAfter the block.",
     );
+  });
+});
+
+describe("selectedAssistantCodeLines", () => {
+  function codeLines(start: [Node, number], end: [Node, number]) {
+    copyBetween(start, end);
+    return selectedAssistantCodeLines(window.getSelection());
+  }
+
+  it("gives lines selected inside a fenced block with the block's language", () => {
+    const message = mountCode();
+    expect(codeLines([text(message, "const"), 0], [text(message, " {"), 2])).toEqual({
+      code: "const answer = 1;\n  if (answer) {",
+      language: "typescript",
+    });
+  });
+
+  it("has no language for a fence with no info string", () => {
+    const message = mountCode(null);
+    expect(codeLines([text(message, "const"), 0], [text(message, " {"), 2])?.language).toBeNull();
+  });
+
+  it("has nothing for part of one line, which is not a block", () => {
+    const message = mountCode();
+    expect(codeLines([text(message, "const"), 0], [text(message, " = 1;"), 5])).toBeNull();
+  });
+
+  it("has nothing for inline code", () => {
+    const message = mountMessage("<p>Run <code>apply_patch</code> now.</p>");
+    const code = text(message, "apply_patch");
+    expect(codeLines([code, 0], [code, 11])).toBeNull();
+  });
+
+  it("has nothing once the selection takes content outside the block, which keeps its fence", () => {
+    const message = mountCode();
+    expect(
+      codeLines([text(message, "const"), 0], [text(message, "After the block."), 16]),
+    ).toBeNull();
+  });
+
+  it("has nothing outside an assistant message", () => {
+    expect(selectedAssistantCodeLines(null)).toBeNull();
   });
 });
 

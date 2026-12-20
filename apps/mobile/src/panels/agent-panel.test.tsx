@@ -96,6 +96,8 @@ const h = vi.hoisted(() => ({
     scrollToBottom: (reason: string) => void;
   },
   stream: null as unknown,
+  quoteTarget: null as null | { canQuote: () => boolean; quote: (passage: string) => void },
+  onQuote: null as unknown as (passage: string) => void,
   composer: null as unknown,
   draftTab: null as unknown,
   tracks: null as unknown,
@@ -118,13 +120,17 @@ vi.mock("@/composer/editing-session", () => ({
 vi.mock("@/composer/workspace-diff-stat", () => ({
   useWorkspaceHasDiffStat: () => h.hasDiffStat,
 }));
-vi.mock("@/agent-stream/view", () => ({
-  AgentStreamView: forwardRef(function AgentStreamView(props: unknown, ref) {
-    h.stream = props;
-    useImperativeHandle(ref, () => h.streamHandle);
-    return <div data-testid="agent-stream" />;
-  }),
-}));
+vi.mock("@/agent-stream/view", async () => {
+  const { useChatQuoteTarget } = await import("@/chat-quote/target");
+  return {
+    AgentStreamView: forwardRef(function AgentStreamView(props: unknown, ref) {
+      h.stream = props;
+      h.quoteTarget = useChatQuoteTarget();
+      useImperativeHandle(ref, () => h.streamHandle);
+      return <div data-testid="agent-stream" />;
+    }),
+  };
+});
 vi.mock("@/attachments/workspace-attachments-store", () => ({
   useWorkspaceAttachmentScopeKey: (input: { serverId: string; cwd: string; workspaceId: string }) =>
     `${input.serverId}|${input.cwd}|${input.workspaceId}`,
@@ -187,12 +193,16 @@ vi.mock("@/components/ui/button", () => ({
   ),
 }));
 vi.mock("@/components/ui/loading-spinner", () => ({ LoadingSpinner: () => null }));
-vi.mock("@/composer", () => ({
-  Composer: (props: unknown) => {
-    h.composer = props;
-    return <div data-testid="composer" />;
-  },
-}));
+vi.mock("@/composer", async () => {
+  const { useChatQuoteHandler } = await import("@/chat-quote/target");
+  return {
+    Composer: (props: unknown) => {
+      h.composer = props;
+      useChatQuoteHandler(h.onQuote);
+      return <div data-testid="composer" />;
+    },
+  };
+});
 vi.mock("@/composer/dock", () => ({
   ComposerDock: (props: { children: ReactNode; fullscreen: boolean }) => (
     <div data-testid="composer-dock" data-fullscreen={String(props.fullscreen)}>
@@ -488,6 +498,8 @@ beforeEach(() => {
   h.layout = { closeTab: vi.fn(), hideAgent: vi.fn(), unpinAgent: vi.fn() };
   h.openWorkspaceChanges = vi.fn();
   h.streamHandle = { prepareForViewportChange: vi.fn(), scrollToBottom: vi.fn() };
+  h.quoteTarget = null;
+  h.onQuote = vi.fn();
   h.stream = null;
   h.composer = null;
   h.draftTab = null;
@@ -1006,6 +1018,23 @@ describe("AgentConversationPanel conversation", () => {
     await open();
 
     expect(screen.getByTestId("composer-dock").getAttribute("data-fullscreen")).toBe("true");
+  });
+
+  it("joins the transcript to the composer so a selection can be quoted into it", async () => {
+    seedReadyAgent();
+    await open();
+
+    expect(h.quoteTarget?.canQuote()).toBe(true);
+    h.quoteTarget?.quote("the passage");
+
+    expect(h.onQuote).toHaveBeenCalledExactlyOnceWith("the passage");
+  });
+
+  it("has nowhere to quote into where the conversation shows no composer", async () => {
+    seedReadyAgent();
+    await open({ host: "sheet" });
+
+    expect(h.quoteTarget?.canQuote()).toBe(false);
   });
 
   it("shows the agent's facts instead of a composer in the workspace sheet", async () => {

@@ -10,6 +10,7 @@ import {
   resetWorkspaceAttachmentsStore,
   useWorkspaceAttachmentsStore,
 } from "@/attachments/workspace-attachments-store";
+import { ChatQuoteProvider, useChatQuoteTarget, type ChatQuoteTarget } from "@/chat-quote/target";
 import { agentCommandRevisionKey } from "@/data/agent-commands-query";
 import { markDeliveredSendError } from "@/stores/message-submission-model";
 import { usePanelStore } from "@/stores/panel-store";
@@ -492,7 +493,10 @@ interface Harness {
   unmount: () => void;
 }
 
-function mount(overrides: Partial<ComposerProps> = {}, initial: { text?: string } = {}): Harness {
+function mount(
+  overrides: Partial<ComposerProps> = {},
+  initial: { text?: string; wrap?: (composer: React.ReactElement) => React.ReactElement } = {},
+): Harness {
   const text = createTextStore(initial.text ?? "");
   h.editor.text = text.getSnapshot();
   let attachments: UserComposerAttachment[] = overrides.attachments ?? [];
@@ -501,9 +505,10 @@ function mount(overrides: Partial<ComposerProps> = {}, initial: { text?: string 
   const textReplacement: TextReplacement = { kind: "initial", key: "initial", text: "" };
   let latest: Partial<ComposerProps> = overrides;
   let view: ReturnType<typeof render> | null = null;
+  const wrap = initial.wrap ?? ((composer: React.ReactElement) => composer);
 
   function element(): React.ReactElement {
-    return (
+    return wrap(
       <QueryClientProvider client={queryClient}>
         <Composer
           agentId={AGENT}
@@ -521,7 +526,7 @@ function mount(overrides: Partial<ComposerProps> = {}, initial: { text?: string 
             view?.rerender(element());
           }}
         />
-      </QueryClientProvider>
+      </QueryClientProvider>,
     );
   }
 
@@ -1663,6 +1668,35 @@ describe("Composer pasted and dropped content", () => {
 
     expect(harness.text.getSnapshot()).toBe("look at /repo/src\n/repo/docs\n please");
     expect(h.editor.selection).toEqual({ start: 29, end: 29 });
+    expect(h.editor.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("adds a passage quoted from the transcript under the draft and takes the focus", () => {
+    seedAgent();
+    let transcript: ChatQuoteTarget | null = null;
+    function Transcript() {
+      transcript = useChatQuoteTarget();
+      return null;
+    }
+    const harness = mount(
+      {},
+      {
+        text: "About this:",
+        wrap: (composer) => (
+          <ChatQuoteProvider>
+            <Transcript />
+            {composer}
+          </ChatQuoteProvider>
+        ),
+      },
+    );
+    // The caret sits mid-draft; the quote still goes under everything written.
+    h.editor.selection = { start: 5, end: 5 };
+
+    act(() => transcript?.quote("first line\nsecond line"));
+
+    expect(harness.text.getSnapshot()).toBe("About this:\n\n> first line\n> second line\n\n");
+    expect(h.editor.selection).toEqual({ start: 41, end: 41 });
     expect(h.editor.focus).toHaveBeenCalledTimes(1);
   });
 });

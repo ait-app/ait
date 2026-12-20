@@ -5,6 +5,9 @@ export const agentStream = {
   historyLoadFailed: "تعذر تحميل سجل الوكيل",
   thinking: "التفكير",
   messageCapped: "تم اقتطاع هذه الرسالة ({{bytes}} بايت).",
+  selection: {
+    quote: "اقتباس",
+  },
   permission: {
     waitingForHost: "في انتظار تأكيد المضيف…",
     unconfirmed: "لم تتأكد نتيجة الموافقة. تحقّق من الحالة قبل المحاولة مجددًا.",

@@ -93,25 +93,18 @@ turndown.addRule("compactListItem", {
 export function createAssistantSelectionClipboardContent(
   selection: Selection | null,
 ): MarkdownClipboardContent | null {
-  if (!selection || selection.rangeCount !== 1 || selection.isCollapsed) {
+  const selected = selectedAssistantContent(selection);
+  if (!selected) {
     return null;
   }
 
-  const range = startAfterImageFrame(selection.getRangeAt(0));
-  const parts = selectedMessageParts(range)?.filter((part) => selectsContent(part.range));
-  if (!parts?.length) {
-    return null;
-  }
-
-  if (parts.length === 1) {
-    const partialCode = createPartialCodeContent(range, parts[0]!.message);
-    if (partialCode) {
-      return partialCode;
-    }
+  const code = selectedCode(selected);
+  if (code) {
+    return createCodeClipboardContent(code.code, { language: code.language, block: code.block });
   }
 
   const container = document.createElement("div");
-  for (const part of parts) {
+  for (const part of selected.parts) {
     container.append(cloneMarkdownSelection(part.range, part.message));
   }
   restoreMarkdownElements(container);
@@ -122,6 +115,34 @@ export function createAssistantSelectionClipboardContent(
   }
   const content = createMarkdownClipboardContent(markdown);
   return { ...content, html: flattenClipboardListMarkup(content.html) };
+}
+
+/**
+ * Lines of code selected inside one fenced block, with the block's language.
+ *
+ * Copying gives them bare, to paste into an editor. Whatever puts them back into Markdown
+ * needs the fence again, and this is what it is rebuilt from.
+ */
+export function selectedAssistantCodeLines(
+  selection: Selection | null,
+): { code: string; language: string | null } | null {
+  const selected = selectedAssistantContent(selection);
+  const code = selected && selectedCode(selected);
+  return code?.block ? { code: code.code, language: code.language } : null;
+}
+
+interface SelectedAssistantContent {
+  range: Range;
+  parts: SelectedMessagePart[];
+}
+
+function selectedAssistantContent(selection: Selection | null): SelectedAssistantContent | null {
+  if (!selection || selection.rangeCount !== 1 || selection.isCollapsed) {
+    return null;
+  }
+  const range = startAfterImageFrame(selection.getRangeAt(0));
+  const parts = selectedMessageParts(range)?.filter((part) => selectsContent(part.range));
+  return parts?.length ? { range, parts } : null;
 }
 
 /**
@@ -151,6 +172,13 @@ function startAfterImageFrame(range: Range): Range {
   return afterFrame;
 }
 
+interface SelectedCode {
+  code: string;
+  language: string | null;
+  /** Several lines of a fenced block, as against part of one line or inline code. */
+  block: boolean;
+}
+
 /**
  * Partly-selected code copies as the code itself, never through Turndown.
  *
@@ -165,8 +193,8 @@ function startAfterImageFrame(range: Range): Range {
  * a drag that starts or ends in the gap beside a block anchors at the edge of the
  * neighbouring block, which selects nothing there.
  */
-function createPartialCodeContent(range: Range, message: Element): MarkdownClipboardContent | null {
-  const region = selectedCodeRegion(range, message);
+function selectedCode({ range, parts }: SelectedAssistantContent): SelectedCode | null {
+  const region = parts.length === 1 ? selectedCodeRegion(range, parts[0]!.message) : null;
   if (!region) {
     return null;
   }
@@ -184,10 +212,7 @@ function createPartialCodeContent(range: Range, message: Element): MarkdownClipb
   // otherwise collapse the newlines. A single line stays undecorated, like every
   // other partial selection.
   const block = Boolean(fence) && code.includes("\n");
-  return createCodeClipboardContent(code, {
-    language: fence?.getAttribute(MARKDOWN_COPY_LANGUAGE_ATTRIBUTE),
-    block,
-  });
+  return { code, language: fence?.getAttribute(MARKDOWN_COPY_LANGUAGE_ATTRIBUTE) ?? null, block };
 }
 
 function selectedCodeRegion(range: Range, message: Element): Element | null {

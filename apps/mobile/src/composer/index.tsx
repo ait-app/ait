@@ -38,6 +38,8 @@ import {
   type ClientSlashCommand,
 } from "@/client-slash-commands";
 import { checkCommandPreflight } from "@/client-slash-commands/preflight";
+import { useChatQuoteHandler } from "@/chat-quote/target";
+import { appendQuote } from "@/chat-quote/text";
 import { CommandArgumentHint } from "@/composer/command-argument-hint-view";
 import { agentCommandRevisionKey } from "@/data/agent-commands-query";
 import { useQueryClient } from "@tanstack/react-query";
@@ -1498,6 +1500,17 @@ function ComposerContentImpl({
     },
     [focusInput, replaceUserInput, textSource],
   );
+
+  const quotePassage = useCallback(
+    (passage: string) => {
+      const draft = messageInputRef.current?.getText() ?? textSource.getSnapshot();
+      const quoted = appendQuote(draft, passage);
+      replaceUserInput(quoted, { start: quoted.length, end: quoted.length });
+      focusInput();
+    },
+    [focusInput, replaceUserInput, textSource],
+  );
+  useChatQuoteHandler(quotePassage);
 
   const handleWorkspaceFileDropped = useCallback(
     (payload: WorkspaceFileDragPayload) => {

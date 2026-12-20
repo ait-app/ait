@@ -5,6 +5,9 @@ export const agentStream = {
   historyLoadFailed: "Couldn't load agent history",
   thinking: "Thinking",
   messageCapped: "This message was capped ({{bytes}} bytes).",
+  selection: {
+    quote: "Quote",
+  },
   permission: {
     waitingForHost: "Waiting for the host to confirm…",
     unconfirmed: "Approval result is unconfirmed. Check its status before trying again.",

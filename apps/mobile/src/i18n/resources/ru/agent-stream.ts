@@ -5,6 +5,9 @@ export const agentStream = {
   historyLoadFailed: "Не удалось загрузить историю агента",
   thinking: "Размышление",
   messageCapped: "Это сообщение было обрезано ({{bytes}} байт).",
+  selection: {
+    quote: "Цитировать",
+  },
   permission: {
     waitingForHost: "Ожидание подтверждения хоста…",
     unconfirmed:

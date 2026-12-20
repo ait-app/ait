@@ -8,6 +8,7 @@ import { SCROLL_TO_BOTTOM_BUTTON_SIZE } from "@/agent-stream/scroll-to-bottom-bu
 import { AgentStreamView, type AgentStreamViewHandle } from "@/agent-stream/view";
 import type { WorkspaceComposerAttachment } from "@/attachments/types";
 import { useWorkspaceAttachmentScopeKey } from "@/attachments/workspace-attachments-store";
+import { ChatQuoteProvider } from "@/chat-quote/target";
 import { buildDraftAgentSetup, type ClientSlashCommand } from "@/client-slash-commands";
 import { ViewerBadge, ReadOnlyNotice, WritingNotice } from "@/components/sharing/session-access";
 import { AgentShareAction } from "@/components/sharing/agent-share-action";
@@ -1296,11 +1297,13 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   );
 
   const dock = (
-    <ChatSurface disabled={isArchivingCurrentAgent} fullscreen={isComposerFullscreen}>
-      {dockContent}
-      {composerSection}
-      {dockOverlay}
-    </ChatSurface>
+    <ChatQuoteProvider>
+      <ChatSurface disabled={isArchivingCurrentAgent} fullscreen={isComposerFullscreen}>
+        {dockContent}
+        {composerSection}
+        {dockOverlay}
+      </ChatSurface>
+    </ChatQuoteProvider>
   );
 
   return (

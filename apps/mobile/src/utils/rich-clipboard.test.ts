@@ -4,6 +4,7 @@ import {
   createMarkdownClipboardContent,
   type MarkdownClipboardEnvironment,
   type RichClipboardWriter,
+  writeClipboardContent,
   writeMarkdownToRichClipboard,
 } from "./rich-clipboard";
 
@@ -147,6 +148,43 @@ describe("writeMarkdownToRichClipboard", () => {
     await writeMarkdownToRichClipboard("**bold**", clipboard.environment);
 
     expect(clipboard.plainTexts).toEqual(["**bold**"]);
+    expect(clipboard.richWrites).toEqual([]);
+  });
+});
+
+describe("writeClipboardContent", () => {
+  it("writes the html half it is given instead of rendering one", async () => {
+    const clipboard = createRecordingClipboard();
+
+    await writeClipboardContent(
+      { plainText: "const a = 1;", html: "<pre><code>const a = 1;</code></pre>" },
+      clipboard.environment,
+    );
+
+    const written = clipboard.richWrites[0];
+    if (!written) {
+      throw new Error("Expected rich clipboard data to be written");
+    }
+    await expect(written["text/plain"].text()).resolves.toBe("const a = 1;");
+    await expect(written["text/html"].text()).resolves.toBe("<pre><code>const a = 1;</code></pre>");
+    expect(clipboard.plainTexts).toEqual([]);
+  });
+
+  it("writes plain text for content that has no html half", async () => {
+    const clipboard = createRecordingClipboard();
+
+    await writeClipboardContent({ plainText: "**not prose**", html: null }, clipboard.environment);
+
+    expect(clipboard.plainTexts).toEqual(["**not prose**"]);
+    expect(clipboard.richWrites).toEqual([]);
+  });
+
+  it("writes plain text where the clipboard takes no html", async () => {
+    const clipboard = createRecordingClipboard({ supportsHtml: false });
+
+    await writeClipboardContent({ plainText: "text", html: "<b>text</b>" }, clipboard.environment);
+
+    expect(clipboard.plainTexts).toEqual(["text"]);
     expect(clipboard.richWrites).toEqual([]);
   });
 });
