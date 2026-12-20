@@ -330,3 +330,43 @@ fn removal_refuses_everything_but_a_super_workspace_directory() {
     }
     assert!(worktree.is_dir() && fixture.repository.is_dir());
 }
+
+#[cfg(unix)]
+#[test]
+fn members_are_added_and_unregistered_with_the_host_worktree_subcommand() {
+    use persistence::storage::daemon_config::FileDaemonConfigStore;
+    use serde_json::json;
+
+    let fixture = Fixture::new();
+    let config = Arc::new(FileDaemonConfigStore::with_defaults(
+        fixture.root.path().join("config.json"),
+    ));
+    let adapter = fixture.adapter().with_daemon_config(config.clone());
+    run(
+        &fixture.repository,
+        &[
+            "config",
+            "alias.ait-test-cow",
+            r#"!f() { printf '%s\n' "$1" >>.git/calls; git worktree "$@"; }; f"#,
+        ],
+    );
+    config
+        .patch(&json!({"gitWorktreeSubcommand":"ait-test-cow"}))
+        .unwrap();
+    let directory = adapter.create_super_directory("brave-otter").unwrap();
+    let created = adapter
+        .create_member(
+            &member_input(&fixture.repository),
+            &slot(&directory, "repository"),
+        )
+        .unwrap();
+    adapter
+        .remove_super_directory(&OwnedSuperWorkspace {
+            directory,
+            repo_roots: vec![created.repo_root],
+        })
+        .unwrap();
+    let calls = std::fs::read_to_string(fixture.repository.join(".git/calls")).unwrap();
+    assert_eq!(calls.lines().collect::<Vec<_>>(), ["add", "prune"]);
+    assert_eq!(registered(&fixture.repository).len(), 1);
+}
