@@ -17,6 +17,7 @@ paths:
 - 关系：扩展 [ADR-215](adr-215-sandboxed-worktree-isolation.md)，复用 Workspace 记录、写入策略及 Provider 启动接口。
 - 后续修订：[ADR-340](adr-340-read-only-workspace-isolation.md) 增加只读 Workspace；重新开放的目录树之后，
   受保护条目的祖先会再绑定一次。
+- 后续修订：[ADR-1143](adr-1143-sandbox-daemon-state-read-boundary.md) 对 daemon 数据目录的隐藏区域逐项挂载空目录或 `/dev/null`，遇到符号链接拒绝启动。
 - OMP 修订：[ADR-248](../providers/adr-248-omp-paseo-native-rpc.md) 第 11 条把 `extensions`、`tools`、
   `natives`、`python-env`、`profiles` 加入初始化为空目录的条目，`.yml` 与其他 YAML 一样初始化为 `{}`，
   并先创建受保护条目缺失的父目录。

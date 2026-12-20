@@ -18,6 +18,7 @@ paths:
 
 # ADR-215：沙箱化 Worktree 隔离级别
 
+- 后续修订：[ADR-1143](adr-1143-sandbox-daemon-state-read-boundary.md) 在写入限制之外拒绝沙箱内 Agent 读取 daemon 数据目录（保留用户内容子树）。
 - Linux 扩展：[ADR-223](adr-223-linux-worktree-sandbox.md) 自 2026-11-08 起补充 Linux 后端；Linux 差异与部署要求以该 ADR 为准。
 - 修订说明（2026-12-08）：“Provider 覆盖范围”中被包装的 rewind 不再只有 Claude／Codex。Pi、Oh My Pi 与 OpenCode 的
   会话回退进程（OpenCode 包括其 `opencode api --standalone` 分叉命令）同样带 Agent 的写入 confinement 启动，

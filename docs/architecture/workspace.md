@@ -338,6 +338,11 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
   profile，Linux 用 `/usr/bin/bwrap`（需支持 `--disable-userns`），其他平台返回 `Unavailable`。
   任何失败都不退化为不受限运行（[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)、
   [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)）。
+- 沙箱化进程还禁止读取 daemon 数据目录，包括 `local-api.token`、Bot 与 Hub 凭据和 Timeline 数据库；
+  `worktrees`、`uploads`、`agents/provider-images` 与 `notepads` 四个用户内容子树保持可读，隐藏树内的可写目录也
+  自动可读。daemon 把数据目录注入 `AgentManager`，macOS 追加 `file-read*` 拒绝与例外放行，Linux 用
+  `--tmpfs` 或 `--ro-bind /dev/null` 遮盖其余条目，隐藏区域中的符号链接使启动失败
+  （[ADR-1143](../decisions/workspace/adr-1143-sandbox-daemon-state-read-boundary.md)）。
 - `domain::workspace::sandbox::WritePolicy::worktree` 允许写 worktree、私有与公共 Git 目录，并保持
   `.git` 指针、公共 `config`/`hooks`/`config.worktree`、私有 `config.worktree` 与 `commondir` 只读。
   公共目录的 `worktrees` 与 `modules` 整体只读，因为其他检出的配置、hooks 与 `commondir` 指针在那里；
