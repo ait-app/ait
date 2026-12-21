@@ -144,8 +144,7 @@ impl Transport {
             command.arg(format!("--json-schema={schema}"));
         }
         let diagnostics = Diagnostics::new("claude");
-        let mut child = command
-            .spawn()
+        let mut child = provider_native::sandbox::spawn(&mut command)
             .map_err(|error| diagnostics.spawn_error(&error))?;
         let input = Arc::new(Mutex::new(Some(
             child.stdin.take().ok_or(AgentSessionError::Failed)?,

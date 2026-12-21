@@ -494,8 +494,7 @@ impl Transport {
         provider_native::workspace::export(&mut command, placement.workspace_id);
         #[cfg(unix)]
         command.process_group(0);
-        let mut child = command
-            .spawn()
+        let mut child = provider_native::sandbox::spawn(&mut command)
             .map_err(|error| diagnostics.spawn_error(&error))?;
         let input = child.stdin.take().ok_or(AgentSessionError::Failed)?;
         let output = child.stdout.take().ok_or(AgentSessionError::Failed)?;

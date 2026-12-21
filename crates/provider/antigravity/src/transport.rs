@@ -33,7 +33,7 @@ impl Process {
         command.kill_on_drop(true);
         #[cfg(unix)]
         command.process_group(0);
-        let mut child = command.spawn().map_err(|error| {
+        let mut child = provider_native::sandbox::spawn(command).map_err(|error| {
             tracing::warn!(kind = ?error.kind(), "could not start AGY");
             AgentSessionError::Unavailable
         })?;

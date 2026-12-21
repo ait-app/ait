@@ -87,8 +87,7 @@ impl Transport {
 
     fn start(mut command: Command, deadline: Duration) -> Result<Self, AgentSessionError> {
         let diagnostics = Diagnostics::new("codex");
-        let mut child = command
-            .spawn()
+        let mut child = provider_native::sandbox::spawn(&mut command)
             .map_err(|error| diagnostics.spawn_error(&error))?;
         let input = Arc::new(Mutex::new(
             child.stdin.take().ok_or(AgentSessionError::Failed)?,

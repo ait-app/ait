@@ -17,9 +17,11 @@ use tokio::process::Command;
 
 use provider_core::ports::agent_session::AgentSessionError;
 
+mod launcher;
 pub mod process;
 
-const BWRAP: &str = "/usr/bin/bwrap";
+pub(super) const BWRAP: &str = "/usr/bin/bwrap";
+pub(super) static LAUNCHER: launcher::Launcher = launcher::Launcher::new();
 const PROTECTED_DIRECTORIES: [&str; 12] = [
     "hooks",
     "worktrees",

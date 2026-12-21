@@ -16,6 +16,9 @@
   the conversation or open them full screen to zoom in. Your selections stay in place when
   you switch views. If Ait cannot load a preview, it shows a file link.
 
+- On Linux, Agents in sandboxed and read-only workspaces could stop mid-turn when the Host
+  reclaimed an idle worker thread. Update the Host daemon to get the fix.
+
 - Large diffs in **Changes** load much faster, and a diff too large to send at once no longer
   turns into an empty "too large" message: the largest files show only their names and line
   counts while every other file keeps its content. While Changes stays open, files that did
