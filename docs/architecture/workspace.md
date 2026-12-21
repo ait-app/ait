@@ -245,7 +245,8 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
   归档不属于 Git 操作：入口在左侧栏的 Workspace 菜单、标题左侧的 Workspace 操作菜单、命令面板和快捷键，非 Git Workspace 同样可用。
 - Workspace 列表的 PR 徽标只读取目录摘要，PR 面板读取 checkout 详情。两者由同一份 Host 观测生成，
   客户端共用草稿状态和 CI 判断规则，包括需手动操作的检查。
-- GitHub PR 面板按 URL 与头提交匹配讨论和检查，文件比较还绑定目标分支的提交。打开面板才取评审摘要，
+- GitHub PR 面板按 URL 与头提交匹配讨论和检查，文件比较还绑定目标分支的提交
+  （[ADR-1192](../decisions/workspace/adr-1192-github-review.md)）。打开面板才取评审摘要，
   查看文件时从共同祖先比较到头提交，展开上下文时读同一提交的文件内容。本地缺少对象时按相同版本访问 GitHub，
   未提交的修改不会混入评审。过时的评论保留原始补丁。旧宿主缺少摘要时沿用原时间线。
 - 评论草稿仅保留在当前客户端窗口的内存中，按主机、工作项 URL 和讨论隔离。行内草稿和评审队列还绑定头提交与基准提交，
