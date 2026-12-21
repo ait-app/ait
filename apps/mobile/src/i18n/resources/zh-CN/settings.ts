@@ -547,7 +547,7 @@ export const settings = {
       },
       archiveMergedPr: {
         title: "归档已合并 PR 的工作区",
-        hint: "在拉取请求合并后自动归档干净的 Ait 工作区",
+        hint: "合并 5 分钟后归档干净的 Ait 工作树。可在侧栏撤销。手动恢复后，不会因同一个 PR 再次归档。",
         accessibilityLabel: "归档已合并 PR 的工作区",
         updateFailed: "无法更新工作区",
       },

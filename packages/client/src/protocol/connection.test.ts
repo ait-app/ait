@@ -2371,3 +2371,39 @@ it("chunks canonical envelopes and consumes upload acknowledgements inside the S
   ).toEqual([]);
   h.transport.close();
 });
+
+it("negotiates pinned PR reads and retries without changing their target", () => {
+  const h = harness();
+  try {
+    h.ready();
+    const target = {
+      cwd: "/repo",
+      expectedUrl: "https://github.com/acme/app/pull/11",
+      headSha: "aaaa",
+    };
+    h.send({
+      type: "checkout.pr.diff.request",
+      requestId: "context",
+      ...target,
+      baseSha: "bbbb",
+      path: "a.rs",
+    });
+    expect(h.last(4)).toMatchObject({
+      method: "checkout.pr.diff.request",
+      params: { ...target, baseSha: "bbbb", path: "a.rs" },
+    });
+    h.send({
+      type: "checkout.pr.rerun.request",
+      requestId: "retry",
+      ...target,
+      runId: 44,
+      jobId: 51,
+    });
+    expect(h.last(4)).toMatchObject({
+      method: "checkout.pr.rerun.request",
+      params: { ...target, runId: 44, jobId: 51 },
+    });
+  } finally {
+    h.transport.close();
+  }
+});

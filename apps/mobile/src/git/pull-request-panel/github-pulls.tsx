@@ -1,0 +1,456 @@
+import { useState } from "react";
+import { Pressable, Text, View } from "react-native";
+import { StyleSheet, useUnistyles } from "react-native-unistyles";
+import {
+  ArrowRight,
+  ChevronDown,
+  CircleAlert,
+  CircleCheck,
+  CircleSlash,
+  Clock3,
+  FolderOpen,
+  GitMerge,
+  CircleDot,
+} from "lucide-react-native";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuHint,
+} from "@/components/ui/dropdown-menu";
+import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
+import { PullRequestStateIcon } from "@/git/pull-request-state-icon";
+import { formatTimeAgo } from "@/utils/time";
+import { displayInitial } from "@/utils/display-initial";
+import { themeColorWithAlpha } from "@/utils/color";
+import { deriveAvatarColor } from "./data";
+import type { GithubItem } from "./github";
+import { work } from "./github-work-styles";
+import type { ReviewTab } from "./review-page";
+import { ui, followLink } from "./review-ui";
+import { useGithubText } from "./review-write";
+
+type RowProps = {
+  row: GithubItem;
+  active: boolean;
+  linked: boolean;
+  select: (tab?: ReviewTab) => void;
+  open: () => void;
+};
+type Translate = ReturnType<typeof useGithubText>;
+
+function mergeLabel(row: GithubItem, tr: Translate) {
+  if (row.isDraft) return tr("Draft", "草稿");
+  if (row.mergeable === "CONFLICTING" || row.mergeStateStatus === "DIRTY")
+    return tr("Conflicts", "有冲突");
+  if (row.reviewDecision === "CHANGES_REQUESTED") return tr("Changes", "需修改");
+  if (row.mergeStateStatus === "BEHIND") return tr("Behind", "需更新");
+  if (row.reviewDecision === "REVIEW_REQUIRED") return tr("Review", "待评审");
+  if (row.mergeStateStatus === "BLOCKED") return tr("Blocked", "受阻");
+  if (row.mergeStateStatus === "UNSTABLE") return tr("Unstable", "不稳定");
+  if (row.mergeStateStatus === "CLEAN" && row.mergeable === "MERGEABLE")
+    return tr("Mergeable", "可合并");
+  return tr("Unknown", "待确认");
+}
+
+function Checks({
+  row,
+  select,
+  compact = false,
+}: Pick<RowProps, "row" | "select"> & { compact?: boolean }) {
+  const tr = useGithubText();
+  const {
+    theme: { colors },
+  } = useUnistyles();
+  const checks = row.checkStatuses;
+  if (!checks?.length) return compact ? null : <Text style={styles.meta}>—</Text>;
+  const states = [
+    ["failure", CircleAlert, colors.statusDanger, tr("failed", "失败")],
+    ["pending", Clock3, colors.statusWarning, tr("pending", "待处理")],
+    ["cancelled", CircleSlash, colors.foregroundMuted, tr("cancelled", "已取消")],
+    ["success", CircleCheck, colors.statusSuccess, tr("passed", "通过")],
+    ["skipped", CircleSlash, colors.foregroundMuted, tr("skipped", "跳过")],
+  ] as const;
+  const [state, Icon, color, text] = states.find(([key]) => checks.includes(key)) ?? states[4];
+  const count = checks.filter((s) => s === state).length;
+  const label = count + " " + text;
+  return (
+    <Pressable
+      testID={"github-checks-" + row.number}
+      accessibilityRole="button"
+      accessibilityLabel={"#" + row.number + " " + label}
+      onPress={() => select("checks")}
+      style={({ hovered }) => [
+        styles.badge,
+        compact && styles.small,
+        {
+          borderColor: themeColorWithAlpha(color, 0.32),
+          backgroundColor: themeColorWithAlpha(color, hovered ? 0.17 : 0.07),
+        },
+      ]}
+    >
+      <Icon color={color} size={12} />
+      <Text numberOfLines={1} style={[styles.badgeLabel, { color }]}>
+        {compact ? count : label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function Title({
+  row,
+  active,
+  linked,
+  select,
+  table,
+  issue = false,
+}: Pick<RowProps, "row" | "active" | "linked" | "select"> & { table: boolean; issue?: boolean }) {
+  const {
+    theme: { colors },
+  } = useUnistyles();
+  const tr = useGithubText();
+  const date = row.updatedAt ?? row.createdAt;
+  const time = date ? formatTimeAgo(new Date(date)) : "";
+  const id = (
+    <View style={[styles.inline, table && styles.id]}>
+      {issue ? (
+        <CircleDot size={14} color={colors.statusSuccess} />
+      ) : (
+        <PullRequestStateIcon state={row.isDraft ? "draft" : "open"} size={14} />
+      )}
+      {table ? <Text style={styles.number}>#{row.number}</Text> : null}
+    </View>
+  );
+  return (
+    <Tooltip enabledOnDesktop enabledOnMobile={false} delayDuration={500}>
+      <TooltipTrigger asChild>
+        <Pressable
+          testID={"github-row-" + row.number}
+          accessibilityRole="button"
+          accessibilityLabel={"#" + row.number + " " + row.title}
+          accessibilityState={{ selected: active }}
+          onPress={() => select()}
+          style={styles.target}
+        >
+          {id}
+          <View style={styles.context}>
+            <Text
+              testID={"github-title-" + row.number}
+              style={styles.title}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
+              {row.title}
+            </Text>
+            <View style={styles.inline}>
+              {!table ? (
+                <Text numberOfLines={1} style={styles.meta}>
+                  #{row.number}
+                </Text>
+              ) : null}
+              {row.author?.login ? (
+                <Text style={[styles.meta, styles.author]} numberOfLines={1}>
+                  {row.author.login}
+                </Text>
+              ) : null}
+              {table ? (
+                <Text style={styles.meta} numberOfLines={1}>
+                  {row.url.split("/")[4]}
+                </Text>
+              ) : (
+                <Text style={styles.meta} numberOfLines={1}>
+                  {time}
+                </Text>
+              )}
+              {table && linked ? (
+                <FolderOpen
+                  size={13}
+                  accessibilityLabel={tr("Existing workspace", "已有工作区")}
+                  color={colors.link}
+                />
+              ) : null}
+              {table
+                ? (row.labels ?? []).slice(0, 3).map((tag) => (
+                    <Text key={tag.name} style={[work.tag, styles.tag]} numberOfLines={1}>
+                      {tag.name}
+                    </Text>
+                  ))
+                : null}
+            </View>
+          </View>
+        </Pressable>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" align="start" maxWidth={460}>
+        <Text style={ui.text}>{row.title}</Text>
+        {linked ? <Text style={ui.muted}>{tr("Existing workspace", "已有工作区")}</Text> : null}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+export function CompactRow(props: RowProps & { issue: boolean }) {
+  const { active, issue, linked, open } = props;
+  const tr = useGithubText();
+  const { theme } = useUnistyles();
+  const [hover, setHover] = useState(false);
+  return (
+    <View
+      onPointerEnter={() => setHover(true)}
+      onPointerLeave={() => setHover(false)}
+      style={[styles.row, hover && work.hover, active && work.selected]}
+    >
+      <Title {...props} table={false} />
+      {!issue ? <Checks {...props} compact /> : null}
+      {linked ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={tr("Open workspace", "打开工作区")}
+          style={styles.link}
+          onPress={open}
+        >
+          <FolderOpen size={14} color={theme.colors.link} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+export function PullColumns() {
+  const tr = useGithubText();
+  return (
+    <View testID="github-table-header" style={[styles.row, styles.header]}>
+      <View style={styles.target}>
+        <Text style={[styles.id, styles.meta]}>ID</Text>
+        <Text style={styles.meta}>{tr("Title / Context", "标题 / 上下文")}</Text>
+      </View>
+      <Text style={[styles.reviewer, styles.meta]}>{tr("Reviewers", "评审人")}</Text>
+      <Text style={[styles.column, styles.meta]}>{tr("Checks", "检查项")}</Text>
+      <Text style={[styles.column, styles.meta]}>{tr("Merge", "合并")}</Text>
+      <Text style={[styles.time, styles.meta]}>{tr("Updated", "已更新")}</Text>
+      <View style={styles.action} />
+    </View>
+  );
+}
+
+function Reviewers({ row }: Pick<RowProps, "row">) {
+  const tr = useGithubText();
+  const { theme } = useUnistyles();
+  const reviewers = Object.entries(row.reviewers ?? {});
+  if (!reviewers.length) return <Text style={styles.meta}>—</Text>;
+  const first = reviewers[0][0];
+  const states: Record<string, string> = {
+    PENDING: tr("Requested", "待评审"),
+    APPROVED: tr("Approved", "已批准"),
+    CHANGES_REQUESTED: tr("Changes requested", "要求修改"),
+    COMMENTED: tr("Commented", "已评论"),
+    DISMISSED: tr("Dismissed", "已撤销"),
+  };
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        accessibilityRole="button"
+        accessibilityLabel={reviewers.map(([name]) => name).join(", ")}
+        style={({ hovered, open }) => [styles.badge, (hovered || open) && work.hover]}
+      >
+        <View style={[ui.dot, { backgroundColor: deriveAvatarColor(first) }]}>
+          <Text style={ui.initial}>{displayInitial(first)}</Text>
+        </View>
+        {reviewers.length > 1 ? <Text style={styles.meta}>+{reviewers.length - 1}</Text> : null}
+        <ChevronDown size={12} color={theme.colors.foregroundMuted} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" width={270}>
+        <DropdownMenuLabel>{tr("Reviewers", "评审人")}</DropdownMenuLabel>
+        {reviewers.map(([name, status]) => (
+          <DropdownMenuHint
+            key={name}
+            trailing={<Text style={styles.meta}>{states[status] ?? status}</Text>}
+          >
+            {name}
+          </DropdownMenuHint>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+export function PullRow(props: RowProps) {
+  const { row, active, linked, open, select } = props;
+  const tr = useGithubText();
+  const {
+    theme: { colors },
+  } = useUnistyles();
+  const [hover, setHover] = useState(false);
+  const date = row.updatedAt ?? row.createdAt;
+  const label = mergeLabel(row, tr);
+  return (
+    <View
+      onPointerEnter={() => setHover(true)}
+      onPointerLeave={() => setHover(false)}
+      style={[styles.row, styles.tableRow, hover && work.hover, active && work.selected]}
+    >
+      <Title {...props} table />
+      <View style={styles.reviewer}>
+        <Reviewers row={row} />
+      </View>
+      <View style={styles.column}>
+        <Checks {...props} />
+      </View>
+      <View style={styles.column}>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            accessibilityRole="button"
+            accessibilityLabel={tr("Merge status", "合并状态") + " #" + row.number + " " + label}
+            style={({ hovered, open }) => [styles.badge, (hovered || open) && work.hover]}
+          >
+            <GitMerge size={12} color={colors.foregroundMuted} />
+            <Text numberOfLines={1} style={styles.meta}>
+              {label}
+            </Text>
+            <ChevronDown size={11} color={colors.foregroundMuted} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" width={210}>
+            <DropdownMenuLabel>{"#" + row.number + " · " + label}</DropdownMenuLabel>
+            <DropdownMenuItem onSelect={() => select("checks")}>
+              {tr("View checks", "查看检查项")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => followLink(row.url)}>
+              {tr("Open on GitHub", "在 GitHub 上打开")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </View>
+      <Text numberOfLines={1} style={[styles.time, styles.meta]}>
+        {date ? formatTimeAgo(new Date(date)) : "—"}
+      </Text>
+      <View style={[styles.action, styles.split]}>
+        <Pressable
+          accessibilityRole="button"
+          testID={"github-start-" + row.number}
+          onPress={open}
+          style={({ hovered }) => [styles.start, hovered && work.hover]}
+        >
+          <Text style={ui.strong}>{linked ? tr("Open", "打开") : tr("Start", "开始")}</Text>
+          <ArrowRight size={13} color={colors.foreground} />
+        </Pressable>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            accessibilityRole="button"
+            accessibilityLabel={tr("More actions", "更多操作") + " #" + row.number}
+            style={({ hovered, open }) => [styles.caret, (open || hovered) && work.hover]}
+          >
+            <ChevronDown size={12} color={colors.foreground} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" width={190}>
+            <DropdownMenuItem onSelect={() => select("conversation")}>
+              {tr("Conversation", "会话")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => select("checks")}>
+              {tr("Checks", "检查")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => select("files")}>
+              {tr("Files changed", "变更文件")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => followLink(row.url)}>
+              {tr("Open on GitHub", "在 GitHub 上打开")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create((theme) => ({
+  row: {
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.border,
+    borderLeftWidth: 2,
+    borderLeftColor: "transparent",
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 12,
+    gap: 6,
+    height: 60,
+  },
+  tableRow: { height: 68, paddingHorizontal: 16, gap: 12 },
+  header: { height: 34, paddingHorizontal: 16, gap: 12, backgroundColor: theme.colors.surface1 },
+  target: {
+    flex: 1,
+    minWidth: 0,
+    alignSelf: "stretch",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  context: { flex: 1, minWidth: 0, gap: 4 },
+  title: { color: theme.colors.foreground, fontSize: 13, fontWeight: "500", lineHeight: 19 },
+  inline: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minWidth: 0,
+    overflow: "hidden",
+    height: 19,
+  },
+  meta: { fontSize: 12, color: theme.colors.foregroundMuted, lineHeight: 17 },
+  author: { flexShrink: 1, minWidth: 0 },
+  link: { alignItems: "center", justifyContent: "center", height: 28, width: 20 },
+  number: { color: theme.colors.foregroundMuted, fontFamily: theme.fontFamily.mono, fontSize: 12 },
+  id: { width: 78 },
+  tag: {
+    flexShrink: 1,
+    minWidth: 0,
+    fontSize: 11,
+    lineHeight: 14,
+    backgroundColor: theme.colors.surface1,
+  },
+  reviewer: {
+    width: 86,
+    alignItems: "flex-start",
+    paddingLeft: 12,
+    borderLeftWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  column: { width: 98, alignItems: "flex-start" },
+  time: { width: 76 },
+  action: { width: 97 },
+  split: {
+    flexDirection: "row",
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: theme.colors.borderAccent,
+    backgroundColor: theme.colors.surface1,
+    overflow: "hidden",
+  },
+  start: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    flex: 1,
+    height: 27,
+  },
+  caret: {
+    borderLeftWidth: 1,
+    borderColor: theme.colors.borderAccent,
+    alignItems: "center",
+    justifyContent: "center",
+    width: 26,
+  },
+  badge: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    paddingHorizontal: 7,
+    height: 25,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    maxWidth: "100%",
+  },
+  badgeLabel: { fontSize: 12, flexShrink: 1 },
+  small: { paddingHorizontal: 5, gap: 3, height: 21 },
+}));

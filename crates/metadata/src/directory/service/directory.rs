@@ -880,6 +880,34 @@ impl Directory {
             .map_err(map_error)
     }
 
+    /// Set the workspace follow override or consume its pending archive.
+    /// # Errors
+    /// Returns registry failures.
+    pub(crate) fn set_pr_follow(
+        &self,
+        id: &str,
+        mode: Option<domain::workspace::records::PrFollow>,
+        agent: Option<&str>,
+        cancel: bool,
+    ) -> Result<Option<PersistedWorkspaceRecord>, DirectoryError> {
+        self.workspaces
+            .update(id, &|old| {
+                let mut record = old.clone();
+                let github = record.github.get_or_insert_default();
+                if cancel {
+                    if let Some(url) = github.archive_url.take() {
+                        record.auto_archived_change_request_url = Some(url);
+                    }
+                    github.archive_at = None;
+                } else {
+                    github.pr_follow = mode;
+                    github.agent_id = agent.map(str::to_owned);
+                }
+                record
+            })
+            .map_err(map_error)
+    }
+
     /// Set a workspace pin timestamp, returning none when it is absent.
     ///
     /// # Errors
@@ -1196,6 +1224,7 @@ fn workspace_record(
         created_at: timestamp.to_owned(),
         updated_at: timestamp.to_owned(),
         archived_at: None,
+        github: None,
         auto_archived_change_request_url: None,
         pinned_at: None,
         labels: None,

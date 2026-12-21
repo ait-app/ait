@@ -28,6 +28,7 @@ import {
 } from "@/desktop/daemon/desktop-daemon";
 import { useDaemonStatus } from "@/desktop/hooks/use-daemon-status";
 import { useDesktopSettings } from "@/desktop/settings/desktop-settings";
+import { GithubSettings } from "@/git/pull-request-panel/github-settings";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useIsLocalDaemon } from "@/hooks/use-is-local-daemon";
 import { upsertDesktopDaemonConnection } from "@/runtime/daemon-start-service";
@@ -307,6 +308,7 @@ export function HostWorkspacesPage({ serverId }: { serverId: string }) {
       <HostConfigError serverId={serverId} />
       {isConnected ? (
         <SettingsSection title={t("settings.hostSections.workspaces")}>
+          <GithubSettings serverId={serverId} />
           <AutoArchiveMergedWorkspacesCard serverId={serverId} />
           <GitWorktreeSubcommandCard key={serverId} serverId={serverId} />
         </SettingsSection>

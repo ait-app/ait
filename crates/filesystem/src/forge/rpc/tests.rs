@@ -184,6 +184,7 @@ impl ForgeRuntime for FakeForge {
         _repo_name: &str,
     ) -> Result<PullRequestTimeline, ForgeRuntimeError> {
         Ok(PullRequestTimeline {
+            summary: None,
             pr_number,
             items: vec![PullRequestTimelineItem::Review {
                 id: "R1".to_owned(),
@@ -207,6 +208,9 @@ impl ForgeRuntime for FakeForge {
         query: crate::forge::ports::CheckDetailsQuery<'_>,
     ) -> Result<CheckDetails, ForgeRuntimeError> {
         Ok(CheckDetails {
+            log_tail: None,
+            log_truncated: None,
+            steps: Vec::new(),
             check_run_id: query.check_run_id.unwrap(),
             workflow_run_id: query.workflow_run_id,
             name: "tests".to_owned(),
@@ -237,6 +241,26 @@ impl ForgeRuntime for FakeForge {
 
 fn forge() -> Forge {
     Forge::new(Box::new(FakeForge))
+}
+
+#[test]
+fn review_methods_require_identity_and_report_unsupported_adapters() {
+    for method in ["checkout.pr.diff.request", "checkout.pr.rerun.request"] {
+        let mut params = json!({"cwd":"/repo","headSha":"head"});
+        if method == "checkout.pr.diff.request" {
+            params["baseSha"] = json!("base");
+        } else {
+            params["runId"] = json!(10);
+        }
+        assert_eq!(
+            execute(&forge(), method, params.clone()).unwrap_err(),
+            ErrorCode::InvalidMessage
+        );
+        params["expectedUrl"] = json!("https://github.com/acme/app/pull/4");
+        let result = execute(&forge(), method, params).unwrap();
+        assert_eq!(result["cwd"], "/repo");
+        assert!(result["error"]["message"].is_string());
+    }
 }
 
 #[test]

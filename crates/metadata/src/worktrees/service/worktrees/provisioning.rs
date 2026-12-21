@@ -100,6 +100,7 @@ impl WorktreeProvisioning for WorkspaceWorktrees {
         let created = worktrees
             .create(
                 &CreateWorktree {
+                    linked_work: input.linked_work.clone(),
                     cwd: cwd.to_owned(),
                     project_id: input.project_id.clone(),
                     workspace_id: input.workspace_id.clone(),

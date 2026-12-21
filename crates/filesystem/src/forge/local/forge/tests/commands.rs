@@ -812,3 +812,462 @@ fn status_names_a_renamed_upstream_that_gh_cannot_resolve_through_push() {
         assert!(calls.starts_with(expected), "{settings:?}: {calls}");
     }
 }
+
+#[test]
+fn review_snapshot_pins_committed_sources_and_guards_retries() {
+    let fixture = Fixture::new(
+        r#"
+case "$1 $2" in
+  "pr view") cat "$root/pr" ;;
+  "api -X") exit 0 ;;
+  *actions/*) cat "$root/target" ;;
+  *) exit 1 ;;
+esac"#,
+    );
+    let cwd = &fixture.repository;
+    let base = git_required(cwd, &["rev-parse", "HEAD"], READ_TIMEOUT).unwrap();
+    fs::write(cwd.join("tracked.txt"), "committed\n").unwrap();
+    run(cwd, &["commit", "-am", "feature"]);
+    let head = git_required(cwd, &["rev-parse", "HEAD"], READ_TIMEOUT).unwrap();
+    fs::write(cwd.join("tracked.txt"), "dirty\n").unwrap();
+    let url = "https://github.com/acme/app/pull/7";
+    fixture.payload("pr", &json!({
+        "number":7, "url":url, "title":"PR", "state":"OPEN",
+        "baseRefOid":base, "headRefOid":head, "statusCheckRollup":[
+            {"__typename":"CheckRun","status":"COMPLETED","conclusion":"FAILURE","name":"lint",
+             "detailsUrl":"https://github.com/acme/app/actions/runs/12/job/34?check_suite_focus=true"}
+        ]
+    }));
+    let target = ReviewTarget {
+        number: None,
+        url,
+        head: &head,
+    };
+    let forge = crate::forge::service::Forge::new(Box::new(fixture.forge.clone()));
+    let read = |base, path| forge.review_content(fixture.cwd(), target, base, path);
+    let ReviewContent::Files(files) = read(&base, None).unwrap() else {
+        panic!()
+    };
+    assert_eq!(
+        files.files[0].hunks[0].lines.last().unwrap().content,
+        "committed"
+    );
+    let ReviewContent::Source(text) = read(&base, Some("tracked.txt")).unwrap() else {
+        panic!()
+    };
+    assert_eq!(text, "committed\n");
+    assert!(read(&head, None).is_err());
+    assert!(read(&base, Some("../secret")).is_err());
+    let retry = |run, job| forge.rerun_check(fixture.cwd(), target, run, job);
+    assert!(retry(13, None).is_err());
+    assert!(retry(12, Some(35)).is_err());
+    assert!(
+        forge
+            .rerun_check(
+                fixture.cwd(),
+                ReviewTarget {
+                    number: None,
+                    url,
+                    head: &base
+                },
+                12,
+                None
+            )
+            .is_err()
+    );
+    fixture.payload("target", &json!({"head_sha":base,"run_id":12}));
+    assert!(retry(12, Some(34)).is_err());
+    fixture.payload(
+        "target",
+        &json!({"head_sha":head,"run_id":12,"status":"completed","conclusion":"failure"}),
+    );
+    retry(12, Some(34)).unwrap();
+    retry(12, None).unwrap();
+    let calls = fixture.calls();
+    assert_eq!(calls.matches("POST").count(), 2);
+    assert!(calls.contains("repos/acme/app/actions/jobs/34/rerun"));
+    assert!(calls.contains("repos/acme/app/actions/runs/12/rerun-failed-jobs"));
+}
+
+#[test]
+fn review_falls_back_to_pinned_remote_objects_and_preserves_thread_context() {
+    let fixture = Fixture::new(
+        r#"
+case "$1 $2" in
+  "pr view") cat "$root/pr" ;;
+  "api graphql") cat "$root/timeline" ;;
+  *compare*) printf 'diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-a\n+b\n' ;;
+  *contents*) printf 'remote\n' ;;
+  *) exit 1 ;;
+esac"#,
+    );
+    let url = "https://github.com/acme/app/pull/7";
+    let head = "a".repeat(40);
+    let base = "b".repeat(40);
+    fixture.payload(
+        "pr",
+        &json!({"url":url,"baseRefOid":base,"headRefOid":head}),
+    );
+    fixture.payload("timeline",&json!({"data":{"repository":{"pullRequest":{
+        "number":7,"url":url,"body":"summary",
+        "assignees":{"nodes":[{"login":"author"}]},
+        "latestReviews":{"nodes":[{"state":"APPROVED","author":{"login":"peer"}}]},
+        "reviewRequests":{"nodes":[{"requestedReviewer":{"slug":"team"}}]},
+        "reviewThreads":{"nodes":[{"id":"t","path":"f","diffSide":"LEFT","isOutdated":true,
+            "comments":{"nodes":[{"id":"c","author":{"login":"bot","__typename":"Bot"},"diffHunk":"@@ -1 +1 @@\n-a"}]}
+        }]}
+    }}}}));
+    let summary = fixture
+        .forge
+        .pull_request_timeline(fixture.cwd(), 7, "acme", "app")
+        .unwrap()
+        .summary
+        .unwrap();
+    assert_eq!(summary["threads"]["t"]["patch"], "@@ -1 +1 @@\n-a");
+    assert_eq!(summary["reviewers"]["team/team"], "PENDING");
+    assert_eq!(summary["reviewers"]["peer"], "APPROVED");
+    assert_eq!(summary["bots"][0], "bot");
+    let read = |path| {
+        fixture
+            .forge
+            .review_content(
+                fixture.cwd(),
+                ReviewTarget {
+                    number: None,
+                    url,
+                    head: &head,
+                },
+                &base,
+                path,
+            )
+            .unwrap()
+    };
+    assert!(matches!(read(None),ReviewContent::Files(diff) if diff.files.len()==1));
+    assert!(matches!(read(Some("a b/#?.rs")),ReviewContent::Source(text) if text=="remote\n"));
+    let calls = fixture.calls();
+    assert!(calls.contains(&format!("compare/{base}...{head}")));
+    assert!(calls.contains(&format!("contents/a%20b/%23%3F.rs?ref={head}")));
+}
+
+#[test]
+fn completed_actions_expose_selected_logs_and_limit_retries_to_valid_targets() {
+    let fixture = Fixture::new(
+        r#"
+case "$1 $2" in
+  "pr view") cat "$root/pr" ;;
+  "api -X") exit 0 ;;
+  */annotations*) echo '[]' ;;
+  */jobs\?*) echo '{"jobs":[{"id":9,"name":"lint","conclusion":"success"},{"id":10,"name":"other","conclusion":"skipped"}]}' ;;
+  */9/logs) test "$3" = --allow-escape-sequences || exit 1; printf '\033[32mdone\033[0m\r\n' ;;
+  */jobs/9) cat "$root/target" ;;
+  *) echo '{"id":9,"name":"lint"}' ;;
+esac"#,
+    );
+    let url = "https://github.com/acme/app/pull/7";
+    let head = git_required(&fixture.repository, &["rev-parse", "HEAD"], READ_TIMEOUT).unwrap();
+    fixture.payload(
+        "pr",
+        &json!({
+            "number":7, "url":url, "title":"PR", "state":"OPEN", "isDraft":true,
+            "headRefOid":head, "statusCheckRollup":[
+                {"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS","name":"lint",
+                 "detailsUrl":"https://github.com/acme/app/actions/runs/42/job/9"},
+                {"__typename":"CheckRun","status":"COMPLETED","conclusion":"SKIPPED","name":"other",
+                 "detailsUrl":"https://github.com/acme/app/actions/runs/42/job/10"}
+            ]
+        }),
+    );
+    let details = |id| {
+        fixture
+            .forge
+            .check_details(
+                fixture.cwd(),
+                crate::forge::ports::CheckDetailsQuery {
+                    repo_owner: Some("acme"),
+                    repo_name: Some("app"),
+                    check_run_id: Some(id),
+                    workflow_run_id: Some(42),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+    };
+    let result = details(9);
+    assert_eq!(result.log_tail.as_deref(), Some("done"));
+    assert_eq!(result.log_truncated, Some(false));
+    assert!(result.failed_jobs.is_empty());
+    assert!(details(10).log_tail.is_none());
+    assert!(!fixture.calls().contains("10/logs"));
+
+    let forge = crate::forge::service::Forge::new(Box::new(fixture.forge.clone()));
+    let retry = |job| {
+        forge.rerun_check(
+            fixture.cwd(),
+            ReviewTarget {
+                number: None,
+                url,
+                head: &head,
+            },
+            42,
+            job,
+        )
+    };
+    assert!(retry(None).is_err());
+    assert!(retry(Some(10)).is_err());
+    fixture.payload(
+        "target",
+        &json!({"head_sha":head,"run_id":42,"status":"in_progress"}),
+    );
+    assert!(retry(Some(9)).is_err());
+    fixture.payload(
+        "target",
+        &json!({"head_sha":head,"run_id":42,"status":"completed","conclusion":"success"}),
+    );
+    retry(Some(9)).unwrap();
+    assert_eq!(fixture.calls().matches("POST").count(), 1);
+    assert!(
+        fixture
+            .calls()
+            .contains("repos/acme/app/actions/jobs/9/rerun")
+    );
+}
+
+#[test]
+fn failed_job_logs_limit_lines_and_bytes_without_hiding_unavailable_logs() {
+    let fixture = Fixture::new(
+        r#"
+case "$2" in
+  */annotations*) echo '[]' ;;
+  */jobs\?*) echo '{"jobs":[{"id":9,"name":"lint","conclusion":"failure","steps":[{"name":"clippy","conclusion":"failure"}]},{"id":10,"name":"other","conclusion":"failure"}]}' ;;
+  */9/logs) cat "$root/log" ;;
+  *) echo '{"id":9,"name":"lint"}' ;;
+esac"#,
+    );
+    let details = || {
+        fixture
+            .forge
+            .check_details(
+                fixture.cwd(),
+                crate::forge::ports::CheckDetailsQuery {
+                    repo_owner: Some("acme"),
+                    repo_name: Some("app"),
+                    check_run_id: Some(9),
+                    workflow_run_id: Some(42),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+    };
+    assert!(details().failed_jobs[0].log_tail.is_none());
+    fs::write(
+        fixture.root.path().join("log"),
+        format!("first\n{}last\n", "line\n".repeat(149)),
+    )
+    .unwrap();
+    let result = details();
+    assert_eq!(result.steps[0].name, "clippy");
+    let job = &result.failed_jobs[0];
+    let tail = job.log_tail.as_ref().unwrap();
+    assert_eq!(tail.lines().count(), 150);
+    assert!(tail.ends_with("last"));
+    assert_eq!(job.log_truncated, Some(true));
+    assert!(!fixture.calls().contains("10/logs"));
+    let large = "中".repeat(12_000);
+    assert!(review::log_tail(&large).0.len() <= 32768);
+}
+
+#[test]
+fn repository_review_checks_the_selected_number_url_and_revision_before_writing() {
+    let fixture = Fixture::new(
+        r#"
+case "$1 $2" in
+  "pr view") cat "$root/pr" ;;
+  "api -X") cat > "$root/input"; echo '{}' ;;
+  *) exit 1 ;;
+esac"#,
+    );
+    let url = "https://github.com/acme/app/pull/7";
+    fixture.payload(
+        "pr",
+        &json!({"number":7,"url":url,"title":"Display","headRefOid":"abc","state":"OPEN"}),
+    );
+    let apply = |input: &Value| fixture.forge.github_operation(fixture.cwd(), input, true);
+    let mut request =
+        json!({"prNumber":8,"expectedUrl":url,"action":"comment","body":"hello","headSha":"abc"});
+    assert!(apply(&request).is_err());
+    request["prNumber"] = json!(0);
+    assert!(apply(&request).is_err());
+    request["prNumber"] = json!(7);
+    request["expectedUrl"] = json!("https://github.com/other/app/pull/7");
+    assert!(apply(&request).is_err());
+    request["expectedUrl"] = json!(url);
+    request["headSha"] = json!("stale");
+    assert!(apply(&request).is_err());
+    assert!(!fixture.calls().contains("POST"));
+    request["headSha"] = json!("abc");
+    apply(&request).unwrap();
+    assert!(fixture.calls().contains("pr\nview\n7\n--json"));
+    assert_eq!(fixture.calls().matches("POST").count(), 1);
+}
+
+#[test]
+fn github_browse_summarizes_reviews_and_checks_in_one_list_request() {
+    let fixture = Fixture::new(r#"cat "$root/pulls""#);
+    fixture.payload(
+        "pulls",
+        &json!([{
+        "number":7, "isDraft":true, "mergeStateStatus":"BLOCKED",
+        "reviewRequests":[{"login":"ana"},{"slug":"release"}],
+        "latestReviews":[
+            {"author":{"login":"ana"},"state":"APPROVED"},
+            {"author":{"login":"tom"},"state":"CHANGES_REQUESTED","body":"review"}
+        ],
+        "statusCheckRollup":[
+            {"__typename":"CheckRun","name":"build","status":"COMPLETED","conclusion":"FAILURE"},
+            {"__typename":"StatusContext","context":"lint","state":"PENDING"}
+        ]
+    },{"number":8}]),
+    );
+    let result = fixture
+        .forge
+        .github_operation(
+            fixture.cwd(),
+            &json!({"action":"list","kind":"pr","filter":"review"}),
+            false,
+        )
+        .unwrap();
+    assert_eq!(
+        result.data["items"],
+        json!([{
+        "number":7,"isDraft":true,"mergeStateStatus":"BLOCKED",
+        "reviewers":{"ana":"PENDING","tom":"CHANGES_REQUESTED","team/release":"PENDING"},
+        "checkStatuses":["failure","pending"]
+    },{"number":8,"reviewers":{},"checkStatuses":[]}])
+    );
+    let calls = fixture.calls();
+    assert_eq!(calls.matches("pr\nlist").count(), 1);
+    assert!(calls.contains("reviewRequests,latestReviews,statusCheckRollup"));
+    assert!(calls.contains("review-requested:@me"));
+    assert!(!calls.contains("view\n"));
+}
+
+#[test]
+fn issue_comment_targets_the_verified_issue_and_keeps_the_body_off_argv() {
+    let fixture = Fixture::new(
+        r#"
+if [ "$2" = view ]; then cat "$root/issue"; else
+cat > "$root/input"
+echo '{"data":{"addComment":{"clientMutationId":null}}}'
+fi"#,
+    );
+    let url = "https://github.com/acme/app/issues/8";
+    fixture.payload("issue", &json!({"url":url,"id":"I_8","state":"OPEN"}));
+    let apply = |request: &Value| fixture.forge.github_operation(fixture.cwd(), request, true);
+    let mut request = json!({
+        "action":"comment","number":8,"body":"@file","expectedUrl":"https://github.com/other/app/issues/8"
+    });
+    assert!(apply(&request).is_err());
+    request["expectedUrl"] = json!(url);
+    request["prNumber"] = json!(8);
+    assert!(apply(&request).is_err());
+    request.as_object_mut().unwrap().remove("prNumber");
+    assert!(!fixture.calls().contains("POST"));
+    apply(&request).unwrap();
+    let sent: Value =
+        serde_json::from_slice(&fs::read(fixture.root.path().join("input")).unwrap()).unwrap();
+    assert_eq!(sent["variables"], json!({"id":"I_8","body":"@file"}));
+    assert!(sent["query"].as_str().unwrap().contains("addComment"));
+    assert!(!fixture.calls().contains("@file"));
+}
+
+#[test]
+fn github_browse_and_issue_assignment_are_scoped_to_the_checkout() {
+    let fixture = Fixture::new(
+        r#"
+case "$2" in
+list) echo '[{"title":"Fix","number":8}]';;
+view) echo '{"url":"https://github.com/acme/app/issues/8","state":"OPEN"}';;
+edit) exit 0;;
+*) exit 20;;
+esac"#,
+    );
+    let read = fixture
+        .forge
+        .github_operation(
+            fixture.cwd(),
+            &json!({"action":"list","kind":"issue","filter":"assigned","label":"help wanted"}),
+            false,
+        )
+        .unwrap();
+    assert_eq!(read.data["items"][0]["number"], 8);
+    assert!(!fixture.calls().contains("statusCheckRollup"));
+    assert!(
+        fixture
+            .calls()
+            .contains("--assignee\n@me\n--label=help wanted")
+    );
+    let mut assign = json!({"action":"assignIssue","number":8,"expectedUrl":"https://github.com/acme/app/issues/9"});
+    assert!(
+        fixture
+            .forge
+            .github_operation(fixture.cwd(), &assign, true)
+            .is_err()
+    );
+    assert!(!fixture.calls().contains("edit"));
+    assign["expectedUrl"] = json!("https://github.com/acme/app/issues/8");
+    fixture
+        .forge
+        .github_operation(fixture.cwd(), &assign, true)
+        .unwrap();
+    assert!(fixture.calls().contains("edit\n8\n--add-assignee\n@me"));
+}
+
+#[test]
+fn github_writes_reject_stale_heads_and_foreign_thread_ids_and_keep_bodies_off_argv() {
+    let fixture = Fixture::new(
+        r#"
+if [ "$2" = view ]; then cat "$root/pr"; else
+cat > "$root/input"
+echo '{"data":{"node":{"pullRequest":{"id":"another"}}}}'
+fi"#,
+    );
+    let url = "https://github.com/acme/app/pull/7";
+    fixture.payload("pr",&json!({"id":"PR_A","url":url,"number":7,"state":"OPEN","headRefOid":"abc","reviewRequests":[]}));
+    let mut request = json!({"expectedUrl":url,"action":"comment","body":"@/tmp/private\n--help","headSha":"old"});
+    let apply = |input: &Value| fixture.forge.github_operation(fixture.cwd(), input, true);
+    assert!(apply(&request).is_err());
+    assert!(!fixture.calls().contains("POST"));
+    request["headSha"] = json!("abc");
+    apply(&request).unwrap();
+    assert!(fixture.calls().contains("repos/acme/app/issues/7/comments"));
+    assert!(!fixture.calls().contains("private"));
+    let body: Value =
+        serde_json::from_slice(&fs::read(fixture.root.path().join("input")).unwrap()).unwrap();
+    assert_eq!(body["body"], request["body"]);
+    request["target"] = json!("thread");
+    request["action"] = json!("resolve");
+    assert!(apply(&request).is_err());
+    assert!(
+        !fs::read_to_string(fixture.root.path().join("input"))
+            .unwrap()
+            .contains("mutation")
+    );
+    request["action"] = json!("review");
+    request["event"] = json!("APPROVE");
+    request["comments"] = json!([]);
+    apply(&request).unwrap();
+    assert!(fixture.calls().contains("repos/acme/app/pulls/7/reviews"));
+    request["comments"] = json!([{"line":100,"path":"outside","side":"LEFT","body":"outside"}]);
+    request["baseSha"] = json!("stale");
+    assert!(apply(&request).is_err());
+}
+
+#[test]
+fn follow_requires_clean_matching_checkout() {
+    let fixture = Fixture::new("exit 1");
+    let head = git_required(&fixture.repository, &["rev-parse", "HEAD"], READ_TIMEOUT).unwrap();
+    assert!(LocalForge::clean_head(fixture.cwd(), &head));
+    assert!(!LocalForge::clean_head(fixture.cwd(), "stale"));
+    fs::write(fixture.repository.join("new"), "local").unwrap();
+    assert!(!LocalForge::clean_head(fixture.cwd(), &head));
+}

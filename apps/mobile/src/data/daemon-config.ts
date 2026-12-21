@@ -70,6 +70,7 @@ export function applyDaemonConfigPatch(
       providers: patch.metadataGeneration.providers ?? current.providers,
     };
   }
+  if (patch.github) next.github = patch.github;
   if (patch.autoArchiveAfterMerge !== undefined) {
     next.autoArchiveAfterMerge = patch.autoArchiveAfterMerge;
   }

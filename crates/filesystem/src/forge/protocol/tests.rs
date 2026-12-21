@@ -77,6 +77,7 @@ fn serializes_paseo_status_timeline_and_check_shapes() {
     assert!(value["status"].get("github").is_none());
 
     let timeline = PullRequestTimelineResult {
+        summary: None,
         cwd: "/repo".to_owned(),
         pr_number: Some(7),
         items: vec![PullRequestTimelineItem::Review {
@@ -101,7 +102,7 @@ fn serializes_paseo_status_timeline_and_check_shapes() {
 
 #[test]
 fn capability_names_are_canonical_and_complete() {
-    assert_eq!(crate::forge::rpc::METHODS.len(), 11);
+    assert_eq!(crate::forge::rpc::METHODS.len(), 16);
     assert!(
         crate::forge::rpc::METHODS
             .iter()

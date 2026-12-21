@@ -230,6 +230,20 @@ const MutableRelayConfigSchema = z
 
 export const GitWorktreeSubcommandSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/);
 
+const PrFollowSchema = z.enum(["off", "notify", "autofix"]);
+const GithubSettingsSchema = z.object({
+  prFollow: PrFollowSchema.optional(),
+  maxAttempts: z.number().int().min(1).max(10).optional(),
+  templates: z.record(z.string(), z.string()).optional(),
+});
+const LinkedWorkSchema = z.object({
+  kind: z.enum(["issue", "pr"]),
+  number: z.number().int().positive(),
+  title: z.string(),
+  url: z.string(),
+  fixes: z.boolean(),
+});
+
 export const MutableDaemonConfigSchema = z
   .object({
     // COMPAT(relayConfig): added in v0.2.6, remove after 2027-01-31 when old daemons are unsupported.
@@ -264,6 +278,7 @@ export const MutableDaemonConfigSchema = z
     metadataGeneration: MutableMetadataGenerationConfigSchema.default({
       providers: [],
     }),
+    github: GithubSettingsSchema.optional(),
     autoArchiveAfterMerge: z.boolean().default(false),
     // Older Hosts omit this field and always run git worktree.
     gitWorktreeSubcommand: GitWorktreeSubcommandSchema.optional(),
@@ -295,6 +310,7 @@ export const MutableDaemonConfigPatchSchema = z
       .optional(),
     removeProviders: z.array(z.string().min(1)).optional(),
     metadataGeneration: MutableMetadataGenerationConfigSchema.partial().optional(),
+    github: GithubSettingsSchema.optional(),
     autoArchiveAfterMerge: z.boolean().optional(),
     gitWorktreeSubcommand: GitWorktreeSubcommandSchema.optional(),
     enableTerminalAgentHooks: z.boolean().optional(),
@@ -2999,6 +3015,91 @@ export const CheckoutPrStatusRequestSchema = z.object({
   requestId: z.string(),
 });
 
+const ReviewTargetSchema = z.object({
+  prNumber: z.number().int().positive().optional(),
+  cwd: z.string(),
+  expectedUrl: z.string().min(1),
+  headSha: z.string().min(1),
+  requestId: z.string(),
+});
+
+export const CheckoutGithubBrowseRequestSchema = z.object({
+  type: z.literal("checkout.github.browse.request"),
+  requestId: z.string(),
+  cwd: z.string(),
+  action: z.enum(["list", "detail"]),
+  kind: z.enum(["issue", "pr"]),
+  filter: z.enum(["all", "assigned", "authored", "review"]).optional(),
+  label: z.string().optional(),
+  number: z.number().int().positive().optional(),
+});
+export const CheckoutGithubChangeRequestSchema = z.object({
+  prNumber: z.number().int().positive().optional(),
+  type: z.literal("checkout.github.change.request"),
+  requestId: z.string(),
+  cwd: z.string(),
+  expectedUrl: z.string(),
+  headSha: z.string().optional(),
+  baseSha: z.string().optional(),
+  action: z.enum([
+    "assignIssue",
+    "comment",
+    "description",
+    "labels",
+    "assignees",
+    "reviewers",
+    "reply",
+    "resolve",
+    "unresolve",
+    "react",
+    "viewed",
+    "unviewed",
+    "inline",
+    "review",
+  ]),
+  number: z.number().positive().int().optional(),
+  body: z.string().optional(),
+  names: z.array(z.string()).optional(),
+  target: z.string().optional(),
+  reaction: z.string().optional(),
+  path: z.string().optional(),
+  event: z.enum(["APPROVE", "COMMENT", "REQUEST_CHANGES"]).optional(),
+  comments: z
+    .array(
+      z.object({
+        path: z.string(),
+        line: z.number().positive().int(),
+        side: z.enum(["LEFT", "RIGHT"]),
+        startLine: z.number().positive().int().optional(),
+        body: z.string(),
+      }),
+    )
+    .optional(),
+});
+export const GithubAccountRequestSchema = z.object({
+  type: z.literal("github.account.request"),
+  requestId: z.string(),
+});
+export const WorkspacePrFollowSetRequestSchema = z.object({
+  type: z.literal("workspace.pr_follow.set.request"),
+  requestId: z.string(),
+  workspaceId: z.string(),
+  mode: PrFollowSchema.nullable().optional(),
+  agentId: z.string().optional(),
+  cancelArchive: z.boolean().optional(),
+});
+export const CheckoutPrDiffRequestSchema = ReviewTargetSchema.extend({
+  type: z.literal("checkout.pr.diff.request"),
+  baseSha: z.string().min(1),
+  path: z.string().min(1).optional(),
+});
+
+export const CheckoutPrRerunRequestSchema = ReviewTargetSchema.extend({
+  type: z.literal("checkout.pr.rerun.request"),
+  runId: z.number().int().positive(),
+  jobId: z.number().int().positive().optional(),
+});
+
 export const PullRequestTimelineRequestSchema = z.object({
   type: z.literal("checkout.pr.timeline.request"),
   cwd: z.string(),
@@ -3341,6 +3442,7 @@ export const WorkspaceCreateRequestSchema = z.object({
       // COMPAT(githubPrNumber): legacy GitHub checkout input retained when
       // checkoutSource shipped in v0.2.0-beta.1. Remove after 2027-01-17 once
       // the supported client floor is >= v0.2.0.
+      linkedWork: LinkedWorkSchema.optional(),
       githubPrNumber: z.number().int().positive().optional(),
       worktreeSlug: z.string().optional(),
       // Send only when the host advertises `workspaceSandbox`; older daemons
@@ -3927,6 +4029,12 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   CheckoutForgeGetCheckDetailsRequestSchema,
   CheckoutGithubGetCheckDetailsRequestSchema,
   CheckoutPrStatusRequestSchema,
+  CheckoutGithubBrowseRequestSchema,
+  CheckoutGithubChangeRequestSchema,
+  GithubAccountRequestSchema,
+  WorkspacePrFollowSetRequestSchema,
+  CheckoutPrDiffRequestSchema,
+  CheckoutPrRerunRequestSchema,
   PullRequestTimelineRequestSchema,
   CheckoutSwitchBranchRequestSchema,
   CheckoutRenameBranchRequestSchema,
@@ -4257,6 +4365,12 @@ export const ServerInfoStatusPayloadSchema = z
         // COMPAT(checkoutRebase): added in v0.2.26, remove gate after 2027-05-24.
         checkoutRebase: z.boolean().optional(),
         checkoutPrUpdate: z.boolean().optional(),
+        checkoutGithubBrowse: z.boolean().optional(),
+        checkoutGithubChange: z.boolean().optional(),
+        githubAccount: z.boolean().optional(),
+        workspacePrFollowSet: z.boolean().optional(),
+        checkoutPrDiff: z.boolean().optional(),
+        checkoutPrRerun: z.boolean().optional(),
         // COMPAT(checkoutSetBase): added in v0.3.3, remove gate after 2027-06-01.
         checkoutSetBase: z.boolean().optional(),
         // COMPAT(checkoutGithubSetAutoMerge): added in v0.1.75 and retained as
@@ -4672,6 +4786,13 @@ export const WorkspaceGitHubRuntimePayloadSchema = z
   .optional()
   .nullable();
 
+export const WorkspaceGithubSchema = z.object({
+  linkedWork: LinkedWorkSchema.nullish(),
+  prFollow: PrFollowSchema.nullish(),
+  agentId: z.string().nullish(),
+  archiveAt: z.number().nullish(),
+  archiveUrl: z.string().nullish(),
+});
 export const WorkspaceDescriptorPayloadSchema = z
   .object({
     id: z.string(),
@@ -4687,6 +4808,7 @@ export const WorkspaceDescriptorPayloadSchema = z
     projectCustomIconRevision: z.string().nullable().optional(),
     projectRootPath: z.string(),
     workspaceDirectory: z.string().optional(),
+    github: WorkspaceGithubSchema.optional(),
     // COMPAT(worktreeSlug): added in v0.2.6, remove optional after 2027-01-31.
     // Present only for Paseo-owned worktrees; this is the basename of their root directory.
     worktreeSlug: z.string().optional(),
@@ -6515,6 +6637,8 @@ const CheckoutPipelineSchema = z.object({
 });
 
 export const CheckoutGithubCheckDetailsSchema = z.object({
+  logTail: z.string().optional(),
+  logTruncated: z.boolean().optional(),
   checkRunId: z.number(),
   workflowRunId: z.number().nullable().optional(),
   name: z.string(),
@@ -6529,6 +6653,9 @@ export const CheckoutGithubCheckDetailsSchema = z.object({
       text: z.string().nullable().optional(),
     })
     .nullable()
+    .optional(),
+  steps: z
+    .array(z.object({ name: z.string(), status: z.string(), duration: z.string().nullable() }))
     .optional(),
   annotations: z.array(CheckoutGithubCheckAnnotationSchema).optional().default([]),
   failedJobs: z.array(CheckoutGithubCheckJobSchema).optional().default([]),
@@ -6662,12 +6789,73 @@ export const PullRequestTimelineItemSchema = z.preprocess(
   ]),
 );
 
+export const CheckoutGithubBrowseResponseSchema = z.object({
+  type: z.literal("checkout.github.browse.response"),
+  payload: z.object({
+    requestId: z.string(),
+    data: z.unknown(),
+    error: CheckoutErrorSchema.nullable(),
+  }),
+});
+export const CheckoutGithubChangeResponseSchema = z.object({
+  type: z.literal("checkout.github.change.response"),
+  payload: z.object({
+    requestId: z.string(),
+    data: z.unknown(),
+    error: CheckoutErrorSchema.nullable(),
+  }),
+});
+export const GithubAccountResponseSchema = z.object({
+  type: z.literal("github.account.response"),
+  payload: z.object({
+    requestId: z.string(),
+    data: z.unknown(),
+    error: CheckoutErrorSchema.nullable(),
+  }),
+});
+export const WorkspacePrFollowSetResponseSchema = z.object({
+  type: z.literal("workspace.pr_follow.set.response"),
+  payload: z.object({ requestId: z.string(), accepted: z.boolean() }),
+});
+export const CheckoutPrDiffResponseSchema = z.object({
+  type: z.literal("checkout.pr.diff.response"),
+  payload: CheckoutDiffGetResponseSchema.shape.payload.extend({
+    source: z.string().optional(),
+  }),
+});
+export const CheckoutPrRerunResponseSchema = CheckoutPrMergeResponseSchema.extend({
+  type: z.literal("checkout.pr.rerun.response"),
+});
+
+const ReviewSummarySchema = z.object({
+  viewed: z.array(z.string()).optional(),
+  url: z.string(),
+  headSha: z.string(),
+  baseSha: z.string(),
+  body: z.string().nullable(),
+  author: z.string().nullable(),
+  updatedAt: z.string(),
+  additions: z.number(),
+  deletions: z.number(),
+  changedFiles: z.number(),
+  reviewers: z.record(z.string(), z.string()),
+  assignees: z.array(z.string()),
+  labels: z.array(z.object({ name: z.string(), color: z.string() })),
+  issues: z.array(z.object({ number: z.number(), title: z.string(), url: z.string() })),
+  bots: z.array(z.string()),
+  threads: z.record(
+    z.string(),
+    z.object({ side: z.enum(["LEFT", "RIGHT"]).nullish(), patch: z.string() }),
+  ),
+});
+
 export const PullRequestTimelineResponseSchema = z.object({
   type: z.literal("checkout.pr.timeline.response"),
   payload: z
     .object({
       cwd: z.string().optional().default(""),
       prNumber: z.number().nullable().optional().default(null),
+      summary: ReviewSummarySchema.optional().catch(undefined),
       items: z.array(PullRequestTimelineItemSchema).optional().default([]),
       truncated: z.boolean().optional().default(false),
       error: PullRequestTimelineErrorSchema.nullable().optional().default(null),
@@ -7831,6 +8019,12 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   CheckoutForgeGetCheckDetailsResponseSchema,
   CheckoutGithubGetCheckDetailsResponseSchema,
   CheckoutPrStatusResponseSchema,
+  CheckoutGithubBrowseResponseSchema,
+  CheckoutGithubChangeResponseSchema,
+  GithubAccountResponseSchema,
+  WorkspacePrFollowSetResponseSchema,
+  CheckoutPrDiffResponseSchema,
+  CheckoutPrRerunResponseSchema,
   PullRequestTimelineResponseSchema,
   CheckoutSwitchBranchResponseSchema,
   CheckoutRenameBranchResponseSchema,
@@ -8041,6 +8235,18 @@ export type CheckoutGithubGetCheckDetailsResponse = z.infer<
 export type PullRequestMergeable = z.infer<typeof CheckoutPrStatusSchema>["mergeable"];
 export type CheckoutPrStatusResponse = z.infer<typeof CheckoutPrStatusResponseSchema>;
 export type PullRequestTimelineItem = z.infer<typeof PullRequestTimelineItemSchema>;
+export type CheckoutGithubBrowseRequest = z.infer<typeof CheckoutGithubBrowseRequestSchema>;
+export type CheckoutGithubBrowseResponse = z.infer<typeof CheckoutGithubBrowseResponseSchema>;
+export type CheckoutGithubChangeRequest = z.infer<typeof CheckoutGithubChangeRequestSchema>;
+export type CheckoutGithubChangeResponse = z.infer<typeof CheckoutGithubChangeResponseSchema>;
+export type GithubAccountRequest = z.infer<typeof GithubAccountRequestSchema>;
+export type GithubAccountResponse = z.infer<typeof GithubAccountResponseSchema>;
+export type WorkspacePrFollowSetRequest = z.infer<typeof WorkspacePrFollowSetRequestSchema>;
+export type WorkspacePrFollowSetResponse = z.infer<typeof WorkspacePrFollowSetResponseSchema>;
+export type CheckoutPrDiffRequest = z.infer<typeof CheckoutPrDiffRequestSchema>;
+export type CheckoutPrDiffResponse = z.infer<typeof CheckoutPrDiffResponseSchema>;
+export type CheckoutPrRerunRequest = z.infer<typeof CheckoutPrRerunRequestSchema>;
+export type CheckoutPrRerunResponse = z.infer<typeof CheckoutPrRerunResponseSchema>;
 export type PullRequestTimelineResponse = z.infer<typeof PullRequestTimelineResponseSchema>;
 export type CheckoutSwitchBranchResponse = z.infer<typeof CheckoutSwitchBranchResponseSchema>;
 export type StashSaveResponse = z.infer<typeof StashSaveResponseSchema>;

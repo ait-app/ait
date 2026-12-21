@@ -20,15 +20,17 @@ use crate::forge::ports::{
     ForgeAuthState, ForgeFailureKind, ForgeRuntime, ForgeRuntimeError, ForgeSearch,
     ForgeSearchItem, ForgeSearchKind, ForgeSearchStates, PullRequestAction, PullRequestCheck,
     PullRequestCreated, PullRequestMergeMethod, PullRequestStatus, PullRequestStatusRead,
-    PullRequestTimeline, PullRequestTimelineItem, TimelineCommentLocation, TimelineError,
-    TimelineErrorKind, TimelineReviewState,
+    PullRequestTimeline, PullRequestTimelineItem, ReviewContent, ReviewTarget,
+    TimelineCommentLocation, TimelineError, TimelineErrorKind, TimelineReviewState,
 };
 use crate::support::checkout_base;
 use crate::support::process::{self, Bounds, RunError, StderrTap};
 
 mod cnb;
+mod github;
 mod gitlab;
 mod resolver;
+mod review;
 
 use resolver::{ForgeKind, HostCache};
 
@@ -59,20 +61,29 @@ const TIMELINE_QUERY: &str = r"
 query PullRequestTimeline($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      number
+      number url body updatedAt headRefOid baseRefOid additions deletions changedFiles
+      files(first: 100) { nodes { path viewerViewedState } }
+      author { login }
+      assignees(first: 50) { nodes { login } }
+      reviewRequests(first: 50) {
+        nodes { requestedReviewer { ... on User { login } ... on Team { slug } } }
+      }
+      labels(first: 50) { nodes { name color } }
+      closingIssuesReferences(first: 25) { nodes { number title url } }
+      latestReviews(first: 50) { nodes { state author { login } } }
       reviews(first: 100) {
-        nodes { id state body url submittedAt author { login url avatarUrl } }
+        nodes { id state body url submittedAt author { __typename login url avatarUrl } }
         pageInfo { hasNextPage }
       }
       comments(first: 100) {
-        nodes { id body url createdAt author { login url avatarUrl } }
+        nodes { id body url createdAt author { __typename login url avatarUrl } }
         pageInfo { hasNextPage }
       }
       reviewThreads(first: 100) {
         nodes {
-          id path line startLine isResolved isOutdated
+          id path line startLine diffSide isResolved isOutdated
           comments(first: 100) {
-            nodes { id body url createdAt author { login url avatarUrl } pullRequestReview { id } }
+            nodes { id body url createdAt diffHunk author { __typename login url avatarUrl } pullRequestReview { id } }
             pageInfo { hasNextPage }
           }
         }
@@ -90,6 +101,7 @@ pub struct LocalForge {
     cnb_executable: PathBuf,
     ssh_executable: PathBuf,
     hosts: Arc<Mutex<HostCache>>,
+    limits: github::Limits,
 }
 
 impl Default for LocalForge {
@@ -99,6 +111,19 @@ impl Default for LocalForge {
 }
 
 impl LocalForge {
+    /// True only on the expected pushed commit with no staged, unstaged or untracked work.
+    #[must_use]
+    pub fn clean_head(cwd: &str, expected: &str) -> bool {
+        let path = Path::new(cwd);
+        git_required(path, &["rev-parse", "HEAD"], READ_TIMEOUT).is_ok_and(|head| head == expected)
+            && git_required(
+                path,
+                &["status", "--porcelain", "--untracked-files=all"],
+                READ_TIMEOUT,
+            )
+            .is_ok_and(|status| status.is_empty())
+    }
+
     /// Resolve `gh`, `glab`, `cnb` and SSH aliases from the server process environment.
     #[must_use]
     pub fn new() -> Self {
@@ -108,6 +133,7 @@ impl LocalForge {
             cnb_executable: PathBuf::from("cnb"),
             ssh_executable: PathBuf::from("ssh"),
             hosts: Arc::default(),
+            limits: github::Limits::default(),
         }
     }
 
@@ -119,6 +145,7 @@ impl LocalForge {
             ssh_executable: executable.with_file_name("ssh"),
             executable,
             hosts: Arc::default(),
+            limits: github::Limits::default(),
         }
     }
 
@@ -140,7 +167,12 @@ impl LocalForge {
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GH_PROMPT_DISABLED", "1");
         command.env("GH_HOST", &context.host).env_remove("GH_REPO");
-        run_command(command, timeout, CommandFamily::Forge).map(|output| output.stdout)
+        let result =
+            run_command(command, timeout, CommandFamily::Forge).map(|output| output.stdout);
+        if let Err(error) = &result {
+            self.note_limit(cwd, context, error);
+        }
+        result
     }
 
     fn github_merge_methods(
@@ -189,6 +221,7 @@ impl LocalForge {
         if context.kind == ForgeKind::Cnb {
             return cnb::status(self, cwd, context);
         }
+        self.limits.check(&context.host)?;
         let branch = git_optional(
             cwd,
             &["symbolic-ref", "--quiet", "--short", "HEAD"],
@@ -242,6 +275,35 @@ impl LocalForge {
 }
 
 impl ForgeRuntime for LocalForge {
+    fn github(
+        &self,
+        cwd: &str,
+        input: &Value,
+        write: bool,
+    ) -> Result<crate::forge::ports::GithubResponse, ForgeRuntimeError> {
+        self.github_operation(cwd, input, write)
+    }
+
+    fn review_content(
+        &self,
+        cwd: &str,
+        target: ReviewTarget<'_>,
+        base: &str,
+        path: Option<&str>,
+    ) -> Result<ReviewContent, ForgeRuntimeError> {
+        review::review_content(self, cwd, target, base, path)
+    }
+
+    fn rerun_check(
+        &self,
+        cwd: &str,
+        target: ReviewTarget<'_>,
+        run: u64,
+        job: Option<u64>,
+    ) -> Result<(), ForgeRuntimeError> {
+        review::rerun_check(self, cwd, target, run, job)
+    }
+
     fn admits_repository(
         &self,
         cwd: &str,
@@ -531,6 +593,7 @@ impl ForgeRuntime for LocalForge {
                 ) =>
             {
                 Ok(PullRequestTimeline {
+                    summary: None,
                     pr_number,
                     items: Vec::new(),
                     truncated: false,
@@ -650,19 +713,27 @@ impl ForgeRuntime for LocalForge {
                 .pointer("/check_suite/workflow_run/id")
                 .and_then(Value::as_u64)
         });
-        let (failed_jobs, jobs_truncated) = match workflow_run_id {
-            Some(run_id) => parse_failed_jobs(&parse_json(&self.gh(
-                &cwd,
-                &context,
-                &strings(&[
-                    "api",
-                    &format!("{repo}/actions/runs/{run_id}/jobs?per_page={CHECK_JOB_LIMIT}"),
-                ]),
-                READ_TIMEOUT,
-            )?)?)?,
-            None => (Vec::new(), false),
+        let jobs = match workflow_run_id {
+            Some(run_id) => {
+                let url = format!("{repo}/actions/runs/{run_id}/jobs?per_page={CHECK_JOB_LIMIT}");
+                parse_json(&self.gh(&cwd, &context, &strings(&["api", &url]), READ_TIMEOUT)?)?
+            }
+            None => json!({"jobs":[]}),
         };
+        let (mut failed_jobs, jobs_truncated) = parse_failed_jobs(&jobs, check_run_id)?;
+        let mut log = review::load_log(self, &cwd, &context, &repo, &jobs, check_run_id);
+        // Keep failure logs in their existing location for older clients and agent handoff.
+        if let Some(job) = failed_jobs
+            .iter_mut()
+            .find(|job| job.job_id == check_run_id)
+        {
+            (job.log_tail, job.log_truncated) = log.take().unzip();
+        }
+        let (log_tail, log_truncated) = log.unzip();
         Ok(CheckDetails {
+            log_tail,
+            log_truncated,
+            steps: review::job_steps(&jobs, check_run_id),
             check_run_id: integer(&check, "id")?,
             workflow_run_id,
             name: string(&check, "name")?,
@@ -1291,10 +1362,14 @@ fn parse_checks(value: Option<&Value>) -> Vec<PullRequestCheck> {
                     url: optional_string(&value, "detailsUrl"),
                     workflow: optional_string(&value, "workflowName"),
                     duration: check_duration(&value),
-                    check_run_id: value.get("databaseId").and_then(Value::as_u64),
+                    check_run_id: value
+                        .get("databaseId")
+                        .and_then(Value::as_u64)
+                        .or_else(|| review::action_ids(&value).map(|(_, job)| job)),
                     workflow_run_id: value
                         .pointer("/checkSuite/workflowRun/databaseId")
-                        .and_then(Value::as_u64),
+                        .and_then(Value::as_u64)
+                        .or_else(|| review::action_ids(&value).map(|(run, _)| run)),
                     traits: None,
                 }
             }
@@ -1315,7 +1390,7 @@ fn parse_checks(value: Option<&Value>) -> Vec<PullRequestCheck> {
             }
             _ => continue,
         };
-        checks.insert(check.name.clone(), check);
+        checks.insert((check.name.clone(), check.workflow.clone()), check);
     }
     checks.into_values().collect()
 }
@@ -1378,6 +1453,7 @@ fn parse_timeline(
     let value = parse_json(output)?;
     let Some(pr) = value.pointer("/data/repository/pullRequest") else {
         return Ok(PullRequestTimeline {
+            summary: None,
             pr_number: requested_number,
             items: Vec::new(),
             truncated: false,
@@ -1390,6 +1466,7 @@ fn parse_timeline(
     };
     if pr.is_null() {
         return Ok(PullRequestTimeline {
+            summary: None,
             pr_number: requested_number,
             items: Vec::new(),
             truncated: false,
@@ -1450,6 +1527,7 @@ fn parse_timeline(
             .iter()
             .any(|thread| page_has_next(thread, "comments"));
     Ok(PullRequestTimeline {
+        summary: review::summary(pr),
         pr_number: pr
             .get("number")
             .and_then(Value::as_u64)
@@ -1546,12 +1624,15 @@ fn parse_annotations(value: &Value) -> Result<Vec<CheckAnnotation>, ForgeRuntime
         .collect())
 }
 
-fn parse_failed_jobs(value: &Value) -> Result<(Vec<CheckFailedJob>, bool), ForgeRuntimeError> {
+fn parse_failed_jobs(
+    value: &Value,
+    selected: u64,
+) -> Result<(Vec<CheckFailedJob>, bool), ForgeRuntimeError> {
     let values = value
         .get("jobs")
         .and_then(Value::as_array)
         .ok_or_else(|| malformed("Workflow jobs response is missing jobs"))?;
-    let failed = values
+    let mut failed = values
         .iter()
         .filter(|job| {
             matches!(
@@ -1561,6 +1642,12 @@ fn parse_failed_jobs(value: &Value) -> Result<(Vec<CheckFailedJob>, bool), Forge
         })
         .collect::<Vec<_>>();
     let truncated = values.len() >= CHECK_JOB_LIMIT || failed.len() > FAILED_JOB_LIMIT;
+    // Keep the chosen job in the bounded response even for a large failing matrix.
+    if let Some(index) = failed.iter().position(|job| job["id"] == selected)
+        && index >= FAILED_JOB_LIMIT
+    {
+        failed.swap(index, FAILED_JOB_LIMIT - 1);
+    }
     let jobs = failed
         .into_iter()
         .take(FAILED_JOB_LIMIT)

@@ -5,17 +5,35 @@
 use crate::forge::ports::{
     CheckDetails, ForgeFailureKind, ForgeRuntime, ForgeRuntimeError, ForgeSearch, ForgeSearchKind,
     ForgeSearchStates, PullRequestAction, PullRequestCreated, PullRequestMergeMethod,
-    PullRequestObservations, PullRequestStatusRead, PullRequestTimeline,
+    PullRequestObservations, PullRequestStatusRead, PullRequestTimeline, ReviewContent,
+    ReviewTarget,
 };
 
 /// Thin application boundary over the blocking forge adapter.
 #[derive(Debug)]
 pub struct Forge {
+    workspaces: Option<std::sync::Arc<dyn model::workspace::registry::WorkspaceRegistry>>,
     runtime: Box<dyn ForgeRuntime>,
     observations: Option<Box<dyn PullRequestObservations>>,
 }
 
 impl Forge {
+    /// Dispatch the GitHub extension in `cwd`, invalidating observations after a write.
+    /// # Errors
+    /// Rejects unsupported platforms, mismatched permissions, stale targets and CLI errors.
+    pub(crate) fn github(
+        &self,
+        cwd: &str,
+        input: &serde_json::Value,
+        write: bool,
+    ) -> Result<crate::forge::ports::GithubResponse, ForgeRuntimeError> {
+        let result = self.runtime.github(cwd, input, write)?;
+        if write {
+            self.written(cwd);
+        }
+        Ok(result)
+    }
+
     /// Whether the requested `owner` and repository `name` belong to `cwd`'s origin.
     /// Used to confine guest reads made with the Host's forge credentials.
     ///
@@ -35,8 +53,31 @@ impl Forge {
     pub fn new(runtime: Box<dyn ForgeRuntime>) -> Self {
         Self {
             runtime,
+            workspaces: None,
             observations: None,
         }
+    }
+
+    /// Resolve linked GitHub issues from the host's workspace registry.
+    #[must_use]
+    pub fn with_workspaces(
+        mut self,
+        workspaces: std::sync::Arc<dyn model::workspace::registry::WorkspaceRegistry>,
+    ) -> Self {
+        self.workspaces = Some(workspaces);
+        self
+    }
+
+    fn closing_issue(&self, cwd: &str) -> Option<std::num::NonZeroU64> {
+        let records = self.workspaces.as_ref()?.list().ok()?;
+        let mut candidates = records
+            .iter()
+            .filter(|r| r.cwd == cwd && r.archived_at.is_none());
+        let work = candidates.next()?.github.as_ref()?.linked_work.as_ref()?;
+        (candidates.next().is_none()
+            && work.kind == domain::workspace::records::WorkKind::Issue
+            && work.fixes)
+            .then_some(work.number)
     }
 
     /// Bind panel reads and successful writes to the host's shared `observations`.
@@ -59,6 +100,34 @@ impl Forge {
     #[must_use]
     pub fn providers(&self) -> &'static [&'static str] {
         self.runtime.providers()
+    }
+
+    /// Read committed files for `target` against `base` or the blob at `path`.
+    /// # Errors
+    /// Rejects unsupported forges, stale identities and Git or CLI failures in `cwd`.
+    pub(crate) fn review_content(
+        &self,
+        cwd: &str,
+        target: ReviewTarget<'_>,
+        base: &str,
+        path: Option<&str>,
+    ) -> Result<ReviewContent, ForgeRuntimeError> {
+        self.runtime.review_content(cwd, target, base, path)
+    }
+
+    /// Rerun the failed jobs of `run` or just `job` for `target`.
+    /// # Errors
+    /// Rejects unsupported forges, stale identities and Git or CLI failures in `cwd`.
+    pub(crate) fn rerun_check(
+        &self,
+        cwd: &str,
+        target: ReviewTarget<'_>,
+        run: u64,
+        job: Option<u64>,
+    ) -> Result<(), ForgeRuntimeError> {
+        self.runtime
+            .rerun_check(cwd, target, run, job)
+            .inspect(|()| self.written(cwd))
     }
 
     /// Search issues and change requests of the given `kinds` in the given `states`.
@@ -94,9 +163,47 @@ impl Forge {
                 message: "Pull request title and body are required".to_owned(),
             });
         }
+        let mut description = body.trim().to_owned();
+        if let Some(number) = self.closing_issue(cwd) {
+            let reference = format!("Fixes #{number}");
+            if !description
+                .lines()
+                .any(|line| line.trim().eq_ignore_ascii_case(&reference))
+            {
+                description.push_str("\n\n");
+                description.push_str(&reference);
+            }
+        }
         self.runtime
-            .create_pull_request(cwd, title.trim(), body.trim(), base_ref)
+            .create_pull_request(cwd, title.trim(), &description, base_ref)
             .inspect(|_| self.written(cwd))
+    }
+
+    /// Collect bounded log tails for the first failed Actions job in this observation.
+    #[must_use]
+    pub fn failure_log(&self, cwd: &str, status: &serde_json::Value) -> Option<String> {
+        let check = status["checks"]
+            .as_array()?
+            .iter()
+            .find(|check| check["status"] == "failure" && check["checkRunId"].is_u64())?;
+        let job = check["checkRunId"].as_u64()?;
+        let details = self
+            .check_details(
+                cwd,
+                crate::forge::ports::CheckDetailsQuery {
+                    repo_owner: status["repoOwner"].as_str(),
+                    repo_name: status["repoName"].as_str(),
+                    check_run_id: Some(job),
+                    workflow_run_id: check["workflowRunId"].as_u64(),
+                    change_request_number: status["number"].as_u64(),
+                },
+            )
+            .ok()?;
+        details
+            .failed_jobs
+            .into_iter()
+            .find(|failed| failed.job_id == job)?
+            .log_tail
     }
 
     /// Read the current branch's pull request.

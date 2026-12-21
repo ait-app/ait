@@ -52,6 +52,7 @@ fn legacy_directory_placement_normalizes_the_new_branch_before_using_the_git_own
 
 fn intent() -> WorktreeCreation {
     WorktreeCreation {
+        linked_work: None,
         cwd: Some("/repo/app".to_owned()),
         project_id: None,
         workspace_id: Some("wks_0123456789abcdef".to_owned()),
@@ -110,7 +111,17 @@ fn unified_creation_preserves_reserved_id_title_branch_and_project_root() {
     let mut input = intent();
     input.cwd = None;
     input.project_id = Some("prj_selected".to_owned());
+    input.linked_work = Some(
+        serde_json::from_value(
+            serde_json::json!({"kind":"issue","number":81,"title":"Example","fixes":true}),
+        )
+        .unwrap(),
+    );
     let created = adapter.create(&input, "2026-01-02T00:00:00.000Z").unwrap();
+    assert_eq!(
+        created.workspace.github.as_ref().unwrap().linked_work,
+        input.linked_work
+    );
     assert_eq!(created.workspace.workspace_id, "wks_0123456789abcdef");
     assert_eq!(created.workspace.title.as_deref(), Some("Explicit title"));
     assert_eq!(created.workspace.auto_name, None);

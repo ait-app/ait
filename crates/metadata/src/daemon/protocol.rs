@@ -284,6 +284,9 @@ pub(crate) struct DaemonConfig {
     providers: BTreeMap<String, MutableProviderConfig>,
     /// Metadata generation settings.
     metadata_generation: MutableMetadataGenerationConfig,
+    /// GitHub follow mode, automation limit and editable prompt templates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    github: Option<Value>,
     /// Whether merged workspaces are archived automatically.
     auto_archive_after_merge: bool,
     /// Git subcommand used for worktree operations on this Host.
@@ -360,6 +363,7 @@ impl Default for DaemonConfig {
                 providers: Vec::new(),
                 extra: Map::new(),
             },
+            github: None,
             auto_archive_after_merge: false,
             git_worktree_subcommand: GitWorktreeSubcommand::default(),
             enable_terminal_agent_hooks: false,
@@ -430,6 +434,9 @@ pub(crate) struct DaemonConfigPatch {
     /// Metadata generation patch.
     #[serde(skip_serializing_if = "Option::is_none")]
     metadata_generation: Option<Value>,
+    /// GitHub follow mode, automation limit and editable prompt templates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    github: Option<Value>,
     /// Automatic archive setting.
     #[serde(skip_serializing_if = "Option::is_none")]
     auto_archive_after_merge: Option<bool>,

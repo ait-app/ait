@@ -24,7 +24,14 @@ vi.mock("@/task-board/use-task-board", () => ({ useTaskBoard: () => h.board.curr
 vi.mock("@/projects/icons", () => ({ useProjectIcons: () => h.icons }));
 vi.mock("@/task-board/task-status", () => ({ TaskStatusIcon: () => null }));
 vi.mock("@/components/headers/menu-header", () => ({
-  MenuHeader: ({ title }: { title: string }) => <h1>{title}</h1>,
+  SidebarMenuToggle: () => null,
+}));
+vi.mock("@/components/headers/screen-header", () => ({
+  ScreenHeader: ({ left }: { left: React.ReactNode }) => left,
+}));
+vi.mock("@/runtime/host-runtime", () => ({ isSharedResourceHost: () => false }));
+vi.mock("@/git/pull-request-panel/github-work", () => ({
+  GithubWork: () => <div data-testid="github-work" />,
 }));
 vi.mock("@/components/ui/loading-spinner", () => ({
   LoadingSpinner: () => <span data-testid="loading-spinner" />,
@@ -336,6 +343,17 @@ describe("TasksScreen states", () => {
     const view = render(<TasksScreen />);
     expect(view.queryByTestId("task-board")).toBeNull();
     expect(view.queryByText("Task overview")).toBeNull();
+  });
+
+  it("switches to GitHub inside tasks and preserves the board search", () => {
+    const view = renderBoard();
+    fireEvent.change(view.getByTestId("task-board-search"), { target: { value: "run" } });
+    fireEvent.click(view.getByTestId("task-board-github"));
+    expect(view.getByTestId("github-work")).toBeTruthy();
+    expect(view.queryByTestId("task-board-toolbar")).toBeNull();
+    expect(h.push).not.toHaveBeenCalled();
+    fireEvent.click(view.getByTestId("task-board-board"));
+    expect(view.getByDisplayValue("run")).toBeTruthy();
   });
 
   it("shows a loading state during the first directory load", () => {

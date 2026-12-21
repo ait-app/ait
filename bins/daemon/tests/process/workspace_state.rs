@@ -171,6 +171,7 @@ fn workspace(
         created_at: "2026-09-22T09:00:00.000Z".to_owned(),
         updated_at: "2026-09-22T10:00:00.000Z".to_owned(),
         archived_at: archived.then(|| "2026-09-22T11:00:00.000Z".to_owned()),
+        github: None,
         auto_archived_change_request_url: None,
         pinned_at: None,
         labels: None,

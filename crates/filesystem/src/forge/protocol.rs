@@ -192,6 +192,42 @@ pub(crate) struct PullRequestMergeRequest {
     pub(crate) merge_method: PullRequestMergeMethod,
 }
 
+/// Read a PR comparison or one head blob.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReviewRequest {
+    /// A PR selected by number in the checkout's repository, independent of HEAD.
+    pub(crate) pr_number: Option<u64>,
+    /// Checkout directory.
+    pub(crate) cwd: String,
+    /// URL and commit ids are preconditions, never input to repository resolution.
+    pub(crate) expected_url: String,
+    /// Displayed head.
+    pub(crate) head_sha: String,
+    /// Displayed base.
+    pub(crate) base_sha: String,
+    /// Read the head blob instead of the comparison.
+    pub(crate) path: Option<String>,
+}
+
+/// Retry an Actions workflow or job after revalidating the current pull request.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RerunRequest {
+    /// A PR selected by number in the checkout's repository, independent of HEAD.
+    pub(crate) pr_number: Option<u64>,
+    /// Checkout directory.
+    pub(crate) cwd: String,
+    /// Displayed pull request.
+    pub(crate) expected_url: String,
+    /// Displayed commit.
+    pub(crate) head_sha: String,
+    /// Workflow containing a failed check.
+    pub(crate) run_id: u64,
+    /// Optional individual job.
+    pub(crate) job_id: Option<u64>,
+}
+
 /// State change for an open pull request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -525,6 +561,9 @@ pub(crate) struct TimelineError {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PullRequestTimelineResult {
+    /// Optional review metadata supplied by the forge.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) summary: Option<Value>,
     /// Echoed checkout directory.
     pub(crate) cwd: String,
     /// Pull request number.
@@ -608,10 +647,30 @@ pub(crate) struct CheckOutput {
     pub(crate) text: Option<String>,
 }
 
+/// One ordered Actions job step.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct CheckStep {
+    /// Step title from the workflow.
+    pub(crate) name: String,
+    /// Step conclusion, or the current state for an unfinished step.
+    pub(crate) status: String,
+    /// Elapsed time when reported.
+    pub(crate) duration: Option<String>,
+}
+
 /// Forge check details. `pipeline` remains an open envelope for non-GitHub adapters.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CheckDetails {
+    /// Selected job output when it isn't already attached to a failed job.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) log_tail: Option<String>,
+    /// Whether earlier lines of the selected job output were omitted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) log_truncated: Option<bool>,
+    /// Steps of this job when the forge supplies them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) steps: Vec<CheckStep>,
     /// Check-run identifier.
     pub(crate) check_run_id: u64,
     /// Workflow-run identifier.

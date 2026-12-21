@@ -1953,6 +1953,18 @@ fn all_changes_start(
     Ok(merge_base.unwrap_or(head))
 }
 
+impl CheckoutDiff {
+    /// Parse a bounded PR patch and highlight its committed sides, never the working tree.
+    pub(crate) fn from_review_patch(cwd: &Path, patch: &str, base: &str, head: &str) -> Self {
+        let mut files = parse_diff(patch);
+        highlight::DiffHighlighter::default().highlight(&mut files, cwd, base, Some(head));
+        Self {
+            files,
+            diff_too_large: false,
+        }
+    }
+}
+
 fn parse_diff(text: &str) -> Vec<ParsedDiffFile> {
     diff_sections(text).filter_map(parse_diff_section).collect()
 }

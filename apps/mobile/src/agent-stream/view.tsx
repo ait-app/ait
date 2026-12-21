@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { QuotaFailureNotice } from "@/panels/quota-resume";
 import { VoiceTimelineEntry } from "@/components/voice-timeline-entry";
 import {
@@ -970,6 +971,32 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         if (item.quotaFailureId) {
           return <QuotaFailureNotice key={item.quotaFailureId} message={item.message} />;
         }
+        const workspaceId = context.workspaceId;
+        if (item.metadata?.pullRequestFollow === true && workspaceId) {
+          return (
+            <View>
+              <Notification
+                level={item.level}
+                message={item.message}
+                metadata={item.metadata}
+                isLastInSequence={false}
+              />
+              <Button
+                size="xs"
+                variant="outline"
+                onPress={() =>
+                  navigateToWorkspace({
+                    serverId: resolvedServerId,
+                    workspaceId,
+                    target: { kind: "pull_request" },
+                  })
+                }
+              >
+                {t("workspace.git.pr.actions.viewPullRequest")} PR
+              </Button>
+            </View>
+          );
+        }
         return (
           <Notification
             level={item.level}
@@ -979,7 +1006,14 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
           />
         );
       },
-      [expandedToolCallGroupIds, getHandoffGroup, setToolCallGroupExpanded],
+      [
+        expandedToolCallGroupIds,
+        getHandoffGroup,
+        setToolCallGroupExpanded,
+        context.workspaceId,
+        resolvedServerId,
+        t,
+      ],
     );
 
     const renderStreamItemContent = useCallback(

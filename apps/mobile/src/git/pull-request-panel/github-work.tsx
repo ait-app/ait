@@ -1,0 +1,1066 @@
+import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { useTranslation } from "react-i18next";
+import { useQuery } from "@tanstack/react-query";
+import { CheckoutPrStatusSchema } from "@ait/protocol/messages";
+import { mapPrPaneData } from "./data";
+import { PullRequestPane } from "./pane";
+import { router } from "expo-router";
+import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
+import { Button } from "@/components/ui/button";
+import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
+import { ResizeHandle } from "@/components/resize-handle";
+import { IssueConversation } from "./github-issue";
+import { CompactRow, PullColumns, PullRow } from "./github-pulls";
+import type { ReviewTab } from "./review-page";
+import { useToast } from "@/contexts/toast-context";
+import { useHostRuntimeClient } from "@/runtime/host-runtime";
+import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
+import { useDaemonConfig } from "@/hooks/use-daemon-config";
+import { useSessionStore } from "@/stores/session-store";
+import { buildHostWorkspaceRoute, buildHostAgentDetailRoute } from "@/utils/host-routes";
+import { useDraftStore } from "@/stores/draft-store";
+import { buildDraftStoreKey } from "@/stores/draft-keys";
+import { Choice, ui, followLink } from "./review-ui";
+import { useGithubText } from "./review-write";
+import { issueBranch, issueContext, type GithubItem, type GithubKind } from "./github";
+
+import { useUnistyles } from "react-native-unistyles";
+import {
+  CircleDot,
+  Table2,
+  ChevronDown,
+  Search,
+  X,
+  RotateCw,
+  ArrowLeft,
+  PanelLeft,
+  CheckSquare,
+  Square,
+} from "lucide-react-native";
+import { SelectField } from "@/components/ui/select-field";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { formatTimeAgo } from "@/utils/time";
+import { work } from "./github-work-styles";
+const TABLE_MIN_WIDTH = 840;
+type Host = { serverId: string; label: string };
+type Scope = { serverId: string; projectId: string; cwd: string };
+type Filter = "all" | "assigned" | "authored" | "review";
+type PickOption = { id: string; label: string };
+
+function Picker({
+  label,
+  value,
+  items,
+  change,
+  chip = false,
+}: {
+  label: string;
+  value: string;
+  items: PickOption[];
+  change: (key: string) => void;
+  chip?: boolean;
+}) {
+  const { theme } = useUnistyles();
+  const current = items.find((item) => item.id === value);
+  return (
+    <SelectField
+      field={false}
+      label={label}
+      value={value}
+      selectedDisplay={current ?? null}
+      placeholder={label}
+      emptyText="—"
+      options={items.map((item) => ({ ...item, value: item.id }))}
+      onChange={change}
+      searchable={items.length > 8}
+      renderTrigger={({ hovered, active }) => (
+        <View style={[work.select, chip && work.chip, (hovered || active) && work.hover]}>
+          <Text numberOfLines={1} style={chip ? ui.muted : ui.text}>
+            {current?.label ?? label}
+          </Text>
+          <ChevronDown size={12} color={theme.colors.foregroundMuted} />
+        </View>
+      )}
+    />
+  );
+}
+
+export function GithubWork({ hosts, initial }: { hosts: Host[]; initial?: string }) {
+  const tr = useGithubText();
+  const [id, setId] = useState(initial);
+  const host = hosts.find((h) => h.serverId === id) ?? hosts[0];
+  const picker =
+    hosts.length > 1 && host ? (
+      <Picker
+        label={tr("Host", "主机")}
+        items={hosts.map((h) => ({ id: h.serverId, label: h.label }))}
+        value={host.serverId}
+        change={setId}
+      />
+    ) : null;
+  return (
+    <View style={work.root} testID="github-work">
+      {host ? (
+        <HostWork key={host.serverId} host={host} picker={picker} />
+      ) : (
+        <>
+          <Text style={[ui.muted, work.footer]}>
+            {tr("Connect a host first.", "请先连接主机。")}
+          </Text>
+        </>
+      )}
+    </View>
+  );
+}
+
+function Header({ children, right }: { children?: ReactNode; right?: ReactNode }) {
+  return (
+    <View style={[ui.bar, work.scope]}>
+      <View style={[ui.row, ui.fill]}>{children}</View>
+      {right}
+    </View>
+  );
+}
+
+function HostWork({ host, picker }: { host: Host; picker: ReactNode }) {
+  const serverId = host.serverId;
+  const tr = useGithubText();
+  const [chosen, select] = useState("");
+  const projects = useSessionStore((s) => s.sessions[serverId]?.projects);
+  const workspaces = useSessionStore((s) => s.sessions[serverId]?.workspaces);
+  const supported = useSessionStore(
+    (s) => s.sessions[serverId]?.serverInfo?.features?.checkoutGithubBrowse,
+  );
+  const available = new Map<string, { id: string; label: string; cwd: string }>();
+  for (const project of [...(projects?.values() ?? []), ...(workspaces?.values() ?? [])]) {
+    if (project.projectKind === "git")
+      available.set(project.projectId, {
+        id: project.projectId,
+        label: project.projectCustomName || project.projectDisplayName,
+        cwd: project.projectRootPath,
+      });
+  }
+  const options = [...available.values()];
+  const project = available.get(chosen) ?? options[0];
+  if (!supported || !project)
+    return (
+      <>
+        {picker ? <Header>{picker}</Header> : null}
+        <Text style={[ui.muted, work.footer]}>
+          {supported
+            ? tr("Open a GitHub repository to get started.", "请先打开一个 GitHub 仓库。")
+            : tr("This host does not offer GitHub browsing.", "当前主机不支持 GitHub 工作项。")}
+        </Text>
+      </>
+    );
+  return (
+    <Repository
+      key={project.id}
+      projectId={project.id}
+      cwd={project.cwd}
+      serverId={serverId}
+      projects={options}
+      select={select}
+      hosts={picker}
+      hostLabel={host.label}
+    />
+  );
+}
+
+function useWorkList({ serverId, cwd }: Scope, kind: GithubKind, filter: Filter) {
+  const client = useHostRuntimeClient(serverId);
+  return useQuery({
+    queryKey: ["github-work", serverId, cwd, kind, filter],
+    retry: false,
+    staleTime: 60000,
+    enabled: !!client,
+    queryFn: async () => {
+      const result = await client?.checkoutGithubBrowse({ cwd, kind, action: "list", filter });
+      if (!result || result.error) throw new Error(result?.error?.message ?? "gh");
+      return result.data as { items: GithubItem[]; repository?: string };
+    },
+  });
+}
+
+function Repository(
+  props: Scope & {
+    projects: PickOption[];
+    select: (id: string) => void;
+    hosts: ReactNode;
+    hostLabel: string;
+  },
+) {
+  const { serverId, projectId, cwd, projects, select, hosts } = props;
+  const client = useHostRuntimeClient(serverId);
+  const tr = useGithubText();
+  const { theme } = useUnistyles();
+  const [width, setWidth] = useState(0);
+  const narrow = width > 0 && width < 730;
+  const [kind, setKind] = useState<GithubKind>("pr");
+  const [listExpanded, setListExpanded] = useState(false);
+  const [overview, setOverview] = useState(false);
+  const [reviewPage, setReviewPage] = useState<{ url: string; tab: ReviewTab }>();
+  const [listWidth, setListWidth] = useState<number>();
+  const [filter, setFilter] = useState<Filter>("all");
+  const [search, setSearch] = useState("");
+  const [label, setLabel] = useState("");
+  const [selected, choose] = useState<number>();
+  const [create, setCreate] = useState(false);
+  const reset = () => {
+    choose(undefined);
+    setOverview(false);
+    setLabel("");
+    setSearch("");
+  };
+  const issues = useWorkList(props, "issue", kind === "issue" ? filter : "all");
+  const pulls = useWorkList(props, "pr", kind === "pr" ? filter : "all");
+  const list = kind === "pr" ? pulls : issues;
+  const tags = [
+    ...new Set(list.data?.items.flatMap((item) => item.labels?.map((t) => t.name) ?? [])),
+  ].sort();
+  const items = (list.data?.items ?? []).filter(
+    (item) =>
+      (!label || item.labels?.some((tag) => tag.name === label)) &&
+      (item.title + " #" + item.number).toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  const active = items.find((item) => item.number === selected) ?? (!narrow ? items[0] : undefined);
+  const detail = useQuery({
+    queryKey: ["github-work", serverId, cwd, kind, "detail", active?.url],
+    retry: false,
+    staleTime: 60000,
+    enabled: !!client && !!active,
+    queryFn: async () => {
+      if (!client || !active) throw new Error(tr("Select a repository", "请选择仓库"));
+      const [, , , repoOwner, repoName] = active.url.split("/");
+      const [result, timeline] = await Promise.all([
+        client.checkoutGithubBrowse({ cwd, kind, action: "detail", number: active.number }),
+        kind === "pr"
+          ? client.pullRequestTimeline({ cwd, repoOwner, repoName, prNumber: active.number })
+          : null,
+      ]);
+      if (result.error) throw new Error(result.error.message);
+      const item = result.data as GithubItem;
+      const stale = tr(
+        "The selected item changed. Refresh to continue.",
+        "所选条目已更新，请刷新后继续。",
+      );
+      if (item.url !== active.url || item.number !== active.number) throw new Error(stale);
+      if (kind === "issue") return { item, review: null };
+      if (!item.prStatus) throw new Error(stale);
+      const status = CheckoutPrStatusSchema.parse(item.prStatus);
+      if (status.url !== active.url || status.number !== active.number) throw new Error(stale);
+      if (timeline?.error) throw new Error(timeline.error.message);
+      const review = mapPrPaneData(status, timeline);
+      if (!review?.summary) throw new Error(stale);
+      return { item, review };
+    },
+  });
+  const workspaces = useSessionStore((s) => s.sessions[serverId]?.workspaces);
+  const links = new Map<string, string>();
+  for (const w of workspaces?.values() ?? []) {
+    // The same upstream PR may already be open in another clone on this host.
+    if (w.github?.linkedWork) links.set(w.github.linkedWork.url, w.id);
+    if (w.githubRuntime?.pullRequest) links.set(w.githubRuntime.pullRequest.url, w.id);
+  }
+  const open = (item: GithubItem) => {
+    const id = links.get(item.url);
+    if (id) router.push(buildHostWorkspaceRoute(serverId, id));
+    else {
+      choose(item.number);
+      setCreate(true);
+    }
+  };
+  const labels = {
+    all: tr("All", "全部"),
+    assigned: tr("Assigned to me", "分配给我"),
+    authored: tr("Created by me", "我创建的"),
+    review: tr("Review requested", "待我审查"),
+  };
+  const sourceUrl =
+    list.data?.items[0]?.url ?? issues.data?.items[0]?.url ?? pulls.data?.items[0]?.url;
+  const repo = sourceUrl?.split("/").slice(3, 5).join("/") || list.data?.repository;
+  const filters = (
+    <View style={work.tools}>
+      {(["assigned", "review", "authored"] as const).map((key) => (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: filter === key }}
+          key={key}
+          onPress={() => {
+            if (key === "review") setKind("pr");
+            setFilter(filter === key ? "all" : key);
+            setLabel("");
+            choose(undefined);
+          }}
+          style={({ hovered }) => [work.chip, hovered && work.hover, filter === key && work.chipOn]}
+        >
+          <Text style={filter === key ? work.accent : ui.muted}>{labels[key]}</Text>
+        </Pressable>
+      ))}
+      <Picker
+        chip
+        label={tr("Label", "标签")}
+        items={[
+          { id: "", label: tr("Label", "标签") },
+          ...tags.map((tag) => ({ id: tag, label: tag })),
+        ]}
+        value={label}
+        change={(id) => {
+          setLabel(id);
+          choose(undefined);
+        }}
+      />
+    </View>
+  );
+  const refresh = () => {
+    void list.refetch();
+    if (active) void detail.refetch();
+  };
+  const time = list.dataUpdatedAt ? formatTimeAgo(new Date(list.dataUpdatedAt)) : "";
+  const options = projects.map((p) => (p.id === projectId && repo ? { ...p, label: repo } : p));
+  const item = detail.data?.item;
+  const review = detail.data?.review;
+  const canShowTable = kind === "pr" && width >= TABLE_MIN_WIDTH;
+  const fullTable = canShowTable && overview;
+  const showList = !active || fullTable || (!narrow && listExpanded);
+  if (create && active)
+    return (
+      <>
+        {item ? (
+          <Creation
+            {...props}
+            item={item}
+            kind={kind}
+            repository={repo ?? active.url.split("/").slice(3, 5).join("/")}
+            cancel={() => setCreate(false)}
+          />
+        ) : (
+          <View style={ui.pad}>
+            <Button size="sm" variant="outline" onPress={() => setCreate(false)}>
+              {tr("Back", "返回")}
+            </Button>
+            {detail.error ? (
+              <Text style={ui.warning}>{detail.error.message}</Text>
+            ) : (
+              <LoadingSpinner color={theme.colors.foregroundMuted} />
+            )}
+          </View>
+        )}
+      </>
+    );
+
+  return (
+    <View
+      style={work.root}
+      testID="github-repository"
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+    >
+      <Header
+        right={
+          <View style={ui.row}>
+            {time && width > 800 ? (
+              <Text style={ui.muted}>{tr("Updated " + time, time + "刷新")}</Text>
+            ) : null}
+            <Button
+              variant="outline"
+              size="xs"
+              leftIcon={RotateCw}
+              accessibilityLabel={tr("Refresh", "刷新")}
+              loading={list.isFetching}
+              onPress={refresh}
+            />
+          </View>
+        }
+      >
+        {active && !narrow ? (
+          <ToolbarButton
+            selected={listExpanded && !fullTable}
+            aria-expanded={listExpanded && !fullTable}
+            label={
+              listExpanded && !fullTable ? tr("Hide list", "收起列表") : tr("Show list", "展开列表")
+            }
+            testID="github-toggle-list"
+            onPress={() => {
+              setOverview(false);
+              setListExpanded(fullTable || !listExpanded);
+            }}
+          >
+            <PanelLeft
+              size={16}
+              color={
+                listExpanded && !fullTable ? theme.colors.foreground : theme.colors.foregroundMuted
+              }
+            />
+          </ToolbarButton>
+        ) : null}
+        {canShowTable && (active || fullTable) ? (
+          <ToolbarButton
+            selected={fullTable}
+            label={fullTable ? tr("Back to review", "返回详情") : tr("Table view", "表格视图")}
+            onPress={() => setOverview(!fullTable)}
+            testID="github-toggle-table"
+          >
+            <Table2
+              size={16}
+              color={fullTable ? theme.colors.foreground : theme.colors.foregroundMuted}
+            />
+          </ToolbarButton>
+        ) : null}
+        <Picker
+          label={tr("Repository", "仓库")}
+          items={options}
+          value={projectId}
+          change={select}
+        />
+        {!narrow ? hosts : null}
+      </Header>
+      {!narrow || !active ? (
+        <View style={[ui.bar, work.toolbar]}>
+          <View style={work.tools}>
+            {(["pr", "issue"] as const).map((k) => {
+              const count = (k === "pr" ? pulls : issues).data?.items.length;
+              return (
+                <Pressable
+                  key={k}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: k === kind }}
+                  testID={"github-tab-" + k}
+                  onPress={() => {
+                    if (k !== kind) {
+                      setKind(k);
+                      setFilter("all");
+                      reset();
+                    }
+                  }}
+                  style={({ hovered }) => [work.tab, (hovered || k === kind) && work.hover]}
+                >
+                  <Text style={k === kind ? ui.strong : ui.muted}>
+                    {k === "issue" ? "Issue" : "Pull request"}
+                    {count === undefined ? "" : " " + count + (count === 100 ? "+" : "")}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          {narrow ? hosts : null}
+          {filters}
+          <View style={[ui.row, work.search]}>
+            <Search size={14} color={theme.colors.foregroundMuted} />
+            <TextInput
+              value={search}
+              onChangeText={(s) => {
+                setSearch(s);
+                choose(undefined);
+              }}
+              style={[ui.fill, work.input]}
+              placeholderTextColor={theme.colors.foregroundExtraMuted}
+              placeholder={tr("Search by title or #number", "搜索标题或 #编号")}
+              testID="github-search"
+            />
+            {search ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={tr("Clear search", "清除搜索")}
+                onPress={() => setSearch("")}
+              >
+                <X size={14} color={theme.colors.foregroundMuted} />
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
+      <View style={[ui.fill, work.split]}>
+        {showList ? (
+          <WorkList
+            containerWidth={width}
+            split={!!active && !fullTable}
+            pulls={kind === "pr"}
+            preferredWidth={listWidth}
+            onResize={setListWidth}
+          >
+            {(table) => (
+              <>
+                {list.error ? (
+                  <Text style={[ui.warning, work.footer]}>{list.error.message}</Text>
+                ) : !list.data ? (
+                  <View style={ui.pad}>
+                    <LoadingSpinner color={theme.colors.foregroundMuted} />
+                  </View>
+                ) : null}
+                {items.map((row) => {
+                  const props = {
+                    row,
+                    active: row.url === active?.url,
+                    linked: links.has(row.url),
+                    open: () => open(row),
+                    select: (tab?: ReviewTab) => {
+                      if (tab || row.url !== active?.url)
+                        setReviewPage({ url: row.url, tab: tab ?? "conversation" });
+                      choose(row.number);
+                      setOverview(false);
+                    },
+                  };
+                  return table ? (
+                    <PullRow key={row.url} {...props} />
+                  ) : (
+                    <CompactRow key={row.url} {...props} issue={kind === "issue"} />
+                  );
+                })}
+                {list.data ? (
+                  <Text style={[ui.muted, work.footer]}>
+                    {items.length
+                      ? tr(
+                          labels[filter] + " · " + items.length + " open",
+                          labels[filter] + " " + items.length + " 个 · 只列打开的",
+                        )
+                      : tr("No matching open items.", "没有匹配的开放工作项。")}
+                  </Text>
+                ) : null}
+              </>
+            )}
+          </WorkList>
+        ) : null}
+        {active ? (
+          <View key={active.url} testID="github-detail" style={[ui.fill, fullTable && work.hidden]}>
+            {narrow ? (
+              <View style={ui.row}>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  leftIcon={ArrowLeft}
+                  onPress={() => choose(undefined)}
+                >
+                  {tr("Back", "返回")}
+                </Button>
+              </View>
+            ) : null}
+            {detail.error ? (
+              <View style={ui.bar}>
+                <Text style={[ui.warning, ui.fill]}>{detail.error.message}</Text>
+                <Button size="xs" variant="outline" onPress={refresh}>
+                  {tr("Retry", "重试")}
+                </Button>
+              </View>
+            ) : null}
+            {review && item ? (
+              <PullRequestPane
+                serverId={serverId}
+                cwd={cwd}
+                workspaceId={links.get(active.url)}
+                data={review}
+                activityLoading={false}
+                repositoryReview={{
+                  navigation: {
+                    tab: reviewPage?.url === active.url ? reviewPage.tab : "conversation",
+                    select: (tab) => setReviewPage({ url: active.url, tab }),
+                  },
+                  refresh,
+                  refreshing: detail.isFetching,
+                  actions: (
+                    <WorkActions
+                      {...props}
+                      item={item}
+                      kind={kind}
+                      linked={links.has(active.url)}
+                      open={() => open(active)}
+                      loaded
+                      embedded
+                    />
+                  ),
+                }}
+              />
+            ) : kind === "pr" ? (
+              <View style={ui.pad}>
+                <Text style={work.heading}>
+                  {active.title} <Text style={work.number}>#{active.number}</Text>
+                </Text>
+                {detail.isFetching ? <LoadingSpinner color={theme.colors.foregroundMuted} /> : null}
+                {detail.error ? (
+                  <WorkActions
+                    {...props}
+                    item={active}
+                    kind={kind}
+                    linked={links.has(active.url)}
+                    open={() => open(active)}
+                    loaded={false}
+                  />
+                ) : null}
+              </View>
+            ) : (
+              <IssueConversation
+                serverId={serverId}
+                cwd={cwd}
+                item={item ?? active}
+                loaded={!!item}
+                refresh={refresh}
+                tags={<Tags item={item ?? active} />}
+                actions={
+                  <WorkActions
+                    {...props}
+                    item={item ?? active}
+                    kind={kind}
+                    linked={links.has(active.url)}
+                    open={() => open(active)}
+                    loaded={!!item}
+                  />
+                }
+              />
+            )}
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+// Keep drag previews local so even a large diff stays mounted while the divider moves.
+function WorkList({
+  containerWidth,
+  split,
+  pulls,
+  preferredWidth,
+  onResize,
+  children,
+}: {
+  containerWidth: number;
+  split: boolean;
+  pulls: boolean;
+  preferredWidth?: number;
+  onResize: (width: number) => void;
+  children: (table: boolean) => ReactNode;
+}) {
+  const [preview, setPreview] = useState<number>();
+  const available = containerWidth - 1;
+  const maxWidth = Math.max(240, available - 420);
+  const initial = preferredWidth ?? Math.min(410, Math.max(278, Math.round(available * 0.3)));
+  const width = Math.min(initial, maxWidth);
+  const sizes = useMemo(() => {
+    const ratio = available > 0 ? width / available : 0.5;
+    return [ratio, 1 - ratio];
+  }, [available, width]);
+  const pixels = useCallback(
+    (next: number[]) => Math.min(maxWidth, Math.max(240, Math.round(next[0] * available))),
+    [available, maxWidth],
+  );
+  const resize = useCallback(
+    (_group: string, next: number[]) => setPreview(pixels(next)),
+    [pixels],
+  );
+  const commit = useCallback(
+    (_group: string, next: number[]) => {
+      onResize(pixels(next));
+      setPreview(undefined);
+    },
+    [onResize, pixels],
+  );
+  const displayedWidth = split ? Math.min(preview ?? width, maxWidth) : containerWidth;
+  const table = pulls && displayedWidth >= TABLE_MIN_WIDTH;
+  const rows = useMemo(() => children(table), [children, table]);
+  return (
+    <>
+      <View style={split ? [work.list, { width: displayedWidth }] : ui.fill} testID="github-list">
+        {table ? <PullColumns /> : null}
+        <ScrollView style={ui.fill} testID="github-list-scroll">
+          {rows}
+        </ScrollView>
+      </View>
+      {split && available > 0 ? (
+        <ResizeHandle
+          testID="github-list-resize"
+          hitAreaAlignment="end"
+          direction="horizontal"
+          groupId="github-list"
+          index={0}
+          sizes={sizes}
+          containerSize={available}
+          onPreviewResizeSplit={resize}
+          onResizeSplit={commit}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function Tags({ item }: { item: GithubItem }) {
+  return (
+    <>
+      {item.labels?.map((tag) => (
+        <Text
+          key={tag.name}
+          style={[
+            work.tag,
+            tag.color && /^[a-fA-F0-9]{6}$/.test(tag.color)
+              ? { borderColor: "#" + tag.color + "70" }
+              : null,
+          ]}
+        >
+          {tag.name}
+        </Text>
+      ))}
+    </>
+  );
+}
+type DetailProps = Scope & { item: GithubItem; kind: GithubKind };
+type WorkActionsProps = DetailProps & {
+  linked: boolean;
+  open: () => void;
+  loaded: boolean;
+  embedded?: boolean;
+};
+function WorkActions({
+  embedded,
+  item,
+  kind,
+  serverId,
+  projectId,
+  linked,
+  open,
+  loaded,
+}: WorkActionsProps) {
+  const tr = useGithubText();
+  const { i18n } = useTranslation();
+  const workspaces = useSessionStore((s) => s.sessions[serverId]?.workspaces);
+  const agents = useSessionStore((s) => s.sessions[serverId]?.agents);
+  const [attach, setAttach] = useState(false);
+  const candidates = [...(agents?.values() ?? [])].filter(
+    (a) =>
+      !a.archivedAt &&
+      a.management !== "observed" &&
+      a.workspaceId &&
+      workspaces?.get(a.workspaceId)?.projectId === projectId,
+  );
+  const append = (agentId: string, workspaceId?: string) => {
+    const draftKey = buildDraftStoreKey({ serverId, agentId });
+    const store = useDraftStore.getState();
+    const existing = store.drafts[draftKey];
+    const text = existing?.lifecycle === "active" ? existing.input.text : "";
+    store.editDraftText({
+      draftKey,
+      text: [text, issueContext(item, kind, i18n.language.startsWith("zh"))]
+        .filter(Boolean)
+        .join("\n\n"),
+    });
+
+    router.push(buildHostAgentDetailRoute(serverId, agentId, workspaceId));
+  };
+  return (
+    <>
+      <View style={ui.wrap}>
+        <Button variant="default" size={embedded ? "xs" : "sm"} onPress={open}>
+          {linked ? tr("Open workspace", "打开工作区") : tr("New workspace", "开工作区")}
+        </Button>
+        {!embedded || candidates.length ? (
+          <Button
+            size={embedded ? "xs" : "sm"}
+            variant="outline"
+            disabled={!loaded || !candidates.length}
+            onPress={() => setAttach(!attach)}
+          >
+            {tr("Add to chat", "附加到对话")}
+          </Button>
+        ) : null}
+        {!embedded ? (
+          <Pressable accessibilityRole="link" onPress={() => followLink(item.url)}>
+            <Text style={work.accent}>{tr("Open on GitHub", "在 GitHub 打开")}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {attach ? (
+        <View style={ui.wrap}>
+          {candidates.map((a) => (
+            <Choice
+              key={a.id}
+              label={a.title || a.id}
+              active={false}
+              onPress={() => append(a.id, a.workspaceId ?? undefined)}
+            />
+          ))}
+        </View>
+      ) : null}
+    </>
+  );
+}
+
+function Creation({
+  serverId,
+  cwd,
+  projectId,
+  item,
+  kind,
+  repository,
+  hostLabel,
+  cancel,
+}: DetailProps & { repository: string; hostLabel: string; cancel: () => void }) {
+  const { theme } = useUnistyles();
+  const [preview, setPreview] = useState(false);
+  const tr = useGithubText();
+  const { i18n } = useTranslation();
+  const { config } = useDaemonConfig(serverId);
+  const client = useHostRuntimeClient(serverId);
+  const toast = useToast();
+  const { entries } = useProvidersSnapshot(serverId);
+  const providers = entries?.filter((p) => p.enabled && p.status === "ready") ?? [];
+  const [selected, setProvider] = useState("");
+  const provider = providers.find((p) => p.provider === selected);
+  const [model, setModel] = useState("");
+  const [title, setTitle] = useState("#" + item.number + " " + item.title);
+  const [branch, setBranch] = useState(issueBranch(item));
+  const [base, setBase] = useState("");
+  const [fixes, setFixes] = useState(true);
+  const [assign, setAssign] = useState(false);
+  const [comments, setComments] = useState(true);
+  const [prompt, setPrompt] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string>();
+  const issue = kind === "issue";
+  const instruction =
+    prompt ??
+    (issue ? config?.github?.templates?.issue : undefined) ??
+    (issue
+      ? tr(
+          "Resolve the attached issue and run focused tests.",
+          "处理附件里的 Issue 并运行相关测试。",
+        )
+      : tr("Review this pull request.", "评审这个 PR。"));
+  const text = issueContext(item, kind, i18n.language.startsWith("zh"), comments, instruction);
+  const run = async () => {
+    if (busy || !client) return;
+    setFailure(undefined);
+    setBusy(true);
+    try {
+      const result = await client.createWorkspace({
+        title: title.trim(),
+        source: {
+          kind: "worktree",
+          projectId,
+          cwd,
+          linkedWork: {
+            kind,
+            number: item.number,
+            title: item.title,
+            url: item.url,
+            fixes: issue && fixes,
+          },
+          ...(issue
+            ? {
+                action: "branch-off",
+                branchName: branch.trim(),
+                baseBranch: base.trim() || undefined,
+                worktreeSlug: branch.trim(),
+              }
+            : {
+                action: "checkout",
+                checkoutSource: { kind: "change_request", forge: "github", number: item.number },
+              }),
+        },
+        agent: provider
+          ? { provider: provider.provider, cwd, model: model || undefined, initialPrompt: text }
+          : undefined,
+      });
+      if (!result.workspace)
+        throw new Error(result.error ?? tr("Workspace creation failed", "工作区创建失败"));
+      if (result.error) toast.error(result.error);
+      if (issue && assign) {
+        try {
+          const assigned = await client.checkoutGithubChange({
+            action: "assignIssue",
+            number: item.number,
+            expectedUrl: item.url,
+            cwd,
+          });
+          if (assigned.error) throw new Error(assigned.error.message);
+        } catch (error) {
+          toast.error(
+            tr("Workspace created. Assignment failed. ", "已创建工作区，指派失败。") +
+              String(error),
+          );
+        }
+      }
+
+      router.push(buildHostWorkspaceRoute(serverId, result.workspace.id));
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <ScrollView
+      style={ui.fill}
+      contentContainerStyle={work.form}
+      keyboardShouldPersistTaps="handled"
+    >
+      <Text style={work.formTitle}>{tr("New workspace", "新建工作区")}</Text>
+      <View style={ui.wrap}>
+        <Text style={[ui.text, work.select]}>
+          {tr("Project", "项目")} {repository}
+        </Text>
+        <Text style={[ui.text, work.select]}>
+          {tr("Host", "主机")} {hostLabel}
+        </Text>
+        {issue ? (
+          <TextInput
+            placeholder={tr("Base · default branch", "基于 · 默认分支")}
+            placeholderTextColor={theme.colors.foregroundMuted}
+            value={base}
+            onChangeText={setBase}
+            style={ui.input}
+          />
+        ) : null}
+        <Pressable style={[work.select, work.chipOn]} onPress={cancel}>
+          <Text numberOfLines={1} style={work.accent}>
+            {issue ? "Issue" : "PR"} #{item.number} {item.title}
+          </Text>
+          <X size={12} color={theme.colors.link} />
+        </Pressable>
+      </View>
+      <View style={work.formLine}>
+        <Text style={ui.muted}>{tr("Workspace title", "工作区名称")}</Text>
+        <TextInput
+          dataSet={CODE_SURFACE_DATASET}
+          value={title}
+          style={[ui.input, work.branch]}
+          onChangeText={setTitle}
+        />
+      </View>
+      {issue ? (
+        <View style={work.formLine}>
+          <Text style={ui.muted}>{tr("Branch name", "分支名")}</Text>
+          <TextInput
+            dataSet={CODE_SURFACE_DATASET}
+            value={branch}
+            style={[ui.input, work.branch]}
+            onChangeText={setBranch}
+          />
+        </View>
+      ) : null}
+      <View style={[ui.card, ui.pad]}>
+        <TextInput
+          multiline
+          value={instruction}
+          onChangeText={setPrompt}
+          style={work.prompt}
+          accessibilityLabel={tr("Instructions", "指令")}
+        />
+        <View style={ui.wrap}>
+          <Pressable style={work.select} onPress={() => setPreview(!preview)}>
+            <CircleDot size={14} color={theme.colors.statusSuccess} />
+            <Text style={ui.text}>
+              {issue ? "Issue" : "PR"} #{item.number} · {tr("Body", "正文")}
+              {comments
+                ? " + " + Math.min(item.comments?.length ?? 0, 30) + tr(" comments", " 条评论")
+                : ""}
+            </Text>
+            <ChevronDown size={12} color={theme.colors.foregroundMuted} />
+          </Pressable>
+          <Toggle
+            value={comments}
+            label={tr("Attach comments", "附带评论")}
+            toggle={() => setComments(!comments)}
+          />
+        </View>
+        {preview ? (
+          <Text dataSet={CODE_SURFACE_DATASET} style={ui.mono} selectable>
+            {text}
+          </Text>
+        ) : null}
+        <View style={ui.wrap}>
+          <Choice
+            active={!provider}
+            label={tr("Workspace only", "仅创建工作区")}
+            onPress={() => setProvider("")}
+          />
+          {providers.map((p) => (
+            <Choice
+              active={provider === p}
+              key={p.provider}
+              label={p.label || p.provider}
+              onPress={() => {
+                setProvider(p.provider);
+                setModel("");
+              }}
+            />
+          ))}
+        </View>
+        {provider ? (
+          <View style={ui.wrap}>
+            <Choice
+              active={!model}
+              label={tr("Default model", "默认模型")}
+              onPress={() => setModel("")}
+            />
+            {provider.models
+              ?.filter((m) => m.isSelectable !== false)
+              .map((m) => (
+                <Choice
+                  key={m.id}
+                  active={model === m.id}
+                  label={m.label}
+                  onPress={() => setModel(m.id)}
+                />
+              ))}
+          </View>
+        ) : null}
+      </View>
+      {issue ? (
+        <View style={ui.column}>
+          <Toggle
+            value={fixes}
+            label={
+              tr("Include in PR description", "建 PR 时在描述里写") + "  Fixes #" + item.number
+            }
+            toggle={() => setFixes(!fixes)}
+          />
+          <Toggle
+            value={assign}
+            label={tr("Assign to me", "把这个 Issue 分配给我")}
+            toggle={() => setAssign(!assign)}
+          />
+        </View>
+      ) : null}
+      {failure ? (
+        <Text style={ui.danger} accessibilityRole="alert" selectable>
+          {failure}
+        </Text>
+      ) : null}
+      <View style={work.createActions}>
+        <Button disabled={busy} variant="ghost" onPress={cancel}>
+          {tr("Cancel", "取消")}
+        </Button>
+        <Button
+          size="sm"
+          variant="default"
+          loading={busy}
+          disabled={
+            busy ||
+            !title.trim() ||
+            (issue && !branch.trim()) ||
+            (!!provider && !instruction.trim())
+          }
+          onPress={() => void run()}
+        >
+          {provider
+            ? tr("Create and start agent", "创建并开始")
+            : tr("Create workspace", "创建工作区")}
+        </Button>
+      </View>
+    </ScrollView>
+  );
+}
+
+function Toggle({ value, toggle, label }: { value: boolean; toggle: () => void; label: string }) {
+  const { theme } = useUnistyles();
+  const Icon = value ? CheckSquare : Square;
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: value }}
+      style={ui.row}
+      onPress={toggle}
+    >
+      <Icon size={16} color={value ? theme.colors.link : theme.colors.foregroundMuted} />
+      <Text style={ui.text}>{label}</Text>
+    </Pressable>
+  );
+}

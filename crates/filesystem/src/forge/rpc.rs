@@ -4,11 +4,16 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub const METHODS: &[MethodSpec] = &[
+    MethodSpec::request("checkout.github.browse.request").read(GuestTarget::Git),
+    MethodSpec::request("checkout.github.change.request").write(GuestTarget::GitRemote),
+    MethodSpec::request("github.account.request"),
     MethodSpec::request("forge.search.request").read(GuestTarget::Git),
     MethodSpec::request("github.search.request").read(GuestTarget::Git),
     MethodSpec::request("checkout.pr.create.request").write(GuestTarget::GitRemote),
     MethodSpec::request("checkout.pr.merge.request").write(GuestTarget::GitRemote),
     MethodSpec::request("checkout.pr.update.request").write(GuestTarget::GitRemote),
+    MethodSpec::request("checkout.pr.diff.request").read(GuestTarget::Git),
+    MethodSpec::request("checkout.pr.rerun.request").write(GuestTarget::GitRemote),
     MethodSpec::request("checkout.pr.status.request").read(GuestTarget::Git),
     MethodSpec::request("checkout.pr.timeline.request").read(GuestTarget::Git),
     MethodSpec::request("checkout.forge.set_auto_merge.request").write(GuestTarget::GitRemote),
@@ -34,13 +39,28 @@ use model::rpc::{decode, encode};
 /// Rejects invalid parameters, unknown methods, or failed result encoding.
 pub(crate) fn execute(forge: &Forge, method: &Method, params: Value) -> Result<Value, ErrorCode> {
     match method.split() {
+        ("github", "account") => Ok(github(
+            forge,
+            "",
+            &serde_json::json!({"action":"account"}),
+            false,
+        )),
         ("forge", "search") => search(forge, &decode(params)?, false),
         ("github", "search") => search(forge, &decode(params)?, true),
         ("checkout", path) => match split(path) {
+            ("github", action @ ("browse" | "change")) => {
+                let cwd = params["cwd"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .ok_or(ErrorCode::InvalidMessage)?;
+                Ok(github(forge, cwd, &params, action == "change"))
+            }
             ("pr", action) => match action {
                 "create" => create(forge, decode(params)?),
                 "merge" => merge(forge, &decode(params)?),
                 "update" => update(forge, &decode(params)?),
+                "diff" => review_diff(forge, &decode(params)?),
+                "rerun" => rerun(forge, &decode(params)?),
                 "status" => status(forge, &decode(params)?),
                 "timeline" => timeline(forge, decode(params)?),
                 _ => Err(ErrorCode::MethodNotFound),
@@ -50,6 +70,18 @@ pub(crate) fn execute(forge: &Forge, method: &Method, params: Value) -> Result<V
             _ => Err(ErrorCode::MethodNotFound),
         },
         _ => Err(ErrorCode::MethodNotFound),
+    }
+}
+
+fn github(forge: &Forge, cwd: &str, input: &Value, write: bool) -> Value {
+    match forge.github(cwd, input, write) {
+        Ok(port::GithubResponse { mut data, status }) => {
+            if let Some(status) = status {
+                data["prStatus"] = serde_json::json!(protocol_status(status));
+            }
+            serde_json::json!({"data":data,"error":null})
+        }
+        Err(error) => serde_json::json!({"data":null,"error":protocol_error(error)}),
     }
 }
 
@@ -170,6 +202,46 @@ fn update(forge: &Forge, request: &protocol::PullRequestUpdateRequest) -> Result
     )
 }
 
+fn review_diff(forge: &Forge, request: &protocol::ReviewRequest) -> Result<Value, ErrorCode> {
+    let target = port::ReviewTarget {
+        number: request.pr_number,
+        url: &request.expected_url,
+        head: &request.head_sha,
+    };
+    let response = match forge.review_content(
+        &request.cwd,
+        target,
+        &request.base_sha,
+        request.path.as_deref(),
+    ) {
+        Ok(port::ReviewContent::Files(files)) => {
+            return encode(
+                crate::git::protocol::CheckoutDiffResult::from_diff(&request.cwd, files),
+                ErrorCode::ProjectIo,
+            );
+        }
+        Ok(port::ReviewContent::Source(source)) => serde_json::json!({
+            "cwd":request.cwd, "files":[], "source":source, "error":null
+        }),
+        Err(error) => serde_json::json!({
+            "cwd":request.cwd, "files":[], "error":protocol_error(error)
+        }),
+    };
+    Ok(response)
+}
+
+fn rerun(forge: &Forge, request: &protocol::RerunRequest) -> Result<Value, ErrorCode> {
+    let target = port::ReviewTarget {
+        number: request.pr_number,
+        url: &request.expected_url,
+        head: &request.head_sha,
+    };
+    mutation(
+        &request.cwd,
+        forge.rerun_check(&request.cwd, target, request.run_id, request.job_id),
+    )
+}
+
 fn auto_merge(
     forge: &Forge,
     request: protocol::PullRequestAutoMergeRequest,
@@ -272,6 +344,7 @@ fn timeline(
     {
         return encode(
             protocol::PullRequestTimelineResult {
+                summary: None,
                 cwd: request.cwd,
                 pr_number: Some(request.pr_number),
                 items: Vec::new(),
@@ -294,6 +367,7 @@ fn timeline(
     ) {
         Ok(timeline) => encode(
             protocol::PullRequestTimelineResult {
+                summary: timeline.summary,
                 cwd: request.cwd,
                 pr_number: Some(timeline.pr_number),
                 items: timeline
@@ -319,6 +393,7 @@ fn timeline(
             );
             encode(
                 protocol::PullRequestTimelineResult {
+                    summary: None,
                     cwd: request.cwd,
                     pr_number: Some(request.pr_number),
                     items: Vec::new(),
@@ -570,6 +645,17 @@ fn protocol_timeline_error(error: port::TimelineError) -> protocol::TimelineErro
 
 fn protocol_check_details(details: port::CheckDetails) -> protocol::CheckDetails {
     protocol::CheckDetails {
+        log_tail: details.log_tail,
+        log_truncated: details.log_truncated,
+        steps: details
+            .steps
+            .into_iter()
+            .map(|step| protocol::CheckStep {
+                name: step.name,
+                status: step.status,
+                duration: step.duration,
+            })
+            .collect(),
         check_run_id: details.check_run_id,
         workflow_run_id: details.workflow_run_id,
         name: details.name,

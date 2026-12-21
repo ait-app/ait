@@ -92,6 +92,10 @@ export interface PrPaneData {
   url: string;
   reviewDecision: "approved" | "changes_requested" | "pending";
   awaitingReviewers: string[];
+  summary?: PullRequestTimeline["summary"];
+  truncated?: boolean;
+  baseRefName?: string;
+  headRefName?: string;
   checks: PrPaneCheck[];
   /**
    * The forge's already-validated native facts, passed through so pane native
@@ -121,7 +125,12 @@ export function mapPrPaneData(
     return null;
   }
 
-  const timelineMatchesStatus = timeline?.prNumber === number;
+  const timelineMatchesStatus =
+    timeline?.prNumber === number &&
+    (!timeline.summary ||
+      (timeline.summary.url === status.url &&
+        (!status.headSha || timeline.summary.headSha === status.headSha)));
+  const summary = timelineMatchesStatus ? timeline.summary : undefined;
   const provider = toProviderMetadata(forge);
   const forgeSpecific = parseClientForgeFacts(status.forgeSpecific);
 
@@ -136,8 +145,13 @@ export function mapPrPaneData(
     state: derivePrState(status),
     url: status.url,
     reviewDecision: mapReviewDecision(status.reviewDecision),
-    // Requested reviewers are intentionally unwired until the server exposes them.
-    awaitingReviewers: [],
+    baseRefName: status.baseRefName,
+    headRefName: status.headRefName,
+    summary,
+    truncated: timelineMatchesStatus && timeline.truncated,
+    awaitingReviewers: Object.entries(summary?.reviewers ?? {})
+      .filter(([, state]) => state === "PENDING")
+      .map(([login]) => login),
     checks: mapChecks(status, forge),
     ...(forgeSpecific ? { forgeSpecific } : {}),
     activity: timelineMatchesStatus

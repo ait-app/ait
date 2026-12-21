@@ -68,6 +68,31 @@ function timeline(overrides: Partial<PullRequestTimeline> = {}): PullRequestTime
 }
 
 describe("mapPrPaneData", () => {
+  it("only joins review metadata for the same repository, PR and head", () => {
+    const summary = {
+      url: baseStatus.url,
+      headSha: "a",
+      baseSha: "b",
+      body: "PR",
+      updatedAt: "2026-12-21",
+      author: "alice",
+      additions: 1,
+      deletions: 0,
+      changedFiles: 1,
+      reviewers: { alice: "PENDING" },
+      assignees: [],
+      labels: [],
+      issues: [],
+      bots: [],
+      threads: {},
+    };
+    const page = timeline({ summary });
+    expect(mapPrPaneData(status({ headSha: "a" }), page)?.awaitingReviewers).toEqual(["alice"]);
+    expect(mapPrPaneData(status({ headSha: "new" }), page)?.summary).toBeUndefined();
+    expect(
+      mapPrPaneData(status({ url: "https://github.com/another/repo/pull/42" }), page)?.summary,
+    ).toBeUndefined();
+  });
   it("returns null when no PR status exists", () => {
     expect(mapPrPaneData(null, baseTimeline)).toBeNull();
   });

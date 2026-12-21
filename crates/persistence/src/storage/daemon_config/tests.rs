@@ -411,3 +411,20 @@ fn concurrent_reload_never_installs_a_config_older_than_a_completed_patch() {
     });
     assert_eq!(stale_reads, 0);
 }
+
+#[test]
+fn github_preferences_are_validated_and_persisted() {
+    let root = tempfile::tempdir().unwrap();
+    let options = json!({"github":{"prFollow":"autofix","maxAttempts":2,"templates":{"ci":"Check {logTail}"}}});
+    store(&root).patch(&options).unwrap();
+    let reopened = store(&root);
+    assert_eq!(reopened.get().unwrap()["github"], options["github"]);
+    for invalid in [
+        json!({"prFollow":"push"}),
+        json!({"maxAttempts":0}),
+        json!({"templates":{"ci":9}}),
+    ] {
+        assert!(reopened.patch(&json!({"github":invalid})).is_err());
+        assert_eq!(reopened.get().unwrap()["github"], options["github"]);
+    }
+}

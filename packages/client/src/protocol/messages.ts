@@ -189,6 +189,12 @@ export function serverInfo(
     checkoutForgeSetAutoMerge: has("checkout.forge.set_auto_merge.request"),
     checkoutRebase: has("checkout.rebase.request"),
     checkoutPrUpdate: has("checkout.pr.update.request"),
+    checkoutGithubBrowse: has("checkout.github.browse.request"),
+    checkoutGithubChange: has("checkout.github.change.request"),
+    githubAccount: has("github.account.request"),
+    workspacePrFollowSet: has("workspace.pr_follow.set.request"),
+    checkoutPrDiff: has("checkout.pr.diff.request"),
+    checkoutPrRerun: has("checkout.pr.rerun.request"),
     checkoutSetBase: has("checkout.set_base.request"),
     // Keep the legacy GitHub flags populated for clients that still select the
     // GitHub-specific RPCs while the forge-neutral aliases roll out.

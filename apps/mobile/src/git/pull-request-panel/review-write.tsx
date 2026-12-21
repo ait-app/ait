@@ -1,0 +1,556 @@
+import { createContext, useContext, useRef, useState, type ReactNode } from "react";
+import { Modal, View, Text, ScrollView, TextInput } from "react-native";
+import { StyleSheet } from "react-native-unistyles";
+import { GithubComposer } from "./github-composer";
+import type { CheckoutGithubChangeRequest } from "@ait/protocol/messages";
+import { Pencil, SmilePlus, Reply } from "lucide-react-native";
+import { Button } from "@/components/ui/button";
+import { MarkdownRenderer } from "@/components/markdown/renderer";
+import { useHostRuntimeClient } from "@/runtime/host-runtime";
+import { useSessionStore } from "@/stores/session-store";
+import { useToast } from "@/contexts/toast-context";
+import type { Summary } from "./review-model";
+import type { PrTimelineEntry } from "./timeline";
+import { Choice, ui, followLink, useGithubText } from "./review-ui";
+export { useGithubText } from "./review-ui";
+
+type Change = Omit<
+  CheckoutGithubChangeRequest,
+  "cwd" | "type" | "requestId" | "headSha" | "baseSha" | "expectedUrl"
+>;
+type Inline = NonNullable<Change["comments"]>[number];
+type Editor = "description" | "labels" | "assignees" | "reviewers" | "review";
+type Edit = { action: Editor; body: string };
+type Writer = {
+  busy: boolean;
+  send: (change: Change) => Promise<boolean>;
+  edit: (action: Editor) => void;
+  stage: (comment: Inline) => void;
+  count: number;
+};
+const Context = createContext<Writer | null>(null);
+export function useWriter() {
+  return useContext(Context);
+}
+export function GithubDialog({
+  title,
+  close,
+  children,
+  footer,
+}: {
+  title: string;
+  close: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+}) {
+  const tr = useGithubText();
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={close}>
+      <View style={styles.backdrop}>
+        <View style={[ui.card, styles.dialog]}>
+          <View style={ui.bar}>
+            <Text style={[ui.strong, ui.fill]}>{title}</Text>
+            <Button
+              size="xs"
+              variant="ghost"
+              accessibilityLabel={tr("Close", "关闭")}
+              onPress={close}
+            >
+              ×
+            </Button>
+          </View>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={ui.pad}>
+            {children}
+          </ScrollView>
+          {footer ? <View style={ui.bar}>{footer}</View> : null}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function useLabels() {
+  const tr = useGithubText();
+  return {
+    description: tr("Description", "描述"),
+    assignees: tr("Assignees", "负责人"),
+    reviewers: tr("Request reviewers", "邀请评审"),
+    labels: tr("Labels", "标签"),
+    review: tr("Submit review", "提交评审"),
+  };
+}
+
+export function GithubWriter({
+  prNumber,
+  serverId,
+  cwd,
+  summary,
+  open,
+  refresh,
+  children,
+}: {
+  serverId: string;
+  cwd: string;
+  summary: Summary;
+  prNumber?: number;
+  open: boolean;
+  refresh?: () => void;
+  children: ReactNode;
+}) {
+  const client = useHostRuntimeClient(serverId);
+  const enabled = useSessionStore(
+    (s) => s.sessions[serverId]?.serverInfo?.features?.checkoutGithubChange,
+  );
+  const toast = useToast();
+  const tr = useGithubText();
+  const labels = useLabels();
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const [draft, setDraft] = useState<Edit>();
+  const [preview, setPreview] = useState(false);
+  const [event, setEvent] = useState<NonNullable<Change["event"]>>("COMMENT");
+  const [queue, setQueue] = useState<Inline[]>([]);
+  if (!enabled || !client || !open) return <>{children}</>;
+  const send = async (input: Change) => {
+    if (lock.current) return false;
+    setBusy(true);
+    lock.current = true;
+    try {
+      const res = await client.checkoutGithubChange({
+        ...input,
+        cwd,
+        prNumber,
+        expectedUrl: summary.url,
+        headSha: summary.headSha,
+        baseSha: summary.baseSha,
+      });
+      if (res.error) throw new Error(res.error.message);
+      refresh?.();
+      return true;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+      return false;
+    } finally {
+      setBusy(false);
+      lock.current = false;
+    }
+  };
+  const edit = (action: Editor) => {
+    const values = {
+      description: summary.body ?? "",
+      assignees: summary.assignees.join(", "),
+      labels: summary.labels.map((l) => l.name).join(", "),
+      reviewers: Object.entries(summary.reviewers)
+        .filter(([, v]) => v === "PENDING")
+        .map(([login]) => login)
+        .join(", "),
+      review: "",
+    };
+    setPreview(false);
+    setEvent("COMMENT");
+    setDraft({ action, body: values[action] });
+  };
+  const list = draft && ["labels", "assignees", "reviewers"].includes(draft.action);
+  const review = draft?.action === "review";
+  const submit = async () => {
+    if (!draft) return;
+    const change: Change = list
+      ? {
+          action: draft.action,
+          names: [
+            ...new Set(
+              draft.body
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean),
+            ),
+          ],
+        }
+      : review
+        ? { ...draft, event, comments: queue }
+        : draft;
+    if (await send(change)) {
+      if (review) setQueue([]);
+      setDraft(undefined);
+    }
+  };
+  const required =
+    review && (event === "REQUEST_CHANGES" || (event === "COMMENT" && !queue.length));
+  return (
+    <Context.Provider
+      value={{
+        busy,
+        send,
+        edit,
+        stage: (item) => setQueue((items) => [...items, item]),
+        count: queue.length,
+      }}
+    >
+      {children}
+      {draft ? (
+        <GithubDialog
+          title={labels[draft.action] + " · GitHub"}
+          close={() => {
+            if (!busy) setDraft(undefined);
+          }}
+          footer={
+            <>
+              <View style={ui.fill} />
+              <Button
+                size="sm"
+                testID="pr-write-submit"
+                loading={busy}
+                disabled={busy || (!!required && !draft.body.trim())}
+                onPress={() => void submit()}
+              >
+                {tr("Publish to GitHub", "发布到 GitHub")}
+              </Button>
+            </>
+          }
+        >
+          {review ? (
+            <View style={ui.wrap}>
+              {(["COMMENT", "APPROVE", "REQUEST_CHANGES"] as const).map((value, index) => (
+                <Choice
+                  key={value}
+                  label={
+                    [
+                      tr("Comment", "评论"),
+                      tr("Approve", "批准"),
+                      tr("Request changes", "要求修改"),
+                    ][index]
+                  }
+                  active={event === value}
+                  onPress={() => setEvent(value)}
+                />
+              ))}
+            </View>
+          ) : null}
+          {review
+            ? queue.map((item, i) => (
+                <View key={i} style={[ui.card, ui.pad]}>
+                  <View style={ui.row}>
+                    <Text style={[ui.mono, ui.fill]}>
+                      {item.path} · {item.side} {item.startLine ? item.startLine + "–" : ""}
+                      {item.line}
+                    </Text>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      onPress={() => setQueue((items) => items.filter((_, index) => i !== index))}
+                    >
+                      {tr("Remove", "移除")}
+                    </Button>
+                  </View>
+                  <MarkdownRenderer compact text={item.body} onLinkPress={followLink} />
+                </View>
+              ))
+            : null}
+          {list ? (
+            <Text style={ui.muted}>
+              {tr(
+                "Separate names with commas. Clear to remove all.",
+                "用英文逗号分隔名称，留空将全部移除。",
+              )}
+            </Text>
+          ) : (
+            <View style={ui.wrap}>
+              <Choice
+                label={tr("Write", "编辑")}
+                active={!preview}
+                onPress={() => setPreview(false)}
+              />
+              <Choice
+                label={tr("Preview", "预览")}
+                active={preview}
+                onPress={() => setPreview(true)}
+              />
+            </View>
+          )}
+          {preview ? (
+            <MarkdownRenderer compact text={draft.body} onLinkPress={followLink} />
+          ) : (
+            <TextInput
+              testID="pr-write-body"
+              style={[ui.input, !list && styles.body]}
+              multiline={!list}
+              value={draft.body}
+              editable={!busy}
+              onChangeText={(body) => setDraft({ ...draft, body })}
+            />
+          )}
+        </GithubDialog>
+      ) : null}
+    </Context.Provider>
+  );
+}
+
+export function ReviewActions({ edit = false }: { edit?: boolean }) {
+  const writer = useWriter();
+  const tr = useGithubText();
+  if (!writer) return null;
+  if (edit)
+    return (
+      <Button
+        size="xs"
+        variant="ghost"
+        leftIcon={Pencil}
+        accessibilityLabel={tr("Edit description", "编辑描述")}
+        onPress={() => writer.edit("description")}
+      />
+    );
+  return (
+    <GithubComposer
+      id="pr-write-comment"
+      disabled={writer.busy}
+      submit={(body) => writer.send({ action: "comment", body })}
+    />
+  );
+}
+
+export function ReviewField({
+  field,
+  title,
+}: {
+  field: "assignees" | "labels" | "reviewers";
+  title: string;
+}) {
+  const writer = useWriter();
+  const tr = useGithubText();
+  return (
+    <View style={ui.row}>
+      <Text style={[ui.fill, ui.muted]}>{title}</Text>
+      {writer ? (
+        <Button
+          size="xs"
+          variant="ghost"
+          accessibilityLabel={tr("Edit ", "编辑") + title}
+          leftIcon={Pencil}
+          onPress={() => writer.edit(field)}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+export function SubmitReview() {
+  const writer = useWriter();
+  const labels = useLabels();
+  return writer ? (
+    <Button
+      size="xs"
+      variant={writer.count ? "default" : "outline"}
+      onPress={() => writer.edit("review")}
+    >
+      {labels.review}
+      {writer.count ? " (" + writer.count + ")" : ""}
+    </Button>
+  ) : null;
+}
+export function ThreadActions({
+  entry,
+  children,
+}: {
+  entry: PrTimelineEntry;
+  children?: ReactNode;
+}) {
+  const writer = useWriter();
+  const tr = useGithubText();
+  const [react, setReact] = useState(false);
+  const [reply, setReply] = useState(false);
+  if (!writer || entry.kind === "review")
+    return children ? <View style={[styles.thread, ui.wrap]}>{children}</View> : null;
+  const comments = entry.kind === "thread" ? entry.comments : [entry.activity];
+  const thread =
+    entry.kind === "thread" ? (entry.location?.threadId ?? entry.comments[0]?.threadId) : null;
+  return (
+    <View style={styles.thread}>
+      <View style={ui.wrap}>
+        {thread && entry.kind === "thread" ? (
+          <>
+            {!reply ? (
+              <Button
+                leftIcon={Reply}
+                testID={"pr-reply-" + thread}
+                variant="ghost"
+                size="xs"
+                onPress={() => setReply(true)}
+              >
+                {tr("Reply", "回复")}
+              </Button>
+            ) : null}
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={writer.busy}
+              onPress={() =>
+                void writer.send({
+                  action: entry.isResolved ? "unresolve" : "resolve",
+                  target: thread,
+                })
+              }
+            >
+              {entry.isResolved ? tr("Reopen", "重新打开") : tr("Resolve", "解决对话")}
+            </Button>
+          </>
+        ) : null}
+        <Button
+          variant="ghost"
+          size="xs"
+          leftIcon={SmilePlus}
+          accessibilityLabel={tr("Add reaction", "添加表情")}
+          onPress={() => setReact(!react)}
+        />
+        {children}
+      </View>
+      {react
+        ? comments
+            .filter((c) => c.kind === "comment")
+            .map((comment) => (
+              <View key={comment.id} style={ui.wrap}>
+                <Text style={ui.muted}>{comment.author}</Text>
+                {["THUMBS_UP", "THUMBS_DOWN", "HEART", "HOORAY", "ROCKET", "EYES"].map(
+                  (reaction, i) => (
+                    <Button
+                      key={reaction}
+                      variant="ghost"
+                      size="xs"
+                      disabled={writer.busy}
+                      onPress={() =>
+                        void writer
+                          .send({ action: "react", target: comment.id, reaction })
+                          .then((ok) => {
+                            if (ok) setReact(false);
+                          })
+                      }
+                    >
+                      {["👍", "👎", "❤️", "🎉", "🚀", "👀"][i]}
+                    </Button>
+                  ),
+                )}
+              </View>
+            ))
+        : null}
+      {reply && thread ? (
+        <GithubComposer
+          id={"pr-reply-" + thread}
+          onCancel={() => setReply(false)}
+          disabled={writer.busy}
+          submit={async (body) => {
+            const ok = await writer.send({ action: "reply", target: thread, body });
+            if (ok) setReply(false);
+            return ok;
+          }}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+export function InlineActions({
+  line,
+  side,
+  path,
+  note,
+  code,
+  update,
+  clear,
+}: {
+  line: number;
+  side: "LEFT" | "RIGHT";
+  path: string;
+  note: string;
+  code: string;
+  update: (value: string) => void;
+  clear: () => void;
+}) {
+  const writer = useWriter();
+  const tr = useGithubText();
+  const [start, setStart] = useState("");
+  const [preview, setPreview] = useState(false);
+  if (!writer) return null;
+  const comment = { line, side, path, body: note, startLine: start ? Number(start) : undefined };
+  const disabled =
+    writer.busy ||
+    !note.trim() ||
+    (!!start && (!Number.isInteger(Number(start)) || Number(start) < 1 || Number(start) > line));
+  return (
+    <>
+      <View style={ui.wrap}>
+        <Text style={ui.muted}>{tr("Start line", "起始行")}</Text>
+        <TextInput
+          value={start}
+          style={[ui.input, styles.line]}
+          keyboardType="number-pad"
+          placeholder={String(line)}
+          onChangeText={setStart}
+        />
+        {side === "RIGHT" ? (
+          <Button
+            variant="ghost"
+            size="xs"
+            onPress={() =>
+              update(
+                note +
+                  "\n\n" +
+                  String.fromCharCode(96).repeat(3) +
+                  "suggestion\n" +
+                  code +
+                  "\n" +
+                  String.fromCharCode(96).repeat(3),
+              )
+            }
+          >
+            {tr("Suggest change", "建议修改")}
+          </Button>
+        ) : null}
+        <Button size="xs" variant="ghost" onPress={() => setPreview(!preview)}>
+          {tr("Preview", "预览")}
+        </Button>
+        <Button
+          variant="outline"
+          size="xs"
+          disabled={disabled}
+          onPress={() =>
+            void writer.send({ action: "inline", comments: [comment] }).then((ok) => {
+              if (ok) clear();
+            })
+          }
+        >
+          {tr("Post now", "立即评论")}
+        </Button>
+        <Button
+          size="xs"
+          disabled={disabled || writer.count >= 50}
+          onPress={() => {
+            writer.stage(comment);
+            clear();
+          }}
+        >
+          {tr("Add to review", "加入评审")}
+        </Button>
+      </View>
+      {preview ? <MarkdownRenderer compact text={note} onLinkPress={followLink} /> : null}
+    </>
+  );
+}
+
+const styles = StyleSheet.create((theme) => ({
+  thread: {
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    gap: 6,
+    borderTopWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  backdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 16,
+  },
+  dialog: { maxHeight: "92%", width: "100%", maxWidth: 760 },
+  body: { minHeight: 110, textAlignVertical: "top" },
+  line: { width: 64 },
+}));

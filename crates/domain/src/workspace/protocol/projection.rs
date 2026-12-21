@@ -47,6 +47,7 @@ pub fn workspace_descriptor(
         |project| project.root_path.clone(),
     );
     WorkspaceDescriptorPayload {
+        github: workspace.github.clone(),
         id: workspace.workspace_id.clone(),
         project_id: workspace.project_id.clone(),
         project_display_name: project_display_name.to_owned(),

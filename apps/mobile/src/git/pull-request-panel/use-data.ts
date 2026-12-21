@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useHostRuntimeClient, useHostRuntimeIsConnected } from "@/runtime/host-runtime";
@@ -226,8 +226,12 @@ export function usePrPaneData({
 
   const timelineQuery = useQuery<PullRequestTimeline>({
     queryKey: useMemo(
-      () => prPaneTimelineQueryKey({ serverId, cwd, prNumber: identity.prNumber }),
-      [serverId, cwd, identity.prNumber],
+      () => [
+        ...prPaneTimelineQueryKey({ serverId, cwd, prNumber: identity.prNumber }),
+        status?.url,
+        status?.headSha,
+      ],
+      [serverId, cwd, identity.prNumber, status?.url, status?.headSha],
     ),
     queryFn: async () => {
       if (
@@ -255,7 +259,6 @@ export function usePrPaneData({
     refetchOnMount: true,
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
     retry: (failureCount, error) => !isUnsupportedTimelineError(error) && failureCount < 3,
   });
 

@@ -454,8 +454,7 @@ impl AgentRunner {
                 return Err("Scheduled directory no longer exists");
             }
             let worktree = config["isolation"] == "worktree";
-            let directory = self.directory.clone();
-            let worktrees = self.worktrees.clone();
+            let (directory, worktrees) = (self.directory.clone(), self.worktrees.clone());
             let prompt = schedule.prompt.clone();
             tokio::task::spawn_blocking(move || {
                 let now = chrono::Utc::now().to_rfc3339();
@@ -465,6 +464,7 @@ impl AgentRunner {
                         .map_err(|_| "Workspace lock failed")?
                         .create(
                             &CreateWorktree {
+                                linked_work: None,
                                 workspace_id: None,
                                 title: None,
                                 branch_name: None,

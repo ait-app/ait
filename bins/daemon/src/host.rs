@@ -10,6 +10,7 @@ mod hub;
 #[cfg(unix)]
 mod mcp_socket;
 mod notifications;
+mod pr_follow;
 mod push;
 mod schedule;
 mod voice;
@@ -412,7 +413,7 @@ fn compose_services(
     let workspace_automation = Arc::new(Mutex::new(workspace_automation));
     let timeline = open_timeline(&config.data_dir)?;
     let terminals = compose_terminals(&config.data_dir, &storage);
-    let (directory, forge) = compose_directory(
+    let (directory, runtime) = compose_directory(
         config,
         &storage.projects,
         &storage.workspaces,
@@ -428,7 +429,12 @@ fn compose_services(
         ))
         .with_activity_source(Arc::new(terminals.activity_source()));
     let agent_execution = compose_provider(
-        (storage.agents.clone(), timeline, agent_mcp, usage_ledger),
+        (
+            storage.agents.clone(),
+            timeline.clone(),
+            agent_mcp,
+            usage_ledger,
+        ),
         (&storage.workspaces, &storage.projects, &config.data_dir),
         instance,
         providers,
@@ -446,7 +452,8 @@ fn compose_services(
         (&storage.workspaces, &storage.projects, &storage.agents),
         (&directory, &worktrees, scopes, &config_store),
     )?;
-    let filesystem = compose_filesystem(config, &storage, forge, config_store);
+    let follow = (&agent_execution, timeline, &worktrees);
+    let filesystem = compose_filesystem(config, &storage, runtime, config_store, follow);
     let metadata = metadata::Service::new(metadata::Dependencies {
         workspace_names,
         push_tokens: compose_push(&config.data_dir, Arc::new(storage.agents.clone()))?,
@@ -640,9 +647,26 @@ fn compose_agent_notices(
 fn compose_filesystem(
     config: &Config,
     storage: &Registries,
-    forge: Forge,
+    runtime: WorkspaceRuntime,
     config_store: FileDaemonConfigStore,
+    (agent_execution, timeline, worktrees): (
+        &AgentExecution,
+        provider::storage::timeline::Timeline,
+        &Arc<Mutex<Worktrees>>,
+    ),
 ) -> filesystem::Service {
+    let forge = runtime.forge_service(Box::new(LocalForge::new()));
+    pr_follow::Follower {
+        config: config_store.clone(),
+        workspaces: storage.workspaces.clone(),
+        agents: storage.agents.clone(),
+        execution: agent_execution.clone(),
+        timeline,
+        runtime,
+        worktrees: WorkspaceWorktrees::new(worktrees.clone()),
+    }
+    .start();
+
     let (checkout, git_fetch) = compose_git(&config.data_dir, &storage.workspaces, config_store);
     let git_fetch = git_fetch
         .with_agent_turns(Arc::new(storage.agents.clone()))
@@ -650,7 +674,7 @@ fn compose_filesystem(
     filesystem::Service::new(filesystem::Dependencies {
         checkout,
         git_fetch,
-        forge,
+        forge: forge.with_workspaces(Arc::new(storage.workspaces.clone())),
         files: compose_files(config),
     })
 }
@@ -841,7 +865,7 @@ fn compose_directory(
     workspace_registry: &FileBackedWorkspaceRegistry,
     server_id: String,
     (changes, checkout_changes): (model::changes::Changes, CheckoutChanges),
-) -> anyhow::Result<(Directory, Forge)> {
+) -> anyhow::Result<(Directory, WorkspaceRuntime)> {
     let creations =
         persistence::storage::creation::open(&config.data_dir.join("creations/receipts.json"))
             .map_err(|_| anyhow::anyhow!("initialize creation receipts"))?;
@@ -868,8 +892,10 @@ fn compose_directory(
         Some(workspace_changes) => runtime.with_changes(workspace_changes),
         None => runtime,
     };
-    let forge = runtime.forge_service(Box::new(LocalForge::new()));
-    Ok((directory.with_runtime_source(Arc::new(runtime)), forge))
+    Ok((
+        directory.with_runtime_source(Arc::new(runtime.clone())),
+        runtime,
+    ))
 }
 
 fn compose_worktrees(

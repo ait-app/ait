@@ -360,6 +360,8 @@ pub(crate) struct TimelineError {
 /// Pull request timeline.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PullRequestTimeline {
+    /// Forge-specific review metadata from the same snapshot as the comments.
+    pub(crate) summary: Option<Value>,
     /// Pull request number.
     pub(crate) pr_number: u64,
     /// Stable items.
@@ -421,9 +423,26 @@ pub(crate) struct CheckOutput {
     pub(crate) text: Option<String>,
 }
 
+/// One ordered Actions job step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CheckStep {
+    /// Step title from the workflow.
+    pub(crate) name: String,
+    /// Step conclusion, or the current state for an unfinished step.
+    pub(crate) status: String,
+    /// Elapsed time when reported.
+    pub(crate) duration: Option<String>,
+}
+
 /// Detailed check result.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CheckDetails {
+    /// Selected job output when it isn't already attached to a failed job.
+    pub(crate) log_tail: Option<String>,
+    /// Whether earlier lines of the selected job output were omitted.
+    pub(crate) log_truncated: Option<bool>,
+    /// Steps of this job when the forge supplies them.
+    pub(crate) steps: Vec<CheckStep>,
     /// Check-run identifier.
     pub(crate) check_run_id: u64,
     /// Workflow-run identifier.
@@ -465,8 +484,60 @@ pub(crate) trait PullRequestObservations: std::fmt::Debug + Send {
     fn invalidate(&self, cwd: &str);
 }
 
+/// GitHub extension result with normalized checks and branch information for a PR detail.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GithubResponse {
+    /// Operation-specific data.
+    pub(crate) data: Value,
+    /// Present only when reading a PR by number.
+    pub(crate) status: Option<PullRequestStatus>,
+}
+
+impl From<Value> for GithubResponse {
+    fn from(data: Value) -> Self {
+        Self { data, status: None }
+    }
+}
+
+/// Identity of the review visible when the action was initiated.
+#[derive(Debug, Clone, Copy)]
+pub struct ReviewTarget<'a> {
+    /// Repository PR selected in Tasks. Without it, resolve the current branch as usual.
+    pub(crate) number: Option<u64>,
+    /// Expected pull request URL.
+    pub(crate) url: &'a str,
+    /// Expected head commit.
+    pub(crate) head: &'a str,
+}
+
+/// A parsed comparison, or a single file's unmodified text at the head commit.
+#[derive(Debug)]
+pub enum ReviewContent {
+    /// Files compared with the merge base.
+    Files(crate::git::ports::checkout::CheckoutDiff),
+    /// UTF-8 text read from the committed blob.
+    Source(String),
+}
+
 /// Blocking forge runtime.
 pub trait ForgeRuntime: std::fmt::Debug + Send {
+    /// Run a GitHub-specific operation in the checkout selected by `cwd`.
+    /// The route supplies `write` independently of the tagged operation in `input`.
+    /// # Errors
+    /// Rejects unsupported platforms, mismatched permissions, stale targets and CLI errors.
+    fn github(
+        &self,
+        _cwd: &str,
+        _input: &Value,
+        _write: bool,
+    ) -> Result<GithubResponse, ForgeRuntimeError> {
+        Err(ForgeRuntimeError {
+            kind: ForgeFailureKind::Invalid,
+            forge: None,
+            message: "Unsupported GitHub operation".to_owned(),
+        })
+    }
+
     /// Whether `owner` and `name` identify the origin repository of `cwd`.
     /// Adapters without repository resolution refuse explicit identities by default.
     ///
@@ -484,6 +555,40 @@ pub trait ForgeRuntime: std::fmt::Debug + Send {
     /// Installed platform implementations; authentication remains per-host.
     fn providers(&self) -> &'static [&'static str] {
         &["github"]
+    }
+
+    /// Read committed files for `target` against `base` or the blob at `path`.
+    /// # Errors
+    /// Rejects unsupported forges, stale identities and Git or CLI failures in `cwd`.
+    fn review_content(
+        &self,
+        _cwd: &str,
+        _target: ReviewTarget<'_>,
+        _base: &str,
+        _path: Option<&str>,
+    ) -> Result<ReviewContent, ForgeRuntimeError> {
+        Err(ForgeRuntimeError {
+            forge: None,
+            kind: ForgeFailureKind::Invalid,
+            message: "Pull request review is unavailable".to_owned(),
+        })
+    }
+
+    /// Rerun the failed jobs of `run` or just `job` for `target`.
+    /// # Errors
+    /// Rejects unsupported forges, stale identities and Git or CLI failures in `cwd`.
+    fn rerun_check(
+        &self,
+        _cwd: &str,
+        _target: ReviewTarget<'_>,
+        _run: u64,
+        _job: Option<u64>,
+    ) -> Result<(), ForgeRuntimeError> {
+        Err(ForgeRuntimeError {
+            forge: None,
+            kind: ForgeFailureKind::Invalid,
+            message: "Pull request review is unavailable".to_owned(),
+        })
     }
 
     /// Search issues and change requests of the given `kinds` in the given `states`.

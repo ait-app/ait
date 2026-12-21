@@ -406,6 +406,30 @@ impl Timeline {
         transaction.commit().map_err(io)
     }
 
+    /// Append one idempotent host notice without starting a provider turn.
+    /// # Errors
+    /// Returns storage errors or a conflict for a changed notice with the same key.
+    pub fn notify_pull_request(
+        &self,
+        agent: &str,
+        provider: &str,
+        key: &str,
+        timestamp: &str,
+        message: &str,
+    ) -> Result<(), ErrorCode> {
+        self.append(
+            agent,
+            provider,
+            &[NativeItem {
+                key: format!("host:pr:{key}"),
+                turn_id: None,
+                timestamp: timestamp.to_owned(),
+                item: json!({"type":"notification","level":"info","message":message,"metadata":{"pullRequestFollow":true}}),
+            }],
+        )
+        .map(|_| ())
+    }
+
     /// Atomically append new source identities, deduplicating replay without rewriting old rows.
     /// Existing identities must retain their payload. Timestamp differences on replay are ignored.
     /// # Errors
@@ -469,7 +493,8 @@ impl Timeline {
 }
 
 fn host_diagnostic(entry: &NativeItem) -> bool {
-    entry.key.starts_with("host:provider-failure:") && entry.item["type"] == "error"
+    (entry.key.starts_with("host:pr:") && entry.item["type"] == "notification")
+        || entry.key.starts_with("host:provider-failure:") && entry.item["type"] == "error"
 }
 
 fn turn_changes(entry: &NativeItem) -> bool {

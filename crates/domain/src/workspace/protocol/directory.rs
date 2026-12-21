@@ -107,6 +107,8 @@ pub struct SuperWorkspaceSource {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceWorktreeSource {
+    /// GitHub work item to persist with the new workspace.
+    pub linked_work: Option<Box<crate::workspace::records::LinkedWork>>,
     /// Selected source directory; optional when projectId is supplied.
     pub cwd: Option<String>,
     /// Active owning project.

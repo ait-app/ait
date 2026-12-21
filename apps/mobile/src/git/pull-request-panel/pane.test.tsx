@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React, { type ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +8,10 @@ import { useWorkspaceAttachmentsStore } from "@/attachments/workspace-attachment
 import type { ToastApi } from "@/components/toast-host";
 import { ToastApiProvider } from "@/contexts/toast-context";
 import { useCheckoutGitActionsStore } from "@/git/actions-store";
-import { useSessionStore } from "@/stores/session-store";
+import { useSessionStore, type Agent } from "@/stores/session-store";
+import * as composerActions from "@/composer/actions";
+import { useDraftStore } from "@/stores/draft-store";
+import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import type { PrPaneActivity, PrPaneCheck, PrPaneData } from "./data";
 import { PullRequestPane } from "./pane";
 
@@ -1117,5 +1121,356 @@ describe("PullRequestPane GitLab surfaces", () => {
     expect(screen.queryByText("Pipeline #555")).toBeNull();
     expect(screen.getByTestId("pr-pane-checks")).toBeTruthy();
     expect(screen.queryByTestId("pr-pane-approvals")).toBeNull();
+  });
+});
+
+describe("GitHub review snapshot", () => {
+  function renderReview(
+    line = 2,
+    writing = false,
+    status: PrPaneCheck["status"] = "failure",
+    repository = false,
+  ) {
+    seedSession({
+      checkoutPrDiff: true,
+      checkoutPrRerun: true,
+      forgeCheckDetails: true,
+      checkoutGithubChange: writing,
+    });
+    const checkoutPrDiff = vi.fn(async ({ path }: { path?: string }) =>
+      path
+        ? { source: "hidden line\nnew line\n", files: [] }
+        : {
+            files: [
+              {
+                path: "src/file.ts",
+                isNew: false,
+                isDeleted: false,
+                additions: 1,
+                deletions: 1,
+                hunks: [
+                  {
+                    oldStart: 2,
+                    newStart: 2,
+                    oldCount: 1,
+                    newCount: 1,
+                    lines: [
+                      { type: "header", content: "@@ -2 +2 @@" },
+                      { type: "remove", content: "old line" },
+                      { type: "add", content: "new line" },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+    );
+    const checkoutPrRerun = vi.fn(async () => ({ success: true }));
+    const checkoutForgeGetCheckDetails = vi.fn(async () => ({
+      success: true,
+      details: {
+        name: "lint",
+        annotations: [],
+        failedJobs: status === "failure" ? [{ jobId: 42, logTail: "error: unused" }] : [],
+        logTail: status === "success" ? "lint passed" : undefined,
+        steps: [{ name: "Run lint", status }],
+      },
+    }));
+    const checkoutGithubChange = vi.fn(async () => ({ error: null, data: { success: true } }));
+    harness.client = {
+      checkoutPrDiff,
+      checkoutPrRerun,
+      checkoutForgeGetCheckDetails,
+      checkoutGithubChange,
+    };
+    const data = paneData({
+      summary: {
+        url: prUrl,
+        headSha: "abc",
+        baseSha: "def",
+        body: "Review description",
+        author: "author",
+        updatedAt: "2026-01-01",
+        additions: 1,
+        deletions: 1,
+        changedFiles: 1,
+        assignees: ["owner"],
+        reviewers: { peer: "APPROVED" },
+        labels: [],
+        issues: [],
+        bots: ["robot"],
+        threads: { a: { side: "RIGHT", patch: "@@ -2 +2 @@\n+new line" } },
+      },
+      checks: [check("lint", { status, detailRef: { checkRunId: 42, workflowRunId: 7 } })],
+      activity: [
+        comment("one", { location: { path: "src/file.ts", threadId: "a", line } }),
+        comment("two", { author: "robot" }),
+      ],
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ToastApiProvider api={toastApi()}>
+          <PullRequestPane
+            data={data}
+            serverId={serverId}
+            workspaceId={repository ? undefined : "ws"}
+            repositoryReview={
+              repository
+                ? { actions: <span>Open task workspace</span>, refresh: vi.fn(), refreshing: false }
+                : undefined
+            }
+            cwd={cwd}
+            activityLoading={false}
+          />
+        </ToastApiProvider>
+      </QueryClientProvider>,
+    );
+    return { checkoutPrDiff, checkoutPrRerun, checkoutForgeGetCheckDetails, checkoutGithubChange };
+  }
+  it("addresses the selected repository PR for checks, files and context without a workspace", async () => {
+    const { checkoutPrDiff, checkoutPrRerun } = renderReview(2, false, "success", true);
+    expect(screen.getByText("Open task workspace")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("pr-tab-checks"));
+    fireEvent.click(await screen.findByTestId("pr-action-rerun"));
+    expect(checkoutPrRerun).toHaveBeenCalledWith(
+      expect.objectContaining({ prNumber: 7, expectedUrl: prUrl, headSha: "abc", jobId: 42 }),
+    );
+    fireEvent.click(screen.getByTestId("pr-tab-files"));
+    fireEvent.click(await screen.findByRole("button", { name: "Expand up (1)" }));
+    await screen.findByText(/hidden line/);
+    expect(checkoutPrDiff).toHaveBeenCalledTimes(2);
+    for (const [params] of checkoutPrDiff.mock.calls) {
+      expect(params).toMatchObject({
+        prNumber: 7,
+        expectedUrl: prUrl,
+        headSha: "abc",
+        baseSha: "def",
+      });
+    }
+  });
+  it("keeps a comment local through editing and writes against the displayed head", async () => {
+    const { checkoutGithubChange } = renderReview(2, true);
+    const box = screen.getByTestId("pr-write-comment-input") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Ready to review" } });
+    fireEvent.click(screen.getByTestId("pr-write-comment-preview"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("Ready to review")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("pr-write-comment-write"));
+    expect(screen.getByDisplayValue("Ready to review")).toBeTruthy();
+    expect(checkoutGithubChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("pr-write-comment-send"));
+    await waitFor(() =>
+      expect(checkoutGithubChange).toHaveBeenCalledWith(
+        expect.objectContaining({
+          cwd,
+          action: "comment",
+          expectedUrl: prUrl,
+          headSha: "abc",
+          body: "Ready to review",
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect((screen.getByTestId("pr-write-comment-input") as HTMLTextAreaElement).value).toBe(""),
+    );
+  });
+  it("replies inline to the selected review thread and only submits on confirmation", async () => {
+    const { checkoutGithubChange } = renderReview(2, true, "success", true);
+    fireEvent.click(screen.getByTestId("pr-reply-a"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.change(screen.getByTestId("pr-reply-a-input"), {
+      target: { value: "Reviewed line 2" },
+    });
+    expect(checkoutGithubChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("pr-reply-a-send"));
+    await waitFor(() => expect(screen.queryByTestId("pr-reply-a-input")).toBeNull());
+    expect(checkoutGithubChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "reply",
+        target: "a",
+        body: "Reviewed line 2",
+        headSha: "abc",
+        expectedUrl: prUrl,
+      }),
+    );
+  });
+  it("renders people, toggles original thread patches and filters bots without fetching files", () => {
+    const { checkoutPrDiff } = renderReview();
+    expect(screen.getByText("Review description")).toBeTruthy();
+    expect(screen.getByText("owner")).toBeTruthy();
+    expect(screen.getByText("peer")).toBeTruthy();
+    const patch = screen.getByTestId("pr-patch-thread:a");
+    fireEvent.click(patch);
+    expect(screen.getByText("+new line")).toBeTruthy();
+    fireEvent.click(patch);
+    expect(screen.queryByText("+new line")).toBeNull();
+    fireEvent.click(screen.getByTestId("pr-filter-bots"));
+    expect(screen.queryByText("Body of one")).toBeNull();
+    expect(screen.getByText("Body of two")).toBeTruthy();
+    expect(checkoutPrDiff).not.toHaveBeenCalled();
+  });
+  it("shows logs first on successful Actions jobs and only reruns on request", async () => {
+    const { checkoutPrRerun } = renderReview(2, false, "success");
+    fireEvent.click(screen.getByTestId("pr-tab-checks"));
+    expect(await screen.findByText("lint passed")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("pr-action-steps"));
+    expect(screen.getByText("Run lint")).toBeTruthy();
+    expect(screen.queryByText("lint passed")).toBeNull();
+    fireEvent.click(screen.getByTestId("pr-action-log"));
+    expect(checkoutPrRerun).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("pr-action-rerun"));
+    expect(checkoutPrRerun).toHaveBeenCalledWith({
+      cwd,
+      expectedUrl: prUrl,
+      headSha: "abc",
+      runId: 7,
+      jobId: 42,
+    });
+  });
+  it.each(["pending", "skipped"] as const)("hides rerun for %s jobs", async (status) => {
+    renderReview(2, false, status);
+    fireEvent.click(screen.getByTestId("pr-tab-checks"));
+    await screen.findByText("Run lint");
+    expect(screen.queryByTestId("pr-action-rerun")).toBeNull();
+  });
+  it("loads the selected failed job and reruns only that job for the displayed head", async () => {
+    const { checkoutPrRerun } = renderReview();
+    fireEvent.click(screen.getByTestId("pr-tab-checks"));
+    expect(await screen.findByText("error: unused")).toBeTruthy();
+    fireEvent.click(screen.getByText("Rerun job"));
+    await waitFor(() =>
+      expect(checkoutPrRerun).toHaveBeenCalledWith({
+        cwd,
+        expectedUrl: prUrl,
+        headSha: "abc",
+        runId: 7,
+        jobId: 42,
+      }),
+    );
+  });
+  it("previews the failed log with safety instructions before creating a draft", async () => {
+    const { checkoutPrRerun } = renderReview();
+    fireEvent.click(screen.getByText("Fix with Agent"));
+    const confirm = await screen.findByTestId("pr-send-confirm");
+    expect(confirm.textContent).toContain("New agent draft");
+    expect(screen.getByText(/Do not commit/).textContent).toContain("error: unused");
+    fireEvent.click(screen.getByTestId("pr-include-job-0"));
+    expect(screen.getByText(/Do not commit/).textContent).not.toContain("error: unused");
+    expect(checkoutPrRerun).not.toHaveBeenCalled();
+    const edit = vi.spyOn(useDraftStore.getState(), "editDraftText").mockImplementation(() => {});
+    const open = vi
+      .spyOn(useWorkspaceLayoutStore.getState(), "openTab")
+      .mockReturnValue("draft-tab");
+    try {
+      fireEvent.click(confirm);
+      expect(edit).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId("pr-include-job-0"));
+      fireEvent.click(confirm);
+      expect(edit).toHaveBeenCalledWith(
+        expect.objectContaining({ text: expect.stringContaining("error: unused") }),
+      );
+      expect(open).toHaveBeenCalledWith(
+        expect.objectContaining({ target: expect.objectContaining({ kind: "draft" }) }),
+      );
+    } finally {
+      edit.mockRestore();
+      open.mockRestore();
+    }
+  });
+  it("only offers live workspace agents and dispatches the edited prompt on confirmation", async () => {
+    const send = vi
+      .spyOn(composerActions, "dispatchComposerAgentMessage")
+      .mockResolvedValue(undefined);
+    try {
+      renderReview();
+      act(() =>
+        useSessionStore.setState((state) => {
+          const session = state.sessions[serverId];
+          const agent = {
+            id: "worker",
+            title: "Workspace worker",
+            workspaceId: "ws",
+            cwd,
+            lastActivityAt: new Date(),
+          };
+          return {
+            sessions: {
+              [serverId]: {
+                ...session,
+                agentDetails: new Map(),
+                messageSubmissions: new Map(),
+                agents: new Map<string, Partial<Agent>>([
+                  ["worker", agent],
+                  [
+                    "other",
+                    { ...agent, id: "other", title: "Other workspace", workspaceId: "ws2" },
+                  ],
+                  [
+                    "observer",
+                    { ...agent, id: "observer", title: "Observed session", management: "observed" },
+                  ],
+                  [
+                    "archived",
+                    { ...agent, id: "archived", title: "Archived worker", archivedAt: new Date() },
+                  ],
+                ]),
+              } as unknown as typeof session,
+            },
+          };
+        }),
+      );
+      fireEvent.click(screen.getByText("Fix with Agent"));
+      const button = await screen.findByTestId("pr-send-confirm");
+      expect(screen.getByText("Workspace worker")).toBeTruthy();
+      expect(screen.queryByText("Other workspace")).toBeNull();
+      expect(screen.queryByText("Observed session")).toBeNull();
+      expect(screen.queryByText("Archived worker")).toBeNull();
+      fireEvent.change(screen.getByDisplayValue("Fix the selected failing CI checks."), {
+        target: { value: "Fix lint only" },
+      });
+      expect(send).not.toHaveBeenCalled();
+      fireEvent.click(button);
+      await waitFor(() => expect(screen.queryByTestId("pr-send-confirm")).toBeNull());
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentId: "worker",
+          text: expect.stringMatching(/^Fix lint only[\s\S]*error: unused/),
+        }),
+      );
+    } finally {
+      send.mockRestore();
+    }
+  });
+  it("includes only the selected conversation and its original patch in the preview", async () => {
+    renderReview();
+    fireEvent.click(screen.getByTestId("pr-filter-people"));
+    fireEvent.click(screen.getByText("Select all"));
+    fireEvent.click(screen.getByText("Send to Agent (1)"));
+    const context = await screen.findByText(/Do not commit/);
+    expect(context.textContent).toContain("Body of one");
+    expect(context.textContent).toContain("+new line");
+    expect(context.textContent).not.toContain("Body of two");
+  });
+  it("reveals hidden context when jumping from a thread to its line", async () => {
+    const { checkoutPrDiff } = renderReview(1);
+    fireEvent.click(screen.getByRole("button", { name: "View in files" }));
+    expect(await screen.findByText(/hidden line/)).toBeTruthy();
+    expect(checkoutPrDiff).toHaveBeenCalledTimes(2);
+  });
+  it("opens committed files on demand and loads hidden lines only on expansion", async () => {
+    const { checkoutPrDiff } = renderReview();
+    fireEvent.click(screen.getByTestId("pr-tab-files"));
+    const expand = await screen.findByRole("button", { name: "Expand up (1)" });
+    expect(checkoutPrDiff).toHaveBeenCalledTimes(1);
+    fireEvent.click(expand);
+    expect(await screen.findByText(/hidden line/)).toBeTruthy();
+    expect(checkoutPrDiff).toHaveBeenLastCalledWith({
+      cwd,
+      expectedUrl: prUrl,
+      headSha: "abc",
+      baseSha: "def",
+      path: "src/file.ts",
+    });
   });
 });

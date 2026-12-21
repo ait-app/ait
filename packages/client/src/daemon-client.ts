@@ -99,6 +99,18 @@ import type {
   CheckoutForgeGetCheckDetailsResponse,
   CheckoutGithubGetCheckDetailsResponse,
   CheckoutPrStatusResponse,
+  CheckoutGithubBrowseRequest,
+  CheckoutGithubBrowseResponse,
+  CheckoutGithubChangeRequest,
+  CheckoutGithubChangeResponse,
+  GithubAccountRequest,
+  GithubAccountResponse,
+  WorkspacePrFollowSetRequest,
+  WorkspacePrFollowSetResponse,
+  CheckoutPrDiffRequest,
+  CheckoutPrDiffResponse,
+  CheckoutPrRerunRequest,
+  CheckoutPrRerunResponse,
   PullRequestTimelineResponse,
   CheckoutSwitchBranchResponse,
   StashSaveResponse,
@@ -5007,6 +5019,72 @@ export class DaemonClient {
         ...(options?.preferCached ? { preferCached: true } : {}),
       },
       responseType: "checkout.pr.status.response",
+    });
+  }
+
+  async checkoutGithubBrowse(
+    input: Omit<CheckoutGithubBrowseRequest, "type" | "requestId">,
+    requestId?: string,
+  ): Promise<CheckoutGithubBrowseResponse["payload"]> {
+    return this.sendCorrelatedSessionRequest({
+      requestId,
+      message: { ...input, type: "checkout.github.browse.request" },
+      responseType: "checkout.github.browse.response",
+    });
+  }
+
+  async checkoutGithubChange(
+    input: Omit<CheckoutGithubChangeRequest, "type" | "requestId">,
+    requestId?: string,
+  ): Promise<CheckoutGithubChangeResponse["payload"]> {
+    return this.sendCorrelatedSessionRequest({
+      requestId,
+      message: { ...input, type: "checkout.github.change.request" },
+      responseType: "checkout.github.change.response",
+    });
+  }
+
+  async githubAccount(
+    input: Omit<GithubAccountRequest, "type" | "requestId">,
+    requestId?: string,
+  ): Promise<GithubAccountResponse["payload"]> {
+    return this.sendCorrelatedSessionRequest({
+      requestId,
+      message: { ...input, type: "github.account.request" },
+      responseType: "github.account.response",
+    });
+  }
+
+  async workspacePrFollowSet(
+    input: Omit<WorkspacePrFollowSetRequest, "type" | "requestId">,
+    requestId?: string,
+  ): Promise<WorkspacePrFollowSetResponse["payload"]> {
+    return this.sendCorrelatedSessionRequest({
+      requestId,
+      message: { ...input, type: "workspace.pr_follow.set.request" },
+      responseType: "workspace.pr_follow.set.response",
+    });
+  }
+
+  async checkoutPrDiff(
+    input: Omit<CheckoutPrDiffRequest, "type" | "requestId">,
+    requestId?: string,
+  ): Promise<CheckoutPrDiffResponse["payload"]> {
+    return this.sendCorrelatedSessionRequest({
+      requestId,
+      message: { ...input, type: "checkout.pr.diff.request" },
+      responseType: "checkout.pr.diff.response",
+    });
+  }
+
+  async checkoutPrRerun(
+    input: Omit<CheckoutPrRerunRequest, "type" | "requestId">,
+    requestId?: string,
+  ): Promise<CheckoutPrRerunResponse["payload"]> {
+    return this.sendCorrelatedSessionRequest({
+      requestId,
+      message: { ...input, type: "checkout.pr.rerun.request" },
+      responseType: "checkout.pr.rerun.response",
     });
   }
 

@@ -1611,6 +1611,7 @@ fn prepare_review(
     let short = context.head_sha.get(..12).unwrap_or(&context.head_sha);
     let created = worktrees.create(
         &domain::workspace::worktrees::WorktreeCreation {
+            linked_work: None,
             cwd: None,
             project_id: Some(context.project_id.clone()),
             workspace_id: Some(context.workspace_id.clone()),

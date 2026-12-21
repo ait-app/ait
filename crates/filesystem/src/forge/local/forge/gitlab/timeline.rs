@@ -35,6 +35,7 @@ pub(in super::super) fn timeline(
             ) || error.message.contains("404") =>
         {
             Ok(PullRequestTimeline {
+                summary: None,
                 pr_number: number,
                 items: Vec::new(),
                 truncated: false,
@@ -91,6 +92,7 @@ fn load(
         .and_then(|value| array(&value).map(|items| !items.is_empty()))
         .unwrap_or(true);
     Ok(PullRequestTimeline {
+        summary: None,
         pr_number: number,
         items,
         truncated,

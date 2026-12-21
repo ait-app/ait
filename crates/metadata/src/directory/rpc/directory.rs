@@ -12,6 +12,7 @@ pub const METHODS: &[MethodSpec] = &[
     MethodSpec::request("workspace.list.request").read(GuestTarget::WorkspaceList),
     MethodSpec::request("workspace.get.request").read(GuestTarget::WorkspaceInfo),
     MethodSpec::request("workspace.archive.request").write(GuestTarget::WorkspaceManage),
+    MethodSpec::request("workspace.pr_follow.set.request"),
     MethodSpec::request("workspace.title.set.request").write(GuestTarget::WorkspaceManage),
     MethodSpec::request("workspace.pin.set.request").write(GuestTarget::HostOperator),
 ];
@@ -110,6 +111,21 @@ fn workspace(directory: &mut Directory, path: &str, params: Value) -> Result<Val
         ("list", "") => workspace_list(directory, &decode(params)?),
         ("get", "") => target::get(directory, decode(params)?),
         ("archive", "") => workspace_archive(directory, decode(params)?),
+        ("pr_follow", "set") => {
+            let id = params["workspaceId"]
+                .as_str()
+                .ok_or(ErrorCode::InvalidMessage)?;
+            let cancel = params["cancelArchive"].as_bool().unwrap_or(false);
+            let mode = if cancel {
+                None
+            } else {
+                decode(params.get("mode").ok_or(ErrorCode::InvalidMessage)?.clone())?
+            };
+            let updated = directory
+                .set_pr_follow(id, mode, params["agentId"].as_str(), cancel)
+                .map_err(directory_error)?;
+            Ok(serde_json::json!({"accepted":updated.is_some()}))
+        }
         ("title", "set") => workspace_title_set(directory, decode(params)?),
         ("pin", "set") => workspace_pin_set(directory, decode(params)?),
         _ => Err(ErrorCode::MethodNotFound),
@@ -633,7 +649,8 @@ fn workspace_create_worktree(
         .ok_or(ErrorCode::UnsupportedCapability)?;
     let result = provisioning.create(
         &WorktreeCreation {
-            cwd: source.cwd,
+            linked_work: source.linked_work.map(|linked| *linked),
+cwd: source.cwd,
             project_id: source.project_id,
             workspace_id: request.workspace_id,
             title: request.title,

@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { useViewerShare } from "@/sharing/use-viewer-share";
 import { SidebarPinIndicator } from "@/components/sidebar/sidebar-pin-indicator";
+import { ArchiveNotice } from "./github-archive-notice";
 import { memo, useMemo, useState, type ReactNode } from "react";
 import { Text, View, type ViewProps, type ViewStyle } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
@@ -140,7 +141,15 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
             <View style={styles.workspaceTitleGroup}>
               <Text style={workspaceBranchTextStyle} numberOfLines={1}>
                 {workspaceLabel}
+                {workspace.github?.linkedWork ? " · #" + workspace.github.linkedWork.number : null}
               </Text>
+              {workspace.github?.archiveAt ? (
+                <ArchiveNotice
+                  serverId={workspace.serverId}
+                  workspaceId={workspace.workspaceId}
+                  at={workspace.github.archiveAt}
+                />
+              ) : null}
               {showPinIndicator ? (
                 <SidebarPinIndicator
                   testID={`sidebar-workspace-pin-indicator-${workspace.workspaceKey}`}

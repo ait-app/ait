@@ -488,6 +488,7 @@ fn the_super_project_owns_no_ordinary_worktree() {
     let created = service
         .create(
             &CreateWorktree {
+                linked_work: None,
                 cwd: DIRECTORY.to_owned(),
                 ..create_input(None)
             },

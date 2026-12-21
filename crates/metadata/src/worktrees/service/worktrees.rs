@@ -51,6 +51,8 @@ pub enum CreateAction {
 /// Validated worktree creation intent from the API layer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreateWorktree {
+    /// GitHub work item to persist with the new workspace.
+    pub linked_work: Option<domain::workspace::records::LinkedWork>,
     /// Caller-reserved workspace identity, when supplied.
     pub workspace_id: Option<String>,
     /// Explicit title override, including an explicitly empty title.
@@ -625,6 +627,12 @@ impl Worktrees {
             created_at: timestamp.to_owned(),
             updated_at: timestamp.to_owned(),
             archived_at: None,
+            github: input.linked_work.clone().map(|linked| {
+                domain::workspace::records::WorkspaceGithub {
+                    linked_work: Some(linked),
+                    ..Default::default()
+                }
+            }),
             auto_archived_change_request_url: None,
             pinned_at: None,
             labels: None,

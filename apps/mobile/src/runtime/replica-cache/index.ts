@@ -19,6 +19,7 @@ import {
   MessageAuthorSchema,
   AgentTimelineItemPayloadSchema,
   CompactionTimelineItemPayloadSchema,
+  WorkspaceGithubSchema,
   WorkspaceGitHubRuntimePayloadSchema,
   WorkspaceSandboxSchema,
   UserMessageOriginSchema,
@@ -382,6 +383,7 @@ const StoredWorkspaceSchema = z.strictObject({
   diffStat: z.strictObject({ additions: z.number(), deletions: z.number() }).nullable(),
   scripts: z.array(WorkspaceScriptSchema),
   gitRuntime: WorkspaceGitRuntimeSchema,
+  github: WorkspaceGithubSchema.optional(),
   githubRuntime: WorkspaceGitHubRuntimePayloadSchema,
   forge: z.string().optional(),
 });
@@ -823,6 +825,7 @@ function serializeWorkspace(workspace: WorkspaceDescriptor): StoredWorkspace {
       terminalId: script.terminalId,
     })),
     gitRuntime: workspace.gitRuntime,
+    github: workspace.github,
     githubRuntime: workspace.githubRuntime,
     forge: workspace.forge,
   };
