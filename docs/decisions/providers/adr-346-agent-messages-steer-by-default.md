@@ -17,6 +17,7 @@ paths:
 
 - 关系：修订 [ADR-052](adr-052-native-provider-capabilities.md)：被原生拒绝的 steer 不再回退为中断后投递，而是留在持久输入队列里等当前轮次结束；
   重新引入 [ADR-287](../bot/adr-287-ticket-pull-request-follow-and-answers.md) 第 11 节删除的 `activeTurnBehavior: "queue"`，语义改为「排在当前轮次之后，从不打断」。
+- 后续修订：[ADR-1167](adr-1167-host-owned-input-queue-projection.md) 暴露宿主托管的 `inputQueue`、`queue_updated`、投递 `placement`、`agent.queue.update.request`、可选 `keepQueue` 取消与 `supportsSteer` 能力位。
 
 ## 背景
 

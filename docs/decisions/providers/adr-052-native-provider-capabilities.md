@@ -21,6 +21,7 @@ paths:
 Status note: Accepted; implementation tracked in [the parity checklist](../../archive/plans/provider-parity.md).
 
 - 后续修订：[ADR-346](adr-346-agent-messages-steer-by-default.md) 让被拒绝的 steer 留在队列里等当前轮次结束，不再回退为中断后投递。
+- 后续修订：[ADR-1167](adr-1167-host-owned-input-queue-projection.md) 增加 `supportsSteer` 能力位、宿主队列投影 `inputQueue`、投递 `placement`、`agent.queue.update.request` 与 `keepQueue` 取消选项。
 
 ## Context
 

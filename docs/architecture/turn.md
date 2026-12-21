@@ -16,16 +16,16 @@
 
 ## 层次
 
-| 层             | 类型                                | 位置                                                                                                   |
-| -------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| adapter 事件   | `AgentTurnEvent`                    | [`provider_core::ports::agent_session`](../../crates/provider/core/src/ports/agent_session.rs)         |
-| 输入的内容     | `AgentPrompt`                       | [`provider_core::protocol::prompt`](../../crates/provider/core/src/protocol/prompt.rs)                 |
-| 发送请求       | `SendRequest`、`ActiveTurnBehavior` | [`provider::protocol::agent_execution`](../../crates/provider/runtime/src/protocol/agent_execution.rs) |
-| 进程内轮次状态 | `LiveAgent`                         | [`provider::service::agent_manager`](../../crates/provider/runtime/src/service/agent_manager.rs)       |
-| 输入收据与队列 | `input_receipts` 表                 | [`provider::storage::timeline::inbox`](../../crates/provider/runtime/src/storage/timeline/inbox.rs)    |
-| Ait 写的输入   | `Origin`、`Envelope`                | [`domain::input_envelope`](../../crates/domain/src/input_envelope.rs)                                  |
-| 线路事件       | `AgentStreamEventPayloadSchema`     | [`messages.ts`](../../packages/protocol/src/messages.ts)                                               |
-| 权限请求的形状 | `AgentPermissionRequest`            | [`agent-types.ts`](../../packages/protocol/src/agent-types.ts)                                         |
+| 层             | 类型                                                                       | 位置                                                                                                   |
+| -------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| adapter 事件   | `AgentTurnEvent`                                                           | [`provider_core::ports::agent_session`](../../crates/provider/core/src/ports/agent_session.rs)         |
+| 输入的内容     | `AgentPrompt`                                                              | [`provider_core::protocol::prompt`](../../crates/provider/core/src/protocol/prompt.rs)                 |
+| 发送与队列请求 | `SendRequest`、`ActiveTurnBehavior`、`QueueUpdateRequest`、`CancelRequest` | [`provider::protocol::agent_execution`](../../crates/provider/runtime/src/protocol/agent_execution.rs) |
+| 进程内轮次状态 | `LiveAgent`                                                                | [`provider::service::agent_manager`](../../crates/provider/runtime/src/service/agent_manager.rs)       |
+| 输入收据与队列 | `input_receipts` 表                                                        | [`provider::storage::timeline::inbox`](../../crates/provider/runtime/src/storage/timeline/inbox.rs)    |
+| Ait 写的输入   | `Origin`、`Envelope`                                                       | [`domain::input_envelope`](../../crates/domain/src/input_envelope.rs)                                  |
+| 线路事件       | `AgentStreamEventPayloadSchema`                                            | [`messages.ts`](../../packages/protocol/src/messages.ts)                                               |
+| 权限请求的形状 | `AgentPermissionRequest`                                                   | [`agent-types.ts`](../../packages/protocol/src/agent-types.ts)                                         |
 
 ## 轮次
 
@@ -35,7 +35,8 @@ adapter 报告完成、取消或失败这三种终止事件之一，轮次才算
 - **同一个 Agent 同时只有一个前台轮次。** 已有轮次时再开始一个会被拒绝为忙。
 - **`lastStatus` 不等于轮次状态。** 发出输入时记录变为 `running`；轮次终止时，还有排队输入就保持 `running`，
   失败变 `error`，否则变 `idle`。所以 `running` 不保证此刻有轮次开着，轮次结束也不保证变成 `idle`。
-- **取消要等 Provider 确认。** 取消请求先撤回还没送到原生一侧的排队输入，再请 adapter 中断当前轮次；
+- **取消要等 Provider 确认。** 取消请求缺省（`keepQueue: false`）先撤回还没送到原生一侧的排队输入，再请 adapter 中断当前轮次；
+  显式传 `keepQueue: true` 时保留排队输入并在空闲时维持 `lastStatus` 为 `running`，待当前轮次结束后继续执行。
   轮次在 adapter 报告终止事件时才结束，取消请求本身的响应不代表已经停下。
 - **轮次不跨重启。** daemon 重启后没有任何轮次。记录仍为 `running` 而又没有进程持有的 Agent，
   按 adapter 的声明要么排入一条继续指令，要么记为被重启中断的错误；原始输入从不重放。
@@ -71,6 +72,18 @@ adapter 报告完成、取消或失败这三种终止事件之一，轮次才算
   当前轮次结束后开始；结果不明时不自动重发。
 - `queue`：排在当前轮次之后，从不追加、从不打断。Bot 发给自己隐藏 Agent 的输入用它。
 - `idle`：只在 Agent 完全空闲时接受，否则报错，从不打断或排队。
+
+**投递落位与宿主队列投影：** `agent.message.send.response` 可选返回 `messageId` 与 `placement`（`started`、`steering`、`queued`），
+标明该输入已开始新轮次、已写入当前轮次中途引导，还是留在持久队列里。非观测受管 Agent 快照包含
+`inputQueue: { nextTurn, nextStep }`，变更经 `queue_updated` 流事件推送（线协议外层为 `agent.stream`）：
+
+- `nextTurn` 来自 SQLite `input_receipts`（schema v10 新增 `policy`、`delivery`、`created_at`）中未认领、非创建、非重启续跑的 FIFO 行；
+  摘要剥离 `author.deviceKind`，只带图片和附件计数。
+- `nextStep` 记录进程内已接纳、等待原生规范 `user_message` 确认的 `steer` 摘要，在规范条目落库、轮次结束或会话释放时退役。
+- `agent.queue.update.request` 支持对未认领的 `nextTurn` 输入执行 `edit`（原地改写文本、保留顺序与附件并拒绝空白文本）、
+  `remove` 与 `steer`，失败返回 `queue-item-not-found`、`steer-unavailable` 或 `invalid-input`。
+- `supportsSteer` 能力位由 adapter 声明（缺省 `false`，观测、内部与归档 Agent 强制为 `false`）；
+  客户端通过 `server_info.features.agentInputQueue` 探测宿主是否支持队列控制。
 
 **重启后**，普通的排队输入仍在队列里；随创建请求一起提交、尚未开始的首条输入被取消；
 已认领但结果未知的输入标为不确定，不会重放。
