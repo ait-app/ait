@@ -7,6 +7,7 @@ import { FileHtmlPreview as WebHtmlPreview } from "./html-preview.web";
 
 interface WebViewProps {
   source: { html: string; baseUrl: string };
+  onMessage?: (event: { nativeEvent: { data: string } }) => void;
   originWhitelist: string[];
   onShouldStartLoadWithRequest: (request: { url: string }) => boolean;
   setSupportMultipleWindows: boolean;
@@ -57,6 +58,22 @@ describe("FileHtmlPreview on native", () => {
     expect(screen.getByTestId("file-html-preview")).toBeTruthy();
     expect(webView().source).toEqual({ html: withPreviewCsp(html), baseUrl: "about:blank" });
     expect(webView().source.html).toContain("Content-Security-Policy");
+    expect(webView().onMessage).toBeUndefined();
+  });
+
+  it("only accepts bounded height reports for an inline WebView", () => {
+    const onContentHeight = vi.fn();
+    render(<NativeHtmlPreview html={html} onContentHeight={onContentHeight} />);
+    expect(webView().source.html).toContain("ResizeObserver");
+    for (const data of [
+      "other:42",
+      "ait-html-height:NaN",
+      "ait-html-height:210",
+      "ait-html-height:99999",
+    ]) {
+      webView().onMessage!({ nativeEvent: { data } });
+    }
+    expect(onContentHeight.mock.calls).toEqual([[210], [1024]]);
   });
 
   it("runs every scheme through its navigation guard and keeps nothing between opens", () => {
@@ -117,6 +134,21 @@ describe("FileHtmlPreview on native", () => {
 
 describe("FileHtmlPreview on web", () => {
   const html = "<html><head></head><body><h1>Plan</h1></body></html>";
+
+  it("accepts size reports from its own frame only", () => {
+    const onContentHeight = vi.fn();
+    const view = render(
+      <WebHtmlPreview html={html} testID="inline" onContentHeight={onContentHeight} />,
+    );
+    const source = (screen.getByTestId("inline") as HTMLIFrameElement).contentWindow;
+    const data = "ait-html-height:220";
+    window.dispatchEvent(new MessageEvent("message", { source: window, data }));
+    window.dispatchEvent(new MessageEvent("message", { source, data: { height: 100 } }));
+    window.dispatchEvent(new MessageEvent("message", { source, data }));
+    view.unmount();
+    window.dispatchEvent(new MessageEvent("message", { source, data }));
+    expect(onContentHeight).toHaveBeenCalledExactlyOnceWith(220);
+  });
 
   it("renders the document in a frame that may run scripts and nothing else", () => {
     render(<WebHtmlPreview html={html} testID="file-html-preview" />);

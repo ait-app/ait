@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef } from "react";
 import { StyleSheet } from "react-native-unistyles";
-import { WebView } from "react-native-webview";
-import { withPreviewCsp } from "./html-preview-csp";
+import { WebView, type WebViewMessageEvent } from "react-native-webview";
+import { previewDocument, previewHeight, type FileHtmlPreviewProps } from "./html-preview-height";
 import { htmlPreviewNavigationKind } from "./html-preview-navigation";
 
 // A preview is a viewer, not a browser. Only the document Paseo hands the WebView
@@ -32,8 +32,16 @@ const ORIGIN_WHITELIST = ["*"];
 // would arrive with no injected policy and a clean slate to egress from.
 const BASE_URL = "about:blank";
 
-export function FileHtmlPreview({ html, testID }: { html: string; testID?: string }) {
-  const document = useMemo(() => withPreviewCsp(html), [html]);
+export function FileHtmlPreview({ html, testID, title, onContentHeight }: FileHtmlPreviewProps) {
+  const measure = !!onContentHeight;
+  const document = useMemo(() => previewDocument(html, measure), [html, measure]);
+  const receive = useCallback(
+    (event: WebViewMessageEvent) => {
+      const height = previewHeight(event.nativeEvent.data);
+      if (height !== null) onContentHeight?.(height);
+    },
+    [onContentHeight],
+  );
   const source = useMemo(() => ({ html: document, baseUrl: BASE_URL }), [document]);
   // Latched per document rather than once for the lifetime of the WebView: the
   // file pane re-renders with new content on every live-file refresh, and each of
@@ -54,6 +62,8 @@ export function FileHtmlPreview({ html, testID }: { html: string; testID?: strin
   return (
     <WebView
       testID={testID}
+      accessibilityLabel={title}
+      onMessage={measure ? receive : undefined}
       style={styles.webview}
       source={source}
       originWhitelist={ORIGIN_WHITELIST}

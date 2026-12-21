@@ -17,6 +17,12 @@ import { PENDING_MARKDOWN_IMAGE } from "./source";
 import { splitStreamingMarkdown } from "./streaming";
 import { useMarkdownSource, type MarkdownImageContext } from "./images";
 import { MermaidFence, MermaidStreamingContext, splitMermaidFences } from "./fence/mermaid";
+import { VisualizationPreview } from "./visualization";
+import {
+  splitVisualizations,
+  visualizationContext,
+  visualizationPrefix,
+} from "./visualization/segments";
 
 const ThemedMarkdown = withUnistyles(EnrichedMarkdownText);
 const MD4C_FLAGS = { latexMath: true, hardSoftBreaks: true, admonitions: true };
@@ -31,11 +37,39 @@ export interface MarkdownRendererProps extends MarkdownImageContext {
   text: string;
   compact?: boolean;
   streaming?: boolean;
+  allowVisualizations?: boolean;
   onLinkPress?: (url: string) => unknown;
 }
 
 /** All Markdown surfaces share the same engine and source adaptation. */
-export const MarkdownRenderer = memo(function MarkdownRenderer(props: MarkdownRendererProps) {
+export const MarkdownRenderer = memo(function MarkdownRenderer({
+  allowVisualizations,
+  ...props
+}: MarkdownRendererProps) {
+  const prefix = allowVisualizations ? visualizationPrefix(props.text, !!props.streaming) : "";
+  const context = useMemo(() => visualizationContext(prefix), [prefix]);
+  const parts = splitVisualizations(props.text, !!props.streaming, context);
+  if (!parts) return <MarkdownBody {...props} />;
+  return (
+    <MarkdownBlockStack>
+      {parts.map((part) =>
+        part.kind === "visualization" ? (
+          <VisualizationPreview
+            key={part.start}
+            {...part.reference}
+            client={props.client}
+            workspaceRoot={props.workspaceRoot}
+            serverId={props.serverId}
+          />
+        ) : (
+          <MarkdownBody key={part.start} {...props} text={part.source} />
+        ),
+      )}
+    </MarkdownBlockStack>
+  );
+});
+
+const MarkdownBody = memo(function MarkdownBody(props: MarkdownRendererProps) {
   const streaming = !isWeb && !!props.streaming;
   // Only completed lines affect block closure. Do not run mdast on every reveal frame.
   const completeLines = streaming ? props.text.slice(0, props.text.lastIndexOf("\n") + 1) : "";

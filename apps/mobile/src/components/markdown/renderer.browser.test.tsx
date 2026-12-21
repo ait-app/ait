@@ -4,6 +4,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 import { UserMessageBody } from "../user-message-body";
 import { MarkdownRenderer } from "./renderer";
 import { createAssistantSelectionClipboardContent } from "@/assistant-selection-copy/content.web";
@@ -53,6 +54,82 @@ async function renderMath(text: string, streaming = false) {
   );
   return host;
 }
+
+it("keeps the Codex frame mounted through streaming, fullscreen and zoom", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  client = new QueryClient();
+  const path = "/home/user/.codex/visualizations/thread/ait-handoff.html";
+  const text = '切换场景\n\n\uE200visualize\uE202{"path":"' + path + '","title":"推演"}\uE201';
+  const bytes = new TextEncoder().encode(
+    '<div id="scene"></div><script>document.getElementById("scene").style.height="180px"</script>',
+  );
+  const readFile = vi.fn(async () => ({
+    kind: "text" as const,
+    path,
+    bytes,
+    mime: "text/html",
+    size: bytes.length,
+    modifiedAt: "now",
+  }));
+  async function renderReply(done: boolean) {
+    await act(async () =>
+      root!.render(
+        <QueryClientProvider client={client!}>
+          <MarkdownRenderer
+            allowVisualizations
+            text={done ? text + "\n\n**结论**" : text}
+            streaming={!done}
+            workspaceRoot="/repo"
+            serverId="host"
+            client={{ readFile }}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+  }
+  await renderReply(false);
+  await expect.poll(() => host.querySelector("iframe")?.clientHeight).toBe(188);
+  await expect.poll(() => host.textContent).toBe("切换场景");
+  const frame = host.querySelector("iframe")!;
+  expect(frame.title).toBe("推演");
+  expect(frame.sandbox.value).toBe("allow-scripts");
+  expect(frame.srcdoc).toContain("connect-src 'none'");
+  expect(frame.srcdoc).toContain("--viz-series-1:");
+  expect(frame.srcdoc).toMatch(/--background: #[\da-f]{6}/i);
+  expect(host.querySelector("#scene")).toBeNull();
+  await renderReply(true);
+  await expect.poll(() => host.querySelector("strong")?.textContent).toBe("结论");
+  await expect.poll(() => host.textContent).toBe("切换场景结论");
+  expect(host.querySelector("iframe")).toBe(frame);
+
+  const loaded = vi.fn();
+  frame.addEventListener("load", loaded);
+  const inlineWidth = frame.clientWidth;
+  const inlineTop = frame.getBoundingClientRect().top;
+  await act(() => page.getByTestId("visualization-fullscreen").click());
+  await expect.poll(() => frame.getBoundingClientRect().width).toBeGreaterThan(inlineWidth);
+  expect(frame.closest("dialog")?.matches(":modal")).toBe(true);
+  const zoom = page.getByTestId("visualization-zoom-reset");
+  await expect.element(zoom).toHaveTextContent("125%");
+  await act(() => page.getByTestId("visualization-zoom-in").click());
+  await expect.element(zoom).toHaveTextContent("150%");
+  await act(() => zoom.click());
+  await expect.element(zoom).toHaveTextContent("100%");
+  await act(() => page.getByTestId("visualization-close").click());
+  await expect.poll(() => host.querySelector("[data-testid=visualization-close]")).toBeNull();
+  await expect.poll(() => frame.clientHeight).toBe(188);
+  expect(frame.clientWidth).toBe(inlineWidth);
+  expect(frame.getBoundingClientRect().top).toBe(inlineTop);
+  expect(host.querySelector("iframe")).toBe(frame);
+  expect(loaded).not.toHaveBeenCalled();
+  expect(readFile).toHaveBeenCalledExactlyOnceWith(
+    "~/.codex/visualizations",
+    path,
+    undefined,
+    1024 * 1024,
+  );
+});
 
 it("typesets the real Tai display formula and inline follow-up using local MathML", async () => {
   const host = await renderMath(TAI_MATH_ANSWER);

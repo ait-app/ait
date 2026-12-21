@@ -1,6 +1,6 @@
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { withPreviewCsp } from "./html-preview-csp";
+import { previewDocument, previewHeight, type FileHtmlPreviewProps } from "./html-preview-height";
 
 // `allow-scripts` alone: the file gets an opaque origin, so a plan page can run
 // its own scripts (Excalidraw, charts) but cannot reach the Paseo app's DOM,
@@ -20,20 +20,32 @@ const iframeStyle = {
   flex: 1,
   minHeight: 0,
   border: "none",
-  backgroundColor: "white",
 } as const;
 
-export function FileHtmlPreview({ html, testID }: { html: string; testID?: string }) {
+export function FileHtmlPreview({ html, testID, title, onContentHeight }: FileHtmlPreviewProps) {
   const { t } = useTranslation();
-  const document = useMemo(() => withPreviewCsp(html), [html]);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const measure = !!onContentHeight;
+  const document = useMemo(() => previewDocument(html, measure), [html, measure]);
+  useLayoutEffect(() => {
+    if (!onContentHeight) return;
+    function receive(event: MessageEvent) {
+      if (!event.source || event.source !== frame.current?.contentWindow) return;
+      const height = previewHeight(event.data);
+      if (height !== null) onContentHeight?.(height);
+    }
+    window.addEventListener("message", receive);
+    return () => window.removeEventListener("message", receive);
+  }, [onContentHeight]);
   return (
     <iframe
+      ref={frame}
       data-testid={testID}
-      title={t("panels.file.editor.preview")}
+      title={title ?? t("panels.file.editor.preview")}
       srcDoc={document}
       sandbox={SANDBOX}
       referrerPolicy="no-referrer"
-      style={iframeStyle}
+      style={{ ...iframeStyle, backgroundColor: measure ? "transparent" : "white" }}
     />
   );
 }

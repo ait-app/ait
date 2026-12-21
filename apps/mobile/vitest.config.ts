@@ -118,6 +118,7 @@ export default defineConfig({
           "react-native-web",
           "react-native-gesture-handler",
           "react-native-keyboard-controller",
+          "react-native-teleport",
         ],
       },
     },
