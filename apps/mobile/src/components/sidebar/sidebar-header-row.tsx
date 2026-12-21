@@ -8,7 +8,7 @@ import { Shortcut } from "@/components/ui/shortcut";
 import { foregroundIconColorMapping, mutedIconColorMapping } from "@/components/ui/icon-color";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 
-type SidebarHeaderRowVariant = "header" | "compact" | "button";
+type SidebarHeaderRowVariant = "header" | "compact";
 
 interface SidebarHeaderRowProps {
   icon: LucideIcon;
@@ -23,8 +23,6 @@ interface SidebarHeaderRowProps {
    * the lone header at the top of a sidebar (settings "Back to workspace").
    * "compact": a workspace-row-height row with no separator, for entries that
    * sit in a header group whose wrapper owns the single divider.
-   * "button": the compact row drawn as a bordered button, for the one entry that creates
-   * something (New workspace) rather than navigating somewhere.
    */
   variant?: SidebarHeaderRowVariant;
   shortcutKeys?: ShortcutKey[][] | null;
@@ -47,32 +45,21 @@ export function SidebarHeaderRow({
     () => (variant === "header" ? styles.container : styles.containerCompact),
     [variant],
   );
-  const isButton = variant === "button";
-
   const buttonStyle = useCallback(
     ({ hovered }: PressableStateCallbackType & { hovered?: boolean }) => {
       const highlighted = Boolean(hovered) || isActive;
-      if (isButton) {
-        return [
-          styles.button,
-          styles.buttonCompact,
-          styles.buttonBordered,
-          highlighted && styles.buttonBorderedHovered,
-        ];
-      }
       return [
         styles.button,
         variant === "compact" && styles.buttonCompact,
         highlighted && styles.buttonHovered,
       ];
     },
-    [isActive, isButton, variant],
+    [isActive, variant],
   );
 
   const renderChildren = useCallback(
     (state: PressableStateCallbackType & { hovered?: boolean }) => {
-      // A button reads at full strength at rest; nav rows brighten only when hovered or active.
-      const isHighlighted = Boolean(state.hovered) || isActive || isButton;
+      const isHighlighted = Boolean(state.hovered) || isActive;
       return (
         <>
           <ThemedIcon
@@ -93,7 +80,7 @@ export function SidebarHeaderRow({
         </>
       );
     },
-    [ThemedIcon, isActive, isButton, label, shortcutKeys, trailingText, trailing],
+    [ThemedIcon, isActive, label, shortcutKeys, trailingText, trailing],
   );
 
   return (
@@ -166,18 +153,6 @@ const styles = StyleSheet.create((theme) => ({
   },
   buttonHovered: {
     backgroundColor: theme.colors.surfaceSidebarHover,
-  },
-  buttonBordered: {
-    backgroundColor: theme.colors.surface1,
-    borderWidth: 1,
-    borderColor: theme.colors.borderAccent,
-    // The border takes a point from each side, so the padding gives it back and the icon stays
-    // on the same rail as the nav rows' icons.
-    paddingVertical: theme.spacing[1.5] - 1,
-    paddingHorizontal: theme.spacing[2] - 1,
-  },
-  buttonBorderedHovered: {
-    backgroundColor: theme.colors.surface2,
   },
   label: {
     fontSize: theme.fontSize.base,

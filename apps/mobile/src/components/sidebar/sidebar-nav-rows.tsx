@@ -31,7 +31,6 @@ import {
 import { memo, useCallback, useMemo, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import { View, type StyleProp, type ViewStyle } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
 import { useHubServices } from "@/runtime/hub-service-store";
 import { useHasAnyShares } from "@/sharing/share-lists";
 import { SidebarTaskCounts } from "@/task-board/sidebar-task-counts";
@@ -61,26 +60,10 @@ export function SidebarNavRows({ style, onBeforeNavigate }: SidebarNavRowsProps)
 
   if (visibleItems.length === 0) return null;
 
-  const lastIndex = visibleItems.length - 1;
   return (
     <View style={style}>
-      {visibleItems.map((item, index) => {
+      {visibleItems.map((item) => {
         const Row = BUILTIN_ROWS[item.id];
-        if (item.id === "new-workspace") {
-          // The button stands apart from the nav rows wherever the user has placed it: space
-          // on each side that has a neighbour, none against the group's own edge.
-          return (
-            <View
-              key={item.key}
-              style={[
-                index > 0 && styles.buttonSpacingBefore,
-                index < lastIndex && styles.buttonSpacingAfter,
-              ]}
-            >
-              <Row onBeforeNavigate={onBeforeNavigate} />
-            </View>
-          );
-        }
         return <Row key={item.key} onBeforeNavigate={onBeforeNavigate} />;
       })}
     </View>
@@ -91,6 +74,7 @@ const SidebarNewWorkspaceRow = memo(function SidebarNewWorkspaceRow({
   onBeforeNavigate,
 }: SidebarNavRowProps) {
   const { t } = useTranslation();
+  const pathname = usePathname();
   const shortcutKeys = useShortcutKeys(builtinSidebarNavShortcutAction("new-workspace"));
   const activeWorkspaceSelection = useActiveWorkspaceSelection();
   const activeWorkspaceServerId = activeWorkspaceSelection?.serverId ?? null;
@@ -127,8 +111,9 @@ const SidebarNewWorkspaceRow = memo(function SidebarNewWorkspaceRow({
       icon={Plus}
       label={t(builtinSidebarNavLabelKey("new-workspace"))}
       onPress={handlePress}
+      isActive={pathname === "/new"}
       testID="sidebar-global-new-workspace"
-      variant="button"
+      variant="compact"
       shortcutKeys={shortcutKeys}
     />
   );
@@ -268,12 +253,3 @@ const BUILTIN_ROWS: Record<BuiltinSidebarNavId, ComponentType<SidebarNavRowProps
   schedules: SidebarSchedulesRow,
   bots: SidebarBotsRow,
 };
-
-const styles = StyleSheet.create((theme) => ({
-  buttonSpacingBefore: {
-    marginTop: theme.spacing[2],
-  },
-  buttonSpacingAfter: {
-    marginBottom: theme.spacing[2],
-  },
-}));

@@ -98,7 +98,7 @@ describe("SidebarNavRows", () => {
     expect(view.container.childElementCount).toBe(0);
   });
 
-  it("keeps New workspace where the user put it, set apart from the rows around it", () => {
+  it("draws New workspace like the rows around it, where the user put it", () => {
     show(["history", true], ["new-workspace", true], ["search", true]);
     const view = render(<SidebarNavRows />);
 
@@ -107,18 +107,9 @@ describe("SidebarNavRows", () => {
       child.querySelector("[data-testid]")?.getAttribute("data-testid"),
     );
     expect(order).toEqual(["sidebar-sessions", "sidebar-global-new-workspace", "sidebar-search"]);
-    const spacer = group.children[1] as HTMLElement;
-    expect(spacer.style.marginTop).not.toBe("");
-    expect(spacer.style.marginBottom).not.toBe("");
-  });
-
-  it("adds no space against the group's edge when New workspace comes first", () => {
-    show(["new-workspace", true], ["history", true]);
-    const view = render(<SidebarNavRows />);
-
-    const spacer = (view.container.firstElementChild as HTMLElement).children[0] as HTMLElement;
-    expect(spacer.style.marginTop).toBe("");
-    expect(spacer.style.marginBottom).not.toBe("");
+    expect(view.getByTestId("sidebar-global-new-workspace").getAttribute("style")).toBe(
+      view.getByTestId("sidebar-search").getAttribute("style"),
+    );
   });
 });
 
