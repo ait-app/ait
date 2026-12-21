@@ -61,6 +61,7 @@ fn session_sums_disjoint_buckets_and_weights_only_the_current_turn() {
     assert_eq!(stats.output_tokens, Some(42));
     assert_eq!(stats.reasoning_tokens, Some(6));
     assert_eq!(stats.child_tokens, Some(111));
+    assert!(!stats.child_partial);
     assert_eq!(stats.reported_cost_usd, Some(0.5));
     assert_eq!(stats.request_duration_ms, Some(4200));
     let generation = stats.generation.unwrap();
@@ -84,6 +85,48 @@ fn session_sums_disjoint_buckets_and_weights_only_the_current_turn() {
     assert_eq!(second.turn_output_tokens, Some(21));
     assert_eq!(second.output_tokens, Some(63));
     assert_eq!(Session::default().snapshot().calls, 0);
+}
+
+#[test]
+fn an_incomplete_child_does_not_lower_foreground_coverage() {
+    let mut session = Session::default();
+    session.begin("turn");
+    session.record(&request("main"));
+    let mut child = request("child");
+    child.parent = Some("tool".into());
+    child.complete = false;
+    session.record(&child);
+    session.finish(CallOutcome::Completed);
+    let stats = session.snapshot();
+    assert_eq!(stats.child_tokens, Some(111));
+    assert!(stats.child_partial);
+    assert!(!stats.partial);
+    assert_eq!(stats.cache_read_tokens, Some(72));
+    assert_eq!(stats.requests, Some(1));
+}
+
+#[test]
+fn a_dropped_child_preserves_reported_zero_and_does_not_affect_the_main_request() {
+    let mut session = Session::default();
+    session.begin("turn");
+    session.record(&request("main"));
+    let mut child = request("child");
+    child.parent = Some("tool".into());
+    child.input_tokens = 0;
+    child.output_tokens = 0;
+    child.cache_read_tokens = 0;
+    child.cache_write_tokens = 0;
+    child.reasoning_tokens = None;
+    child.cache_write_1h_tokens = None;
+    child.metrics.generation = None;
+    session.record(&child);
+    child.segment_id.clear();
+    session.record(&child);
+    session.finish(CallOutcome::Completed);
+    let stats = session.snapshot();
+    assert_eq!(stats.child_tokens, Some(0));
+    assert!(stats.child_partial);
+    assert!(!stats.partial);
 }
 
 #[test]

@@ -260,6 +260,8 @@ pub(crate) struct AgentStatistics {
     pub(crate) cache_write_1h_tokens: Option<u64>,
     /// Identified child streams, excluded from every foreground counter and rate.
     pub(crate) child_tokens: Option<u64>,
+    /// Child counts can be incomplete even when all foreground requests are exact.
+    pub(crate) child_partial: bool,
     pub(crate) output_tokens: Option<u64>,
     pub(crate) reasoning_tokens: Option<u64>,
     pub(crate) reported_cost_usd: Option<f64>,

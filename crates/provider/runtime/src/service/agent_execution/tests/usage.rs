@@ -438,7 +438,55 @@ async fn ledger_summaries_are_unsupported_on_a_host_without_a_ledger() {
 }
 
 #[tokio::test]
-async fn statistics_reads_authorized_agent_on_the_read_lane_and_validates_scope() {
+async fn statistics_returns_live_usage_through_the_agent_rpc() {
+    let fixture = Fixture::new();
+    let (execution, _) = worker(&fixture);
+    let created = create(&execution, &fixture).await;
+    let id = &created["agentId"];
+    request(
+        &execution,
+        "agent.message.send.request",
+        json!({"agentId":id,"text":"request-usage"}),
+    )
+    .await;
+    let done = request(
+        &execution,
+        "agent.finish.wait.request",
+        json!({"agentId":id}),
+    )
+    .await;
+    assert_eq!(done["status"], "idle");
+    let method = "agent.statistics.get.request";
+    let stats = request(&execution, method, json!({"agentId":id})).await;
+    assert_eq!(stats["calls"], 1);
+    assert_eq!(stats["requests"], 2);
+    assert_eq!(stats["cacheReadTokens"], 60);
+    assert_eq!(stats["running"], false);
+    request(
+        &execution,
+        "agent.message.send.request",
+        json!({"agentId":id,"text":"hang"}),
+    )
+    .await;
+    let running = request(&execution, method, json!({"agentId":id})).await;
+    assert_eq!(running["calls"], 2);
+    assert_eq!(running["running"], true);
+    assert_eq!(running["cacheReadTokens"], 60);
+    assert_ne!(running["turnId"], stats["turnId"]);
+    assert_eq!(running["durationMs"], Value::Null);
+    execution.shutdown().await.unwrap();
+
+    let (restarted, _) = worker(&fixture);
+    let before = fixture.requests();
+    let closed = request(&restarted, method, json!({"agentId":id})).await;
+    assert_eq!(closed["calls"], 0);
+    assert_eq!(closed["cacheReadTokens"], Value::Null);
+    assert_eq!(fixture.requests(), before);
+    restarted.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn statistics_reads_authorized_agent_and_validates_scope() {
     let fixture = Fixture::new();
     let ledger = recorded_ledger(&fixture);
     let (execution, _) = worker_with_ledger(

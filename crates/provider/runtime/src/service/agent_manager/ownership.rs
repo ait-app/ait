@@ -452,6 +452,15 @@ impl Owners {
         }
         Ok(())
     }
+
+    /// Look up the current lane for a canonical Agent `id` without claiming ownership.
+    /// # Errors
+    /// Returns Agent I/O errors if shared routing state is poisoned.
+    pub(crate) fn existing_lane(&self, id: &str) -> Result<Option<String>, ErrorCode> {
+        let routes = self.routes.lock().map_err(|_| ErrorCode::AgentIo)?;
+        Ok(routes.agents.get(id).cloned())
+    }
+
     /// Resolve an Agent to its existing owner, including imported native aliases.
     /// # Errors
     /// Returns Agent I/O errors if shared routing state is poisoned.

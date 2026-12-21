@@ -87,8 +87,13 @@ impl Router {
             self.mutate(state, command, scopes);
             return;
         }
-        if let Some(key) = lane {
+        if lane.is_some() {
             self.lanes.retain(|_, lane| !lane.sender.is_closed());
+        }
+        // A statistics read can visit an existing session but must never start a lane.
+        if let Some(key) =
+            lane.filter(|key| method != Operation::Statistics || self.lanes.contains_key(key))
+        {
             if !self.lanes.contains_key(&key) && self.lanes.len() >= 128 {
                 reject(command, ErrorCode::CatalogBusy);
                 return;
@@ -219,26 +224,41 @@ impl Router {
     }
 }
 
+fn needs_session_catalog(
+    state: &ExecutionState,
+    method: Operation,
+    params: &Value,
+) -> Result<bool, ErrorCode> {
+    if method != Operation::CommandsV2 || params.get("draftConfig").is_some() {
+        return Ok(false);
+    }
+    let id = params["agentId"]
+        .as_str()
+        .ok_or(ErrorCode::InvalidMessage)?;
+    let resolved = state.resolve(id)?;
+    let record = state
+        .registry
+        .get(&resolved)
+        .map_err(|_| ErrorCode::AgentIo)?
+        .ok_or(ErrorCode::AgentNotFound)?;
+    Ok(state.manager.commands_include_ownership(&record.provider))
+}
+
 fn plan(
     mut state: ExecutionState,
     method: Operation,
     params: &Value,
 ) -> Result<(ExecutionState, Option<String>), ErrorCode> {
-    let session_catalog = if method == Operation::CommandsV2 && params.get("draftConfig").is_none()
-    {
+    // The generic read worker has no live sessions. Route to the canonical Agent's
+    // owner when present, otherwise its empty read is already the correct answer.
+    if method == Operation::Statistics {
         let id = params["agentId"]
             .as_str()
             .ok_or(ErrorCode::InvalidMessage)?;
-        let resolved = state.resolve(id)?;
-        let record = state
-            .registry
-            .get(&resolved)
-            .map_err(|_| ErrorCode::AgentIo)?
-            .ok_or(ErrorCode::AgentNotFound)?;
-        state.manager.commands_include_ownership(&record.provider)
-    } else {
-        false
-    };
+        let lane = state.owners.existing_lane(id)?;
+        return Ok((state, lane));
+    }
+    let session_catalog = needs_session_catalog(&state, method, params)?;
     let lane = if mutation::is_mutation(method) {
         None
     } else if method == Operation::Bot {

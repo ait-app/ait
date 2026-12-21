@@ -624,6 +624,7 @@ test("agent statistics preserve explicit zeroes and reject invalid speed interva
     cacheWriteTokens: 10,
     cacheWrite1hTokens: 6,
     childTokens: 91,
+    childPartial: true,
     outputTokens: 2,
     reasoningTokens: null,
     reportedCostUsd: null,

@@ -81,25 +81,34 @@ impl Session {
     pub(super) fn record(&mut self, usage: &RequestUsage) {
         let totals = &mut self.totals;
         if self.turn.seen.len() >= MAX_SEGMENTS || !usage.is_valid() {
-            totals.partial = true;
+            if usage.parent.is_some() {
+                totals.child_partial = true;
+            } else {
+                totals.partial = true;
+            }
             return;
         }
         if !self.turn.seen.insert(usage.segment_id.clone()) {
             return;
         }
+        let metrics = usage.metrics;
         if usage.parent.is_some() {
+            let covered = metrics.input_known
+                && metrics.output_known
+                && metrics.cache.read
+                && metrics.cache.write;
+            totals.child_partial |= !usage.complete || !covered;
             let child = usage.input_tokens
                 + usage.output_tokens
                 + usage.cache_read_tokens
                 + usage.cache_write_tokens;
-            if child > 0 {
-                totals.partial |= count(&mut totals.child_tokens, Some(child), true);
+            if child > 0 || covered {
+                totals.child_partial |= count(&mut totals.child_tokens, Some(child), true);
             }
             return;
         }
         let first = self.foreground == 0;
         self.foreground += 1;
-        let metrics = usage.metrics;
         let request = usage.boundary == UsageBoundary::Request;
         totals.partial |= !usage.complete || !request;
         totals.requests = reported(totals.requests, request.then_some(1), first);

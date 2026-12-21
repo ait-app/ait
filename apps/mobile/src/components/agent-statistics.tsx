@@ -71,7 +71,8 @@ function Breakdown({ data }: { data: AgentStatistics }) {
   const total = Number.isSafeInteger(promptTokens) ? promptTokens : null;
   const share = buckets && total != null && !data.partial ? cacheHitRate(buckets) : null;
   const prefix = data.partial ? "≥ " : "";
-  const count = (n: number | null) => (n == null ? null : prefix + n.toLocaleString(i18n.language));
+  const count = (n: number | null, partial = data.partial) =>
+    n == null ? null : (partial ? "≥ " : "") + n.toLocaleString(i18n.language);
   const requestRate =
     data.requestDurationMs && data.turnOutputTokens != null && data.turnRequests
       ? `${((data.turnOutputTokens * 1000) / data.requestDurationMs).toFixed(1)} tok/s`
@@ -128,7 +129,10 @@ function Breakdown({ data }: { data: AgentStatistics }) {
         label={t("providerUsage.history.costTitle")}
         value={data.reportedCostUsd == null ? null : prefix + "$" + data.reportedCostUsd.toFixed(4)}
       />
-      <Row label={t("contextWindow.child")} value={count(data.childTokens)} />
+      <Row
+        label={t("contextWindow.child")}
+        value={count(data.childTokens, data.running || (data.childPartial ?? data.partial))}
+      />
       <Text style={[styles.title, styles.divider]}>
         {t(data.running ? "contextWindow.running" : "contextWindow.latest")}
       </Text>

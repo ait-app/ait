@@ -718,6 +718,7 @@ DSH 以安装包 `@deepseek-ai/dsh-tool-todo` 的 `todo/write` 日志契约为�
   Host 汇总查询为 `provider.usage.ledger`，客户端按 `features.providerUsageLedger` 协商，在该 Host 的 Usage 页
   按 24h、7d、30d 显示合计、每日 token 与按提供方、模型、日期的明细。
 - `agent.statistics.get` 按 Agent 只读权限查询当前活动 Session，客户端按 `features.agentStatistics` 协商。
+  查询发往持有会话的现有 lane。没有活动会话时返回空统计，不新建 lane 或恢复原生会话。
   适配器随请求报告可用计数和生成区间，运行时记录 Host 观察到首段文字的耗时。
   会话统计只保留在内存，复用请求用量事件，账本格式和查询范围不变。见[聊天统计](usage.md#聊天统计)和
   [ADR-1171](../decisions/providers/adr-1171-agent-chat-statistics.md)。

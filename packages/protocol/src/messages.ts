@@ -7374,6 +7374,7 @@ export const AgentStatisticsResponseMessageSchema = z.object({
     cacheWriteTokens: statisticCount.nullable(),
     cacheWrite1hTokens: statisticCount.nullable(),
     childTokens: statisticCount.nullable(),
+    childPartial: z.boolean().optional(),
     outputTokens: statisticCount.nullable(),
     reasoningTokens: statisticCount.nullable(),
     reportedCostUsd: z.number().nonnegative().nullable(),

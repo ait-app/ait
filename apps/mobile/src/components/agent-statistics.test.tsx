@@ -110,6 +110,14 @@ it("keeps individual buckets visible when their sum exceeds the safe integer ran
   expect(screen.queryByText(/%/)).toBeNull();
 });
 
+it("marks incomplete child usage separately and preserves the foreground cache share", async () => {
+  mock.getAgentStatistics.mockResolvedValue({ ...stats, childPartial: true });
+  view();
+  expect(await screen.findByText("≥ 91")).toBeTruthy();
+  expect(screen.getByText(/70.*70.0%/)).toBeTruthy();
+  expect(screen.queryByText("Partial usage")).toBeNull();
+});
+
 it("distinguishes reported zero from a missing rate", async () => {
   mock.getAgentStatistics.mockResolvedValue({
     ...stats,
