@@ -299,6 +299,12 @@ fn read_page(
 }
 
 fn write(files: &Files, request: wire::WriteRequest) -> Result<Value, ErrorCode> {
+    if !request.create_if_missing
+        && request.expected_modified_at.is_none()
+        && request.expected_revision.is_none()
+    {
+        return Err(ErrorCode::InvalidMessage);
+    }
     let request = port::FileWrite {
         cwd: request.cwd,
         path: request.path,

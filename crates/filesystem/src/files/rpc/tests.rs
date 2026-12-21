@@ -244,6 +244,16 @@ fn edit_write_and_create_rpcs_round_trip_revision_guards_and_parents() {
     assert_eq!(edited["result"]["replacements"], 2);
     let rev = edited["result"]["revision"].as_str().unwrap().to_owned();
 
+    // Omitting both version guards with createIfMissing=false is rejected as invalid_message.
+    assert_eq!(
+        dispatch(
+            &mut files,
+            "fs.file.write.request",
+            json!({"cwd":temp.path(),"path":"nested/dir/app.txt","content":"nope"}),
+        ),
+        Err(ErrorCode::InvalidMessage)
+    );
+
     // Unconditional overwrite of existing file conflicts.
     let unguarded = dispatch(
         &mut files,

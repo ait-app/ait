@@ -60,13 +60,13 @@ async fn list(
     let offset = take(&mut arguments, "offset")?
         .as_ref()
         .and_then(Value::as_u64)
-        .map(|value| usize::try_from(value).unwrap_or(usize::MAX))
-        .unwrap_or(0);
+        .map_or(0, |value| usize::try_from(value).unwrap_or(usize::MAX));
     let limit = take(&mut arguments, "limit")?
         .as_ref()
         .and_then(Value::as_u64)
-        .map(|value| usize::try_from(value).unwrap_or(MAX_LIST_LIMIT))
-        .unwrap_or(DEFAULT_LIST_LIMIT)
+        .map_or(DEFAULT_LIST_LIMIT, |value| {
+            usize::try_from(value).unwrap_or(MAX_LIST_LIMIT)
+        })
         .min(MAX_LIST_LIMIT);
     let mut response = rpc::execute(
         state,
@@ -79,13 +79,11 @@ async fn list(
     }
     let dir_path = response
         .pointer_mut("/directory/path")
-        .map(Value::take)
-        .unwrap_or_else(|| json!(path));
+        .map_or_else(|| json!(path), Value::take);
     let entries = response
         .pointer_mut("/directory/entries")
         .and_then(Value::as_array_mut)
-        .map(std::mem::take)
-        .unwrap_or_default();
+        .map_or_else(Vec::new, std::mem::take);
     let total = entries.len();
     let page: Vec<Value> = entries.into_iter().skip(offset).take(limit).collect();
     let next_offset = (offset.saturating_add(page.len()) < total).then_some(offset + page.len());
