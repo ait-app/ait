@@ -13,17 +13,15 @@ pub(super) const PATH: &str = "/api/terminal-activity";
 
 pub(super) fn compose(
     runtime: &Arc<model::Runtime>,
-    terminals: Option<terminal::service::Terminals>,
+    mut terminals: terminal::service::Terminals,
     address: SocketAddr,
     events: &model::session::SessionEvents,
 ) -> Arc<terminal::dispatch::State> {
+    terminals.set_activity_url(url(address));
+    terminals.set_session_events(events.clone(), runtime.info().server_id);
     Arc::new(terminal::dispatch::State {
         runtime: runtime.clone(),
-        terminals: terminals.map(|mut terminals| {
-            terminals.set_activity_url(url(address));
-            terminals.set_session_events(events.clone(), runtime.info().server_id);
-            crate::shared_service(terminals)
-        }),
+        terminals: Some(crate::shared_service(terminals)),
     })
 }
 

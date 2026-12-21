@@ -291,7 +291,7 @@ async fn with_bot(online_center: bool) -> (tempfile::TempDir, crate::Api, ::bot:
         "instance".into(),
         crate::test_support::TOKEN.into(),
         crate::Services {
-            bot: Some(bots.clone()),
+            bot: bots.clone(),
             ..crate::testing::services(&root.path().join("services"))
         },
     )

@@ -16,7 +16,7 @@ async fn read_burst(reads: usize, expect_exhaustion: bool) {
     let offline = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
     let fixture = Fixture::with_services(Services {
-        filesystem: Some(testing::filesystem(root.path())),
+        filesystem: testing::filesystem(root.path()),
         ..testing::services(offline.path())
     })
     .await;

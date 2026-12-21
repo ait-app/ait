@@ -17,98 +17,89 @@ use provider::service::agent_execution::AgentExecution;
 
 use crate::Services;
 
-/// Internal transport handles; only complete crate services can populate these fields.
-#[derive(Default)]
+/// Internal transport handles, split from the complete crate services.
 pub(super) struct Parts {
-    pub(super) bots: bot::dispatch::State,
+    /// Workspace Bots, owned channels and private conversations.
+    pub(super) bots: bot::service::Bots,
     /// Bounded model-backed wording generation shared by title and Git use cases.
-    pub(super) summary_source: Option<Arc<dyn model::summary::SummarySource>>,
+    pub(super) summary_source: Arc<dyn model::summary::SummarySource>,
     /// First-prompt workspace naming with independently drained background work.
-    pub(super) workspace_names:
-        Option<metadata::directory::service::workspace_names::WorkspaceNames>,
+    pub(super) workspace_names: metadata::directory::service::workspace_names::WorkspaceNames,
     /// Persistent timed Agent executions.
-    pub(super) schedules: Option<schedule::service::Schedules>,
+    pub(super) schedules: schedule::service::Schedules,
     /// Connection-owned browser automation broker.
-    pub(super) browser: Option<browser::broker::Broker>,
+    pub(super) browser: browser::broker::Broker,
     /// Orchestration skill selection and installation.
-    pub(super) skills: Option<provider::skills::service::Skills>,
+    pub(super) skills: provider::skills::service::Skills,
     /// Durable push registration and lease renewal.
-    pub(super) push_tokens: Option<metadata::push::service::PushTokens>,
+    pub(super) push_tokens: metadata::push::service::PushTokens,
     /// Connection-owned voice and dictation with independently selected speech engines.
-    pub(super) speech: Option<voice::service::Speech>,
+    pub(super) speech: voice::service::Speech,
     /// Local PTY terminal lifecycle, input, capture, and streaming.
-    pub(super) terminals: Option<terminal::service::Terminals>,
+    pub(super) terminals: terminal::service::Terminals,
     /// Native Provider execution and coordinated Agent runtime metadata.
-    pub(super) agent_execution: Option<AgentExecution>,
+    pub(super) agent_execution: AgentExecution,
     /// Archived Workspace recovery.
-    pub(super) workspace_recovery: Option<WorkspaceRecovery>,
+    pub(super) workspace_recovery: WorkspaceRecovery,
     /// GitHub repository discovery and Project cloning.
-    pub(super) github_projects: Option<GithubProjects>,
+    pub(super) github_projects: GithubProjects,
     /// Git checkout status, diff, refresh, and history use cases.
-    pub(super) checkout: Option<Checkout>,
+    pub(super) checkout: Checkout,
     /// Background origin fetches for actively observed workspace repositories.
-    pub(super) git_fetch: Option<filesystem::git::service::git_fetch::GitFetch>,
+    pub(super) git_fetch: filesystem::git::service::git_fetch::GitFetch,
     /// Daemon status, mutable configuration, diagnostics, and update boundary.
-    pub(super) daemon: Option<Daemon>,
+    pub(super) daemon: Daemon,
     /// Project and workspace registries.
-    pub(super) directory: Option<Directory>,
+    pub(super) directory: Directory,
     /// Forge search and pull request use cases.
-    pub(super) forge: Option<Forge>,
+    pub(super) forge: Forge,
     /// Scoped filesystem, upload, and download operations.
-    pub(super) files: Option<Files>,
+    pub(super) files: Files,
     /// Workspace label catalog, assignment, and subscription use cases.
-    pub(super) workspace_labels: Option<WorkspaceLabels>,
+    pub(super) workspace_labels: WorkspaceLabels,
     /// Notes shared by the Agents of one Workspace.
-    pub(super) workspace_notepads: Option<WorkspaceNotepads>,
+    pub(super) workspace_notepads: WorkspaceNotepads,
     /// Workspace setup and configured script runtime.
-    pub(super) workspace_automation: Option<Arc<Mutex<WorkspaceAutomation>>>,
+    pub(super) workspace_automation: Arc<Mutex<WorkspaceAutomation>>,
     /// Workspace attention and archived-placement recovery use cases.
-    pub(super) workspace_state: Option<WorkspaceState>,
+    pub(super) workspace_state: WorkspaceState,
     /// Managed Git worktree lifecycle use cases.
-    pub(super) worktrees: Option<Arc<Mutex<Worktrees>>>,
+    pub(super) worktrees: Arc<Mutex<Worktrees>>,
     /// Receives what waiting Agents read of the Agents they wait on.
     pub(super) wait_observer: Option<Arc<dyn model::agent_wait::WaitObserver>>,
 }
 
 impl From<Services> for Parts {
     fn from(services: Services) -> Self {
-        let mut parts = Self {
-            bots: bot::dispatch::State { bots: services.bot },
+        let metadata = services.metadata.into_dependencies();
+        let filesystem = services.filesystem.into_dependencies();
+        let provider = services.provider.into_dependencies();
+        Self {
+            bots: services.bot,
+            summary_source: summary_source(provider.summary_generator),
+            workspace_names: metadata.workspace_names,
             schedules: services.schedule,
             browser: services.browser,
+            skills: provider.skills,
+            push_tokens: metadata.push_tokens,
             speech: services.voice,
             terminals: services.terminal,
+            agent_execution: provider.execution,
+            workspace_recovery: metadata.workspace_recovery,
+            github_projects: metadata.github_projects,
+            checkout: filesystem.checkout,
+            git_fetch: filesystem.git_fetch,
+            daemon: metadata.daemon,
+            directory: metadata.directory,
+            forge: filesystem.forge,
+            files: filesystem.files,
+            workspace_labels: metadata.workspace_labels,
+            workspace_notepads: metadata.workspace_notepads,
+            workspace_automation: metadata.workspace_automation,
+            workspace_state: metadata.workspace_state,
+            worktrees: metadata.worktrees,
             wait_observer: services.wait_observer,
-            ..Self::default()
-        };
-        if let Some(metadata) = services.metadata {
-            let metadata = metadata.into_dependencies();
-            parts.workspace_names = Some(metadata.workspace_names);
-            parts.push_tokens = Some(metadata.push_tokens);
-            parts.daemon = Some(metadata.daemon);
-            parts.directory = Some(metadata.directory);
-            parts.workspace_labels = Some(metadata.workspace_labels);
-            parts.workspace_notepads = Some(metadata.workspace_notepads);
-            parts.workspace_automation = Some(metadata.workspace_automation);
-            parts.workspace_state = Some(metadata.workspace_state);
-            parts.worktrees = Some(metadata.worktrees);
-            parts.workspace_recovery = Some(metadata.workspace_recovery);
-            parts.github_projects = Some(metadata.github_projects);
         }
-        if let Some(filesystem) = services.filesystem {
-            let filesystem = filesystem.into_dependencies();
-            parts.checkout = Some(filesystem.checkout);
-            parts.git_fetch = Some(filesystem.git_fetch);
-            parts.forge = Some(filesystem.forge);
-            parts.files = Some(filesystem.files);
-        }
-        if let Some(provider) = services.provider {
-            let provider = provider.into_dependencies();
-            parts.summary_source = Some(summary_source(provider.summary_generator));
-            parts.agent_execution = Some(provider.execution);
-            parts.skills = Some(provider.skills);
-        }
-        parts
     }
 }
 

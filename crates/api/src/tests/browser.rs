@@ -17,7 +17,7 @@ async fn browser_callbacks_are_connection_owned_and_release_settles_pending_exec
     let offline = tempfile::tempdir().unwrap();
     let broker = ::browser::broker::Broker::default();
     let fixture = Fixture::with_services(Services {
-        browser: Some(broker.clone()),
+        browser: broker.clone(),
         ..testing::services(offline.path())
     })
     .await;
@@ -88,7 +88,7 @@ async fn host_disconnect_settles_pending_and_registration_consumes_subscription_
     let offline = tempfile::tempdir().unwrap();
     let broker = ::browser::broker::Broker::default();
     let fixture = Fixture::with_services(Services {
-        browser: Some(broker.clone()),
+        browser: broker.clone(),
         ..testing::services(offline.path())
     })
     .await;

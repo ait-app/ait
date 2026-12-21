@@ -42,7 +42,7 @@ async fn voice_socket(fixture: &Fixture) -> Socket {
 async fn dictation_roundtrip_is_real_and_scoped_to_the_physical_socket() {
     let offline = tempfile::tempdir().unwrap();
     let services = Services {
-        voice: Some(Speech::new(Some(Arc::new(Engine)), None, None)),
+        voice: Speech::new(Some(Arc::new(Engine)), None, None),
         ..testing::services(offline.path())
     };
     let fixture = Fixture::with_services(services).await;
@@ -91,7 +91,7 @@ async fn dictation_roundtrip_is_real_and_scoped_to_the_physical_socket() {
 async fn speech_envelope_and_negotiation_errors_do_not_reach_engines() {
     let offline = tempfile::tempdir().unwrap();
     let fixture = Fixture::with_services(Services {
-        voice: Some(Speech::new(None, None, None)),
+        voice: Speech::new(None, None, None),
         ..testing::services(offline.path())
     })
     .await;

@@ -32,7 +32,7 @@ fn services(root: &std::path::Path, child_fixture: &ChildFixture) -> Services {
     let mut manager = AgentManager::new(Box::new(registries.agents.clone()));
     child_fixture.register(&mut manager).unwrap();
     Services {
-        provider: Some(testing::provider(root, &registries, manager)),
+        provider: testing::provider(root, &registries, manager),
         ..testing::services(&root.join("services"))
     }
 }

@@ -105,19 +105,19 @@ pub fn services_with(root: &Path, registries: &Registries, directory: Directory)
     std::fs::create_dir_all(&data).unwrap();
     let manager = AgentManager::new(Box::new(registries.agents.clone()));
     Services {
-        bot: Some(bots(
+        bot: bots(
             Arc::new(FileStore::new(data.join("bots"))),
             registries,
             Arc::new(Idle),
             Scopes::new(),
-        )),
-        metadata: Some(metadata(&data, registries, directory)),
-        filesystem: Some(filesystem(root)),
-        provider: Some(provider(root, registries, manager)),
-        schedule: Some(schedules(&data)),
-        browser: Some(Broker::default()),
-        terminal: Some(terminals(registries, Pty::default())),
-        voice: Some(Speech::new(None, None, None)),
+        ),
+        metadata: metadata(&data, registries, directory),
+        filesystem: filesystem(root),
+        provider: provider(root, registries, manager),
+        schedule: schedules(&data),
+        browser: Broker::default(),
+        terminal: terminals(registries, Pty::default()),
+        voice: Speech::new(None, None, None),
         wait_observer: None,
     }
 }

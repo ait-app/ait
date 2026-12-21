@@ -17,7 +17,7 @@ async fn checkout_refresh_survives_busy_catalog_jobs_and_keeps_the_socket_usable
         );
         std::fs::write(repository.join("changed.txt"), "first\n").unwrap();
         let fixture = Fixture::with_services(Services {
-            filesystem: Some(testing::filesystem(root.path())),
+            filesystem: testing::filesystem(root.path()),
             ..testing::services(offline.path())
         })
         .await;

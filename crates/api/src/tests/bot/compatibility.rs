@@ -30,7 +30,7 @@ async fn legacy_bot_page_negotiates_without_allowing_a_per_chat_reset_of_shared_
     let offline = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
     let fixture = Fixture::with_services(Services {
-        bot: Some(bots(root.path())),
+        bot: bots(root.path()),
         ..testing::services(offline.path())
     })
     .await;

@@ -49,7 +49,7 @@ async fn acknowledged_upload_waits_for_contended_jobs_without_losing_the_file() 
     let offline = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
     let fixture = Fixture::with_services(Services {
-        filesystem: Some(testing::filesystem(root.path())),
+        filesystem: testing::filesystem(root.path()),
         ..testing::services(offline.path())
     })
     .await;

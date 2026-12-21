@@ -187,11 +187,9 @@ impl Server {
                     usage_ledger.as_ref(),
                 )?;
                 if let Some(diagnostics) = diagnostics {
-                    services.metadata = services.metadata.map(|service| {
-                        let mut dependencies = service.into_dependencies();
-                        dependencies.daemon = dependencies.daemon.with_diagnostics(diagnostics);
-                        metadata::Service::new(dependencies)
-                    });
+                    let mut dependencies = services.metadata.into_dependencies();
+                    dependencies.daemon = dependencies.daemon.with_diagnostics(diagnostics);
+                    services.metadata = metadata::Service::new(dependencies);
                 }
                 Ok::<_, anyhow::Error>((services, sources, device, usage_ledger, agent_status))
             })
@@ -464,18 +462,18 @@ fn compose_services(
     });
     Ok((
         Services {
-            bot: Some(bots),
-            metadata: Some(metadata),
-            filesystem: Some(filesystem),
-            provider: Some(provider::Service::new(provider::Dependencies {
+            bot: bots,
+            metadata,
+            filesystem,
+            provider: provider::Service::new(provider::Dependencies {
                 execution: agent_execution.clone(),
                 summary_generator,
                 skills,
-            })),
-            schedule: Some(schedules),
-            browser: Some(Broker::default()),
-            voice: Some(voice::compose(agent_execution, &config.data_dir)?),
-            terminal: Some(terminals),
+            }),
+            schedule: schedules,
+            browser: Broker::default(),
+            voice: voice::compose(agent_execution, &config.data_dir)?,
+            terminal: terminals,
             wait_observer,
         },
         storage.publication_sources(),

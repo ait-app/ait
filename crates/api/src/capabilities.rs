@@ -74,23 +74,17 @@ pub(super) fn features(services: &Services) -> Vec<String> {
         .chain(PLATFORM_FEATURES)
         .map(|feature| (*feature).to_owned())
         .collect();
-    if let Some(filesystem) = &services.filesystem {
-        let providers = filesystem.dependencies().forge.providers();
-        // Each installed adapter is advertised on its own marker, so a client that knows only
-        // one of them keeps its existing behavior.
-        features.extend(
-            [("gitlab", "forge-gitlab-v1"), ("cnb", "forge-cnb-v1")]
-                .into_iter()
-                .filter(|(provider, _)| providers.contains(provider))
-                .map(|(_, feature)| feature.to_owned()),
-        );
-    }
+    let providers = services.filesystem.dependencies().forge.providers();
+    // Each installed adapter is advertised on its own marker, so a client that knows only
+    // one of them keeps its existing behavior.
+    features.extend(
+        [("gitlab", "forge-gitlab-v1"), ("cnb", "forge-cnb-v1")]
+            .into_iter()
+            .filter(|(provider, _)| providers.contains(provider))
+            .map(|(_, feature)| feature.to_owned()),
+    );
     // Without a terminal host, terminals end with the daemon (ADR-345).
-    if services
-        .terminal
-        .as_ref()
-        .is_some_and(::terminal::service::Terminals::outlive_daemon)
-    {
+    if services.terminal.outlive_daemon() {
         features.push("terminal-host-v1".to_owned());
     }
     features
