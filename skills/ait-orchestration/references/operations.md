@@ -74,14 +74,24 @@ by `runId`, or the latest run of a `scriptName`, including output while it is st
 Treat a `succeeded` run of the workspace's verification script at a clean `commit` as evidence for
 that commit only.
 
-For an interactive process, `terminal_create` accepts `cwd` or `workspaceId`; a trusted caller can
-supply inherited placement. Use the returned terminal ID for `terminal_capture`,
-`terminal_send`, and `terminal_kill`.
+For an interactive process, `terminal_create` accepts `workspaceId`, `agentId` (resolving that
+agent's workspace), or `cwd`; a trusted caller can supply inherited placement. Use the returned
+terminal ID for `terminal_capture`, `terminal_send`, and `terminal_kill`.
 
-Use `literal: true` for text and command content. Send a separate `keys: "Enter"` when a newline is
-needed. Supported key tokens include `C-c`, `C-d`, `Tab`, and `Escape`. Terminal input can affect a
-running program immediately; inspect the capture when its current state is unclear. Capture ranges
-are inclusive, support negative offsets, and contain rendered plain text.
+Use `literal: true` for text and command content, and `submit: true` to append Enter in one call
+(or send a separate `keys: "Enter"` when preferred). Supported key tokens include `C-c`, `C-d`,
+`Tab`, and `Escape`. Terminal input can affect a running program immediately; inspect the capture
+when its current state is unclear. Capture ranges are inclusive, support negative offsets, and
+contain rendered plain text.
+
+## Workspace files
+
+Host-credential and peer callers can operate directly on workspace files via `file_list`,
+`file_search`, `file_read`, `file_edit`, `file_write`, `file_create`, `file_rename`, and
+`file_delete`. Each accepts `workspaceId`, `agentId`, or `cwd`. Prefer `file_read` (to obtain
+`revision` and bounded line pages) followed by `file_edit` for surgical literal replacements.
+Overwriting an existing file with `file_write` requires `expectedRevision` or
+`expectedModifiedAt`; omit both to create a new file.
 
 ## Schedules and heartbeats
 

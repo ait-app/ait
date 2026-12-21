@@ -161,6 +161,10 @@ async fn scoped_file_mutations_cannot_replace_project_configuration() {
                     json!({"cwd": guest.root(), "path": config}),
                 ),
                 (
+                    "fs.file.edit.request",
+                    json!({"cwd": guest.root(), "path": config}),
+                ),
+                (
                     "fs.entry.create.request",
                     json!({"cwd": guest.root(), "parentPath": ".", "name": config}),
                 ),
@@ -269,6 +273,15 @@ async fn trailing_whitespace_and_symlink_aliases_do_not_bypass_path_checks() {
             .refused(
                 "fs.file.write.request",
                 json!({"cwd": guest.root(), "path": "alias"})
+            )
+            .await,
+        ErrorCode::Forbidden
+    );
+    assert_eq!(
+        guest
+            .refused(
+                "fs.file.read.request",
+                json!({"cwd": guest.outside(), "path": "secret.txt"})
             )
             .await,
         ErrorCode::Forbidden

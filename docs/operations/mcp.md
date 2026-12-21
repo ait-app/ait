@@ -248,6 +248,7 @@ Agent 编排、Workspace 隔离、终端与调度操作说明。默认允许自�
 | `workspace`            | `workspace_create`, `workspace_list`, `workspace_rename`, `workspace_archive`                                                                                      |
 | `script`               | `script_list`, `script_start`, `script_stop`, `script_run_get`, `script_run_wait`                                                                                  |
 | `terminal`             | `terminal_list`, `terminal_create`, `terminal_kill`, `terminal_capture`, `terminal_send`                                                                           |
+| `file`                 | `file_list`, `file_search`, `file_read`, `file_edit`, `file_write`, `file_create`, `file_rename`, `file_delete`（均只对主机凭据与对端调用者）                      |
 | `schedule`             | `schedule_create`, `schedule_list`, `schedule_get`, `schedule_update`, `schedule_pause`, `schedule_resume`, `schedule_run`, `schedule_log_read`, `schedule_delete` |
 | `heartbeat`            | `heartbeat_create`, `heartbeat_list`, `heartbeat_delete`                                                                                                           |
 | `host`                 | `host_list`（只对主机凭据的调用者，见[跨主机调用](#跨主机调用)）                                                                                                   |
@@ -307,13 +308,15 @@ daemon 在授权判定和 Schema 校验之前把旧名字解析为现在的工�
 
 ### 可跨主机的工具
 
-名单见 [ADR-305](../decisions/daemon/adr-305-cross-host-mcp-peer-sessions.md#2-对端调用者接收方的权限边界)；在 `tools/list` 中，输入 Schema 带 `hostId` 的就是它们。
-终端、脚本、定时任务、心跳、权限审批、记事本、Bot 与工单工具不跨主机，所以没有完成通知，也不级联：父 Agent 用带 `hostId` 的 `agent_wait`，
+名单见 `catalog.json` 中标记 `"peer": true` 的 26 个工具（除原有的 13 个 `agent_*`、`workspace_*`、`provider_*`、`profile_list` 外，还包括 5 个 `terminal_*` 与 8 个 `file_*` 工具）；在 `tools/list` 中，输入 Schema 带 `hostId` 的就是它们。
+脚本、定时任务、心跳、权限审批、记事本、Bot 与工单工具不跨主机，所以没有完成通知，也不级联：父 Agent 用带 `hostId` 的 `agent_wait`，
 归档或取消父 Agent 不影响其他主机上的子 Agent。
 
-转发成功时结果与目标主机的结果相同，`structuredContent.hostId` 给出目标主机。远程创建必须给目标主机上存在且未归档的 `workspaceId`
+转发成功时结果与目标主机的结果相同，`structuredContent.hostId` 给出目标主机。远程 `agent_create` 必须给目标主机上存在且未归档的 `workspaceId`
 （对已归档或不存在的 Workspace，目标主机拿不到它的目录，创建被拒绝），不接受 `cwd`；`workspace_create` 必须给出 `path` 或 `projectId`；
-`provider` 含模型照常必填；对端不能写 `ait.` 或 `paseo.` 前缀的标签。
+`terminal_create` 与 `file_*` 可传 `workspaceId`、`agentId`（解析其所属 Workspace）或 `cwd`，但至少提供其一；`terminal_send` 支持 `submit: true` 追加回车；
+`file_write` 覆盖已有文件时必须提供 `file_read` 返回的 `expectedRevision` 或 `expectedModifiedAt`（新建文件时省略即可）。
+目标主机对明确指向只读 Workspace 的变更型终端或文件调用返回拒绝；`provider` 含模型照常必填；对端不能写 `ait.` 或 `paseo.` 前缀的标签。
 目标主机上被创建的是普通 Agent，它自己发起的跨主机调用是新的调用；但带 `hostId` 的调用不会被再转发一跳。
 
 ### 失败码

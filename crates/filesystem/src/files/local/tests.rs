@@ -151,8 +151,21 @@ fn edit(cwd: &str, path: &str, info: &FileInfo, content: &str) -> FileWrite {
         cwd: cwd.to_owned(),
         path: path.to_owned(),
         content: content.to_owned(),
-        expected_modified_at: info.modified_at.clone(),
+        expected_modified_at: Some(info.modified_at.clone()),
         expected_revision: Some(info.revision.clone()),
+        create_if_missing: false,
+        create_parents: false,
+    }
+}
+
+fn create_req(cwd: &str, parent_path: &str, name: &str, kind: EntryKind) -> FileCreate {
+    FileCreate {
+        cwd: cwd.to_owned(),
+        parent_path: parent_path.to_owned(),
+        name: name.to_owned(),
+        kind,
+        content: None,
+        create_parents: false,
     }
 }
 
@@ -162,7 +175,7 @@ fn writes_atomically_preserves_permissions_and_prefers_revision() {
     fs::write(Path::new(&cwd).join("file.ex"), "before").unwrap();
     let (initial, _) = read(&files, &cwd, "file.ex");
     let mut request = edit(&cwd, "file.ex", &initial, "after");
-    request.expected_modified_at = "wrong display time".to_owned();
+    request.expected_modified_at = Some("wrong display time".to_owned());
     assert!(matches!(
         files.write(&request).unwrap(),
         FileWritten::Written(_)
@@ -289,29 +302,33 @@ fn creates_files_and_directories_and_rejects_invalid_names() {
     let (_temp, files, cwd) = fixture();
     assert_eq!(
         files
-            .create(&cwd, ".", " folder ", EntryKind::Directory)
+            .create(&create_req(&cwd, ".", " folder ", EntryKind::Directory))
             .unwrap(),
         "folder"
     );
     assert_eq!(
         files
-            .create(&cwd, "folder", "a.txt", EntryKind::File)
+            .create(&create_req(&cwd, "folder", "a.txt", EntryKind::File))
             .unwrap(),
         "folder/a.txt"
     );
     assert_eq!(
         files
-            .create(&cwd, "folder", "a.txt", EntryKind::File)
+            .create(&create_req(&cwd, "folder", "a.txt", EntryKind::File))
             .unwrap_err()
             .0,
         "\"a.txt\" already exists"
     );
     for name in ["", ".", "..", "a/b", "a\\b", "\0"] {
-        assert!(files.create(&cwd, ".", name, EntryKind::File).is_err());
+        assert!(
+            files
+                .create(&create_req(&cwd, ".", name, EntryKind::File))
+                .is_err()
+        );
     }
     assert!(
         files
-            .create(&cwd, "folder/a.txt", "child", EntryKind::File)
+            .create(&create_req(&cwd, "folder/a.txt", "child", EntryKind::File))
             .is_err()
     );
     assert!(files.list(&cwd, "folder/a.txt").is_err());
@@ -324,7 +341,7 @@ fn duplicates_siblings_with_extensions_and_nested_directories() {
     assert_eq!(files.duplicate(&cwd, "a.txt").unwrap(), "a copy.txt");
     assert_eq!(files.duplicate(&cwd, "a.txt").unwrap(), "a copy 2.txt");
     files
-        .create(&cwd, ".", "folder", EntryKind::Directory)
+        .create(&create_req(&cwd, ".", "folder", EntryKind::Directory))
         .unwrap();
     fs::write(Path::new(&cwd).join("folder/a"), "nested").unwrap();
     assert_eq!(files.duplicate(&cwd, "folder").unwrap(), "folder copy");
@@ -360,10 +377,10 @@ fn renames_tracked_files_with_git_and_untracked_files_without_git() {
 fn deletes_entries_but_rejects_root_outside_and_missing() {
     let (_temp, files, cwd) = fixture();
     files
-        .create(&cwd, ".", "folder", EntryKind::Directory)
+        .create(&create_req(&cwd, ".", "folder", EntryKind::Directory))
         .unwrap();
     files
-        .create(&cwd, "folder", "child", EntryKind::File)
+        .create(&create_req(&cwd, "folder", "child", EntryKind::File))
         .unwrap();
     files.delete(&cwd, "folder").unwrap();
     assert!(files.delete(&cwd, "folder").is_err());
@@ -666,7 +683,7 @@ fn atomic_edit_preserves_executable_bits_and_legacy_timestamp_guard() {
         fs::metadata(&path).unwrap().permissions().mode() & 0o777,
         0o751
     );
-    request.expected_modified_at = "stale".to_owned();
+    request.expected_modified_at = Some("stale".to_owned());
     assert!(matches!(
         files.write(&request).unwrap(),
         FileWritten::Conflict(_)
@@ -693,4 +710,186 @@ fn directory_sorting_uses_newest_time_then_name() {
         .map(|entry| entry.name)
         .collect();
     assert_eq!(names, ["newer", "a", "b"]);
+}
+
+fn edit_req(cwd: &str, path: &str, old_text: &str, new_text: &str, replace_all: bool) -> FileEdit {
+    FileEdit {
+        cwd: cwd.to_owned(),
+        path: path.to_owned(),
+        old_text: old_text.to_owned(),
+        new_text: new_text.to_owned(),
+        replace_all,
+        expected_modified_at: None,
+        expected_revision: None,
+    }
+}
+
+#[test]
+fn surgical_edit_rejects_overlapping_ambiguous_missing_and_binary_inputs() {
+    let (_temp, files, cwd) = fixture();
+    let path = Path::new(&cwd).join("sample.txt");
+    fs::write(&path, "aaa\nhello world\nhello again\n").unwrap();
+
+    assert!(
+        files
+            .edit(&edit_req(&cwd, "sample.txt", "aa", "b", false))
+            .unwrap_err()
+            .0
+            .contains("Multiple matches")
+    );
+    assert!(
+        files
+            .edit(&edit_req(&cwd, "sample.txt", "hello", "hi", false))
+            .unwrap_err()
+            .0
+            .contains("Multiple matches")
+    );
+    assert_eq!(
+        files
+            .edit(&edit_req(&cwd, "sample.txt", "absent", "x", false))
+            .unwrap_err()
+            .0,
+        "oldText not found"
+    );
+
+    fs::write(Path::new(&cwd).join("bin"), [0_u8, 1, 2]).unwrap();
+    assert_eq!(
+        files
+            .edit(&edit_req(&cwd, "bin", "a", "b", false))
+            .unwrap_err()
+            .0,
+        "Binary files cannot be edited"
+    );
+}
+
+#[test]
+fn surgical_edit_applies_unique_replace_all_and_revision_conflicts() {
+    let (_temp, files, cwd) = fixture();
+    let path = Path::new(&cwd).join("sample.txt");
+    fs::write(&path, "aaa\nhello world\nhello again\n").unwrap();
+    let (info, _) = read(&files, &cwd, "sample.txt");
+
+    let mut stale_req = edit_req(&cwd, "sample.txt", "world", "rust", false);
+    stale_req.expected_revision = Some("stale".to_owned());
+    assert!(matches!(
+        files.edit(&stale_req).unwrap(),
+        FileEdited::Conflict(FileVersion::Ready(_))
+    ));
+
+    let mut guarded_req = edit_req(&cwd, "sample.txt", "world", "rust", false);
+    guarded_req.expected_modified_at = Some(info.modified_at);
+    guarded_req.expected_revision = Some(info.revision);
+    assert!(matches!(
+        files.edit(&guarded_req).unwrap(),
+        FileEdited::Edited {
+            replacements: 1,
+            ..
+        }
+    ));
+
+    assert!(matches!(
+        files
+            .edit(&edit_req(&cwd, "sample.txt", "hello", "hi", true))
+            .unwrap(),
+        FileEdited::Edited {
+            replacements: 2,
+            ..
+        }
+    ));
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "aaa\nhi rust\nhi again\n"
+    );
+}
+
+#[test]
+fn write_create_if_missing_and_create_content_respect_guards_and_collisions() {
+    let (_temp, files, cwd) = fixture();
+
+    // Missing file with create_if_missing = false conflicts.
+    let refused = files
+        .write(&FileWrite {
+            cwd: cwd.clone(),
+            path: "new/file.txt".to_owned(),
+            content: "hello".to_owned(),
+            expected_modified_at: None,
+            expected_revision: None,
+            create_if_missing: false,
+            create_parents: true,
+        })
+        .unwrap();
+    assert!(matches!(
+        refused,
+        FileWritten::Conflict(FileVersion::Missing)
+    ));
+
+    // Missing file with expectedRevision conflicts even when create_if_missing = true.
+    let guarded_missing = files
+        .write(&FileWrite {
+            cwd: cwd.clone(),
+            path: "new/file.txt".to_owned(),
+            content: "hello".to_owned(),
+            expected_modified_at: None,
+            expected_revision: Some("rev-1".to_owned()),
+            create_if_missing: true,
+            create_parents: true,
+        })
+        .unwrap();
+    assert!(matches!(
+        guarded_missing,
+        FileWritten::Conflict(FileVersion::Missing)
+    ));
+
+    // Missing file with create_if_missing = true and create_parents = true creates atomically.
+    let created = files
+        .write(&FileWrite {
+            cwd: cwd.clone(),
+            path: "new/file.txt".to_owned(),
+            content: "hello".to_owned(),
+            expected_modified_at: None,
+            expected_revision: None,
+            create_if_missing: true,
+            create_parents: true,
+        })
+        .unwrap();
+    assert!(matches!(created, FileWritten::Written(_)));
+    assert_eq!(
+        fs::read_to_string(Path::new(&cwd).join("new/file.txt")).unwrap(),
+        "hello"
+    );
+
+    // Existing file without expectedRevision or expectedModifiedAt conflicts.
+    let overwrite = files
+        .write(&FileWrite {
+            cwd: cwd.clone(),
+            path: "new/file.txt".to_owned(),
+            content: "clobber".to_owned(),
+            expected_modified_at: None,
+            expected_revision: None,
+            create_if_missing: true,
+            create_parents: false,
+        })
+        .unwrap();
+    assert!(matches!(
+        overwrite,
+        FileWritten::Conflict(FileVersion::Ready(_))
+    ));
+    assert_eq!(
+        fs::read_to_string(Path::new(&cwd).join("new/file.txt")).unwrap(),
+        "hello"
+    );
+
+    // Directory creation rejects initial content.
+    assert!(
+        files
+            .create(&FileCreate {
+                cwd: cwd.clone(),
+                parent_path: ".".to_owned(),
+                name: "bad-dir".to_owned(),
+                kind: EntryKind::Directory,
+                content: Some("oops".to_owned()),
+                create_parents: false,
+            })
+            .is_err()
+    );
 }

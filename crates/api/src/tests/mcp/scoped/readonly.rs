@@ -87,6 +87,23 @@ async fn read_only_callers_cannot_run_commands_or_reach_other_workspaces() {
             "permission_respond",
             json!({"agentId":outsider,"requestId":"x","response":{"behavior":"allow"}}),
         ),
+        (
+            "file_write",
+            json!({"workspaceId":sealed,"path":"a.txt","content":"no"}),
+        ),
+        (
+            "file_edit",
+            json!({"workspaceId":sealed,"path":"a.txt","oldText":"a","newText":"b"}),
+        ),
+        (
+            "file_create",
+            json!({"workspaceId":sealed,"path":"a.txt","kind":"file"}),
+        ),
+        (
+            "file_rename",
+            json!({"workspaceId":sealed,"path":"a.txt","name":"b.txt"}),
+        ),
+        ("file_delete", json!({"workspaceId":sealed,"path":"a.txt"})),
     ] {
         let response = scoped.call(TOKEN, Some(&caller), tool, arguments).await;
         assert!(

@@ -44,7 +44,14 @@ fn reads_writes_and_listings_of_daemon_state_are_refused_from_a_home_workspace()
     assert!(files.list(&home, "data/agents").is_err());
     assert!(
         files
-            .create(&home, "data", "planted", EntryKind::File)
+            .create(&FileCreate {
+                cwd: home.clone(),
+                parent_path: "data".to_owned(),
+                name: "planted".to_owned(),
+                kind: EntryKind::File,
+                content: None,
+                create_parents: false,
+            })
             .is_err()
     );
     assert!(!data.join("planted").exists());

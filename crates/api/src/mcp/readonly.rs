@@ -101,6 +101,11 @@ pub(super) async fn admit(
     }
 }
 
+/// Whether Workspace `id` is read-only (or unreadable, which fails closed as read-only).
+pub(super) async fn is_readonly(state: &Shared, id: &str) -> bool {
+    matches!(level(state, id).await, Level::ReadOnly)
+}
+
 /// What `workspace.get` says about a caller's Workspace.
 enum Level {
     /// The Workspace is live and not read-only.

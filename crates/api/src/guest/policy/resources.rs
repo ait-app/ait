@@ -27,6 +27,7 @@ pub(super) async fn check(
             archive(session, state, method, params).await
         }
         "fs.file.write.request"
+        | "fs.file.edit.request"
         | "fs.entry.create.request"
         | "fs.entry.rename.request"
         | "fs.entry.duplicate.request"
@@ -140,7 +141,9 @@ async fn configuration(
 ) -> Result<(), ErrorCode> {
     let cwd = params["cwd"].as_str().ok_or(ErrorCode::Forbidden)?;
     // A notepad directory holds no project configuration; the method's rule checks its reach.
-    if method == "fs.file.write.request" && notepad_workspace(state, cwd).await?.is_some() {
+    if matches!(method, "fs.file.write.request" | "fs.file.edit.request")
+        && notepad_workspace(state, cwd).await?.is_some()
+    {
         return Ok(());
     }
     inside(session, state, cwd).await?;

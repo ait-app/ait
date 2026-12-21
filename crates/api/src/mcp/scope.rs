@@ -247,6 +247,23 @@ pub(super) async fn confine(
             active(state, &text(&agent["workspaceId"])?).await.map(drop)
         }
         rule @ (Rule::Workspace | Rule::RootWorkspace | Rule::CreateSchedule) => {
+            if rule == Rule::RootWorkspace && arguments.get("agentId").is_some() {
+                let agent = reachable(state, scope, &arguments["agentId"], context).await?;
+                let ws = agent["workspaceId"].as_str().ok_or(ErrorCode::Forbidden)?;
+                scope.contains(Some(ws))?;
+                if arguments
+                    .get("workspaceId")
+                    .is_some_and(|requested| requested != ws)
+                {
+                    return Err(Failure::Refused(
+                        "agentId and workspaceId refer to different workspaces",
+                    ));
+                }
+                if let Some(object) = arguments.as_object_mut() {
+                    object.remove("agentId");
+                    object.insert("workspaceId".to_owned(), json!(ws));
+                }
+            }
             if rule != Rule::Workspace && arguments.get("workspaceId").is_none() {
                 arguments["workspaceId"] = json!(root);
             }
@@ -257,7 +274,7 @@ pub(super) async fn confine(
                 rewrite_create_schedule(scope, inherited, arguments)?;
                 record_origin(scope.origin(context), arguments);
             }
-            active(state, &workspace).await.map(drop)
+            return Ok(active(state, &workspace).await.map(drop)?);
         }
         Rule::CreateHeartbeat => {
             let workspace = heartbeat_workspace(scope, context)?;

@@ -18,6 +18,7 @@ use super::catalog::Tool;
 use super::scope::{self, Failure};
 
 pub(super) mod creation;
+mod files;
 mod notepad;
 mod overview;
 mod queries;
@@ -56,6 +57,18 @@ pub(super) async fn execute(
     }
     if tickets::handles(&tool.name) {
         return tickets::execute(state, &tool.name, arguments, scope, caller).await;
+    }
+    if files::handles(&tool.name) {
+        return files::execute(state, tool, arguments, caller).await;
+    }
+    if matches!(tool.name.as_str(), "terminal_list" | "terminal_create") {
+        creation::resolve_placement(
+            state,
+            &mut arguments,
+            caller,
+            tool.name == "terminal_create",
+        )
+        .await?;
     }
     if let Some(scope) = scope
         && tool.name == "agent_create"
@@ -204,10 +217,7 @@ async fn dispatch(
             }
             Ok(created)
         }
-        "terminal_create" => {
-            creation::directory(state, &mut arguments, caller).await?;
-            rpc::execute(state, "terminal.create.request", arguments).await
-        }
+        "terminal_create" => rpc::execute(state, "terminal.create.request", arguments).await,
         "agent_prompt" => {
             let params = prompt_arguments(arguments, waiter)?;
             rpc::execute_observed(state, "agent.message.send.request", params, actor, None).await
@@ -338,10 +348,17 @@ async fn terminal_keys(state: &Shared, arguments: &Value) -> Result<Value, Error
     let keys = arguments["keys"]
         .as_str()
         .ok_or(ErrorCode::InvalidMessage)?;
-    let data = if arguments["literal"] == true {
+    let base = if arguments["literal"] == true {
         keys
     } else {
         key_token(keys)
+    };
+    let owned;
+    let data = if arguments["submit"] == true {
+        owned = format!("{base}\r");
+        owned.as_str()
+    } else {
+        base
     };
     terminal::connection::TerminalConnection::default()
         .event(

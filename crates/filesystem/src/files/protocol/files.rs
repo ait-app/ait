@@ -121,6 +121,78 @@ pub(crate) struct UnsubscribeRequest {
     pub(crate) subscription_id: String,
 }
 
+/// Paged text file read request payload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReadRequest {
+    /// Workspace or base root directory.
+    pub(crate) cwd: String,
+    /// File path relative to `cwd`.
+    pub(crate) path: String,
+    /// One-based starting line number (defaults to 1).
+    #[serde(default)]
+    pub(crate) offset: Option<usize>,
+    /// Maximum lines to return.
+    #[serde(default)]
+    pub(crate) limit: Option<usize>,
+    /// Maximum UTF-8 bytes to return.
+    #[serde(default)]
+    pub(crate) max_bytes: Option<usize>,
+}
+
+/// Paged text file read response payload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReadResult {
+    /// Base root directory.
+    pub(crate) cwd: String,
+    /// Normalized relative path.
+    pub(crate) path: String,
+    /// Returned UTF-8 text slice.
+    pub(crate) content: Option<String>,
+    /// One-based line offset of the first returned line.
+    pub(crate) offset: usize,
+    /// Number of lines included in `content`.
+    pub(crate) returned_lines: usize,
+    /// Total number of lines in the file.
+    pub(crate) total_lines: usize,
+    /// Whether the read stopped before the end of the file or split a long line.
+    pub(crate) truncated: bool,
+    /// Next one-based line offset to continue reading, when available.
+    pub(crate) next_offset: Option<usize>,
+    /// File size in bytes.
+    pub(crate) size: Option<u64>,
+    /// ISO modification timestamp.
+    pub(crate) modified_at: Option<String>,
+    /// High precision disk revision token.
+    pub(crate) revision: Option<String>,
+    /// Diagnostic when reading failed.
+    pub(crate) error: Option<String>,
+}
+
+/// Surgical literal replacement request payload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct EditRequest {
+    /// Base root directory.
+    pub(crate) cwd: String,
+    /// File path relative to `cwd`.
+    pub(crate) path: String,
+    /// Literal text to search for.
+    pub(crate) old_text: String,
+    /// Literal replacement text.
+    pub(crate) new_text: String,
+    /// Replace every non-overlapping occurrence instead of requiring one unique match.
+    #[serde(default)]
+    pub(crate) replace_all: bool,
+    /// Legacy timestamp guard.
+    #[serde(default)]
+    pub(crate) expected_modified_at: Option<String>,
+    /// Preferred high precision revision guard.
+    #[serde(default)]
+    pub(crate) expected_revision: Option<String>,
+}
+
 /// Write Request payload.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -132,9 +204,17 @@ pub(crate) struct WriteRequest {
     /// content.
     pub(crate) content: String,
     /// expected modified at.
-    pub(crate) expected_modified_at: String,
+    #[serde(default)]
+    pub(crate) expected_modified_at: Option<String>,
     /// expected revision.
+    #[serde(default)]
     pub(crate) expected_revision: Option<String>,
+    /// Create the file when missing and no version guard is provided.
+    #[serde(default)]
+    pub(crate) create_if_missing: bool,
+    /// Create missing parent directories inside `cwd` when creating a file.
+    #[serde(default)]
+    pub(crate) create_parents: bool,
 }
 
 /// Create Request payload.
@@ -149,6 +229,12 @@ pub(crate) struct CreateRequest {
     pub(crate) name: String,
     /// kind.
     pub(crate) kind: EntryKind,
+    /// Optional initial UTF-8 content for file entries.
+    #[serde(default)]
+    pub(crate) content: Option<String>,
+    /// Create missing parent directories inside `cwd`.
+    #[serde(default)]
+    pub(crate) create_parents: bool,
 }
 
 /// Rename Request payload.
@@ -294,6 +380,14 @@ pub(crate) struct FileUpdate {
 pub(crate) struct WriteResult {
     /// result.
     pub(crate) result: WriteOutcome,
+}
+
+/// Edit Result payload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct EditResult {
+    /// result.
+    pub(crate) result: EditOutcome,
 }
 
 /// Create Result payload.
@@ -471,6 +565,40 @@ pub(crate) enum WriteOutcome {
         revision: Option<String>,
     },
     /// The expected revision is no longer current.
+    Conflict {
+        /// Current disk state.
+        version: FileVersion,
+    },
+    /// The edit was rejected.
+    Error {
+        /// Diagnostic.
+        error: String,
+    },
+}
+
+/// Atomic surgical edit outcome.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "status",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub(crate) enum EditOutcome {
+    /// Successfully applied and persisted replacement.
+    Edited {
+        /// Normalized relative path.
+        path: String,
+        /// Number of occurrences replaced.
+        replacements: usize,
+        /// Modification timestamp.
+        modified_at: String,
+        /// Byte count.
+        size: u64,
+        /// Disk identity.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        revision: Option<String>,
+    },
+    /// The file was missing or changed concurrently.
     Conflict {
         /// Current disk state.
         version: FileVersion,

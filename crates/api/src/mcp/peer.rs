@@ -41,6 +41,12 @@ const AGENT_DIRECTORY: &str = "agent_create from another host does not accept cw
 /// Refusal for a `workspace_create` without a source.
 const UNSOURCED_WORKSPACE: &str = "workspace_create from another host requires path or \
     projectId on this host: there is no caller Agent here to inherit a directory from";
+/// Refusal for a terminal creation or file tool without a target location.
+const UNPLACED_TARGET: &str = "This tool from another host requires workspaceId, agentId, or \
+    cwd on this host: there is no caller Agent here to inherit a directory from";
+/// Refusal for a mutating peer terminal or file call targeting a read-only workspace.
+const READONLY_TARGET: &str = "This workspace is read-only. Writing files or running terminal \
+    commands in it is refused.";
 
 /// Run one tool call that sibling Host `from` sent, under the rules for peers.
 ///
@@ -86,6 +92,9 @@ pub(crate) async fn serve(
         ));
     }
     if let Err(refusal) = admit(&tool.name, &arguments) {
+        return Ok(tool_result(Err(refusal)));
+    }
+    if let Err(refusal) = readonly_target(state, tool, &arguments).await {
         return Ok(tool_result(Err(refusal)));
     }
     if tool.name == "agent_create"
@@ -148,9 +157,57 @@ fn admit(tool: &str, arguments: &Value) -> Result<(), Failure> {
         {
             return Err(Failure::Refused(UNSOURCED_WORKSPACE));
         }
+        name if (name == "terminal_create" || name.starts_with("file_"))
+            && arguments.get("workspaceId").is_none()
+            && arguments.get("agentId").is_none()
+            && arguments.get("cwd").is_none() =>
+        {
+            return Err(Failure::Refused(UNPLACED_TARGET));
+        }
         _ => {}
     }
     Ok(scope::reserved_labels(arguments)?)
+}
+
+/// Refuse mutating peer terminal or file calls targeting a read-only Workspace.
+async fn readonly_target(
+    state: &Shared,
+    tool: &catalog::Tool,
+    arguments: &Value,
+) -> Result<(), Failure> {
+    if tool.read_only() {
+        return Ok(());
+    }
+    let workspace = match tool.name.as_str() {
+        "terminal_send" | "terminal_kill" => {
+            let Some(terminal_id) = arguments["terminalId"].as_str() else {
+                return Ok(());
+            };
+            terminal::dispatch::workspace_id(&state.terminal, terminal_id.to_owned())
+                .await
+                .ok()
+                .flatten()
+        }
+        name if name == "terminal_create" || name.starts_with("file_") => {
+            if let Some(ws) = arguments["workspaceId"].as_str() {
+                Some(ws.to_owned())
+            } else if let Some(agent_id) = arguments["agentId"].as_str() {
+                super::context(state, agent_id)
+                    .await
+                    .ok()
+                    .and_then(|agent| agent["workspaceId"].as_str().map(str::to_owned))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+    if let Some(ws) = workspace
+        && super::readonly::is_readonly(state, &ws).await
+    {
+        return Err(Failure::Refused(READONLY_TARGET));
+    }
+    Ok(())
 }
 
 /// Label the Agent an `agent_create` makes with its remote parent: Agent `caller` on Host `from`.

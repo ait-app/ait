@@ -120,9 +120,11 @@ Other hosts of the user's account can run Agents for you, but only when the live
    A failure without `code` is the target host's own tool error (no `workspaceId`, a `cwd`, an
    archived workspace, `workspace_create` without a source, a reserved label): fix the arguments.
 
-Everything not listed here (terminals, scripts, schedules, heartbeats, permissions, the notepad)
-stays on the calling host. Opening a workspace on another host runs code there with the account's
-trust, so do it only for work the user asked for.
+Everything not listed as peer-routable (scripts, schedules, heartbeats, permissions, the notepad)
+stays on the calling host. Terminals (`terminal_*`) and workspace files (`file_*`) are peer-routable
+for host-credential callers; read-only workspaces refuse mutating peer terminal and file calls.
+Opening a workspace on another host runs code there with the account's trust, so do it only for work
+the user asked for.
 
 ## Share notes through the workspace notepad
 

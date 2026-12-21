@@ -273,13 +273,131 @@ const TOOLS = {
     },
   },
 
+  // Files
+  file_list: {
+    label: "List files",
+    context: field("path"),
+    detail: {
+      inputOrder: ["workspaceId", "agentId", "cwd", "path", "offset", "limit"],
+      outputFields: ["cwd", "path", "total", "offset", "nextOffset", "entries"],
+    },
+  },
+  file_search: {
+    label: "Search files",
+    context: field("query"),
+    detail: {
+      inputOrder: [
+        "workspaceId",
+        "agentId",
+        "cwd",
+        "query",
+        "matchMode",
+        "includeFiles",
+        "includeDirectories",
+        "limit",
+      ],
+      outputFields: ["entries", "directories", "error"],
+    },
+  },
+  file_read: {
+    label: "Read file",
+    context: field("path"),
+    detail: {
+      inputOrder: ["workspaceId", "agentId", "cwd", "path", "offset", "limit", "maxBytes"],
+      outputFields: [
+        "path",
+        "offset",
+        "returnedLines",
+        "totalLines",
+        "truncated",
+        "nextOffset",
+        "size",
+        "modifiedAt",
+        "revision",
+        "content",
+      ],
+    },
+  },
+  file_edit: {
+    label: "Edit file",
+    context: field("path"),
+    detail: {
+      inputOrder: [
+        "workspaceId",
+        "agentId",
+        "cwd",
+        "path",
+        "replaceAll",
+        "expectedRevision",
+        "expectedModifiedAt",
+        "oldText",
+        "newText",
+      ],
+      outputFields: [
+        "accepted",
+        "conflict",
+        "path",
+        "replacements",
+        "size",
+        "modifiedAt",
+        "revision",
+        "error",
+      ],
+    },
+  },
+  file_write: {
+    label: "Write file",
+    context: field("path"),
+    detail: {
+      inputOrder: [
+        "workspaceId",
+        "agentId",
+        "cwd",
+        "path",
+        "createIfMissing",
+        "createParents",
+        "expectedRevision",
+        "expectedModifiedAt",
+        "content",
+      ],
+      outputFields: ["accepted", "conflict", "path", "size", "modifiedAt", "revision", "error"],
+    },
+  },
+  file_create: {
+    label: "Create file",
+    context: field("path"),
+    detail: {
+      inputOrder: ["workspaceId", "agentId", "cwd", "path", "kind", "createParents", "content"],
+      outputFields: ["success", "path", "error"],
+    },
+  },
+  file_rename: {
+    label: "Rename file",
+    context: field("path", "name"),
+    detail: {
+      inputOrder: ["workspaceId", "agentId", "cwd", "path", "name"],
+      outputFields: ["success", "path", "renamedPath", "error"],
+    },
+  },
+  file_delete: {
+    label: "Delete file",
+    context: field("path"),
+    detail: {
+      inputOrder: ["workspaceId", "agentId", "cwd", "path"],
+      outputFields: ["success", "path", "error"],
+    },
+  },
+
   // Terminals
   terminal_create: {
     label: "Create terminal",
     context: field("name", "command"),
-    detail: { inputOrder: ["cwd", "workspaceId", "name", "command"] },
+    detail: { inputOrder: ["cwd", "workspaceId", "agentId", "name", "command"] },
   },
-  terminal_list: { label: "List terminals", detail: { inputOrder: ["cwd", "all"] } },
+  terminal_list: {
+    label: "List terminals",
+    detail: { inputOrder: ["cwd", "workspaceId", "agentId", "all"] },
+  },
   terminal_capture: {
     label: "Read terminal",
     context: field("terminalId"),
@@ -288,7 +406,7 @@ const TOOLS = {
   terminal_send: {
     label: "Send keys",
     context: field("keys"),
-    detail: { inputOrder: ["terminalId", "keys", "literal"] },
+    detail: { inputOrder: ["terminalId", "keys", "literal", "submit"] },
   },
   terminal_kill: {
     label: "Kill terminal",

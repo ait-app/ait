@@ -96,3 +96,40 @@ async fn exited_terminal_capture_keeps_workspace_and_group_restrictions() {
     }
     scoped.stop().await;
 }
+
+#[tokio::test]
+async fn bot_terminal_agent_id_is_confined_to_granted_workspaces() {
+    let scoped = Scoped::start().await;
+    scoped
+        .setup(json!({"groups":["observe","agents","terminals"],"modes":{"codex":["auto"]}}))
+        .await;
+    let bot = scoped.owner_credential().await;
+    let own_agent = scoped.subtree_agent().await;
+    let foreign_agent = scoped
+        .agent_in(&scoped.other, &scoped.other_cwd, json!({}), None)
+        .await;
+
+    let created = scoped
+        .call(&bot, None, "terminal_create", json!({"agentId":own_agent}))
+        .await;
+    assert!(succeeded(&created), "{created}");
+    let listed = scoped
+        .call(&bot, None, "terminal_list", json!({"agentId":own_agent}))
+        .await;
+    assert_eq!(
+        structured(&listed)["terminals"].as_array().unwrap().len(),
+        1
+    );
+
+    for tool in ["terminal_list", "terminal_create"] {
+        let denied = scoped
+            .call(&bot, None, tool, json!({"agentId":foreign_agent}))
+            .await;
+        assert_eq!(denied["result"]["isError"], true, "{tool}: {denied}");
+        assert_eq!(
+            denied["result"]["content"][0]["text"],
+            model::ErrorCode::Forbidden.message()
+        );
+    }
+    scoped.stop().await;
+}
