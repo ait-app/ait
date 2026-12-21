@@ -1,5 +1,6 @@
 use super::*;
 use crate::git::ports::checkout::AheadBehind;
+use crate::git::ports::summary::SummaryRuntime;
 
 /// `main` with one commit, `develop` one commit ahead of it, and `feature` one commit ahead of
 /// `develop`, checked out.

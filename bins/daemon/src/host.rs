@@ -26,7 +26,7 @@ use filesystem::git::local::{
 };
 use filesystem::git::service::checkout::Checkout;
 use filesystem::git::service::git_fetch::changes::CheckoutChanges;
-use filesystem::workspace_runtime::LocalWorkspaceRuntime;
+use filesystem::workspace_runtime::WorkspaceRuntime;
 use metadata::automation::local::LocalWorkspaceAutomation;
 use metadata::automation::service::WorkspaceAutomation;
 use metadata::daemon::service::{Daemon, DaemonRuntime};
@@ -848,16 +848,16 @@ fn compose_directory(
     .with_changes(changes)
     .with_creations(creations);
     // Checkout facts wake only Workspace directory observers, not Agent or Hub projections.
-    let runtime = LocalWorkspaceRuntime::new(
-        LocalCheckout::new(config.data_dir.join("worktrees")),
-        LocalForge::new(),
+    let runtime = WorkspaceRuntime::new(
+        Box::new(LocalCheckout::new(config.data_dir.join("worktrees"))),
+        Box::new(LocalForge::new()),
     )
     .with_checkout_changes(checkout_changes);
     let runtime = match directory.workspace_changes() {
         Some(workspace_changes) => runtime.with_changes(workspace_changes),
         None => runtime,
     };
-    let forge = runtime.forge_service();
+    let forge = runtime.forge_service(Box::new(LocalForge::new()));
     Ok((directory.with_runtime_source(Arc::new(runtime)), forge))
 }
 

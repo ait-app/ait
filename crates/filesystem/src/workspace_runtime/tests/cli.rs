@@ -7,7 +7,8 @@ use super::*;
 struct Fixture {
     root: tempfile::TempDir,
     repo: PathBuf,
-    source: LocalWorkspaceRuntime,
+    source: WorkspaceRuntime,
+    forge: LocalForge,
     changes: CheckoutChanges,
 }
 
@@ -46,15 +47,17 @@ exit 0
         .unwrap();
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
         let changes = CheckoutChanges::default();
-        let source = LocalWorkspaceRuntime::new(
-            LocalCheckout::new(root.path().join("managed")),
-            LocalForge::with_executable(executable),
+        let forge = LocalForge::with_executable(executable);
+        let source = WorkspaceRuntime::new(
+            Box::new(LocalCheckout::new(root.path().join("managed"))),
+            Box::new(forge.clone()),
         )
         .with_checkout_changes(changes.clone());
         let fixture = Self {
             root,
             repo,
             source,
+            forge,
             changes,
         };
         fixture.status(136, "OPEN", "IN_PROGRESS", None);
@@ -122,9 +125,15 @@ exit 0
             .count()
     }
 
+    /// The Host Forge service as the daemon composes it: observations from the runtime,
+    /// operations from the same fake CLI.
+    fn forge_service(&self) -> Forge {
+        self.source.forge_service(Box::new(self.forge.clone()))
+    }
+
     fn panel(&self, prefer_cached: bool) -> serde_json::Value {
         crate::forge::rpc::execute(
-            &self.source.forge_service(),
+            &self.forge_service(),
             &model::methods::Method::from("checkout.pr.status.request"),
             json!({"cwd":self.repo, "preferCached":prefer_cached}),
         )
@@ -260,7 +269,7 @@ fn panel_checks_live_git_identity_and_revalidates_writes() {
 
     let fixture = Fixture::new();
     let cwd = fixture.repo.to_str().unwrap();
-    let service = fixture.source.forge_service();
+    let service = fixture.forge_service();
     let url = "https://github.com/acme/repo/pull/136";
     assert_eq!(fixture.panel(true)["status"]["number"], 136);
     fixture.status(137, "OPEN", "IN_PROGRESS", None);
@@ -365,9 +374,9 @@ fn workspace_runtime_missing_cli_keeps_local_git_information() {
             "https://github.com/acme/repo.git",
         ],
     );
-    let source = LocalWorkspaceRuntime::new(
-        LocalCheckout::new(root.path().join("managed")),
-        LocalForge::with_executable(root.path().join("absent-gh")),
+    let source = WorkspaceRuntime::new(
+        Box::new(LocalCheckout::new(root.path().join("managed"))),
+        Box::new(LocalForge::with_executable(root.path().join("absent-gh"))),
     );
     let result = wait_for(&source, &repo, |snapshot| snapshot.forge.is_some());
     assert!(result.git.is_some());

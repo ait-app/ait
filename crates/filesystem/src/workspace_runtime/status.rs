@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use super::{
-    CheckoutIdentity, Entry, Inner, LocalWorkspaceRuntime, PullRequestStatusRead, forge, reads,
+    CheckoutIdentity, Entry, Inner, PullRequestStatusRead, WorkspaceRuntime, forge, reads,
 };
 use crate::forge::ports::{ForgeRuntime, ForgeRuntimeError, PullRequestObservations};
 use crate::forge::service::Forge;
@@ -129,16 +129,16 @@ impl Entry {
     }
 }
 
-impl LocalWorkspaceRuntime {
+impl WorkspaceRuntime {
     /// Build the Host Forge service using this runtime for current PR observations and
-    /// the same local adapter for independent operations, including write validation.
+    /// `operations` for independent operations, including write validation.
     #[must_use]
-    pub fn forge_service(&self) -> Forge {
-        Forge::new(Box::new(self.inner.forge.clone())).with_observations(Box::new(self.clone()))
+    pub fn forge_service(&self, operations: Box<dyn ForgeRuntime>) -> Forge {
+        Forge::new(operations).with_observations(Box::new(self.clone()))
     }
 }
 
-impl PullRequestObservations for LocalWorkspaceRuntime {
+impl PullRequestObservations for WorkspaceRuntime {
     fn read(
         &self,
         requested: &str,
@@ -149,7 +149,7 @@ impl PullRequestObservations for LocalWorkspaceRuntime {
         };
         // A Git change during a read can displace it. Retry once against the new identity.
         for _ in 0..2 {
-            let Ok(identity) = CheckoutIdentity::read(&cwd) else {
+            let Ok(identity) = self.inner.git.identity(&cwd) else {
                 break;
             };
             let admitted = self.with_entry(&cwd, requested, |entry| {

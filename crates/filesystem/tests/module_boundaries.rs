@@ -1,4 +1,5 @@
-//! Capability groups reference each other only through `ports` and `protocol`.
+//! Capability groups reference each other only through `ports` and `protocol`, and the
+//! Workspace runtime cache reaches them only above their `local` adapters.
 
 use async_trait as _;
 use std::path::{Path, PathBuf};
@@ -29,6 +30,8 @@ use uuid as _;
 
 const GROUPS: [&str; 3] = ["files", "forge", "git"];
 const SHARED_LAYERS: [&str; 2] = ["ports", "protocol"];
+/// Top-level modules that compose ports but receive concrete adapters from the composition root.
+const PORT_ONLY_MODULES: [&str; 1] = ["workspace_runtime"];
 
 /// Return every boundary violation in `source`, owned by the module path `relative`.
 fn violations(relative: &Path, source: &str) -> Vec<String> {
@@ -45,6 +48,14 @@ fn violations(relative: &Path, source: &str) -> Vec<String> {
     for (target, layers) in references(source) {
         if owner == "support" && target != "support" {
             found.push(format!("{}: support -> {target}", relative.display()));
+        }
+        if PORT_ONLY_MODULES.contains(&owner) && GROUPS.contains(&target) && !test_code {
+            for layer in layers.iter().filter(|layer| *layer == "local") {
+                found.push(format!(
+                    "{}: {owner} -> {target}::{layer}",
+                    relative.display()
+                ));
+            }
         }
         if !GROUPS.contains(&owner) || !GROUPS.contains(&target) || owner == target || test_code {
             continue;
@@ -160,7 +171,7 @@ fn guard_rejects_concrete_cross_group_layers_and_support_dependencies() {
         )
         .is_empty()
     );
-    for module in ["dispatch", "workspace_runtime", "installation"] {
+    for module in ["dispatch", "installation"] {
         assert!(
             violations(
                 Path::new(&format!("{module}.rs")),
@@ -169,6 +180,31 @@ fn guard_rejects_concrete_cross_group_layers_and_support_dependencies() {
             .is_empty()
         );
     }
+    let runtime = Path::new("workspace_runtime/status.rs");
+    assert!(
+        violations(
+            runtime,
+            "use crate::git::{ports::summary::X, service::git_fetch::Y};\nuse crate::forge::service::F;"
+        )
+        .is_empty()
+    );
+    assert_eq!(
+        violations(
+            runtime,
+            "use crate::git::local::checkout::LocalCheckout;\nuse crate::forge::{local::forge::L, ports::P};"
+        ),
+        [
+            "workspace_runtime/status.rs: workspace_runtime -> git::local",
+            "workspace_runtime/status.rs: workspace_runtime -> forge::local"
+        ]
+    );
+    assert!(
+        violations(
+            Path::new("workspace_runtime/tests.rs"),
+            "crate::git::local::checkout::LocalCheckout::new(root)"
+        )
+        .is_empty()
+    );
     assert_eq!(
         violations(
             Path::new("support/budget.rs"),

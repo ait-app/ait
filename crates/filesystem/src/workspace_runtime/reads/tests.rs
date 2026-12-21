@@ -1,18 +1,18 @@
 use std::time::Instant;
 
 use super::*;
+use crate::forge::local::forge::LocalForge;
+use crate::git::local::checkout::LocalCheckout;
 use crate::workspace_runtime::tests::git;
-use crate::workspace_runtime::{
-    Entry, LocalCheckout, LocalForge, LocalWorkspaceRuntime, ReadState, WorkspaceRuntimeSnapshot,
-};
+use crate::workspace_runtime::{Entry, ReadState, WorkspaceRuntime, WorkspaceRuntimeSnapshot};
 
 #[test]
 fn expired_or_removed_cache_entries_release_queued_reads_without_resurrecting_results() {
     let root = tempfile::tempdir().unwrap();
     let cwd = root.path().to_path_buf();
-    let source = LocalWorkspaceRuntime::new(
-        LocalCheckout::new(root.path().join("managed")),
-        LocalForge::new(),
+    let source = WorkspaceRuntime::new(
+        Box::new(LocalCheckout::new(root.path().join("managed"))),
+        Box::new(LocalForge::new()),
     );
     let mut entry = Entry {
         requested: cwd.to_string_lossy().into_owned(),
@@ -96,9 +96,9 @@ fn unchanged_git_reads_back_off_without_waking_directory_observers() {
     let cwd = root.path().canonicalize().unwrap();
     let changes = model::changes::Changes::default();
     let mut observer = changes.subscribe();
-    let source = LocalWorkspaceRuntime::new(
-        LocalCheckout::new(root.path().join("managed")),
-        LocalForge::new(),
+    let source = WorkspaceRuntime::new(
+        Box::new(LocalCheckout::new(root.path().join("managed"))),
+        Box::new(LocalForge::new()),
     )
     .with_changes(changes);
     source
@@ -158,9 +158,9 @@ fn unchanged_forge_reads_back_off_without_waking_directory_observers() {
     let cwd = root.path().canonicalize().unwrap();
     let changes = model::changes::Changes::default();
     let mut observer = changes.subscribe();
-    let source = LocalWorkspaceRuntime::new(
-        LocalCheckout::new(root.path().join("managed")),
-        LocalForge::new(),
+    let source = WorkspaceRuntime::new(
+        Box::new(LocalCheckout::new(root.path().join("managed"))),
+        Box::new(LocalForge::new()),
     )
     .with_changes(changes);
     let entry = idle_entry();
@@ -206,9 +206,9 @@ fn a_moved_tracking_ref_makes_the_forge_read_due_again_and_keeps_the_pull_reques
     std::fs::write(cwd.join("tracked"), "base\n").unwrap();
     git(&cwd, &["add", "."]);
     git(&cwd, &["commit", "-q", "-m", "base"]);
-    let source = LocalWorkspaceRuntime::new(
-        LocalCheckout::new(root.path().join("managed")),
-        LocalForge::new(),
+    let source = WorkspaceRuntime::new(
+        Box::new(LocalCheckout::new(root.path().join("managed"))),
+        Box::new(LocalForge::new()),
     );
     source
         .inner

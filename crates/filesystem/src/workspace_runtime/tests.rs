@@ -7,6 +7,9 @@ use std::process::Command;
 use serde_json::json;
 
 use super::*;
+use crate::forge::local::forge::LocalForge;
+use crate::forge::service::Forge;
+use crate::git::local::checkout::LocalCheckout;
 
 #[cfg(unix)]
 mod cli;
@@ -44,7 +47,7 @@ fn repository(root: &Path) -> PathBuf {
 }
 
 fn wait_for(
-    source: &LocalWorkspaceRuntime,
+    source: &WorkspaceRuntime,
     cwd: &Path,
     predicate: impl Fn(&WorkspaceRuntimeSnapshot) -> bool,
 ) -> WorkspaceRuntimeSnapshot {
@@ -63,7 +66,7 @@ fn wait_for(
 }
 
 /// Wait until Git workers finish, including watcher registration after a published read.
-fn settle(source: &LocalWorkspaceRuntime) {
+fn settle(source: &WorkspaceRuntime) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while source.inner.git_reads.load(Ordering::Relaxed) != 0 {
         assert!(Instant::now() < deadline, "Git reads did not finish");
@@ -71,7 +74,7 @@ fn settle(source: &LocalWorkspaceRuntime) {
     }
 }
 
-fn expire(source: &LocalWorkspaceRuntime, cwd: &Path, is_forge: bool) {
+fn expire(source: &WorkspaceRuntime, cwd: &Path, is_forge: bool) {
     let mut cache = source.inner.cache.lock().unwrap();
     let entry = cache.get_mut(&cwd.canonicalize().unwrap()).unwrap();
     if is_forge {
@@ -85,9 +88,9 @@ fn expire(source: &LocalWorkspaceRuntime, cwd: &Path, is_forge: bool) {
 fn workspace_runtime_cache_coalesces_clones_and_refreshes_local_edits() {
     let root = tempfile::tempdir().unwrap();
     let repo = repository(root.path());
-    let source = LocalWorkspaceRuntime::new(
-        LocalCheckout::new(root.path().join("managed")),
-        LocalForge::new(),
+    let source = WorkspaceRuntime::new(
+        Box::new(LocalCheckout::new(root.path().join("managed"))),
+        Box::new(LocalForge::new()),
     );
     assert_eq!(
         source.snapshot(repo.to_str().unwrap()),
@@ -139,9 +142,9 @@ fn workspace_runtime_clears_cached_diff_after_remote_base_advances() {
     git(&repo, &["update-ref", "refs/remotes/origin/main", "main"]);
     fs::write(repo.join("tracked.txt"), "base\nnew\n").unwrap();
     git(&repo, &["commit", "-am", "feature"]);
-    let source = LocalWorkspaceRuntime::new(
-        LocalCheckout::new(root.path().join("managed")),
-        LocalForge::new(),
+    let source = WorkspaceRuntime::new(
+        Box::new(LocalCheckout::new(root.path().join("managed"))),
+        Box::new(LocalForge::new()),
     );
     let changed = wait_for(&source, &repo, |snapshot| {
         snapshot
@@ -177,9 +180,9 @@ fn workspace_runtime_read_permits_are_bounded_and_released_on_drop() {
 #[test]
 fn workspace_runtime_refreshes_every_queued_checkout_without_repeated_snapshot_reads() {
     let root = tempfile::tempdir().unwrap();
-    let source = LocalWorkspaceRuntime::new(
-        LocalCheckout::new(root.path().join("managed")),
-        LocalForge::new(),
+    let source = WorkspaceRuntime::new(
+        Box::new(LocalCheckout::new(root.path().join("managed"))),
+        Box::new(LocalForge::new()),
     );
     let repos: Vec<_> = (0..8)
         .map(|index| {
@@ -266,9 +269,9 @@ fn workspace_runtime_refresh_backs_off_while_unchanged_and_resets_on_change() {
 fn workspace_runtime_file_events_refresh_idle_checkouts_without_polling() {
     let root = tempfile::tempdir().unwrap();
     let repo = repository(root.path());
-    let source = LocalWorkspaceRuntime::new(
-        LocalCheckout::new(root.path().join("managed")),
-        LocalForge::new(),
+    let source = WorkspaceRuntime::new(
+        Box::new(LocalCheckout::new(root.path().join("managed"))),
+        Box::new(LocalForge::new()),
     );
     wait_for(&source, &repo, |snapshot| snapshot.git.is_some());
     settle(&source);
@@ -359,7 +362,7 @@ fn workspace_runtime_keeps_news_that_arrives_while_a_read_is_in_flight() {
 
 /// Make the next snapshot read Git again while keeping the record that it was read before,
 /// which [`expire`] erases.
-fn age_git_read(source: &LocalWorkspaceRuntime, cwd: &Path) {
+fn age_git_read(source: &WorkspaceRuntime, cwd: &Path) {
     let mut cache = source.inner.cache.lock().unwrap();
     let read = &mut cache
         .get_mut(&cwd.canonicalize().unwrap())
@@ -371,7 +374,7 @@ fn age_git_read(source: &LocalWorkspaceRuntime, cwd: &Path) {
 
 /// Wait until every cache worker has retired, then take what the cache reported meanwhile.
 fn reported(
-    source: &LocalWorkspaceRuntime,
+    source: &WorkspaceRuntime,
     changes: &CheckoutChanges,
 ) -> BTreeMap<String, Option<serde_json::Value>> {
     settle(source);
@@ -388,9 +391,9 @@ fn workspace_runtime_reports_git_status_changes_after_the_first_read() {
     let root = tempfile::tempdir().unwrap();
     let repo = repository(root.path());
     let changes = CheckoutChanges::default();
-    let source = LocalWorkspaceRuntime::new(
-        LocalCheckout::new(root.path().join("managed")),
-        LocalForge::new(),
+    let source = WorkspaceRuntime::new(
+        Box::new(LocalCheckout::new(root.path().join("managed"))),
+        Box::new(LocalForge::new()),
     )
     .with_checkout_changes(changes.clone());
     let local_change = BTreeMap::from([(repo.to_str().unwrap().to_owned(), None)]);
@@ -445,7 +448,7 @@ fn workspace_runtime_reports_a_base_branch_change_that_leaves_the_counts_alone()
     git(&repo, &["branch", "other", "main"]);
     let checkout = LocalCheckout::new(root.path().join("managed"));
     let changes = CheckoutChanges::default();
-    let source = LocalWorkspaceRuntime::new(checkout.clone(), LocalForge::new())
+    let source = WorkspaceRuntime::new(Box::new(checkout.clone()), Box::new(LocalForge::new()))
         .with_checkout_changes(changes.clone());
     let cwd = repo.to_str().unwrap();
     wait_for(&source, &repo, |snapshot| snapshot.git.is_some());

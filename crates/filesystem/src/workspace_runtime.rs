@@ -9,10 +9,8 @@ use std::time::{Duration, Instant};
 use domain::workspace::runtime::{WorkspaceForgeSnapshot, WorkspaceRuntimeSnapshot};
 use model::workspace::runtime::WorkspaceRuntimeSource;
 
-use crate::forge::local::forge::LocalForge;
-use crate::forge::ports::PullRequestStatusRead;
-use crate::git::local::checkout::LocalCheckout;
-use crate::git::local::checkout::summary::CheckoutIdentity;
+use crate::forge::ports::{ForgeRuntime, PullRequestStatusRead};
+use crate::git::ports::summary::{CheckoutIdentity, SummaryRuntime};
 use crate::git::service::git_fetch::changes::CheckoutChanges;
 
 mod forge;
@@ -43,14 +41,14 @@ const FORGE_REFRESH: Refresh = Refresh {
 /// Reads return immediately. Only directories requested by a live list/update reader refresh;
 /// Git and Forge have separate admission limits, so a slow remote cannot block local facts.
 #[derive(Debug, Clone)]
-pub struct LocalWorkspaceRuntime {
+pub struct WorkspaceRuntime {
     inner: Arc<Inner>,
 }
 
 #[derive(Debug)]
 struct Inner {
-    checkout: LocalCheckout,
-    forge: LocalForge,
+    git: Box<dyn SummaryRuntime>,
+    forge: Box<dyn ForgeRuntime + Sync>,
     cache: Mutex<BTreeMap<PathBuf, Entry>>,
     git_reads: Arc<AtomicUsize>,
     forge_reads: Arc<AtomicUsize>,
@@ -194,16 +192,17 @@ impl Drop for Permit {
     }
 }
 
-impl LocalWorkspaceRuntime {
-    /// Compose cached observations using the same local adapters as explicit Git/PR requests.
+impl WorkspaceRuntime {
+    /// Compose cached observations over the Git summary and Forge ports.
     ///
-    /// `checkout` supplies bounded local reads; `forge` reuses the host's existing CLI auth.
-    /// No commands start until a Workspace directory snapshot requests a checkout.
+    /// `git` supplies bounded checkout reads; `forge` reads the current pull request. The
+    /// composition root chooses the adapters, normally the same ones explicit Git/PR requests
+    /// use. No reads start until a Workspace directory snapshot requests a checkout.
     #[must_use]
-    pub fn new(checkout: LocalCheckout, forge: LocalForge) -> Self {
+    pub fn new(git: Box<dyn SummaryRuntime>, forge: Box<dyn ForgeRuntime + Sync>) -> Self {
         Self {
             inner: Arc::new(Inner {
-                checkout,
+                git,
                 forge,
                 cache: Mutex::default(),
                 git_reads: Arc::default(),
@@ -273,7 +272,7 @@ impl Entry {
     }
 }
 
-impl LocalWorkspaceRuntime {
+impl WorkspaceRuntime {
     /// Admit both directory and panel readers to the same bounded cache. No I/O in `visit`.
     fn with_entry<T>(
         &self,
@@ -323,7 +322,7 @@ impl LocalWorkspaceRuntime {
     }
 }
 
-impl WorkspaceRuntimeSource for LocalWorkspaceRuntime {
+impl WorkspaceRuntimeSource for WorkspaceRuntime {
     fn snapshot(&self, requested: &str) -> WorkspaceRuntimeSnapshot {
         let cwd = std::fs::canonicalize(requested).unwrap_or_else(|_| PathBuf::from(requested));
         let admitted = self.with_entry(&cwd, requested, |entry| {

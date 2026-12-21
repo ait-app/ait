@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use super::{WatchRoots, cover};
-use crate::git::local::checkout::summary::GitDirs;
+use crate::git::ports::summary::GitDirs;
 use std::collections::BTreeSet;
 
 fn linked() -> WatchRoots {

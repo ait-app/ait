@@ -138,7 +138,7 @@ fn has_demand(inner: &Inner, job: &Job) -> bool {
 
 fn read_git(inner: &Arc<Inner>, cwd: &std::path::Path) {
     let read = inner
-        .checkout
+        .git
         .sidebar_summary(&cwd.to_string_lossy())
         .unwrap_or_default();
     let mut cache = inner

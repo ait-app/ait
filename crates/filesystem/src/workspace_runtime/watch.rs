@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::Inner;
-use crate::git::local::checkout::summary::GitDirs;
+use crate::git::ports::summary::GitDirs;
 
 /// Paths whose changes can alter one cached checkout.
 #[derive(Debug, Clone, PartialEq, Eq)]
