@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Open the context meter in a chat to see tokens, cache reads and writes, and generation
+  speed for the current or last turn and the last 90 days. Right-click the desktop status
+  bar to turn on **Generation speed**. Update the Host daemon for detailed statistics.
+  Available metrics depend on the provider.
+
 - When a tool needs approval during a scheduled run, Ait now explains why the run stopped
   in the agent's conversation. The message stays visible after you reopen the conversation.
 
