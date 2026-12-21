@@ -19,6 +19,8 @@ paths:
 
 后续修订：[ADR-331](adr-331-agy-owned-harness-observation.md) 在 ACP 主通道旁加入同一受管 AGY 进程的本地观测与后代控制；不启动第二个会话 writer，也不切换传输重放输入。
 
+后续修订：[ADR-1174](adr-1174-agy-harness-root-steering.md) 允许活跃轮次中的纯文本插话经同一受管 AGY 进程的本地 harness `SendUserCascadeMessage` 提交，并在 `user_message_chunk` 接纳时落库；首条输入、图片、MCP、审批与结算仍由 ACP 负责。
+
 修订 ADR-311 的第 3、4 条：ACP 会话通过 `session/cancel` 请求取消，不再依赖向原生进程发送 SIGINT。
 创建、恢复与配置切换仍使用 ADR-311 的外层 OS 写入隔离；当前进程的终端沙箱覆盖改用 ACP 支持的
 `--sandbox=false`，不传入仅供 headless 使用的 `--settings`，权限边界保持不变。

@@ -17,6 +17,7 @@ paths:
 # ADR-331：AGY 同进程观测与经过验证的后代控制
 
 后续修订：[ADR-1165](adr-1165-agy-harness-runtime-gating.md) 移除版本号与内置 protobuf schema 预检，改为默认启用同进程 harness 扩展并仅在捕获运行期错误时关闭受影响能力；其余边界不变。
+后续修订：[ADR-1174](adr-1174-agy-harness-root-steering.md) 允许主会话活跃轮次中的纯文本插话经同进程 harness `SendUserCascadeMessage` 提交，并动态声明 `supportsSteer`。
 
 ## 背景
 
