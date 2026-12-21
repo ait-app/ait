@@ -252,8 +252,8 @@ daemon 的通知组件（`bins/daemon/src/host/agent_notices`）在等待者空�
 Host 用量快照只在其 Provider 有活动或额度窗口重置后刷新，查询次数不随读取方的读取频率增长
 （[ADR-310](../decisions/providers/adr-310-activity-driven-account-usage.md)）。
 
-[聊天统计](usage.md#聊天统计)从本机账本按 Agent 的读取权限提取保留期内的明细，
-与上下文快照、账号额度分开。生成速度使用请求内的计时样本
+[聊天统计](usage.md#聊天统计)按 Agent 的读取权限查看当前活动 Session 的用量，
+在 Session 结束时清空。生成速度使用请求内的计时样本
 （[ADR-1171](../decisions/providers/adr-1171-agent-chat-statistics.md)）。
 
 订阅额度耗尽时，[Provider 运行时](provider.md#错误与失败展示)记录这一次中断。用户确认后由

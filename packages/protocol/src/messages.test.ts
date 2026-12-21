@@ -607,14 +607,14 @@ test("agent statistics preserve explicit zeroes and reject invalid speed interva
   const request = {
     type: "agent.statistics.get.request",
     agentId: "a",
-    scope: "history",
     requestId: "r",
   };
   expect(SessionInboundMessageSchema.parse(request)).toEqual(request);
   const payload = {
     requestId: "r",
-    since: 0,
-    turnId: null,
+    turnId: "turn",
+    turnRequests: 1,
+    turnOutputTokens: 2,
     running: false,
     calls: 1,
     partial: false,

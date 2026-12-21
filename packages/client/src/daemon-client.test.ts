@@ -8724,8 +8724,6 @@ test.each([true, false])("Agent statistics respect host support %s", async (supp
   await connected;
   const options = {
     agentId: "agent-1",
-    scope: "latest",
-    turnId: "turn-1",
     requestId: "stats",
   } as const;
   const result = client.getAgentStatistics(options);
@@ -8740,8 +8738,9 @@ test.each([true, false])("Agent statistics respect host support %s", async (supp
   });
   const payload = {
     requestId: "stats",
-    since: 10,
     turnId: "turn-1",
+    turnRequests: 1,
+    turnOutputTokens: 61,
     running: false,
     calls: 1,
     partial: false,

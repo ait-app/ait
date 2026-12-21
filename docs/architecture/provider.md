@@ -717,10 +717,9 @@ DSH 以安装包 `@deepseek-ai/dsh-tool-todo` 的 `todo/write` 日志契约为�
 - `calls` 与 `requests` 保留 90 天，`daily_usage`（UTC 日）无限期；不含文本、路径或凭据，不进入 Hub outbox。
   Host 汇总查询为 `provider.usage.ledger`，客户端按 `features.providerUsageLedger` 协商，在该 Host 的 Usage 页
   按 24h、7d、30d 显示合计、每日 token 与按提供方、模型、日期的明细。
-
-- `agent.statistics.get` 按 Agent 只读权限查询明细，客户端按 `features.agentStatistics` 协商。
-  适配器随请求记录可用计数和生成区间，运行时另记 Host 观察到首段文字的耗时。
-  明细库升级至第二版，旧记录中缺失的计时保持未知。见[聊天统计](usage.md#聊天统计)和
+- `agent.statistics.get` 按 Agent 只读权限查询当前活动 Session，客户端按 `features.agentStatistics` 协商。
+  适配器随请求报告可用计数和生成区间，运行时记录 Host 观察到首段文字的耗时。
+  会话统计只保留在内存，复用请求用量事件，账本格式和查询范围不变。见[聊天统计](usage.md#聊天统计)和
   [ADR-1171](../decisions/providers/adr-1171-agent-chat-statistics.md)。
 
 ## 测试归属

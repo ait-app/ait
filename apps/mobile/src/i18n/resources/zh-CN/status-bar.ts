@@ -14,7 +14,6 @@ export const statusBar = {
       sync: "领先与落后",
       diff: "改动行数",
       pr: "拉取请求",
-      sessionCost: "会话费用",
       tasks: "任务",
       appVersion: "应用版本",
     },

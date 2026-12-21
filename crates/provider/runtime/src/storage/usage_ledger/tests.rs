@@ -93,7 +93,6 @@ fn finish(call_id: &str, outcome: CallOutcome, ended_at: i64) -> CallFinish {
         call_id: call_id.into(),
         outcome,
         ended_at,
-        first_text_ms: None,
         token_usage_available: true,
     }
 }
@@ -627,7 +626,7 @@ fn refuses_foreign_or_corrupt_files_without_rewriting_them() {
     for schema in [
         "CREATE TABLE legacy(data TEXT);".to_owned(),
         "PRAGMA application_id=1234; PRAGMA user_version=1;".to_owned(),
-        format!("PRAGMA application_id={FAMILY}; PRAGMA user_version=3;"),
+        format!("PRAGMA application_id={FAMILY}; PRAGMA user_version=2;"),
     ] {
         let fixture = Fixture::new(DAY_ONE);
         let path = fixture.directory.path().join(FILE);
@@ -654,155 +653,4 @@ fn refuses_foreign_or_corrupt_files_without_rewriting_them() {
         SqliteUsageLedger::open(fixture.directory.path()),
         Err(StoreError::UnsupportedFormat)
     ));
-}
-
-fn agent_query(history: bool) -> StatisticsQuery {
-    use crate::ports::usage_ledger::StatisticsScope;
-    StatisticsQuery {
-        agent_id: "agent-1".into(),
-        scope: if history {
-            StatisticsScope::History
-        } else {
-            StatisticsScope::Latest
-        },
-        turn_id: None,
-    }
-}
-
-#[tokio::test]
-async fn agent_statistics_aggregate_only_foreground_intervals_and_disjoint_usage() {
-    use provider_core::ports::usage_ledger::{Generation, RequestMetrics};
-    let fixture = Fixture::new(DAY_ONE);
-    let ledger = fixture.open();
-    ledger.begin_call(call("a", "omp", None, DAY_ONE));
-    for (id, tokens, elapsed_ms) in [("one", 20, 1000), ("two", 30, 3000)] {
-        let mut item = request("a", id, DAY_ONE);
-        item.usage.output_tokens = tokens + 1;
-        item.usage.cache_write_tokens = 0;
-        item.usage.cache_write_1h_tokens = Some(0);
-        item.usage.reasoning_tokens = Some(5);
-        item.usage.metrics = RequestMetrics {
-            input_known: true,
-            output_known: true,
-            cache: provider_core::ports::usage_ledger::CacheCoverage {
-                read: true,
-                write: true,
-            },
-            duration_ms: Some(elapsed_ms + 200),
-            first_token_ms: Some(if id == "one" { 200 } else { 100 }),
-            generation: Some(Generation {
-                tokens,
-                elapsed_ms,
-                content_only: false,
-            }),
-        };
-        ledger.record_request(item.clone());
-        ledger.record_request(item);
-    }
-    let mut child = request("a", "child", DAY_ONE);
-    child.usage.parent = Some("sub".into());
-    ledger.record_request(child);
-    assert!(ledger.statistics(agent_query(false)).await.unwrap().running);
-    ledger.finish_call(CallFinish {
-        first_text_ms: Some(321),
-        ..finish("a", CallOutcome::Completed, DAY_ONE + 9000)
-    });
-    let mut other = call("other", "omp", None, DAY_ONE + 1);
-    other.agent_id = "agent-2".into();
-    ledger.begin_call(other);
-    let stats = ledger.statistics(agent_query(false)).await.unwrap();
-    assert_eq!(stats.turn_id.as_deref(), Some("a"));
-    assert!(!stats.partial && !stats.running);
-    assert_eq!(stats.requests, Some(2));
-    assert_eq!(stats.input_tokens, Some(20));
-    assert_eq!(stats.cache_read_tokens, Some(60));
-    assert_eq!(stats.cache_write_tokens, Some(0));
-    assert_eq!(stats.cache_write_1h_tokens, Some(0));
-    assert_eq!(stats.child_tokens, Some(100));
-    assert_eq!(stats.reasoning_tokens, Some(10));
-    assert_eq!(stats.output_tokens, Some(52));
-    assert_eq!(stats.first_text_ms, Some(321));
-    assert_eq!(stats.first_token_ms, Some(200));
-    assert_eq!(stats.duration_ms, Some(9000));
-    assert_eq!(stats.request_duration_ms, Some(4400));
-    assert_eq!(stats.reported_cost_usd, Some(0.5));
-    let sample = stats.generation.unwrap();
-    assert_eq!(
-        (sample.tokens, sample.elapsed_ms, sample.requests),
-        (50, 4000, 2)
-    );
-
-    ledger.begin_call(call("b", "omp", None, DAY_ONE + 10000));
-    ledger.finish_call(finish("b", CallOutcome::Cancelled, DAY_ONE + 11000));
-    let latest = ledger.statistics(agent_query(false)).await.unwrap();
-    assert_eq!(latest.requests, None);
-    assert_eq!(latest.output_tokens, None);
-    assert!(latest.partial);
-    let mut query = agent_query(false);
-    query.turn_id = Some("other".into());
-    assert_eq!(ledger.statistics(query).await.unwrap().calls, 0);
-    let all = ledger.statistics(agent_query(true)).await.unwrap();
-    assert!(all.partial);
-    assert_eq!(all.calls, 2);
-    assert_eq!(all.input_tokens, Some(20));
-    assert_eq!(all.duration_ms, None);
-    fixture.set_now(DAY_ONE + RETENTION_MS + 1);
-    assert_eq!(ledger.statistics(agent_query(true)).await.unwrap().calls, 1);
-}
-
-#[tokio::test]
-async fn agent_statistics_migrate_version_one_without_inventing_zeroes_or_timing() {
-    let fixture = Fixture::new(DAY_ONE);
-    let path = fixture.directory.path().join(FILE);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let old = open(&path, FAMILY, SCHEMA, 1).unwrap();
-    old.execute(
-        INSERT_CALL,
-        params!["a", "agent-1", "pi", "m", "user", DAY_ONE, None::<String>],
-    )
-    .unwrap();
-    old.execute(
-        "INSERT INTO requests VALUES
-        ('agent-1','seg','a',NULL,'m','request',42,8,35,0,NULL,NULL,NULL,1,?1)",
-        [DAY_ONE],
-    )
-    .unwrap();
-    drop(old);
-    let ledger = fixture.open();
-    let stats = ledger.statistics(agent_query(false)).await.unwrap();
-    assert_eq!(stats.input_tokens, Some(42));
-    assert_eq!(stats.cache_read_tokens, Some(35));
-    assert_eq!(stats.cache_write_tokens, None);
-    assert_eq!(stats.first_token_ms, None);
-    assert_eq!(stats.generation, None);
-    ledger.close();
-    assert_eq!(
-        fixture.open().statistics(agent_query(false)).await.unwrap(),
-        stats
-    );
-}
-
-#[tokio::test]
-async fn agent_statistics_keep_known_cache_reads_when_coverage_changes() {
-    let fixture = Fixture::new(DAY_ONE);
-    let ledger = fixture.open();
-    for (id, reported) in [("a", false), ("b", true)] {
-        ledger.begin_call(call(id, "claude", None, DAY_ONE));
-        let mut item = request(id, id, DAY_ONE);
-        item.usage.metrics.input_known = true;
-        item.usage.metrics.output_known = true;
-        item.usage.metrics.cache.read = reported;
-        item.usage.cache_read_tokens = if reported { 35 } else { 0 };
-        item.usage.cache_write_tokens = 0;
-        ledger.record_request(item);
-        ledger.finish_call(finish(id, CallOutcome::Completed, DAY_ONE + 100));
-    }
-    let stats = ledger.statistics(agent_query(true)).await.unwrap();
-    assert!(stats.partial);
-    assert_eq!(stats.cache_read_tokens, Some(35));
-    assert_eq!(stats.cache_write_tokens, None);
-    assert_eq!(stats.requests, Some(2));
-    let latest = ledger.statistics(agent_query(false)).await.unwrap();
-    assert!(!latest.partial);
-    assert_eq!(latest.cache_read_tokens, Some(35));
 }

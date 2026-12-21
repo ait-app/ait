@@ -5982,11 +5982,9 @@ export class DaemonClient {
     });
   }
 
-  /** Read one Agent's foreground ledger without opening the provider session. */
+  /** Read counters for the current live session without starting or resuming one. */
   async getAgentStatistics(options: {
     agentId: string;
-    scope: "latest" | "history";
-    turnId?: string;
     requestId?: string;
   }): Promise<AgentStatistics> {
     if (this.lastServerInfoMessage?.features?.agentStatistics !== true) {

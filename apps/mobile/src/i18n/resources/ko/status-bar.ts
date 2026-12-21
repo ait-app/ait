@@ -14,7 +14,6 @@ export const statusBar = {
       sync: "앞섬과 뒤처짐",
       diff: "변경된 줄",
       pr: "풀 리퀘스트",
-      sessionCost: "세션 비용",
       tasks: "작업",
       appVersion: "앱 버전",
     },

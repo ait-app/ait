@@ -337,7 +337,6 @@ fn recorded_ledger(fixture: &Fixture) -> Arc<SqliteUsageLedger> {
         call_id: "call-1".into(),
         outcome: CallOutcome::Completed,
         ended_at: started_at + 2_000,
-        first_text_ms: None,
         token_usage_available: true,
     });
     ledger
@@ -458,7 +457,7 @@ async fn statistics_reads_authorized_agent_on_the_read_lane_and_validates_scope(
     .await;
     let id = &created["agentId"];
     let method = "agent.statistics.get.request";
-    let empty = request(&execution, method, json!({"agentId":id,"scope":"history"})).await;
+    let empty = request(&execution, method, json!({"agentId":id})).await;
     assert_eq!(empty["calls"], 0);
     assert_eq!(empty["outputTokens"], Value::Null);
     ledger.begin_call(CallBegin {
@@ -470,22 +469,22 @@ async fn statistics_reads_authorized_agent_on_the_read_lane_and_validates_scope(
         workspace_id: None,
         started_at: LEDGER_SINCE,
     });
-    let active = request(&execution, method, json!({"agentId":id,"scope":"latest"})).await;
-    assert_eq!(active["running"], true);
-    assert_eq!(active["turnId"], "test-turn");
+    let active = request(&execution, method, json!({"agentId":id})).await;
+    // An Agent's old ledger rows never enter the current live session.
+    assert_eq!(active, empty);
     for params in [
-        json!({"agentId":id,"scope":"history","turnId":"test-turn"}),
-        json!({"agentId":id,"scope":"unknown"}),
+        json!({"agentId":id,"scope":"history"}),
+        json!({"agentId":id,"turnId":"test-turn"}),
         json!({"agentId":id,"scope":"latest","extra":1}),
     ] {
         assert_eq!(
             execution.execute(method, params).await,
-            Err(ErrorCode::InvalidMessage)
+            Err(ErrorCode::UnsupportedCapability)
         );
     }
     assert_eq!(
         execution
-            .execute(method, json!({"agentId":"unknown","scope":"latest"}))
+            .execute(method, json!({"agentId":"unknown"}))
             .await,
         Err(ErrorCode::AgentNotFound)
     );

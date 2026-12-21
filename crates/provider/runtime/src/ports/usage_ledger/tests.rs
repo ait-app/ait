@@ -126,7 +126,6 @@ async fn noop_ledger_discards_writes_and_cannot_summarize() {
         call_id: "call-1".into(),
         outcome: CallOutcome::Completed,
         ended_at: 3,
-        first_text_ms: None,
         token_usage_available: true,
     });
 

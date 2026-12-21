@@ -1,6 +1,5 @@
 import type { AgentStatistics } from "@ait/protocol/messages";
-import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
 import { useHostFeature } from "@/runtime/host-features";
@@ -11,6 +10,7 @@ import { cacheHitRate } from "@/usage/history-model";
 interface Target {
   serverId: string;
   agentId: string;
+  sessionCost?: string | null;
 }
 
 function Row({
@@ -59,7 +59,7 @@ function seconds(value: number | null) {
   return value == null ? null : `${(value / 1000).toFixed(2)} s`;
 }
 
-function Breakdown({ data, target }: { data: AgentStatistics; target: Target }) {
+function Breakdown({ data, sessionCost }: { data: AgentStatistics; sessionCost?: string | null }) {
   const { t, i18n } = useTranslation();
   const { inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens, generation } = data;
   const buckets =
@@ -73,28 +73,20 @@ function Breakdown({ data, target }: { data: AgentStatistics; target: Target }) 
   const prefix = data.partial ? "≥ " : "";
   const count = (n: number | null) => (n == null ? null : prefix + n.toLocaleString(i18n.language));
   const requestRate =
-    data.requestDurationMs && outputTokens != null && data.requests
-      ? `${((outputTokens * 1000) / data.requestDurationMs).toFixed(1)} tok/s`
+    data.requestDurationMs && data.turnOutputTokens != null && data.turnRequests
+      ? `${((data.turnOutputTokens * 1000) / data.requestDurationMs).toFixed(1)} tok/s`
       : null;
   const samples =
-    generation && data.requests && generation.requests < data.requests
-      ? ` (${generation.requests}/${data.requests})`
+    generation && data.turnRequests && generation.requests < data.turnRequests
+      ? ` (${generation.requests}/${data.turnRequests})`
       : "";
   return (
     <>
+      <Text style={styles.title}>{t("contextWindow.session")}</Text>
       {data.partial && !data.running ? (
         <Text style={styles.hint}>{t("contextWindow.partial")}</Text>
       ) : null}
-      {data.turnId == null && data.calls > 0 ? (
-        <Text style={styles.hint}>
-          {t("contextWindow.since", {
-            date: new Date(data.since).toLocaleDateString(i18n.language),
-          })}
-        </Text>
-      ) : null}
-      {data.turnId == null && data.calls > 0 ? (
-        <Row label={t("providerUsage.history.callsTitle")} value={data.calls} />
-      ) : null}
+      <Row label={t("providerUsage.history.callsTitle")} value={data.calls} />
       <Row label={t("providerUsage.history.requestsTitle")} value={count(data.requests)} />
       <Row label={t("contextWindow.input")} value={count(total)} />
       {buckets && total && !data.partial ? (
@@ -130,15 +122,19 @@ function Breakdown({ data, target }: { data: AgentStatistics; target: Target }) 
       cacheReadTokens == null &&
       cacheWriteTokens == null &&
       outputTokens == null ? (
-        <>
-          <Text style={styles.hint}>{t("contextWindow.missing")}</Text>
-          {data.turnId != null ? <Snapshot {...target} /> : null}
-        </>
+        <Text style={styles.hint}>{t("contextWindow.missing")}</Text>
       ) : null}
       <Row
         label={t("providerUsage.history.costTitle")}
         value={data.reportedCostUsd == null ? null : prefix + "$" + data.reportedCostUsd.toFixed(4)}
       />
+      {data.reportedCostUsd == null && sessionCost ? (
+        <Text style={styles.hint}>{t("contextWindow.sessionCost", { cost: sessionCost })}</Text>
+      ) : null}
+      <Row label={t("contextWindow.child")} value={count(data.childTokens)} />
+      <Text style={[styles.title, styles.divider]}>
+        {t(data.running ? "contextWindow.running" : "contextWindow.latest")}
+      </Text>
       {generation ? (
         <Row
           label={
@@ -153,50 +149,32 @@ function Breakdown({ data, target }: { data: AgentStatistics; target: Target }) 
       <Row label={t("contextWindow.firstToken")} value={seconds(data.firstTokenMs)} />
       <Row label={t("contextWindow.firstText")} value={seconds(data.firstTextMs)} />
       <Row label={t("contextWindow.duration")} value={seconds(data.durationMs)} />
-      {!generation && !requestRate && !data.running && outputTokens != null && outputTokens > 0 ? (
+      {!generation &&
+      !requestRate &&
+      !data.running &&
+      data.turnOutputTokens != null &&
+      data.turnOutputTokens > 0 ? (
         <Text style={styles.hint}>{t("contextWindow.noSpeed")}</Text>
       ) : null}
-      <Row label={t("contextWindow.child")} value={count(data.childTokens)} />
     </>
   );
 }
 
 function StatisticsPanel(target: Target) {
   const { t } = useTranslation();
-  const [scope, setScope] = useState<"latest" | "history">("latest");
-  const { data, loading } = useAgentStatistics(target.serverId, target.agentId, scope);
+  const { data, loading } = useAgentStatistics(target.serverId, target.agentId);
   return (
     <View style={styles.section} testID="agent-statistics">
-      <View style={styles.tabs}>
-        {(["latest", "history"] as const).map((key) => (
-          <Pressable
-            key={key}
-            onPress={() => setScope(key)}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: scope === key }}
-            style={[styles.tab, scope === key && styles.selected]}
-          >
-            <Text style={styles.tabLabel}>
-              {key === "history"
-                ? t("contextWindow.history")
-                : data?.running
-                  ? t("contextWindow.running")
-                  : t("contextWindow.latest")}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
       {data && data.calls > 0 ? (
-        <Breakdown data={data} target={target} />
-      ) : loading ? (
-        <Text style={styles.hint}>{t("providerUsage.loading")}</Text>
+        <Breakdown data={data} sessionCost={target.sessionCost} />
       ) : (
-        <>
-          <Text style={styles.hint}>
-            {data ? t("contextWindow.missing") : t("contextWindow.unavailable")}
-          </Text>
-          {scope === "latest" ? <Snapshot {...target} /> : null}
-        </>
+        <Text style={styles.hint}>
+          {loading
+            ? t("providerUsage.loading")
+            : data
+              ? t("contextWindow.missing")
+              : t("contextWindow.unavailable")}
+        </Text>
       )}
     </View>
   );
@@ -210,22 +188,17 @@ export function ChatStatistics(target: Target) {
 
 const styles = StyleSheet.create((theme) => ({
   section: { gap: theme.spacing[1.5], minWidth: 200 },
-  tabs: {
-    flexDirection: "row",
-    backgroundColor: theme.colors.surface3,
-    borderRadius: theme.borderRadius.lg,
-    padding: 3,
-    marginBottom: theme.spacing[1],
+  title: {
+    fontSize: theme.fontSize.base,
+    fontWeight: theme.fontWeight.medium,
+    color: theme.colors.foreground,
   },
-  tab: {
-    flex: 1,
-    paddingVertical: theme.spacing[1.5],
-    paddingHorizontal: 4,
-    borderRadius: theme.borderRadius.md,
-    justifyContent: "center",
+  divider: {
+    borderTopWidth: theme.borderWidth[1],
+    borderTopColor: theme.colors.border,
+    paddingTop: theme.spacing[2],
+    marginTop: theme.spacing[1.5],
   },
-  selected: { backgroundColor: theme.colors.surface1 },
-  tabLabel: { fontSize: theme.fontSize.sm, color: theme.colors.foreground, textAlign: "center" },
   row: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
   label: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm, flex: 1 },
   number: {

@@ -294,6 +294,7 @@ describe("StatusBar", () => {
     // Off by default.
     expect(screen.queryByTestId("status-bar-network")).toBeNull();
     expect(screen.queryByTestId("status-bar-session-cost")).toBeNull();
+    expect(screen.queryByTestId("status-bar-generation-speed")).toBeNull();
     expect(screen.queryByTestId("status-bar-app-version")).toBeNull();
 
     expect(text("status-bar-card-host")).toBe(

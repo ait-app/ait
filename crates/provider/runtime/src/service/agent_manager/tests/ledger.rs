@@ -134,7 +134,12 @@ async fn each_turn_is_one_call_that_owns_its_requests() {
         finish.outcome == CallOutcome::Completed && finish.token_usage_available
     }));
     assert!(begins[0].started_at <= finishes[0].ended_at);
-    assert!(finishes.iter().all(|finish| finish.first_text_ms.is_some()));
+    let stats = harness.manager.statistics(AGENT);
+    assert_eq!(stats.calls, 2);
+    assert_eq!(stats.requests, Some(2));
+    assert_eq!(stats.cache_read_tokens, Some(60));
+    assert!(stats.first_text_ms.is_some());
+    assert_eq!(stats.turn_id.as_deref(), Some(second.as_str()));
 }
 
 #[tokio::test]
@@ -177,6 +182,7 @@ async fn each_terminal_event_finishes_the_call_with_its_outcome() {
         manager.active_turn(AGENT).is_none()
     })
     .await;
+    assert!(harness.manager.statistics(AGENT).first_text_ms.is_none());
     let failed = run(&mut harness.manager, "fail").await;
 
     let finishes = harness.ledger.finishes();
@@ -191,9 +197,9 @@ async fn each_terminal_event_finishes_the_call_with_its_outcome() {
         ]
     );
     assert!(finishes.iter().all(|finish| finish.token_usage_available));
-    // Cancellation produced no content. The failed turn emitted text before failing.
-    assert!(finishes[0].first_text_ms.is_none());
-    assert!(finishes[1].first_text_ms.is_some());
+    // Failure closes the live session, even if it already produced text.
+    assert!(harness.manager.live_snapshot(AGENT).is_none());
+    assert_eq!(harness.manager.statistics(AGENT).calls, 0);
     assert_eq!(
         harness.registry.get(AGENT).unwrap().unwrap().last_status,
         AgentRuntimeStatus::Error

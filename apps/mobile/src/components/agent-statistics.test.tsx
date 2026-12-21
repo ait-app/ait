@@ -3,12 +3,11 @@ import type { ReactNode } from "react";
 import type { DaemonClient } from "@ait/client/internal/daemon-client";
 import type { AgentStatistics } from "@ait/protocol/messages";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import "@/i18n/i18next";
 import { useSessionStore, type Agent } from "@/stores/session-store";
 import { ChatStatistics } from "./agent-statistics";
-import { SessionSpeed } from "@/status-bar/session-group";
 
 const mock = vi.hoisted(() => ({ supported: true, getAgentStatistics: vi.fn() }));
 vi.mock("@/runtime/host-features", () => ({ useHostFeature: () => mock.supported }));
@@ -20,20 +19,15 @@ vi.mock("@/runtime/host-runtime", () => ({
     clientGeneration: 2,
   }),
 }));
-vi.mock("@/status-bar/parts", () => ({
-  StatusBarItem: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  StatusBarValue: ({ children }: { children: ReactNode }) => <span>{children}</span>,
-  StatusBarCard: () => null,
-}));
-
 const stats: AgentStatistics = {
   requestId: "q",
   turnId: "one",
   running: false,
-  calls: 1,
-  requests: 2,
+  calls: 3,
+  requests: 7,
   partial: false,
-  since: 1,
+  turnRequests: 2,
+  turnOutputTokens: 54,
   inputTokens: 10,
   cacheReadTokens: 70,
   cacheWriteTokens: 20,
@@ -72,15 +66,6 @@ afterEach(() => {
 });
 
 it("uses the entire prompt for cache share and only sampled generation time for speed", async () => {
-  mock.getAgentStatistics.mockResolvedValueOnce(stats).mockResolvedValueOnce({
-    ...stats,
-    calls: 4,
-    turnId: null,
-    firstTextMs: null,
-    generation: null,
-    requestDurationMs: null,
-    cacheReadTokens: 0,
-  });
   view();
   expect(await screen.findByText("≈ 26.0 tok/s")).toBeTruthy();
   expect(screen.getByText("100")).toBeTruthy();
@@ -91,14 +76,21 @@ it("uses the entire prompt for cache share and only sampled generation time for 
   expect(screen.getByText("0.25 s")).toBeTruthy();
   expect(screen.getByText("99.00 s")).toBeTruthy();
   expect(screen.getByText("$0.0100")).toBeTruthy();
-  fireEvent.click(screen.getByText("Agent · 90 days"));
+  expect(screen.getByText("Current session")).toBeTruthy();
+  expect(screen.getByText("Last turn")).toBeTruthy();
+  expect(screen.queryByRole("tab")).toBeNull();
+  expect(mock.getAgentStatistics.mock.calls).toEqual([[{ agentId: "a" }]]);
+});
+
+it("distinguishes reported zero from a missing rate", async () => {
+  mock.getAgentStatistics.mockResolvedValue({
+    ...stats,
+    cacheReadTokens: 0,
+    generation: null,
+    requestDurationMs: null,
+  });
+  view();
   expect(await screen.findByText(/0.*0.0%/)).toBeTruthy();
-  expect(mock.getAgentStatistics.mock.calls).toEqual([
-    [{ agentId: "a", scope: "latest" }],
-    [{ agentId: "a", scope: "history" }],
-  ]);
-  expect(screen.queryByText("First text (host)")).toBeNull();
-  expect(screen.queryByText(/tok\/s/)).toBeNull();
   expect(screen.getByText(/Too few timing samples/)).toBeTruthy();
 });
 it("labels a request average separately and omits unknown cache buckets and incomplete rates", async () => {
@@ -116,7 +108,7 @@ it("labels a request average separately and omits unknown cache buckets and inco
   expect(screen.queryByText("Cache write")).toBeNull();
   expect(screen.queryByText("Generation speed")).toBeNull();
 });
-it("shares a turn-specific read with the focused status item", async () => {
+it("measures speed over the active turn rather than all session requests", async () => {
   useSessionStore.setState((state) => ({
     sessions: {
       ...state.sessions,
@@ -133,35 +125,21 @@ it("shares a turn-specific read with the focused status item", async () => {
     partial: true,
     generation: { ...stats.generation!, contentOnly: true, requests: 1 },
   });
-  view(
-    <>
-      <ChatStatistics serverId="h" agentId="a" />
-      <SessionSpeed serverId="h" />
-    </>,
-  );
+  view();
   expect(await screen.findByText("Content speed (1/2)")).toBeTruthy();
-  expect(screen.getAllByText("≈ 26.0 tok/s")).toHaveLength(2);
-  expect(mock.getAgentStatistics.mock.calls).toEqual([
-    [{ agentId: "a", scope: "latest", turnId: "two" }],
-  ]);
+  expect(screen.getByText("≈ 26.0 tok/s")).toBeTruthy();
+  expect(screen.getByText("In progress")).toBeTruthy();
+  expect(mock.getAgentStatistics.mock.calls).toEqual([[{ agentId: "a" }]]);
 });
 it("uses only the provider snapshot on old hosts and never sends a new method", () => {
   mock.supported = false;
-  view(
-    <>
-      <ChatStatistics serverId="h" agentId="a" />
-      <SessionSpeed serverId="h" />
-    </>,
-  );
+  view();
   expect(screen.getByText("808")).toBeTruthy();
   expect(mock.getAgentStatistics).not.toHaveBeenCalled();
 });
-it("keeps a snapshot separate when the ledger is unavailable", async () => {
+it("does not reuse old counters when the live session is unavailable", async () => {
   mock.getAgentStatistics.mockRejectedValue(new Error("unavailable"));
   view();
-  expect(await screen.findByText("Statistics unavailable")).toBeTruthy();
-  expect(screen.getByText("808")).toBeTruthy();
-  fireEvent.click(screen.getByText("Agent · 90 days"));
   expect(await screen.findByText("Statistics unavailable")).toBeTruthy();
   expect(screen.queryByText("808")).toBeNull();
 });
@@ -171,6 +149,8 @@ it("keeps a tokenless turn separate from the provider snapshot", async () => {
     ...stats,
     partial: true,
     requests: null,
+    turnRequests: null,
+    turnOutputTokens: null,
     generation: null,
     outputTokens: null,
     inputTokens: null,
@@ -183,8 +163,7 @@ it("keeps a tokenless turn separate from the provider snapshot", async () => {
   });
   view();
   expect(await screen.findByText("Token counts unavailable")).toBeTruthy();
-  expect(screen.getByText("Provider snapshot")).toBeTruthy();
-  expect(screen.getByText("808")).toBeTruthy();
+  expect(screen.queryByText("808")).toBeNull();
   expect(screen.getByText("99.00 s")).toBeTruthy();
   expect(screen.queryByText(/tok\/s/)).toBeNull();
 });
@@ -206,5 +185,5 @@ it("drops the previous Agent's speed immediately when switching chats", async ()
   rerender(chat("b"));
   expect(screen.queryByText("≈ 26.0 tok/s")).toBeNull();
   expect(await screen.findByText("≈ 18.5 tok/s")).toBeTruthy();
-  expect(mock.getAgentStatistics).toHaveBeenLastCalledWith({ agentId: "b", scope: "latest" });
+  expect(mock.getAgentStatistics).toHaveBeenLastCalledWith({ agentId: "b" });
 });

@@ -2290,8 +2290,6 @@ export const ProviderUsageGetRequestMessageSchema = z.object({
 export const AgentStatisticsRequestMessageSchema = z.object({
   type: z.literal("agent.statistics.get.request"),
   agentId: z.string().min(1),
-  scope: z.enum(["latest", "history"]),
-  turnId: z.string().min(1).max(512).optional(),
   requestId: z.string(),
 });
 
@@ -7364,8 +7362,9 @@ export const AgentStatisticsResponseMessageSchema = z.object({
   type: z.literal("agent.statistics.get.response"),
   payload: z.object({
     requestId: z.string(),
-    since: z.number().int(),
     turnId: z.string().nullable(),
+    turnRequests: statisticCount.nullable(),
+    turnOutputTokens: statisticCount.nullable(),
     running: z.boolean(),
     calls: statisticCount,
     partial: z.boolean(),

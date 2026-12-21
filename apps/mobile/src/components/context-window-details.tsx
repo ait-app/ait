@@ -91,12 +91,13 @@ export function ContextWindowDetails({
         ) : (
           <Text style={styles.detail}>{t("contextWindow.noData")}</Text>
         )}
-        {sessionCost ? (
+        {!hasStats && sessionCost ? (
           <Text style={styles.detail}>{t("contextWindow.sessionCost", { cost: sessionCost })}</Text>
         ) : null}
       </View>
       <ChatStatistics
         key={JSON.stringify([serverId, agentId])}
+        sessionCost={sessionCost}
         serverId={serverId}
         agentId={agentId}
       />

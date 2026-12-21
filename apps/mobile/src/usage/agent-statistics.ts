@@ -4,15 +4,16 @@ import { useFetchQuery } from "@/data/query";
 import { useHostRuntimeSnapshot } from "@/runtime/host-runtime";
 import { useSessionStore } from "@/stores/session-store";
 
-/** Shared by the opt-in status item and the open details. Never poll the history. */
-export function useAgentStatistics(serverId: string, agentId: string, scope: "latest" | "history") {
+/** Mounted only by open detail views. Always refresh on a change of turn or connection. */
+export function useAgentStatistics(serverId: string, agentId: string) {
   const host = useHostRuntimeSnapshot(serverId);
-  const { running, turnId, lastActivity } = useSessionStore(
+  const { running, turnId, lastActivity, status } = useSessionStore(
     useShallow((state) => {
       const session = state.sessions[serverId];
       const agent = session?.agents.get(agentId) ?? session?.agentDetails.get(agentId);
       const turn = agent?.turn;
       return {
+        status: agent?.status,
         running: turn?.phase === "open" || agent?.status === "running",
         turnId: turn?.phase === "open" ? turn.turnId : null,
         lastActivity: agent?.lastActivityAt?.getTime(),
@@ -27,8 +28,8 @@ export function useAgentStatistics(serverId: string, agentId: string, scope: "la
       host?.clientGeneration,
       host?.connectionEpoch,
       agentId,
-      scope,
       turnId,
+      status,
       running,
       running ? null : lastActivity,
     ],
@@ -37,14 +38,10 @@ export function useAgentStatistics(serverId: string, agentId: string, scope: "la
     staleTimeMs: 0,
     gcTime: 0,
     retry: false,
-    refetchInterval: running && scope === "latest" ? 3000 : false,
+    refetchInterval: running ? 3000 : false,
     queryFn: async ({ signal }) => {
       if (!host?.client) throw new Error("Host disconnected");
-      const result = await host.client.getAgentStatistics({
-        agentId,
-        scope,
-        ...(scope === "latest" && turnId ? { turnId } : {}),
-      });
+      const result = await host.client.getAgentStatistics({ agentId });
       if (signal.aborted) throw new Error("Statistics query cancelled");
       return result;
     },

@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::{ErrorCode, ExecutionState, decode, only};
-use crate::ports::usage_ledger::{StatisticsQuery, StatisticsScope, UsageLedgerError, UsageQuery};
+use crate::ports::usage_ledger::{UsageLedgerError, UsageQuery};
 use crate::protocol::agent_execution::SESSION_CONFIG_FIELDS;
 use crate::protocol::controls::{
     CommandsRequest, PermissionRequest, RewindRequest, SubagentGuideRequest, SubagentRequest,
@@ -255,19 +255,16 @@ impl ExecutionState {
             .map_err(Into::into)
     }
 
-    /// Read the retained foreground usage of the Agent selected by `params`.
+    /// Read the current session of the Agent selected by `params`, without resuming it.
     /// # Errors
-    /// Rejects invalid scopes, unknown Agents and unavailable ledgers.
-    pub(super) async fn statistics(&self, params: Value) -> Result<Value, ErrorCode> {
-        let mut query: StatisticsQuery = decode(params)?;
-        if query.turn_id.as_ref().is_some_and(|turn| {
-            query.scope != StatisticsScope::Latest || turn.is_empty() || turn.len() > 512
-        }) {
-            return Err(ErrorCode::InvalidMessage);
-        }
-        query.agent_id = self.resolve_for(Operation::Statistics, &query.agent_id)?;
-        let statistics = self.manager.statistics(query).await.map_err(map_ledger)?;
-        encode(statistics, ErrorCode::AgentIo)
+    /// Rejects extra selectors and inaccessible or unknown Agents.
+    pub(super) fn statistics(&self, params: &Value) -> Result<Value, ErrorCode> {
+        only(params, &["agentId"])?;
+        let identifier = params["agentId"]
+            .as_str()
+            .ok_or(ErrorCode::InvalidMessage)?;
+        let id = self.resolve_for(Operation::Statistics, identifier)?;
+        encode(self.manager.statistics(&id), ErrorCode::AgentIo)
     }
 
     /// Summarize this host's usage ledger for a validated `provider.usage.ledger` request.

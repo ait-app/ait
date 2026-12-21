@@ -23,10 +23,22 @@ function depsWith(stored?: unknown) {
 }
 
 describe("status bar items", () => {
-  it("shows every item by default except network, session cost, speed and app version", () => {
+  it("shows every item by default except network and app version", () => {
     const hidden = STATUS_BAR_ITEMS.filter((item) => !DEFAULT_STATUS_BAR_ITEMS[item]);
 
-    expect(hidden).toEqual(["network", "sessionCost", "generationSpeed", "appVersion"]);
+    expect(hidden).toEqual(["network", "appVersion"]);
+  });
+
+  it("keeps only context in the session group even with older visibility settings", async () => {
+    const settings = await loadAppSettingsFromStorage(
+      depsWith({ statusBarItems: { sessionCost: true, generationSpeed: true } }),
+    );
+    expect(STATUS_BAR_ITEM_GROUPS.find(({ group }) => group === "session")?.items).toEqual([
+      "context",
+    ]);
+    expect(
+      STATUS_BAR_ITEMS.filter((key) => isStatusBarItemShown(settings.statusBarItems, key)),
+    ).not.toContain("sessionCost");
   });
 
   it("lists every item exactly once in the menu's groups", () => {

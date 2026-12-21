@@ -8,8 +8,6 @@
 //! details for 90 days. The rollup has no outcome dimension, so summaries grouped by outcome
 //! cover only the 90-day retention window.
 
-mod statistics;
-
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
@@ -20,9 +18,8 @@ use rusqlite::{Connection, Row, Transaction, TransactionBehavior, params};
 use tokio::sync::oneshot;
 
 use crate::ports::usage_ledger::{
-    AgentStatistics, CallBegin, CallFinish, CallOutcome, CallSource, RequestRecord,
-    StatisticsQuery, UsageGroup, UsageKey, UsageLedger, UsageLedgerError, UsageQuery, UsageRow,
-    UsageStatus, UsageSummary,
+    CallBegin, CallFinish, CallOutcome, CallSource, RequestRecord, UsageGroup, UsageKey,
+    UsageLedger, UsageLedgerError, UsageQuery, UsageRow, UsageStatus, UsageSummary,
 };
 use crate::storage::StoreError;
 use crate::storage::{open, sql};
@@ -105,10 +102,8 @@ const CALL_EXISTS: &str = "SELECT EXISTS(SELECT 1 FROM calls WHERE call_id = ?1)
 /// Insert a request; a repeated `(agent_id, segment_id)` changes nothing.
 const INSERT_REQUEST: &str = "INSERT INTO requests(agent_id, segment_id, call_id, parent, model,
     boundary, input, output, cache_read, cache_write, cache_write_1h, reasoning,
-    cost_usd_reported, complete, recorded_at, input_known, output_known, read_known, write_known,
-    duration_ms, first_token_ms, generated, generation_ms, content_only)
-    VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-           ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)
+    cost_usd_reported, complete, recorded_at)
+    VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
     ON CONFLICT(agent_id, segment_id) DO NOTHING";
 /// Attributes a request to its own model, else the call's model, else `''`.
 const ROLLUP_REQUEST: &str = "INSERT INTO daily_usage(day, provider, model, source, requests,
@@ -127,8 +122,7 @@ const REQUEST_COVERAGE: &str = "SELECT count(*),
     count(*) FILTER (WHERE boundary = 'request' AND complete = 1)
     FROM requests WHERE call_id = ?1";
 /// Finish a call that is still running; a finished or unknown call changes nothing.
-const FINISH_CALL: &str =
-    "UPDATE calls SET outcome = ?2, ended_at = ?3, usage_status = ?4, first_text_ms = ?5
+const FINISH_CALL: &str = "UPDATE calls SET outcome = ?2, ended_at = ?3, usage_status = ?4
     WHERE call_id = ?1 AND outcome = 'running'";
 /// Count a finished call's failure and status on the rollup row its start was counted on.
 const ROLLUP_FINISH: &str = "INSERT INTO daily_usage(day, provider, model, source, failed_calls,
@@ -200,11 +194,6 @@ enum Command {
         UsageQuery,
         oneshot::Sender<Result<UsageSummary, UsageLedgerError>>,
     ),
-    /// Query after outstanding writes without blocking the Agent runner.
-    Statistics(
-        StatisticsQuery,
-        oneshot::Sender<Result<AgentStatistics, UsageLedgerError>>,
-    ),
     /// Stop the writer after every earlier command.
     Close,
 }
@@ -253,9 +242,7 @@ impl SqliteUsageLedger {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|_| StoreError::Io)?;
         }
-        let schema = format!("{SCHEMA}{}", statistics::MIGRATION);
-        let mut connection = open(&path, FAMILY, &schema, 2)?;
-        statistics::migrate(&mut connection).map_err(|error| sql(&error))?;
+        let connection = open(&path, FAMILY, SCHEMA, 1)?;
         let now = clock();
         connection
             .execute_batch("PRAGMA journal_mode=WAL;")
@@ -346,17 +333,6 @@ impl UsageLedger for SqliteUsageLedger {
         self.enqueue(Command::Recover(ended_at));
     }
 
-    async fn statistics(
-        &self,
-        query: StatisticsQuery,
-    ) -> Result<AgentStatistics, UsageLedgerError> {
-        let (reply, response) = oneshot::channel();
-        self.sender
-            .try_send(Command::Statistics(query, reply))
-            .map_err(|_| UsageLedgerError::Unavailable)?;
-        response.await.map_err(|_| UsageLedgerError::Unavailable)?
-    }
-
     async fn summarize(&self, query: UsageQuery) -> Result<UsageSummary, UsageLedgerError> {
         let (reply, response) = oneshot::channel();
         self.sender
@@ -396,15 +372,6 @@ impl Writer {
                 Command::Summarize(query, reply) => {
                     // The caller may have stopped waiting; then the summary is not needed.
                     let _ = reply.send(summarize(&self.connection, &query, self.since));
-                }
-                Command::Statistics(query, reply) => {
-                    if !reply.is_closed() {
-                        let since = self.since.max((self.clock)().saturating_sub(RETENTION_MS));
-                        let _ = reply.send(
-                            statistics::read(&self.connection, &query, since)
-                                .map_err(|_| UsageLedgerError::Failed),
-                        );
-                    }
                 }
                 Command::Close => break,
             }
@@ -501,15 +468,6 @@ fn record_request(transaction: &Transaction<'_>, request: &RequestRecord) -> rus
             usage.cost_usd_reported,
             usage.complete,
             request.recorded_at,
-            usage.metrics.input_known,
-            usage.metrics.output_known,
-            usage.metrics.cache.read,
-            usage.metrics.cache.write,
-            usage.metrics.duration_ms,
-            usage.metrics.first_token_ms,
-            usage.metrics.generation.map(|sample| sample.tokens),
-            usage.metrics.generation.map(|sample| sample.elapsed_ms),
-            usage.metrics.generation.map(|sample| sample.content_only),
         ])?;
     if inserted != 0 {
         transaction
@@ -553,7 +511,6 @@ fn finish_call(transaction: &Transaction<'_>, finish: &CallFinish) -> rusqlite::
         finish.outcome.as_str(),
         finish.ended_at,
         status.as_str(),
-        finish.first_text_ms,
     ])?;
     if finished == 0 {
         tracing::warn!("usage ledger ignored finishing an unknown or finished call");

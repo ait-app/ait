@@ -14,7 +14,6 @@ export const statusBar = {
       sync: "Ahead and behind",
       diff: "Changed lines",
       pr: "Pull request",
-      sessionCost: "Session cost",
       tasks: "Tasks",
       appVersion: "App version",
     },
