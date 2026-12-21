@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import React from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { FlatListProps } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BotTurn, BotView } from "@ait/protocol/bot/types";
-import { BotChat } from "./bot-chat";
+import { RetainedPanelActivity } from "@/components/retained-panel";
+import { BotChat, resetBotChatScrollMemory } from "./bot-chat";
 import { botKeys } from "./queries";
 
 const { botRequest, closeBotSessionTab, openPreferredWorkspaceTarget, tickets, sharedContext } =
@@ -15,6 +17,50 @@ const { botRequest, closeBotSessionTab, openPreferredWorkspaceTarget, tickets, s
     closeBotSessionTab: vi.fn(),
     openPreferredWorkspaceTarget: vi.fn(),
   }));
+// The Bot's list is a FlatList whose scroll position the chat has to remember across tab
+// switches and remounts; this stand-in renders its turns and records the calls it receives.
+const scrollHarness = vi.hoisted(() => ({
+  listProps: null as unknown,
+  scrollToEnd: vi.fn(),
+  responderScrollToEnd: vi.fn(),
+  useResponder: false,
+  scrollToOffset: vi.fn(),
+}));
+vi.mock("react-native", async (importOriginal) => {
+  const native = await importOriginal<typeof import("react-native")>();
+  const { createElement, forwardRef, useImperativeHandle } = await import("react");
+  const HarnessFlatList = forwardRef(function HarnessFlatList(
+    props: FlatListProps<BotTurn>,
+    ref: React.Ref<unknown>,
+  ) {
+    scrollHarness.listProps = props;
+    useImperativeHandle(
+      ref,
+      () => ({
+        scrollToEnd: scrollHarness.scrollToEnd,
+        scrollToOffset: scrollHarness.scrollToOffset,
+        getScrollResponder: () =>
+          scrollHarness.useResponder ? { scrollToEnd: scrollHarness.responderScrollToEnd } : null,
+      }),
+      [],
+    );
+    const data = Array.from(props.data ?? []);
+    return createElement(
+      "div",
+      { "data-testid": "bot-turn-list" },
+      data.length === 0
+        ? (props.ListEmptyComponent as React.ReactNode)
+        : data.map((item, index) =>
+            createElement(
+              "div",
+              { key: props.keyExtractor?.(item, index) ?? index },
+              props.renderItem?.({ item, index, separators: {} as never }),
+            ),
+          ),
+    );
+  });
+  return { ...native, FlatList: HarnessFlatList };
+});
 vi.mock("@/runtime/host-features", () => ({
   useHostFeature: (_serverId: string, feature: string) =>
     feature === "workspaceBotSharedContext" && sharedContext.current,
@@ -308,12 +354,63 @@ const receipt: BotTurn = {
 };
 let queryClient: QueryClient;
 
-function renderChat({ bot: view = bot, serverId = "host" }: { bot?: BotView; serverId?: string }) {
+function renderChat({ bot: view = bot, serverId = "host", active = true } = {}) {
   return render(
     <QueryClientProvider client={queryClient}>
-      <BotChat serverId={serverId} workspaceId="workspace" cwd="/w" bot={view} interactive />
+      <RetainedPanelActivity active={active}>
+        <BotChat serverId={serverId} workspaceId="workspace" cwd="/w" bot={view} interactive />
+      </RetainedPanelActivity>
     </QueryClientProvider>,
   );
+}
+
+/** Renders the chat inside a retained panel, as the workspace tab host does. */
+function chatTree({
+  bot: view = bot,
+  serverId = "host",
+  active = true,
+}: { bot?: BotView; serverId?: string; active?: boolean } = {}) {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <RetainedPanelActivity active={active}>
+        <BotChat serverId={serverId} workspaceId="workspace" cwd="/w" bot={view} interactive />
+      </RetainedPanelActivity>
+    </QueryClientProvider>
+  );
+}
+
+function listProps(): FlatListProps<BotTurn> {
+  if (!scrollHarness.listProps) throw new Error("FlatList is not mounted");
+  return scrollHarness.listProps as FlatListProps<BotTurn>;
+}
+
+/** Reports a scroll event, as the list would once it has measured its content. */
+function scrollList(offset: number, size: { content?: number; viewport?: number } = {}) {
+  const contentHeight = size.content ?? 1200;
+  const viewportHeight = size.viewport ?? 400;
+  act(() => {
+    listProps().onScroll?.({
+      nativeEvent: {
+        contentOffset: { x: 0, y: offset },
+        contentSize: { width: 400, height: contentHeight },
+        layoutMeasurement: { width: 400, height: viewportHeight },
+      },
+    } as never);
+  });
+}
+
+/** Announces a content size, as the list does after its turns measure. */
+function measureContent(height = 1200) {
+  act(() => {
+    listProps().onContentSizeChange?.(400, height);
+  });
+}
+
+/** Waits two frames so every restore frame scheduled before it has run. */
+async function settleFrames() {
+  for (let frame = 0; frame < 2; frame += 1) {
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  }
 }
 
 beforeEach(() => {
@@ -323,6 +420,12 @@ beforeEach(() => {
   botRequest.mockReset();
   openPreferredWorkspaceTarget.mockReset();
   closeBotSessionTab.mockReset();
+  resetBotChatScrollMemory();
+  scrollHarness.listProps = null;
+  scrollHarness.scrollToEnd.mockClear();
+  scrollHarness.responderScrollToEnd.mockClear();
+  scrollHarness.useResponder = false;
+  scrollHarness.scrollToOffset.mockClear();
   tickets.current = false;
   sharedContext.current = false;
 });
@@ -1007,5 +1110,243 @@ describe("Bot conversations in other channels", () => {
     expect(botRequest.mock.calls.map(([method]) => method)).not.toContain(
       "bot.conversation.open.request",
     );
+  });
+});
+
+describe("Bot chat scroll restoration", () => {
+  const telegram = {
+    ...conversation,
+    id: "66666666-6666-4666-8666-666666666666",
+    channelId: "77777777-7777-4777-8777-777777777777",
+    channelKind: "telegram",
+    peer: "chat-7",
+    sender: "alice",
+    thread: null,
+    sessionAgentId: "99999999-9999-4999-8999-999999999999",
+    lastActivityAt: "2026-11-14T00:00:00Z",
+  };
+  const answered: BotTurn = {
+    ...receipt,
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    conversationId: telegram.id,
+    text: "Is the fix deployed?",
+    reply: "Deployed.",
+    messages: [{ id: "m1", text: "Deployed.", status: "completed" }],
+  };
+
+  function serve(
+    turns: (params: { conversationId?: string }) => BotTurn[],
+    conversations: (typeof conversation)[] = [conversation],
+  ) {
+    botRequest.mockImplementation(async (method: string, params?: { conversationId?: string }) => {
+      if (method === "bot.conversation.open.request") return { conversation };
+      if (method === "bot.conversation.list.request") return { conversations };
+      if (method === "bot.history.get.request")
+        return { turns: turns(params ?? {}), nextSequence: null };
+      throw new Error(`Unexpected ${method}`);
+    });
+  }
+
+  it("keeps the newest turn in view across a tab switch and ignores hidden-list scroll noise", async () => {
+    serve(() => [receipt]);
+    const { rerender } = renderChat();
+    await screen.findByText("reply");
+    measureContent();
+    scrollList(800); // 1200 - 400 - 800 = 0: the newest turn is in view.
+    await settleFrames();
+    scrollHarness.scrollToEnd.mockClear();
+    scrollHarness.scrollToOffset.mockClear();
+
+    rerender(chatTree({ active: false }));
+    // Hiding a retained panel resets the list and reports zero-size measurements.
+    scrollList(0);
+    scrollList(0, { content: 0, viewport: 0 });
+    measureContent(0);
+
+    rerender(chatTree({ active: true }));
+    expect(scrollHarness.scrollToEnd).toHaveBeenCalledWith({ animated: false });
+    expect(scrollHarness.scrollToOffset).not.toHaveBeenCalled();
+
+    // The restore also settles on the next frame, and a zero-size measurement after it
+    // still cannot overwrite the bottom the reader left.
+    await settleFrames();
+    scrollList(0, { content: 0, viewport: 0 });
+    rerender(chatTree({ active: false }));
+    rerender(chatTree({ active: true }));
+    await settleFrames();
+    expect(scrollHarness.scrollToEnd).toHaveBeenLastCalledWith({ animated: false });
+    expect(scrollHarness.scrollToOffset).not.toHaveBeenCalled();
+  });
+
+  it("restores a history position across a tab switch without snapping back to the bottom", async () => {
+    serve(() => [receipt]);
+    const { rerender } = renderChat();
+    await screen.findByText("reply");
+    measureContent();
+    scrollList(320); // 1200 - 400 - 320 = 480: reading history.
+    await settleFrames();
+    scrollHarness.scrollToEnd.mockClear();
+    scrollHarness.scrollToOffset.mockClear();
+
+    rerender(chatTree({ active: false }));
+    scrollList(0);
+    scrollList(0, { content: 0, viewport: 0 });
+
+    rerender(chatTree({ active: true }));
+    expect(scrollHarness.scrollToOffset).toHaveBeenCalledWith({ offset: 320, animated: false });
+    await settleFrames();
+    expect(scrollHarness.scrollToOffset).toHaveBeenLastCalledWith({
+      offset: 320,
+      animated: false,
+    });
+    expect(scrollHarness.scrollToEnd).not.toHaveBeenCalled();
+  });
+
+  it("restores a history position when the tab set remounts the panel", async () => {
+    serve(() => [receipt]);
+    const first = renderChat();
+    await screen.findByText("reply");
+    measureContent();
+    scrollList(320);
+    await settleFrames();
+    first.unmount();
+    scrollHarness.scrollToEnd.mockClear();
+    scrollHarness.scrollToOffset.mockClear();
+
+    // Beyond the tab set's mount cap the panel starts cold, reading its history again.
+    queryClient.removeQueries({ queryKey: botKeys.histories("host", "workspace") });
+    renderChat();
+    measureContent();
+    await screen.findByText("reply");
+    measureContent();
+    await settleFrames();
+    expect(scrollHarness.scrollToOffset).toHaveBeenLastCalledWith({
+      offset: 320,
+      animated: false,
+    });
+    expect(scrollHarness.scrollToEnd).not.toHaveBeenCalled();
+  });
+
+  it("keeps a separate scroll position for each conversation", async () => {
+    serve(
+      (params) => (params.conversationId === telegram.id ? [answered] : [receipt]),
+      [conversation, telegram],
+    );
+    renderChat();
+    await screen.findByText("reply");
+    measureContent();
+    scrollList(320);
+    await settleFrames();
+    scrollHarness.scrollToEnd.mockClear();
+    scrollHarness.scrollToOffset.mockClear();
+
+    // The other conversation was never scrolled, so it opens on its newest turn.
+    fireEvent.change(screen.getByTestId("bot-conversation-options"), {
+      target: { value: telegram.id },
+    });
+    await screen.findByText("Deployed.");
+    measureContent();
+    await settleFrames();
+    expect(scrollHarness.scrollToEnd).toHaveBeenCalledWith({ animated: false });
+    scrollList(560, { content: 1600 }); // 1600 - 400 - 560 = 640: reading its history.
+    await settleFrames();
+    scrollHarness.scrollToEnd.mockClear();
+    scrollHarness.scrollToOffset.mockClear();
+
+    fireEvent.change(screen.getByTestId("bot-conversation-options"), { target: { value: "" } });
+    await screen.findByText("reply");
+    measureContent();
+    await settleFrames();
+    expect(scrollHarness.scrollToOffset).toHaveBeenLastCalledWith({
+      offset: 320,
+      animated: false,
+    });
+    expect(scrollHarness.scrollToEnd).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId("bot-conversation-options"), {
+      target: { value: telegram.id },
+    });
+    await screen.findByText("Deployed.");
+    measureContent(1600);
+    await settleFrames();
+    expect(scrollHarness.scrollToOffset).toHaveBeenLastCalledWith({
+      offset: 560,
+      animated: false,
+    });
+  });
+
+  it("follows the newest turn again after sending from history", async () => {
+    const sent: BotTurn = {
+      ...receipt,
+      id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      sequence: 2,
+      text: "a new question",
+      reply: "a fresh reply",
+      messages: [{ id: "m3", text: "a fresh reply", status: "completed" }],
+    };
+    let turns = [receipt];
+    botRequest.mockImplementation(async (method: string) => {
+      if (method === "bot.conversation.open.request") return { conversation };
+      if (method === "bot.history.get.request") return { turns, nextSequence: null };
+      if (method === "bot.message.send.request") {
+        turns = [...turns, sent];
+        return { turn: sent, accepted: true, duplicate: false };
+      }
+      throw new Error(`Unexpected ${method}`);
+    });
+    renderChat();
+    await screen.findByText("reply");
+    measureContent();
+    scrollList(320);
+    await settleFrames();
+    scrollHarness.scrollToEnd.mockClear();
+    scrollHarness.scrollToOffset.mockClear();
+
+    const input = screen.getByTestId("bot-message-input") as HTMLTextAreaElement;
+    await waitFor(() => expect(input.disabled).toBe(false));
+    fireEvent.change(input, { target: { value: "a new question" } });
+    fireEvent.click(screen.getByTestId("bot-message-send"));
+    expect(await screen.findByText("a fresh reply")).toBeTruthy();
+    // The turn the reader asked for grows the list, so it follows the bottom again.
+    measureContent(1500);
+    await settleFrames();
+    expect(scrollHarness.scrollToEnd).toHaveBeenLastCalledWith({ animated: false });
+  });
+
+  it("prefers the underlying ScrollView scrollToEnd over VirtualizedList's cached-frame estimate", async () => {
+    scrollHarness.useResponder = true;
+    serve(() => [receipt]);
+    const { rerender } = renderChat();
+    await screen.findByText("reply");
+    measureContent();
+    scrollList(800);
+    await settleFrames();
+    scrollHarness.scrollToEnd.mockClear();
+    scrollHarness.responderScrollToEnd.mockClear();
+
+    rerender(chatTree({ active: false }));
+    rerender(chatTree({ active: true }));
+    await settleFrames();
+    expect(scrollHarness.responderScrollToEnd).toHaveBeenCalledWith({ animated: false });
+    expect(scrollHarness.scrollToEnd).not.toHaveBeenCalled();
+  });
+
+  it("stays pinned to the bottom when batch rendering grows contentSize before scroll catches up", async () => {
+    serve(() => [receipt]);
+    const { rerender } = renderChat();
+    await screen.findByText("reply");
+    measureContent();
+    scrollList(800, { content: 1200, viewport: 400 });
+    await settleFrames();
+    // Content grows to 3000 while a scroll event still reports the previous offset 800.
+    scrollList(800, { content: 3000, viewport: 400 });
+    scrollHarness.scrollToEnd.mockClear();
+    scrollHarness.scrollToOffset.mockClear();
+
+    rerender(chatTree({ active: false }));
+    rerender(chatTree({ active: true }));
+    await settleFrames();
+    expect(scrollHarness.scrollToEnd).toHaveBeenCalledWith({ animated: false });
+    expect(scrollHarness.scrollToOffset).not.toHaveBeenCalled();
   });
 });
