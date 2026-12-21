@@ -907,10 +907,14 @@ function RootStack() {
         <Stack.Screen name="settings/[section]" />
         <Stack.Screen name="new" />
         <Stack.Screen name="open-project" />
-        <Stack.Screen name="sessions" />
-        <Stack.Screen name="schedules" />
-        <Stack.Screen name="tasks" />
-        <Stack.Screen name="bots" />
+        {/* Overview pages opened from the sidebar, status bar and command center: one copy
+            each, so opening one again brings the existing screen forward instead of pushing a
+            fresh one that mounts and loads from scratch. */}
+        <Stack.Screen name="sessions" dangerouslySingular />
+        <Stack.Screen name="schedules" dangerouslySingular />
+        <Stack.Screen name="tasks" dangerouslySingular />
+        <Stack.Screen name="bots" dangerouslySingular />
+        <Stack.Screen name="shared" dangerouslySingular />
       </Stack.Protected>
       <Stack.Screen name="h/[serverId]" />
       <Stack.Screen name="settings/hosts/[serverId]/index" />

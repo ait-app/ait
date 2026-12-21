@@ -113,7 +113,11 @@ vi.mock("react-native-keyboard-controller", () => ({
 }));
 vi.mock("expo-router", () => {
   const Stack = Object.assign(({ children }: { children: React.ReactNode }) => <>{children}</>, {
-    Screen: ({ name }: { name: string }) => <span data-testid="stack-screen">{name}</span>,
+    Screen: ({ name, dangerouslySingular }: { name: string; dangerouslySingular?: boolean }) => (
+      <span data-testid="stack-screen" data-singular={dangerouslySingular ? "true" : undefined}>
+        {name}
+      </span>
+    ),
     Protected: ({ guard, children }: { guard: boolean; children: React.ReactNode }) => (
       <div data-testid="protected-screens" data-guard={guard}>
         {children}
@@ -649,6 +653,16 @@ describe("RootLayout startup", () => {
     expect(guarded).not.toContain("index");
     expect(guarded).not.toContain("h/[serverId]");
     expect(view.getByTestId("protected-screens").dataset.guard).toBe("true");
+  });
+
+  it("keeps one copy of each overview page so reopening it does not remount it", async () => {
+    const view = await renderLayout();
+    const singular = Array.from(
+      view.getByTestId("root-stack").querySelectorAll('[data-testid="stack-screen"]'),
+    )
+      .filter((entry) => (entry as HTMLElement).dataset.singular === "true")
+      .map((entry) => entry.textContent);
+    expect(singular).toEqual(["sessions", "schedules", "tasks", "bots", "shared"]);
   });
 });
 
