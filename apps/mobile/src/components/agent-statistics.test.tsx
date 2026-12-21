@@ -165,3 +165,46 @@ it("keeps a snapshot separate when the ledger is unavailable", async () => {
   expect(await screen.findByText("Statistics unavailable")).toBeTruthy();
   expect(screen.queryByText("808")).toBeNull();
 });
+
+it("keeps a tokenless turn separate from the provider snapshot", async () => {
+  mock.getAgentStatistics.mockResolvedValue({
+    ...stats,
+    partial: true,
+    requests: null,
+    generation: null,
+    outputTokens: null,
+    inputTokens: null,
+    cacheReadTokens: null,
+    cacheWriteTokens: null,
+    cacheWrite1hTokens: null,
+    reasoningTokens: null,
+    reportedCostUsd: null,
+    childTokens: null,
+  });
+  view();
+  expect(await screen.findByText("Token counts unavailable")).toBeTruthy();
+  expect(screen.getByText("Provider snapshot")).toBeTruthy();
+  expect(screen.getByText("808")).toBeTruthy();
+  expect(screen.getByText("99.00 s")).toBeTruthy();
+  expect(screen.queryByText(/tok\/s/)).toBeNull();
+});
+
+it("drops the previous Agent's speed immediately when switching chats", async () => {
+  const client = new QueryClient();
+  const chat = (id: string) => (
+    <QueryClientProvider client={client}>
+      <ChatStatistics serverId="h" agentId={id} />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(chat("a"));
+  expect(await screen.findByText("≈ 26.0 tok/s")).toBeTruthy();
+  mock.getAgentStatistics.mockResolvedValue({
+    ...stats,
+    turnId: "turn-b",
+    generation: { ...stats.generation!, tokens: 37 },
+  });
+  rerender(chat("b"));
+  expect(screen.queryByText("≈ 26.0 tok/s")).toBeNull();
+  expect(await screen.findByText("≈ 18.5 tok/s")).toBeTruthy();
+  expect(mock.getAgentStatistics).toHaveBeenLastCalledWith({ agentId: "b", scope: "latest" });
+});

@@ -781,3 +781,28 @@ async fn agent_statistics_migrate_version_one_without_inventing_zeroes_or_timing
         stats
     );
 }
+
+#[tokio::test]
+async fn agent_statistics_keep_known_cache_reads_when_coverage_changes() {
+    let fixture = Fixture::new(DAY_ONE);
+    let ledger = fixture.open();
+    for (id, reported) in [("a", false), ("b", true)] {
+        ledger.begin_call(call(id, "claude", None, DAY_ONE));
+        let mut item = request(id, id, DAY_ONE);
+        item.usage.metrics.input_known = true;
+        item.usage.metrics.output_known = true;
+        item.usage.metrics.cache.read = reported;
+        item.usage.cache_read_tokens = if reported { 35 } else { 0 };
+        item.usage.cache_write_tokens = 0;
+        ledger.record_request(item);
+        ledger.finish_call(finish(id, CallOutcome::Completed, DAY_ONE + 100));
+    }
+    let stats = ledger.statistics(agent_query(true)).await.unwrap();
+    assert!(stats.partial);
+    assert_eq!(stats.cache_read_tokens, Some(35));
+    assert_eq!(stats.cache_write_tokens, None);
+    assert_eq!(stats.requests, Some(2));
+    let latest = ledger.statistics(agent_query(false)).await.unwrap();
+    assert!(!latest.partial);
+    assert_eq!(latest.cache_read_tokens, Some(35));
+}

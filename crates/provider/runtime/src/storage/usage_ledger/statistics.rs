@@ -34,8 +34,8 @@ pub(super) fn migrate(connection: &mut Connection) -> rusqlite::Result<()> {
 }
 
 // Select calls before joining requests, so failed calls stay visible, child streams never
-// contribute and a turn with many tool steps counts once. Only use all-present counters for
-// exact breakdowns. Old rows with positive counters still carry a meaningful lower bound.
+// contribute and a turn with many tool steps counts once. Keep known counters as a lower
+// bound when coverage varies across requests. Legacy zeroes alone never imply coverage.
 const READ: &str = "
 WITH selected AS MATERIALIZED (
     SELECT call_id, started_at, ended_at, outcome, usage_status, first_text_ms
@@ -50,12 +50,16 @@ SELECT (SELECT count(*) FROM selected) AS calls,
     (SELECT count(*) FROM selected WHERE outcome = 'running') > 0 AS running,
     (SELECT count(*) FROM selected WHERE usage_status IS NOT 'exact') > 0
       OR count(DISTINCT call_id) < (SELECT count(*) FROM selected)
+      OR count(*) FILTER(WHERE coalesce(input_known, input > 0)) BETWEEN 1 AND count(*) - 1
+      OR count(*) FILTER(WHERE coalesce(read_known, cache_read > 0)) BETWEEN 1 AND count(*) - 1
+      OR count(*) FILTER(WHERE coalesce(write_known, cache_write > 0)) BETWEEN 1 AND count(*) - 1
+      OR count(*) FILTER(WHERE coalesce(output_known, output > 0)) BETWEEN 1 AND count(*) - 1
       OR count(*) != count(*) FILTER(WHERE boundary = 'request' AND complete) AS partial,
     CASE WHEN count(*) > 0 AND min(boundary = 'request') THEN count(*) END AS requests,
-    CASE WHEN min(coalesce(input_known, input > 0)) THEN sum(input) END AS inputs,
-    CASE WHEN min(coalesce(read_known, cache_read > 0)) THEN sum(cache_read) END AS reads,
-    CASE WHEN min(coalesce(write_known, cache_write > 0)) THEN sum(cache_write) END AS writes,
-    CASE WHEN min(coalesce(output_known, output > 0)) THEN sum(output) END AS outputs,
+    sum(input) FILTER(WHERE coalesce(input_known, input > 0)) AS inputs,
+    sum(cache_read) FILTER(WHERE coalesce(read_known, cache_read > 0)) AS reads,
+    sum(cache_write) FILTER(WHERE coalesce(write_known, cache_write > 0)) AS writes,
+    sum(output) FILTER(WHERE coalesce(output_known, output > 0)) AS outputs,
     CASE WHEN count(cache_write_1h) = count(*) THEN sum(cache_write_1h) END AS writes_hour,
     (SELECT nullif(sum(r.input + r.cache_read + r.cache_write + r.output), 0)
         FROM selected c CROSS JOIN requests r

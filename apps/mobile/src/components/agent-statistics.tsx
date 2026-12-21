@@ -59,7 +59,7 @@ function seconds(value: number | null) {
   return value == null ? null : `${(value / 1000).toFixed(2)} s`;
 }
 
-function Breakdown({ data }: { data: AgentStatistics }) {
+function Breakdown({ data, target }: { data: AgentStatistics; target: Target }) {
   const { t, i18n } = useTranslation();
   const { inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens, generation } = data;
   const buckets =
@@ -130,7 +130,10 @@ function Breakdown({ data }: { data: AgentStatistics }) {
       cacheReadTokens == null &&
       cacheWriteTokens == null &&
       outputTokens == null ? (
-        <Text style={styles.hint}>{t("contextWindow.missing")}</Text>
+        <>
+          <Text style={styles.hint}>{t("contextWindow.missing")}</Text>
+          {data.turnId != null ? <Snapshot {...target} /> : null}
+        </>
       ) : null}
       <Row
         label={t("providerUsage.history.costTitle")}
@@ -184,7 +187,7 @@ function StatisticsPanel(target: Target) {
         ))}
       </View>
       {data && data.calls > 0 ? (
-        <Breakdown data={data} />
+        <Breakdown data={data} target={target} />
       ) : loading ? (
         <Text style={styles.hint}>{t("providerUsage.loading")}</Text>
       ) : (
