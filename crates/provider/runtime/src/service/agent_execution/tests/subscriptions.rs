@@ -82,7 +82,6 @@ impl Peer {
                     limits: Limits::default(),
                 })),
                 skills: None,
-                agent_runtime: None,
                 agent_execution: Some(execution.clone()),
                 summary_source: None,
                 directory_changes: None,

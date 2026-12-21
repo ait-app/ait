@@ -1,46 +1,32 @@
 //! Agent directory stream bootstrap and latest-state change delivery.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use model::outbound::QueueError;
-use model::{Context, ErrorCode, Runtime, ServerMessage};
+use model::{Context, ErrorCode, ServerMessage};
 use serde_json::{Value, json};
 
 use crate::dispatch::State;
 use crate::service::agent_execution::AgentExecution;
-use crate::service::agent_runtime::AgentRuntimeDirectory;
 
 pub(crate) mod pages;
 
 #[derive(Clone)]
 struct Reader {
-    runtime: Arc<Runtime>,
     execution: Option<AgentExecution>,
-    directory: Option<Arc<Mutex<AgentRuntimeDirectory>>>,
 }
 
 impl Reader {
     async fn read(&self, params: Value) -> Result<Value, ErrorCode> {
-        if let Some(execution) = &self.execution {
-            return execution
-                .execute("internal.agent.directory.prepare", params)
-                .await
-                .map_err(Into::into);
-        }
-        self.runtime
-            .run_directory_read(
-                self.directory.clone(),
-                ErrorCode::AgentIo,
-                move |directory| {
-                    let request =
-                        serde_json::from_value(params).map_err(|_| ErrorCode::InvalidMessage)?;
-                    crate::rpc::agent_runtime::listing::prepare(directory, request)
-                        .and_then(|listing| listing.finish(directory))
-                        .map_err(Into::into)
-                },
-            )
+        let execution = self
+            .execution
+            .as_ref()
+            .ok_or(ErrorCode::UnsupportedCapability)?;
+        execution
+            .execute("internal.agent.directory.prepare", params)
             .await
+            .map_err(Into::into)
     }
 }
 
@@ -59,9 +45,7 @@ pub(crate) async fn subscribe(
         return context.respond(Err(ErrorCode::ResourceExhausted));
     }
     let reader = Reader {
-        runtime: state.runtime.clone(),
         execution: state.agent_execution.clone(),
-        directory: state.agent_runtime.clone(),
     };
     let changes = state
         .directory_changes

@@ -59,7 +59,7 @@ fn observed_children_keep_verified_parentage_and_only_archive_confirmed_results(
 
 #[test]
 fn workspace_batch_archives_all_owned_agents_and_detaches_cross_workspace_children() {
-    let (service, registry) = service();
+    let (_, registry) = service();
     let mut other = agent("other", "wks-two", "Other", false);
     other
         .labels
@@ -69,9 +69,12 @@ fn workspace_batch_archives_all_owned_agents_and_detaches_cross_workspace_childr
         .upsert(&agent("internal", "wks-one", "Internal", true))
         .unwrap();
     assert_eq!(
-        service
-            .archive_workspaces(&["wks-one".into(), "wks-one".into()], "archived")
-            .unwrap(),
+        crate::service::agent_runtime::archive::archive_workspaces(
+            &registry,
+            &["wks-one".into(), "wks-one".into()],
+            "archived"
+        )
+        .unwrap(),
         ["agent-a", "agent-b", "internal"]
     );
     let other = registry.get("other").unwrap().unwrap();
@@ -87,14 +90,20 @@ fn workspace_batch_archives_all_owned_agents_and_detaches_cross_workspace_childr
         Some("archived")
     );
     assert_eq!(
-        service
-            .archive_workspaces(&["missing".into()], "later")
-            .unwrap(),
+        crate::service::agent_runtime::archive::archive_workspaces(
+            &registry,
+            &["missing".into()],
+            "later"
+        )
+        .unwrap(),
         [] as [String; 0]
     );
-    service
-        .archive_workspaces(&["wks-one".into(), "wks-two".into()], "later")
-        .unwrap();
+    crate::service::agent_runtime::archive::archive_workspaces(
+        &registry,
+        &["wks-one".into(), "wks-two".into()],
+        "later",
+    )
+    .unwrap();
     assert!(
         registry
             .list()
@@ -107,7 +116,7 @@ fn workspace_batch_archives_all_owned_agents_and_detaches_cross_workspace_childr
 #[test]
 fn workspace_batch_archives_observed_children_instead_of_detaching_them() {
     use domain::agent_runtime::observation::ObservedStatus;
-    let (service, registry) = service();
+    let (_, registry) = service();
     let mut child = agent("observed", "wks-two", "Task", false);
     child
         .labels
@@ -121,9 +130,12 @@ fn workspace_batch_archives_observed_children_instead_of_detaching_them() {
     grandchild.observation = Some(observation(&grandchild, ObservedStatus::Completed));
     registry.upsert(&grandchild).unwrap();
 
-    let archived = service
-        .archive_workspaces(&["wks-one".into()], "archived")
-        .unwrap();
+    let archived = crate::service::agent_runtime::archive::archive_workspaces(
+        &registry,
+        &["wks-one".into()],
+        "archived",
+    )
+    .unwrap();
 
     assert_eq!(archived, ["agent-a", "agent-b", "nested", "observed"]);
     for id in ["observed", "nested"] {

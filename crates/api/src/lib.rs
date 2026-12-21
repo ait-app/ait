@@ -441,7 +441,6 @@ impl Api {
         let provider = Arc::new(provider::dispatch::State {
             runtime: runtime.clone(),
             skills: services.skills.map(shared_service),
-            agent_runtime: None,
             agent_execution: services.agent_execution,
             summary_source: services.summary_source.clone(),
             directory_changes,

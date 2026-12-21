@@ -16,8 +16,6 @@ pub struct State {
     pub runtime: Arc<Runtime>,
     /// Installed host-wide skills service, synchronized independently of native execution.
     pub skills: Option<Arc<Mutex<crate::skills::service::Skills>>>,
-    /// Installed agent runtime service.
-    pub agent_runtime: Option<Arc<Mutex<crate::service::agent_runtime::AgentRuntimeDirectory>>>,
     /// Installed native Agent executor.
     pub agent_execution: Option<crate::service::agent_execution::AgentExecution>,
     /// Isolated generator used for explicit chat-history compaction requests.
@@ -44,26 +42,16 @@ pub(crate) mod catalog;
 /// # Errors
 /// Returns unavailable-service, admission, or registry failures.
 pub async fn contains_identity(state: &State, id: String) -> Result<bool, ErrorCode> {
-    if let Some(execution) = state.agent_execution.clone() {
-        return state
-            .runtime
-            .run_queued(
-                Some(Arc::new(Mutex::new(execution))),
-                ErrorCode::AgentIo,
-                move |execution| execution.contains_identity(&id).map_err(Into::into),
-            )
-            .await;
-    }
+    let execution = state
+        .agent_execution
+        .clone()
+        .ok_or(ErrorCode::UnsupportedCapability)?;
     state
         .runtime
         .run_queued(
-            state.agent_runtime.clone(),
+            Some(Arc::new(Mutex::new(execution))),
             ErrorCode::AgentIo,
-            move |directory| {
-                directory
-                    .contains_identity(&id)
-                    .map_err(|_| ErrorCode::AgentIo)
-            },
+            move |execution| execution.contains_identity(&id).map_err(Into::into),
         )
         .await
 }
@@ -75,30 +63,16 @@ pub async fn retire_workspaces(
     state: &State,
     workspace_ids: Vec<String>,
 ) -> Result<Vec<String>, ErrorCode> {
-    if let Some(execution) = &state.agent_execution {
-        let value = execution
-            .execute(
-                "internal.workspace.retire",
-                serde_json::json!(workspace_ids),
-            )
-            .await?;
-        return serde_json::from_value(value).map_err(|_| ErrorCode::AgentIo);
-    }
-    if state.agent_runtime.is_none() {
+    let Some(execution) = &state.agent_execution else {
         return Ok(Vec::new());
-    }
-    state
-        .runtime
-        .run_queued(
-            state.agent_runtime.clone(),
-            ErrorCode::AgentIo,
-            move |directory| {
-                directory
-                    .archive_workspaces(&workspace_ids, &chrono::Utc::now().to_rfc3339())
-                    .map_err(|_| ErrorCode::AgentIo)
-            },
+    };
+    let value = execution
+        .execute(
+            "internal.workspace.retire",
+            serde_json::json!(workspace_ids),
         )
-        .await
+        .await?;
+    serde_json::from_value(value).map_err(|_| ErrorCode::AgentIo)
 }
 
 /// Remaining composition work after provider dispatch has completed.

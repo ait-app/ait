@@ -109,7 +109,6 @@ fn installed_execution() -> (Api, AgentExecution, tempfile::TempDir) {
     shared.provider = Arc::new(provider::dispatch::State {
         runtime: previous.runtime.clone(),
         skills: previous.skills.clone(),
-        agent_runtime: previous.agent_runtime.clone(),
         agent_execution: Some(execution.clone()),
         summary_source: previous.summary_source.clone(),
         directory_changes: previous.directory_changes.clone(),

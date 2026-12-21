@@ -369,17 +369,6 @@ impl AgentRuntimeDirectory {
         archive::archive(self.agents.as_ref(), agent_id, archived_at)
     }
 
-    /// Archive all Agents in the selected Workspace, retaining cross-Workspace descendants.
-    /// # Errors
-    /// Returns registry failures after any previously committed Agent updates.
-    pub(crate) fn archive_workspaces(
-        &self,
-        workspace_ids: &[String],
-        archived_at: &str,
-    ) -> Result<Vec<String>, AgentRuntimeError> {
-        archive::archive_workspaces(self.agents.as_ref(), workspace_ids, archived_at)
-    }
-
     /// Permanently remove one Agent snapshot.
     ///
     /// # Errors

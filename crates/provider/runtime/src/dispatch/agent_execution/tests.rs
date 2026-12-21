@@ -48,7 +48,6 @@ async fn spawned_agent_responses_keep_request_span_without_logging_payload() {
     let state = State {
         runtime: runtime.clone(),
         skills: None,
-        agent_runtime: None,
         agent_execution: Some(execution.clone()),
         summary_source: None,
         directory_changes: None,
