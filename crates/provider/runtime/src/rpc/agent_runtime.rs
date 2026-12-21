@@ -577,6 +577,7 @@ fn stored_capabilities(record: &PersistedAgentRuntimeRecord) -> AgentCapabilityF
         ("supportsRewindBoth", false),
         ("supportsChildGuide", false),
         ("supportsChildStop", false),
+        ("supportsSteer", false),
     ]
     .into_iter()
     .map(|(key, value)| (key.to_owned(), value))
@@ -588,6 +589,7 @@ fn stored_capabilities(record: &PersistedAgentRuntimeRecord) -> AgentCapabilityF
             "supportsCancel",
             "supportsConfiguration",
             "supportsDetach",
+            "supportsSteer",
         ] {
             flags.insert(flag.to_owned(), false);
         }
@@ -599,6 +601,7 @@ fn stored_capabilities(record: &PersistedAgentRuntimeRecord) -> AgentCapabilityF
         flags.insert("supportsStreaming".to_owned(), true);
     }
     if record.internal {
+        flags.insert("supportsSteer".to_owned(), false);
         for flag in READ_ONLY_SESSION_FLAGS
             .into_iter()
             .chain(CHILD_CONTROL_FLAGS)

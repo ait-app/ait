@@ -28,30 +28,86 @@ pub(crate) struct QueuedInput {
     pub(crate) creation: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct QueuedInputSummary {
+    pub(crate) message_id: String,
+    pub(crate) text: String,
+    pub(crate) image_count: usize,
+    pub(crate) attachment_count: usize,
+    pub(crate) created_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) author: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct InputQueueSnapshot {
+    pub(crate) next_turn: Vec<QueuedInputSummary>,
+    pub(crate) next_step: Vec<QueuedInputSummary>,
+}
+
+pub(crate) fn summarize(
+    message_id: &str,
+    prompt: &AgentPrompt,
+    created_at: Option<String>,
+) -> Result<QueuedInputSummary, ErrorCode> {
+    let author = prompt
+        .author
+        .as_deref()
+        .map(|author| {
+            let mut value = serde_json::to_value(author).map_err(io)?;
+            // Keep delivery policy facts out of the public projection.
+            if let Some(fields) = value.as_object_mut() {
+                fields.remove("deviceKind");
+            }
+            Ok::<_, ErrorCode>(value)
+        })
+        .transpose()?;
+    Ok(QueuedInputSummary {
+        message_id: message_id.to_owned(),
+        text: prompt.text.clone(),
+        image_count: prompt.images.len(),
+        attachment_count: prompt.attachments.len(),
+        created_at,
+        author,
+    })
+}
+
 /// Upgrade input receipts without replacing existing delivery state.
 pub(super) fn migrate(database: &Connection) -> Result<(), ErrorCode> {
-    let has_author: bool = database
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('input_receipts') WHERE name='author')",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(io)?;
-    if !has_author {
-        database
-            .execute_batch("ALTER TABLE input_receipts ADD COLUMN author TEXT;")
-            .map_err(io)?;
-    }
-    let has_creation_flag: bool = database.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('input_receipts') WHERE name='is_creation')",
-            [], |row| row.get(0),
-        ).map_err(io)?;
-    if !has_creation_flag {
-        database
-            .execute_batch(
-                "ALTER TABLE input_receipts ADD COLUMN is_creation INTEGER NOT NULL DEFAULT 0;",
+    for (column, statement) in [
+        (
+            "author",
+            "ALTER TABLE input_receipts ADD COLUMN author TEXT;",
+        ),
+        (
+            "is_creation",
+            "ALTER TABLE input_receipts ADD COLUMN is_creation INTEGER NOT NULL DEFAULT 0;",
+        ),
+        (
+            "policy",
+            "ALTER TABLE input_receipts ADD COLUMN policy TEXT;",
+        ),
+        (
+            "delivery",
+            "ALTER TABLE input_receipts ADD COLUMN delivery TEXT;",
+        ),
+        (
+            "created_at",
+            "ALTER TABLE input_receipts ADD COLUMN created_at TEXT;",
+        ),
+    ] {
+        let present: bool = database
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('input_receipts') WHERE name=?)",
+                [column],
+                |row| row.get(0),
             )
             .map_err(io)?;
+        if !present {
+            database.execute_batch(statement).map_err(io)?;
+        }
     }
     Ok(())
 }
@@ -135,28 +191,62 @@ impl Timeline {
             .transpose()
     }
 
+    /// Return the exact internal state and delivery placement of a reserved input.
+    pub(crate) fn input_delivery_outcome(
+        &self,
+        agent: &str,
+        message: &str,
+    ) -> Result<Option<(String, Option<String>)>, ErrorCode> {
+        self.database
+            .lock()
+            .map_err(io)?
+            .query_row(
+                "SELECT state,delivery FROM input_receipts WHERE agent=? AND message=?",
+                params![agent, message],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(io)
+    }
+
     /// Return the exact internal state of a reserved input, including queued versus accepted.
     pub(crate) fn input_delivery_state(
         &self,
         agent: &str,
         message: &str,
     ) -> Result<Option<String>, ErrorCode> {
-        self.database
+        Ok(self
+            .input_delivery_outcome(agent, message)?
+            .map(|(state, _)| state))
+    }
+
+    /// Withdraw one user-visible queued input if it is still unclaimed.
+    pub(crate) fn remove_queued_input(
+        &self,
+        agent: &str,
+        message: &str,
+        exclude_prefix: &str,
+    ) -> Result<bool, ErrorCode> {
+        if message.starts_with(exclude_prefix) {
+            return Ok(false);
+        }
+        let changed = self
+            .database
             .lock()
             .map_err(io)?
-            .query_row(
-                "SELECT state FROM input_receipts WHERE agent=? AND message=?",
+            .execute(
+                "UPDATE input_receipts SET state='cancelled',prompt=NULL,delivery=NULL \
+             WHERE agent=? AND message=? AND state='queued' AND is_creation=0",
                 params![agent, message],
-                |row| row.get(0),
             )
-            .optional()
-            .map_err(io)
+            .map_err(io)?;
+        Ok(changed == 1)
     }
 
     /// Withdraw one input only while it is still safely queued.
     pub(crate) fn cancel_queued_input(&self, agent: &str, message: &str) -> Result<(), ErrorCode> {
         self.database.lock().map_err(io)?.execute(
-            "UPDATE input_receipts SET state='cancelled',prompt=NULL WHERE agent=? AND message=? AND state='queued'", params![agent,message],
+            "UPDATE input_receipts SET state='cancelled',prompt=NULL,delivery=NULL WHERE agent=? AND message=? AND state='queued'", params![agent,message],
         ).map_err(io)?;
         Ok(())
     }
@@ -280,10 +370,146 @@ impl Timeline {
             );
             return Err(ErrorCode::ResourceExhausted);
         }
-        tx.execute("INSERT INTO input_receipts(agent,message,fingerprint,prompt,state,is_creation,author) VALUES(?,?,?,?,'queued',?,?)",
-            params![agent,message,fingerprint,encoded,creation,prompt.author.as_ref().map(serde_json::to_string).transpose().map_err(io)?]).map_err(io)?;
+        let created_at = crate::support::time::now_timestamp();
+        tx.execute("INSERT INTO input_receipts(agent,message,fingerprint,prompt,state,is_creation,author,policy,created_at) VALUES(?,?,?,?,'queued',?,?,?,?)",
+            params![agent,message,fingerprint,encoded,creation,prompt.author.as_ref().map(serde_json::to_string).transpose().map_err(io)?,policy,created_at]).map_err(io)?;
         tx.commit().map_err(io)?;
         Ok(Receipt::New)
+    }
+
+    /// Project user-visible queued inputs in FIFO order without exposing image payloads.
+    pub(crate) fn queued_summaries(
+        &self,
+        agent: &str,
+        exclude_prefix: &str,
+    ) -> Result<Vec<QueuedInputSummary>, ErrorCode> {
+        let database = self.database.lock().map_err(io)?;
+        let mut query = database
+            .prepare(
+                "SELECT message,prompt,created_at FROM input_receipts \
+                 WHERE state='queued' AND is_creation=0 AND agent=? ORDER BY seq LIMIT 1024",
+            )
+            .map_err(io)?;
+        let rows = query
+            .query_map([agent], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .map_err(io)?;
+        let mut items = Vec::new();
+        for row in rows {
+            let (message, encoded, created_at) = row.map_err(io)?;
+            if message.starts_with(exclude_prefix) {
+                continue;
+            }
+            let prompt: AgentPrompt = serde_json::from_str(&encoded).map_err(io)?;
+            items.push(summarize(&message, &prompt, created_at)?);
+        }
+        Ok(items)
+    }
+
+    /// Load one user-visible queued input by message ID without disturbing FIFO order.
+    pub(crate) fn queued_input_by_id(
+        &self,
+        agent: &str,
+        message: &str,
+        exclude_prefix: &str,
+    ) -> Result<Option<(QueuedInput, Option<String>)>, ErrorCode> {
+        if message.starts_with(exclude_prefix) {
+            return Ok(None);
+        }
+        let database = self.database.lock().map_err(io)?;
+        let row = database
+            .query_row(
+                "SELECT prompt,created_at FROM input_receipts \
+                 WHERE state='queued' AND is_creation=0 AND agent=? AND message=?",
+                params![agent, message],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+            )
+            .optional()
+            .map_err(io)?;
+        row.map(|(encoded, created_at)| {
+            Ok((
+                QueuedInput {
+                    agent: agent.to_owned(),
+                    message: message.to_owned(),
+                    prompt: serde_json::from_str(&encoded).map_err(io)?,
+                    creation: false,
+                },
+                created_at,
+            ))
+        })
+        .transpose()
+    }
+
+    /// Edit the text of one queued input in place, preserving FIFO order and attachments.
+    pub(crate) fn edit_queued_input(
+        &self,
+        agent: &str,
+        message: &str,
+        new_text: String,
+        exclude_prefix: &str,
+    ) -> Result<bool, ErrorCode> {
+        if message.starts_with(exclude_prefix) {
+            return Ok(false);
+        }
+        let mut database = self.database.lock().map_err(io)?;
+        let tx = database.transaction().map_err(io)?;
+        let row = tx
+            .query_row(
+                "SELECT prompt,policy FROM input_receipts \
+                 WHERE state='queued' AND is_creation=0 AND agent=? AND message=?",
+                params![agent, message],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+            )
+            .optional()
+            .map_err(io)?;
+        let Some((old_encoded, policy)) = row else {
+            return Ok(false);
+        };
+        if new_text.trim().is_empty() {
+            return Err(ErrorCode::InvalidMessage);
+        }
+        let mut prompt: AgentPrompt = serde_json::from_str(&old_encoded).map_err(io)?;
+        prompt.text = new_text;
+        prompt.validate().map_err(|_| ErrorCode::InvalidMessage)?;
+        let new_encoded = serde_json::to_string(&prompt).map_err(io)?;
+        let old_bytes = old_encoded.len() as u64;
+        let new_bytes = new_encoded.len() as u64;
+        let bytes: u64 = tx
+            .query_row(
+                "SELECT coalesce(sum(length(CAST(prompt AS BLOB))), 0) \
+                 FROM input_receipts WHERE state='queued' AND agent=?",
+                [agent],
+                |row| row.get(0),
+            )
+            .map_err(io)?;
+        let total: u64 = tx
+            .query_row(
+                "SELECT coalesce(sum(length(CAST(prompt AS BLOB))), 0) \
+                 FROM input_receipts WHERE state='queued'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(io)?;
+        if bytes.saturating_sub(old_bytes).saturating_add(new_bytes) > MAX_AGENT_INPUT_BYTES
+            || total.saturating_sub(old_bytes).saturating_add(new_bytes) > MAX_TOTAL_INPUT_BYTES
+        {
+            return Err(ErrorCode::ResourceExhausted);
+        }
+        let fingerprint = fingerprint(policy.as_deref().unwrap_or("queue"), &new_encoded);
+        let changed = tx
+            .execute(
+                "UPDATE input_receipts SET prompt=?,fingerprint=? \
+                 WHERE agent=? AND message=? AND state='queued' AND is_creation=0",
+                params![new_encoded, fingerprint, agent, message],
+            )
+            .map_err(io)?;
+        tx.commit().map_err(io)?;
+        Ok(changed == 1)
     }
 
     /// Inspect queued work in FIFO order without changing admission state.
@@ -391,14 +617,28 @@ impl Timeline {
         message: &str,
         result: Receipt,
     ) -> Result<(), ErrorCode> {
+        self.finish_input_with_delivery(agent, message, result, None)
+    }
+
+    /// Store an admission outcome together with how an accepted input entered the Agent.
+    pub(crate) fn finish_input_with_delivery(
+        &self,
+        agent: &str,
+        message: &str,
+        result: Receipt,
+        delivery: Option<&str>,
+    ) -> Result<(), ErrorCode> {
         let state = match result {
             Receipt::Accepted => "accepted",
             Receipt::Uncertain => "uncertain",
             Receipt::Rejected => "rejected",
             Receipt::New => return Err(ErrorCode::InvalidMessage),
         };
+        let stored_delivery = (result == Receipt::Accepted).then_some(delivery).flatten();
         let changed = self.database.lock().map_err(io)?.execute(
-            "UPDATE input_receipts SET state=?,prompt=NULL WHERE agent=? AND message=? AND state IN ('queued','claimed')", params![state,agent,message]).map_err(io)?;
+            "UPDATE input_receipts SET state=?,prompt=NULL,delivery=? WHERE agent=? AND message=? AND state IN ('queued','claimed')",
+            params![state, stored_delivery, agent, message],
+        ).map_err(io)?;
         if changed != 1 {
             return Err(ErrorCode::IdempotencyConflict);
         }
@@ -408,7 +648,7 @@ impl Timeline {
     /// A definitive native steering rejection permits fallback delivery of that same input.
     pub(crate) fn requeue_input(&self, agent: &str, message: &str) -> Result<(), ErrorCode> {
         let changed = self.database.lock().map_err(io)?.execute(
-            "UPDATE input_receipts SET state='queued' WHERE agent=? AND message=? AND state='claimed' AND prompt IS NOT NULL", params![agent,message]).map_err(io)?;
+            "UPDATE input_receipts SET state='queued',delivery=NULL WHERE agent=? AND message=? AND state='claimed' AND prompt IS NOT NULL", params![agent,message]).map_err(io)?;
         if changed != 1 {
             return Err(ErrorCode::IdempotencyConflict);
         }
@@ -416,9 +656,11 @@ impl Timeline {
     }
 
     /// Explicit cancellation withdraws only inputs that never reached the native boundary.
-    pub(crate) fn cancel_inputs(&self, agent: &str) -> Result<(), ErrorCode> {
-        self.database.lock().map_err(io)?.execute("UPDATE input_receipts SET state='cancelled',prompt=NULL WHERE agent=? AND state='queued'", [agent]).map_err(io)?;
-        Ok(())
+    pub(crate) fn cancel_inputs(&self, agent: &str) -> Result<usize, ErrorCode> {
+        self.database.lock().map_err(io)?.execute(
+            "UPDATE input_receipts SET state='cancelled',prompt=NULL,delivery=NULL WHERE agent=? AND state='queued'",
+            [agent],
+        ).map_err(io)
     }
 
     /// Process recovery retains uncertain receipts and never replays a possibly submitted input.

@@ -122,7 +122,7 @@ async fn an_accepted_idle_delivery_retried_while_its_turn_runs_is_accepted_again
         .deliver("agent-1", &notice(), ActiveTurnBehavior::Idle)
         .await;
 
-    assert_eq!(retry, Ok(()));
+    assert!(retry.is_ok());
     assert!(manager.active_turn("agent-1").is_some());
     let state = client.0.lock().unwrap();
     assert_eq!(state.start_calls, 1);

@@ -93,7 +93,7 @@ impl Timeline {
                 | (3, 0x4154_544C, 4)
                 | (4, 0x4154_544C, 5)
                 | (5, 0x4154_544C, 6)
-                | (6..=9, 0x4154_544C, 10)
+                | (6..=10, 0x4154_544C, 10)
         ) {
             return Err(ErrorCode::UnsupportedFormat);
         }
@@ -155,7 +155,7 @@ impl Timeline {
         }
         pagination::migrate(&database)?;
         inbox::migrate(&database)?;
-        database.execute_batch("CREATE INDEX IF NOT EXISTS provider_subagents_host ON provider_subagents(host_agent); PRAGMA user_version=9; COMMIT;").map_err(io)?;
+        database.execute_batch("CREATE INDEX IF NOT EXISTS provider_subagents_host ON provider_subagents(host_agent); PRAGMA user_version=10; COMMIT;").map_err(io)?;
         Ok(Self {
             database: Arc::new(Mutex::new(database)),
             events: EventHub::default(),

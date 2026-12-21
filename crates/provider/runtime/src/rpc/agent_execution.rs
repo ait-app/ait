@@ -24,7 +24,8 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::protocol::agent_execution::{
-    ActiveTurnBehavior, CreateRequest, ResumeRequest, SESSION_CONFIG_FIELDS, SendRequest,
+    ActiveTurnBehavior, CancelRequest, CreateRequest, QueueUpdateRequest, ResumeRequest,
+    SESSION_CONFIG_FIELDS, SendRequest,
 };
 use crate::protocol::agent_lifecycle::AgentIdRequest;
 use crate::rpc::ErrorCode;
@@ -219,6 +220,7 @@ impl ExecutionState {
             Operation::AppendTimeline => self.timeline_append(params).await,
             Operation::Resume => self.resume(params).await,
             Operation::Send => self.send(params).await,
+            Operation::QueueUpdate => self.queue_update(params).await,
             Operation::ModelPresetContext => self.model_preset_context(&params).await,
             Operation::Model => self.configure("modelId", &params).await,
             Operation::Thinking => self.configure("thinkingOptionId", &params).await,
@@ -279,14 +281,32 @@ impl ExecutionState {
     }
 
     async fn cancel(&mut self, params: Value) -> Result<Value, ErrorCode> {
-        only(&params, &["agentId"])?;
-        let request: AgentIdRequest = decode(params)?;
+        only(&params, &["agentId", "keepQueue"])?;
+        let request: CancelRequest = decode(params)?;
         let id = self.resolve(&request.agent_id)?;
         self.manager
-            .cancel(&id)
+            .cancel_with_options(&id, request.keep_queue)
             .await
             .map_err(|error| map_manager(&error))?;
         Ok(json!({"agentId":id,"agent":self.snapshot(&id)?,"error":null}))
+    }
+
+    async fn queue_update(&mut self, params: Value) -> Result<Value, ErrorCode> {
+        only(&params, &["agentId", "messageId", "action", "text"])?;
+        let request: QueueUpdateRequest = decode(params)?;
+        let id = self.resolve(&request.agent_id)?;
+        self.active_workspace(&id)?;
+        let outcome = self.manager.update_queue(&id, request).await?;
+        let mut response = json!({
+            "agentId": id,
+            "accepted": outcome.accepted,
+            "error": outcome.error,
+            "queue": outcome.queue,
+        });
+        if let Some(code) = outcome.code {
+            response["code"] = json!(code);
+        }
+        Ok(response)
     }
 
     fn resolve_identities(&self, params: &Value) -> Result<Value, ErrorCode> {
@@ -1050,7 +1070,23 @@ impl ExecutionState {
         // without counting the attempt; other behaviours keep the accepted-false result.
         let busy = matches!(behavior, ActiveTurnBehavior::Idle)
             && result == Err(model::ErrorCode::CatalogBusy);
-        let mut response = json!({"agentId":id,"accepted":accepted,"error":result.err().map(model::ErrorCode::message)});
+        let mut response = match result {
+            Ok(outcome) => {
+                let mut payload = json!({
+                    "agentId": id,
+                    "accepted": true,
+                    "error": null,
+                    "placement": outcome.placement,
+                });
+                if !outcome.message_id.is_empty() {
+                    payload["messageId"] = json!(outcome.message_id);
+                }
+                payload
+            }
+            Err(error) => {
+                json!({"agentId":id,"accepted":false,"error":error.message()})
+            }
+        };
         if let (Some(waiter), Some(registration)) = (&waiter, registration) {
             let delivery = if !accepted {
                 Delivery::Refused
@@ -1184,6 +1220,9 @@ impl ExecutionState {
             }
         }
         self.manager.control_snapshot(record, &mut snapshot);
+        if record.observation.is_none() {
+            snapshot["inputQueue"] = json!(self.manager.input_queue(&record.id)?);
+        }
         if let Some(source) = &record.observation
             && self.manager.live_snapshot(&source.root_agent_id).is_none()
             && self.manager.child_permission_readable(record)

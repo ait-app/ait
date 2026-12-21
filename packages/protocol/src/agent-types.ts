@@ -185,7 +185,31 @@ export interface AgentCapabilityFlags {
   supportsChildGuide?: boolean;
   supportsChildStop?: boolean;
   supportsDescendantControls?: boolean;
+  supportsSteer?: boolean;
 }
+
+export type AgentMessagePlacement = "started" | "steering" | "queued";
+
+export interface AgentQueuedInput {
+  messageId: string;
+  text: string;
+  imageCount: number;
+  attachmentCount: number;
+  createdAt: string | null;
+  author?: unknown;
+}
+
+export interface AgentInputQueue {
+  nextTurn: AgentQueuedInput[];
+  nextStep: AgentQueuedInput[];
+}
+
+export type AgentQueueUpdateAction = "edit" | "remove" | "steer";
+
+export type AgentQueueUpdateErrorCode =
+  | "queue-item-not-found"
+  | "steer-unavailable"
+  | "invalid-input";
 
 export interface AgentPersistenceHandle {
   provider: AgentProvider;

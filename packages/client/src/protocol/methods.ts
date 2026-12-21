@@ -483,6 +483,14 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     response: "agent.message.send.response",
     retryAdmission: false,
   },
+  "agent.queue.update.request": {
+    method: "agent.queue.update.request",
+    kind: "request",
+    // The original split connections already use the legacy 64-capability budget.
+    channel: 4,
+    response: "agent.queue.update.response",
+    retryAdmission: false,
+  },
   "agent.finish.wait.request": {
     method: "agent.finish.wait.request",
     kind: "request",

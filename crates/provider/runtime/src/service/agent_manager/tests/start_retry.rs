@@ -48,7 +48,7 @@ async fn a_start_timeout_keeps_the_input_queued_and_retries_it_after_a_wait() {
         .deliver("agent-1", &message("m1"), ActiveTurnBehavior::Queue)
         .await;
 
-    assert_eq!(delivered, Ok(()), "the input is admitted and stays queued");
+    assert!(delivered.is_ok(), "the input is admitted and stays queued");
     assert_eq!(state(&timeline, "m1").as_deref(), Some("queued"));
     assert!(manager.has_pending_input("agent-1").unwrap());
     assert_eq!(resumes(&client), 1);

@@ -292,6 +292,7 @@ export function serverInfo(
     sideQuestions: ["ask", "cancel", "history", "transfer"].every((operation) =>
       has(`agent.side_question.${operation}.request`),
     ),
+    agentInputQueue: has("agent.queue.update.request"),
   };
   return session("status", {
     status: "server_info",

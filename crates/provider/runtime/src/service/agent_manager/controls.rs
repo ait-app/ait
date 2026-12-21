@@ -138,6 +138,9 @@ impl AgentManager {
         }
         // This is authority of the live owner, never a persisted or catalog capability.
         if let Some(flags) = snapshot["capabilities"].as_object_mut() {
+            if record.internal || record.archived_at.is_some() {
+                flags.insert("supportsSteer".to_owned(), json!(false));
+            }
             if !record.internal
                 && record.archived_at.is_none()
                 && self.live.get(&record.id).is_some_and(|agent| {

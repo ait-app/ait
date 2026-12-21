@@ -45,6 +45,7 @@ pub(crate) enum Operation {
     Create,
     Resume,
     Send,
+    QueueUpdate,
     Cancel,
     Wait,
     Model,
@@ -144,6 +145,7 @@ impl Operation {
             ("create", "") => Self::Create,
             ("resume", "") => Self::Resume,
             ("message", "send") => Self::Send,
+            ("queue", "update") => Self::QueueUpdate,
             ("cancel", "") => Self::Cancel,
             ("finish", "wait") => Self::Wait,
             ("model", "set") => Self::Model,
@@ -253,6 +255,7 @@ impl Operation {
             Self::Create => "agent.create.request",
             Self::Resume => "agent.resume.request",
             Self::Send => "agent.message.send.request",
+            Self::QueueUpdate => "agent.queue.update.request",
             Self::Cancel => "agent.cancel.request",
             Self::Wait => "agent.finish.wait.request",
             Self::Model => "agent.model.set.request",
@@ -332,6 +335,7 @@ impl Operation {
             Self::Create => Access::Create,
             Self::Resume | Self::Import => Access::Native,
             Self::Send
+            | Self::QueueUpdate
             | Self::Cancel
             | Self::Model
             | Self::ModelPreset
@@ -406,6 +410,7 @@ impl Operation {
     pub(crate) const fn target(self) -> Option<Target> {
         match self {
             Self::Send
+            | Self::QueueUpdate
             | Self::Cancel
             | Self::Wait
             | Self::Model

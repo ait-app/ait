@@ -548,3 +548,171 @@ fn only_successful_admission_can_sign_a_native_message() {
         );
     }
 }
+
+#[test]
+fn upgrades_version_nine_receipts_to_ten_without_losing_queued_items() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("timeline.sqlite3");
+    let timeline = Timeline::open(&path).unwrap();
+    let prompt = AgentPrompt::text("survives migration");
+    timeline
+        .reserve_input("agent", "msg-1", &prompt, "queue")
+        .unwrap();
+    {
+        let database = timeline.database.lock().unwrap();
+        database
+            .execute_batch(
+                "ALTER TABLE input_receipts DROP COLUMN policy; \
+                 ALTER TABLE input_receipts DROP COLUMN delivery; \
+                 ALTER TABLE input_receipts DROP COLUMN created_at; \
+                 PRAGMA user_version=9;",
+            )
+            .unwrap();
+    }
+    drop(timeline);
+
+    let reopened = Timeline::open(&path).unwrap();
+    let version: i64 = reopened
+        .database
+        .lock()
+        .unwrap()
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 10);
+    let summaries = reopened.queued_summaries("agent", "__restart:").unwrap();
+    assert_eq!(summaries.len(), 1);
+    assert_eq!(summaries[0].message_id, "msg-1");
+    assert_eq!(summaries[0].text, "survives migration");
+    assert_eq!(summaries[0].created_at, None);
+    assert!(
+        reopened
+            .edit_queued_input("agent", "msg-1", "edited".into(), "__restart:")
+            .unwrap()
+    );
+}
+
+#[test]
+fn queued_summaries_preserve_fifo_hide_internal_entries_and_redact_payloads() {
+    let timeline = Timeline::memory().unwrap();
+    let mut first = visiting_prompt("first");
+    first
+        .images
+        .push(provider_core::protocol::prompt::PromptImage {
+            data: base64::engine::general_purpose::STANDARD.encode(b"img"),
+            mime_type: "image/png".to_owned(),
+        });
+    first.attachments.push(serde_json::json!({
+        "type": "uploaded_file",
+        "id": "file-1",
+        "fileName": "notes.txt",
+        "mimeType": "text/plain",
+        "size": 5,
+        "path": "/tmp/notes.txt"
+    }));
+    timeline
+        .reserve_creation_input("agent", "create-1", &AgentPrompt::text("init"))
+        .unwrap();
+    timeline
+        .reserve_input(
+            "agent",
+            "__restart:1",
+            &AgentPrompt::text("resume"),
+            "queue",
+        )
+        .unwrap();
+    timeline
+        .reserve_input("agent", "first", &first, "queue")
+        .unwrap();
+    timeline
+        .reserve_input("agent", "second", &AgentPrompt::text("second"), "queue")
+        .unwrap();
+
+    let summaries = timeline.queued_summaries("agent", "__restart:").unwrap();
+    assert_eq!(
+        summaries
+            .iter()
+            .map(|item| item.message_id.as_str())
+            .collect::<Vec<_>>(),
+        ["first", "second"]
+    );
+    assert_eq!(summaries[0].image_count, 1);
+    assert_eq!(summaries[0].attachment_count, 1);
+    assert!(summaries[0].created_at.is_some());
+    let encoded = serde_json::to_string(&summaries[0]).unwrap();
+    assert!(!encoded.contains("deviceKind"));
+    assert!(!encoded.contains("aW1n"));
+}
+
+#[test]
+fn editing_and_removing_queued_inputs_preserve_order_and_enforce_state() {
+    let timeline = Timeline::memory().unwrap();
+    let first = AgentPrompt {
+        images: vec![provider_core::protocol::prompt::PromptImage {
+            data: base64::engine::general_purpose::STANDARD.encode(b"img"),
+            mime_type: "image/png".to_owned(),
+        }],
+        ..AgentPrompt::text("first")
+    };
+    timeline
+        .reserve_input("agent", "first", &first, "queue")
+        .unwrap();
+    timeline
+        .reserve_input("agent", "second", &AgentPrompt::text("second"), "queue")
+        .unwrap();
+
+    assert_eq!(
+        timeline.edit_queued_input("agent", "first", "   ".into(), "__restart:"),
+        Err(ErrorCode::InvalidMessage)
+    );
+    assert!(
+        timeline
+            .edit_queued_input("agent", "first", "updated".into(), "__restart:")
+            .unwrap()
+    );
+    let summaries = timeline.queued_summaries("agent", "__restart:").unwrap();
+    assert_eq!(summaries[0].message_id, "first");
+    assert_eq!(summaries[0].text, "updated");
+    assert_eq!(summaries[0].image_count, 1);
+    assert_eq!(summaries[1].message_id, "second");
+
+    // Edited fingerprint matches the new text so exact retries agree.
+    let mut edited_prompt = first.clone();
+    edited_prompt.text = "updated".into();
+    assert_eq!(
+        timeline.input_receipt("agent", "first", &edited_prompt, "queue"),
+        Ok(Some(Receipt::Accepted))
+    );
+    assert_eq!(
+        timeline.input_receipt("agent", "first", &first, "queue"),
+        Err(ErrorCode::IdempotencyConflict)
+    );
+
+    assert!(
+        timeline
+            .remove_queued_input("agent", "second", "__restart:")
+            .unwrap()
+    );
+    assert!(
+        !timeline
+            .remove_queued_input("agent", "second", "__restart:")
+            .unwrap()
+    );
+    timeline.claim_input("agent", "first").unwrap();
+    assert!(
+        !timeline
+            .edit_queued_input("agent", "first", "too late".into(), "__restart:")
+            .unwrap()
+    );
+    assert!(
+        !timeline
+            .remove_queued_input("agent", "first", "__restart:")
+            .unwrap()
+    );
+    timeline
+        .finish_input_with_delivery("agent", "first", Receipt::Accepted, Some("steering"))
+        .unwrap();
+    assert_eq!(
+        timeline.input_delivery_outcome("agent", "first").unwrap(),
+        Some(("accepted".into(), Some("steering".into())))
+    );
+}

@@ -15,7 +15,7 @@ use super::auto_archive::Retirement;
 use crate::service::agent_runtime::PARENT_AGENT_ID_LABEL;
 
 /// Committed control fields overlaid on independent directory reads.
-pub(crate) const RUNTIME_OVERLAY_FIELDS: [&str; 7] = [
+pub(crate) const RUNTIME_OVERLAY_FIELDS: [&str; 8] = [
     "status",
     "requiresAttention",
     "attentionReason",
@@ -23,6 +23,7 @@ pub(crate) const RUNTIME_OVERLAY_FIELDS: [&str; 7] = [
     "activeTurn",
     "providerUnavailable",
     "pendingPermissions",
+    "inputQueue",
 ];
 
 #[derive(Debug)]

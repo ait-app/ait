@@ -3,7 +3,10 @@ import { z } from "zod";
 import {
   AgentSnapshotPayloadSchema,
   AgentTimelineItemPayloadSchema,
+  CancelAgentRequestMessageSchema,
+  SendAgentMessageResponseMessageSchema,
   ServerInfoStatusPayloadSchema,
+  SessionInboundMessageSchema,
   SessionOutboundMessageSchema,
   WorkspaceSetupSnapshotSchema,
   WorkspaceSetupProgressMessageSchema,
@@ -350,4 +353,90 @@ test("blocked setup preserves the legacy failed shape and optional provenance", 
   expect(WorkspaceSetupSnapshotSchema.parse(legacySnapshot.parse(failed))).toEqual(
     legacySnapshot.parse(failed),
   );
+});
+
+test("host-owned input queue, placement, and keepQueue cancel remain wire compatible", () => {
+  const legacySend = {
+    type: "agent.message.send.response",
+    payload: { requestId: "r-1", agentId: "a-1", accepted: true, error: null },
+  };
+  expect(SendAgentMessageResponseMessageSchema.parse(legacySend)).toEqual(legacySend);
+
+  const placementSend = {
+    type: "agent.message.send.response",
+    payload: {
+      requestId: "r-2",
+      agentId: "a-1",
+      accepted: true,
+      error: null,
+      messageId: "m-1",
+      placement: "steering",
+    },
+  };
+  expect(SessionOutboundMessageSchema.parse(placementSend)).toEqual(placementSend);
+
+  const queue = {
+    nextTurn: [
+      {
+        messageId: "m-2",
+        text: "later",
+        imageCount: 1,
+        attachmentCount: 0,
+        createdAt: "2026-12-21T00:00:00Z",
+      },
+    ],
+    nextStep: [],
+  };
+  expect(
+    SessionOutboundMessageSchema.parse({
+      type: "agent.stream",
+      payload: {
+        agentId: "a-1",
+        timestamp: "2026-12-21T00:00:00Z",
+        event: { type: "queue_updated", provider: "codex", queue },
+      },
+    }),
+  ).toMatchObject({ type: "agent.stream" });
+
+  expect(
+    SessionInboundMessageSchema.parse({
+      type: "agent.queue.update.request",
+      requestId: "r-3",
+      agentId: "a-1",
+      messageId: "m-2",
+      action: "edit",
+      text: "updated",
+    }),
+  ).toMatchObject({ action: "edit", text: "updated" });
+
+  expect(
+    SessionOutboundMessageSchema.parse({
+      type: "agent.queue.update.response",
+      payload: {
+        requestId: "r-3",
+        agentId: "a-1",
+        accepted: false,
+        code: "steer-unavailable",
+        error: "busy",
+        queue,
+      },
+    }),
+  ).toMatchObject({ payload: { code: "steer-unavailable" } });
+
+  expect(
+    CancelAgentRequestMessageSchema.parse({
+      type: "agent.cancel.request",
+      agentId: "a-1",
+      keepQueue: true,
+      requestId: "r-4",
+    }),
+  ).toMatchObject({ keepQueue: true });
+
+  expect(
+    ServerInfoStatusPayloadSchema.parse({
+      status: "server_info",
+      serverId: "s-1",
+      features: { agentInputQueue: true },
+    }),
+  ).toMatchObject({ features: { agentInputQueue: true } });
 });

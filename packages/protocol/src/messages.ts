@@ -500,8 +500,33 @@ const AgentCapabilityFlagsSchema: z.ZodType<AgentCapabilityFlags> = z
     supportsChildGuide: z.boolean().optional(),
     supportsChildStop: z.boolean().optional(),
     supportsDescendantControls: z.boolean().optional(),
+    supportsSteer: z.boolean().optional(),
   })
   .catchall(z.boolean());
+
+export const AgentMessagePlacementSchema = z.enum(["started", "steering", "queued"]);
+
+export const AgentQueuedInputSchema = z.object({
+  messageId: z.string(),
+  text: z.string(),
+  imageCount: z.number().int().nonnegative(),
+  attachmentCount: z.number().int().nonnegative(),
+  createdAt: z.string().nullable(),
+  author: z.unknown().optional(),
+});
+
+export const AgentInputQueueSchema = z.object({
+  nextTurn: z.array(AgentQueuedInputSchema),
+  nextStep: z.array(AgentQueuedInputSchema),
+});
+
+export const AgentQueueUpdateActionSchema = z.enum(["edit", "remove", "steer"]);
+
+export const AgentQueueUpdateErrorCodeSchema = z.enum([
+  "queue-item-not-found",
+  "steer-unavailable",
+  "invalid-input",
+]);
 
 const AgentUsageSchema: z.ZodType<AgentUsage> = z.object({
   inputTokens: z.number().optional(),
@@ -976,6 +1001,11 @@ export const AgentTimelineItemPayloadSchema: z.ZodType<AgentTimelineItem, unknow
 export const AgentStreamEventPayloadSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("commands_changed") }),
   z.object({
+    type: z.literal("queue_updated"),
+    provider: AgentProviderSchema,
+    queue: AgentInputQueueSchema,
+  }),
+  z.object({
     type: z.literal("thread_started"),
     sessionId: z.string(),
     provider: AgentProviderSchema,
@@ -1149,6 +1179,7 @@ export const AgentSnapshotPayloadSchema = z.object({
    * and older clients ignore it; later provider-UI features extend this object.
    */
   providerUi: ProviderUiStateSchema.optional(),
+  inputQueue: AgentInputQueueSchema.optional(),
 });
 
 export type AgentSnapshotPayload = z.infer<typeof AgentSnapshotPayloadSchema>;
@@ -2296,8 +2327,19 @@ export const RefreshAgentRequestMessageSchema = z.object({
 export const CancelAgentRequestMessageSchema = z.object({
   type: z.literal("agent.cancel.request"),
   agentId: z.string(),
+  keepQueue: z.boolean().optional(),
   requestId: z.string().optional(),
 });
+
+export const UpdateAgentQueueRequestMessageSchema = z.object({
+  type: z.literal("agent.queue.update.request"),
+  requestId: z.string(),
+  agentId: z.string(),
+  messageId: z.string(),
+  action: AgentQueueUpdateActionSchema,
+  text: z.string().optional(),
+});
+export type UpdateAgentQueueRequestMessage = z.infer<typeof UpdateAgentQueueRequestMessageSchema>;
 
 export const RestartServerRequestMessageSchema = z.object({
   type: z.literal("server.restart.request"),
@@ -3807,6 +3849,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   ImportAgentRequestMessageSchema,
   RefreshAgentRequestMessageSchema,
   CancelAgentRequestMessageSchema,
+  UpdateAgentQueueRequestMessageSchema,
   ShutdownServerRequestMessageSchema,
   RestartServerRequestMessageSchema,
   DaemonUpdateRequestMessageSchema,
@@ -4342,6 +4385,7 @@ export const ServerInfoStatusPayloadSchema = z
         // COMPAT(sideQuestions): added in v0.2.11, remove gate after 2027-11-11 once
         // the supported daemon floor advertises the typed BTW methods.
         sideQuestions: z.boolean().optional(),
+        agentInputQueue: z.boolean().optional(),
       })
       .optional(),
   })
@@ -5753,8 +5797,23 @@ export const SendAgentMessageResponseMessageSchema = z.object({
     agentId: z.string(),
     accepted: z.boolean(),
     error: z.string().nullable(),
+    messageId: z.string().optional(),
+    placement: AgentMessagePlacementSchema.optional(),
   }),
 });
+
+export const UpdateAgentQueueResponseMessageSchema = z.object({
+  type: z.literal("agent.queue.update.response"),
+  payload: z.object({
+    requestId: z.string(),
+    agentId: z.string(),
+    accepted: z.boolean(),
+    code: AgentQueueUpdateErrorCodeSchema.optional(),
+    error: z.string().nullable(),
+    queue: AgentInputQueueSchema,
+  }),
+});
+export type UpdateAgentQueueResponseMessage = z.infer<typeof UpdateAgentQueueResponseMessageSchema>;
 
 export const WaitForFinishResponseMessageSchema = z.object({
   type: z.literal("agent.finish.wait.response"),
@@ -7631,6 +7690,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   WorkspaceClearAttentionResponseSchema,
   WorkspaceMarkUnreadResponseSchema,
   SendAgentMessageResponseMessageSchema,
+  UpdateAgentQueueResponseMessageSchema,
   SetVoiceModeResponseMessageSchema,
   HostStatsResponseSchema,
   WorkspaceNotepadGetResponseSchema,

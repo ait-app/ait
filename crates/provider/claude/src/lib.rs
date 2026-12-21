@@ -294,7 +294,7 @@ impl AgentClient for ClaudeClient {
         json!({"availableModes":config::modes(),"features":config::features(&self.resolved_config(config), &self.cached_models()),"capabilities":{
             "supportsMcpServers":true,"computerUseConfigured":provider_native::configuration::computer_use_configured(config),
             "supportsDynamicModes":true,"supportsRewindConversation":true,"supportsRewindFiles":true,"supportsRewindBoth":true,
-            "supportsStreaming":true,"supportsReasoningStream":true,"supportsSessionListing":true}})
+            "supportsStreaming":true,"supportsReasoningStream":true,"supportsSessionListing":true,"supportsSteer":true}})
     }
 
     async fn is_available(&self) -> Result<bool, AgentSessionError> {

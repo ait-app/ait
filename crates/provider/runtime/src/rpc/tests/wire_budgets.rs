@@ -25,7 +25,9 @@ const CHILD_CONTROL_BYTES: usize =
     br#","supportsChildGuide":false,"supportsChildStop":false"#.len();
 const PRESET_SELECTION_BYTES: usize =
     br#","hasSelectedModelPreset":false,"modelPresetRevision":0"#.len();
-const SNAPSHOT_ADDED_BYTES: usize = CHILD_CONTROL_BYTES + PRESET_SELECTION_BYTES;
+const STEER_CAPABILITY_BYTES: usize = br#","supportsSteer":false"#.len();
+const SNAPSHOT_ADDED_BYTES: usize =
+    CHILD_CONTROL_BYTES + PRESET_SELECTION_BYTES + STEER_CAPABILITY_BYTES;
 
 /// Read name, maximum encoded result bytes, maximum returned rows.
 ///

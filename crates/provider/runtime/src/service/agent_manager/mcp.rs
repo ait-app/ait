@@ -241,9 +241,14 @@ impl AgentManager {
         let Some(mut agent) = self.live.remove(agent_id) else {
             return;
         };
+        let had_steers = !agent.pending_steers.is_empty();
+        agent.pending_steers.clear();
         super::ledger::interrupt(&mut agent);
         if agent.overlay.holds_scoped_credential() {
             self.release_mcp(agent_id);
+        }
+        if had_steers {
+            self.publish_queue_updated(agent_id);
         }
     }
 

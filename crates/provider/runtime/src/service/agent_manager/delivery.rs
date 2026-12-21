@@ -1,5 +1,6 @@
 //! Serialized message admission, native interruption and durable retry receipts.
 
+pub(crate) mod queue;
 pub(crate) mod retry;
 
 use std::time::Duration;
@@ -15,6 +16,25 @@ use provider_core::{
     ports::agent_session::{AgentTurnEvent, CommandRoute},
     protocol::prompt::AgentPrompt,
 };
+
+/// Where an accepted input actually landed inside the host and native session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum DeliveryPlacement {
+    /// Started immediately as a turn (or executed immediately as an out-of-band command).
+    Started,
+    /// Admitted into the active turn, awaiting canonical timeline confirmation.
+    Steering,
+    /// Stored in the host's durable FIFO queue for a later turn.
+    Queued,
+}
+
+/// Result of admitting one input through [`AgentManager::deliver`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DeliveryOutcome {
+    pub(crate) message_id: String,
+    pub(crate) placement: DeliveryPlacement,
+}
 
 /// Ceiling for writing a cancellation request while admitting newer input.
 ///
@@ -99,7 +119,7 @@ impl AgentManager {
         agent: &str,
         prompt: &AgentPrompt,
         behavior: ActiveTurnBehavior,
-    ) -> Result<(), ErrorCode> {
+    ) -> Result<DeliveryOutcome, ErrorCode> {
         self.require_managed(agent)
             .map_err(|_| ErrorCode::UnsupportedCapability)?;
         prompt.validate().map_err(|_| ErrorCode::InvalidMessage)?;
@@ -111,7 +131,7 @@ impl AgentManager {
             // Adopt turns the provider started on its own, such as a goal continuation, first.
             let _ = self.poll().await;
             if self.existing_input(agent, prompt, "idle")? == Some(Receipt::Accepted) {
-                return Ok(());
+                return self.accepted_outcome(agent, prompt.client_message_id.as_deref());
             }
             // Refuse before any receipt exists, so a busy attempt leaves no trace in the inbox.
             if self.active_turn(agent).is_some()
@@ -127,24 +147,12 @@ impl AgentManager {
             .map_err(|_| ErrorCode::AgentIo)?
             .ok_or(ErrorCode::AgentNotFound)?;
         self.check_guest_send(&record, prompt, behavior).await?;
-        let behavior_policy = match behavior {
-            ActiveTurnBehavior::Interrupt => "interrupt",
-            ActiveTurnBehavior::Steer => "steer",
-            ActiveTurnBehavior::Queue => "queue",
-            ActiveTurnBehavior::Idle => "idle",
-            ActiveTurnBehavior::ResumeQuota(failure) => {
-                // Check after polling and before reserving, on the same lane as manual input.
-                if !super::quota_resume::current(&record, &failure.to_string()) {
-                    return Err(ErrorCode::CatalogBusy);
-                }
-                "idle"
-            }
-        };
+        let behavior_policy = resolve_behavior_policy(&record, behavior)?;
         let Some(out_of_band) = self
             .command_input_route(agent, prompt, &record, behavior_policy)
             .await?
         else {
-            return Ok(());
+            return self.accepted_outcome(agent, prompt.client_message_id.as_deref());
         };
         let policy = if out_of_band {
             "answer"
@@ -153,7 +161,9 @@ impl AgentManager {
         };
         if let Some(receipt) = self.existing_input(agent, prompt, policy)? {
             match receipt {
-                Receipt::Accepted => return Ok(()),
+                Receipt::Accepted => {
+                    return self.accepted_outcome(agent, prompt.client_message_id.as_deref());
+                }
                 Receipt::Uncertain => return Err(ErrorCode::AgentIo),
                 Receipt::Rejected if !out_of_band => return Err(ErrorCode::InvalidMessage),
                 Receipt::Rejected | Receipt::New => {}
@@ -163,7 +173,11 @@ impl AgentManager {
             return Err(ErrorCode::CatalogBusy);
         }
         if out_of_band {
-            return self.deliver_command(agent, prompt).await;
+            let message_id = self.deliver_command(agent, prompt).await?;
+            return Ok(DeliveryOutcome {
+                message_id,
+                placement: DeliveryPlacement::Started,
+            });
         }
         let timeline = self.timeline.clone().ok_or(ErrorCode::AgentIo)?;
         let message = prompt
@@ -172,7 +186,7 @@ impl AgentManager {
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let queued = timeline.has_queued_input(agent)?;
         match timeline.reserve_input(agent, &message, prompt, policy)? {
-            Receipt::Accepted => return Ok(()),
+            Receipt::Accepted => return self.accepted_outcome(agent, Some(&message)),
             Receipt::Uncertain => return Err(ErrorCode::AgentIo),
             Receipt::Rejected => return Err(ErrorCode::InvalidMessage),
             Receipt::New => {}
@@ -180,16 +194,11 @@ impl AgentManager {
         if self.active_turn(agent).is_some()
             && matches!(behavior, ActiveTurnBehavior::Steer)
             && !queued
+            && let Some(outcome) = self
+                .try_steer_active(&timeline, agent, &message, prompt)
+                .await?
         {
-            timeline.claim_input(agent, &message)?;
-            match Box::pin(self.steer_input(agent, prompt)).await {
-                Ok(()) => return timeline.finish_input(agent, &message, Receipt::Accepted),
-                Err(AgentManagerError::Busy) => timeline.requeue_input(agent, &message)?,
-                Err(_) => {
-                    timeline.finish_input(agent, &message, Receipt::Uncertain)?;
-                    return Err(ErrorCode::AgentIo);
-                }
-            }
+            return Ok(outcome);
         }
         // Idle input was admitted only with nothing to interrupt. Otherwise a definitive
         // rejection may mean the native turn just finished: drain that result before deciding
@@ -207,7 +216,73 @@ impl AgentManager {
         }
         // Native terminal acknowledgement may arrive later; the durable FIFO owns the input.
         // Idle input never waits in the queue: its sender retries a failed start itself.
-        Box::pin(self.dispatch_inputs(Some(agent), !idle)).await
+        Box::pin(self.dispatch_inputs(Some(agent), !idle)).await?;
+        let outcome = self.accepted_outcome(agent, Some(&message))?;
+        if outcome.placement == DeliveryPlacement::Queued || queued {
+            self.publish_queue_updated(agent);
+        }
+        Ok(outcome)
+    }
+
+    fn accepted_outcome(
+        &self,
+        agent: &str,
+        message_id: Option<&str>,
+    ) -> Result<DeliveryOutcome, ErrorCode> {
+        let Some(message_id) = message_id else {
+            return Ok(DeliveryOutcome {
+                message_id: String::new(),
+                placement: DeliveryPlacement::Started,
+            });
+        };
+        let placement = match self
+            .timeline
+            .as_ref()
+            .map(|timeline| timeline.input_delivery_outcome(agent, message_id))
+            .transpose()?
+            .flatten()
+        {
+            Some((state, _)) if state == "queued" => DeliveryPlacement::Queued,
+            Some((_, Some(delivery))) if delivery == "steering" => DeliveryPlacement::Steering,
+            _ => DeliveryPlacement::Started,
+        };
+        Ok(DeliveryOutcome {
+            message_id: message_id.to_owned(),
+            placement,
+        })
+    }
+
+    async fn try_steer_active(
+        &mut self,
+        timeline: &Timeline,
+        agent: &str,
+        message: &str,
+        prompt: &AgentPrompt,
+    ) -> Result<Option<DeliveryOutcome>, ErrorCode> {
+        timeline.claim_input(agent, message)?;
+        match Box::pin(self.steer_input(agent, prompt)).await {
+            Ok(()) => {
+                timeline.finish_input_with_delivery(
+                    agent,
+                    message,
+                    Receipt::Accepted,
+                    Some("steering"),
+                )?;
+                self.record_pending_steer(agent, message, prompt, Some(now_timestamp()))?;
+                Ok(Some(DeliveryOutcome {
+                    message_id: message.to_owned(),
+                    placement: DeliveryPlacement::Steering,
+                }))
+            }
+            Err(AgentManagerError::Busy) => {
+                timeline.requeue_input(agent, message)?;
+                Ok(None)
+            }
+            Err(_) => {
+                timeline.finish_input(agent, message, Receipt::Uncertain)?;
+                Err(ErrorCode::AgentIo)
+            }
+        }
     }
 
     async fn check_guest_send(
@@ -303,7 +378,7 @@ impl AgentManager {
         &mut self,
         agent: &str,
         prompt: &AgentPrompt,
-    ) -> Result<(), ErrorCode> {
+    ) -> Result<String, ErrorCode> {
         let mut prompt = prompt.clone();
         let message = prompt
             .client_message_id
@@ -311,7 +386,7 @@ impl AgentManager {
             .clone();
         let timeline = self.timeline.clone().ok_or(ErrorCode::AgentIo)?;
         match timeline.claim_answer(agent, &message, &prompt)? {
-            Receipt::Accepted => return Ok(()),
+            Receipt::Accepted => return Ok(message),
             Receipt::Uncertain => return Err(ErrorCode::AgentIo),
             Receipt::Rejected => return Err(ErrorCode::InvalidMessage),
             Receipt::New => {}
@@ -320,7 +395,9 @@ impl AgentManager {
             timeline.finish_input(agent, &message, Receipt::Rejected)?;
             return Err(ErrorCode::AgentIo);
         }
-        self.execute_claimed_command(agent, &message, &prompt).await
+        self.execute_claimed_command(agent, &message, &prompt)
+            .await?;
+        Ok(message)
     }
 
     /// Execute a command whose input receipt was claimed by immediate or creation admission.
@@ -479,7 +556,9 @@ impl AgentManager {
                 .as_ref()
                 .is_none_or(|record| record.archived_at.is_some())
             {
-                timeline.cancel_inputs(&input.agent)?;
+                if timeline.cancel_inputs(&input.agent)? > 0 && selected.is_none() {
+                    self.publish_queue_updated(&input.agent);
+                }
                 continue;
             }
             match self.ensure_preset_ready(&input.agent) {
@@ -488,6 +567,9 @@ impl AgentManager {
                 Err(_) => {
                     timeline.claim_input(&input.agent, &input.message)?;
                     self.fail_queued_input(&timeline, &input, &AgentManagerError::InvalidRequest)?;
+                    if selected.is_none() {
+                        self.publish_queue_updated(&input.agent);
+                    }
                     if selected.is_some() {
                         return Err(ErrorCode::InvalidMessage);
                     }
@@ -511,23 +593,51 @@ impl AgentManager {
             }
             timeline.claim_input(&input.agent, &input.message)?;
             let admitted = Box::pin(self.admit_queued_input(&input)).await;
-            match admitted {
-                Ok(()) => timeline.finish_input(&input.agent, &input.message, Receipt::Accepted)?,
-                Err(AgentManagerError::PresetPending) => {
-                    timeline.requeue_input(&input.agent, &input.message)?;
+            self.settle_admitted_input(&timeline, &input, provider, selected, admitted)?;
+        }
+        Ok(())
+    }
+
+    fn settle_admitted_input(
+        &mut self,
+        timeline: &Timeline,
+        input: &QueuedInput,
+        provider: &str,
+        selected: Option<&str>,
+        admitted: Result<(), AgentManagerError>,
+    ) -> Result<(), ErrorCode> {
+        match admitted {
+            Ok(()) => {
+                timeline.finish_input_with_delivery(
+                    &input.agent,
+                    &input.message,
+                    Receipt::Accepted,
+                    Some("started"),
+                )?;
+                if selected.is_none() {
+                    self.publish_queue_updated(&input.agent);
                 }
-                Err(AgentManagerError::CommandCatalogChanged) => {
-                    timeline.finish_input(&input.agent, &input.message, Receipt::Rejected)?;
-                    if selected.is_some() {
-                        return Err(ErrorCode::CatalogBusy);
-                    }
-                    Self::report_command_catalog_change(&timeline, &input, provider)?;
+            }
+            Err(AgentManagerError::PresetPending) => {
+                timeline.requeue_input(&input.agent, &input.message)?;
+            }
+            Err(AgentManagerError::CommandCatalogChanged) => {
+                timeline.finish_input(&input.agent, &input.message, Receipt::Rejected)?;
+                if selected.is_none() {
+                    self.publish_queue_updated(&input.agent);
                 }
-                Err(error) => {
-                    self.fail_queued_input(&timeline, &input, &error)?;
-                    if selected.is_some() {
-                        return Err(ErrorCode::AgentIo);
-                    }
+                if selected.is_some() {
+                    return Err(ErrorCode::CatalogBusy);
+                }
+                Self::report_command_catalog_change(timeline, input, provider)?;
+            }
+            Err(error) => {
+                self.fail_queued_input(timeline, input, &error)?;
+                if selected.is_none() {
+                    self.publish_queue_updated(&input.agent);
+                }
+                if selected.is_some() {
+                    return Err(ErrorCode::AgentIo);
                 }
             }
         }
@@ -824,5 +934,24 @@ impl AgentManager {
             .map(|agent| timeline.queued_for_agent(agent))
             .collect::<Result<Vec<_>, _>>()
             .map(|inputs| inputs.into_iter().flatten().collect())
+    }
+}
+
+fn resolve_behavior_policy(
+    record: &domain::agent_runtime::PersistedAgentRuntimeRecord,
+    behavior: ActiveTurnBehavior,
+) -> Result<&'static str, ErrorCode> {
+    match behavior {
+        ActiveTurnBehavior::Interrupt => Ok("interrupt"),
+        ActiveTurnBehavior::Steer => Ok("steer"),
+        ActiveTurnBehavior::Queue => Ok("queue"),
+        ActiveTurnBehavior::Idle => Ok("idle"),
+        ActiveTurnBehavior::ResumeQuota(failure) => {
+            // Check after polling and before reserving, on the same lane as manual input.
+            if !super::quota_resume::current(record, &failure.to_string()) {
+                return Err(ErrorCode::CatalogBusy);
+            }
+            Ok("idle")
+        }
     }
 }

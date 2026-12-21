@@ -9,6 +9,7 @@ mod export;
 mod interrupted_creation;
 mod placement;
 mod preset_selection;
+mod queue;
 mod realtime;
 mod reasoning;
 mod resume;

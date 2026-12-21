@@ -175,16 +175,20 @@ pub(super) async fn drain(
                 .map_or(Ok(()), |timeline| {
                     timeline.progress(id, &agent.record.provider, observation, entry)
                 }),
-            Some(AgentTurnEvent::Timeline(entry)) => timeline.map_or(Ok(()), |timeline| {
-                timeline
-                    .append(id, &agent.record.provider, std::slice::from_ref(entry))
-                    .map(|_| ())
-            }),
-            Some(AgentTurnEvent::History(entries)) => timeline.map_or(Ok(()), |timeline| {
-                timeline
-                    .reconcile(id, &agent.record.provider, entries)
-                    .map(|_| ())
-            }),
+            Some(AgentTurnEvent::Timeline(entry)) => apply_timeline_entry(
+                timeline,
+                id,
+                &agent.record.provider,
+                &mut agent.pending_steers,
+                entry,
+            ),
+            Some(AgentTurnEvent::History(entries)) => apply_history_entries(
+                timeline,
+                id,
+                &agent.record.provider,
+                &mut agent.pending_steers,
+                entries,
+            ),
             Some(AgentTurnEvent::Retracted(keys)) => {
                 timeline.map_or(Ok(()), |timeline| timeline.retract(id, keys))
             }
@@ -264,6 +268,87 @@ async fn permission_requested(
         super::controls::publish_permission(registry, timeline, events, &agent.record, request)?;
     }
     Ok(true)
+}
+
+fn apply_timeline_entry(
+    timeline: Option<&crate::storage::timeline::Timeline>,
+    id: &str,
+    provider: &str,
+    pending_steers: &mut Vec<crate::storage::timeline::inbox::QueuedInputSummary>,
+    entry: &provider_core::protocol::timeline::NativeItem,
+) -> Result<(), model::ErrorCode> {
+    let confirmed = canonical_user_id(entry);
+    let result = timeline.map_or(Ok(()), |timeline| {
+        timeline
+            .append(id, provider, std::slice::from_ref(entry))
+            .map(|_| ())
+    });
+    if result.is_ok()
+        && let Some(client_id) = confirmed
+    {
+        retire_pending_steers(timeline, id, provider, pending_steers, &[client_id]);
+    }
+    result
+}
+
+fn apply_history_entries(
+    timeline: Option<&crate::storage::timeline::Timeline>,
+    id: &str,
+    provider: &str,
+    pending_steers: &mut Vec<crate::storage::timeline::inbox::QueuedInputSummary>,
+    entries: &[provider_core::protocol::timeline::NativeItem],
+) -> Result<(), model::ErrorCode> {
+    let confirmed: Vec<String> = entries.iter().filter_map(canonical_user_id).collect();
+    let result = timeline.map_or(Ok(()), |timeline| {
+        timeline.reconcile(id, provider, entries).map(|_| ())
+    });
+    if result.is_ok() && !confirmed.is_empty() {
+        retire_pending_steers(timeline, id, provider, pending_steers, &confirmed);
+    }
+    result
+}
+
+fn canonical_user_id(entry: &provider_core::protocol::timeline::NativeItem) -> Option<String> {
+    (entry.item["type"] == "user_message")
+        .then(|| entry.item["clientMessageId"].as_str())
+        .flatten()
+        .map(str::to_owned)
+}
+
+fn retire_pending_steers(
+    timeline: Option<&crate::storage::timeline::Timeline>,
+    id: &str,
+    provider: &str,
+    pending_steers: &mut Vec<crate::storage::timeline::inbox::QueuedInputSummary>,
+    confirmed: &[String],
+) {
+    let before = pending_steers.len();
+    if before == 0 {
+        return;
+    }
+    pending_steers.retain(|item| !confirmed.contains(&item.message_id));
+    if pending_steers.len() == before {
+        return;
+    }
+    let Some(timeline) = timeline else {
+        return;
+    };
+    let next_turn = timeline
+        .queued_summaries(id, super::recovery::RESTART_INPUT_PREFIX)
+        .unwrap_or_default();
+    let queue = crate::storage::timeline::inbox::InputQueueSnapshot {
+        next_turn,
+        next_step: pending_steers.clone(),
+    };
+    timeline.events().publish(
+        id,
+        "agent_stream",
+        &serde_json::json!({
+            "agentId": id,
+            "event": {"type": "queue_updated", "provider": provider, "queue": queue},
+            "timestamp": now_timestamp(),
+        }),
+    );
 }
 
 fn next_event(agent: &mut super::LiveAgent, id: &str) -> Option<AgentTurnEvent> {

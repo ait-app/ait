@@ -209,7 +209,7 @@ impl AgentClient for PiClient {
             "supportsStreaming":true,"supportsReasoningStream":true,
             "supportsMcpServers":false,"supportsDynamicModes":false,
             "supportsSessionListing":true,"supportsRewindConversation":true,
-            "supportsRewindFiles":false,"supportsRewindBoth":false}})
+            "supportsRewindFiles":false,"supportsRewindBoth":false,"supportsSteer":true}})
     }
 
     async fn is_available(&self) -> Result<bool, AgentSessionError> {

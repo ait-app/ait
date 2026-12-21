@@ -3,6 +3,7 @@ pub(crate) const METHODS: &[MethodSpec] = &[
     MethodSpec::request("agent.create.request").write(GuestTarget::AgentCreate),
     MethodSpec::request("agent.resume.request").write(GuestTarget::Legacy),
     MethodSpec::request("agent.message.send.request").write(GuestTarget::Send),
+    MethodSpec::request("agent.queue.update.request").write(GuestTarget::AgentDrive),
     MethodSpec::request("agent.cancel.request").write(GuestTarget::AgentDrive),
     MethodSpec::request("agent.finish.wait.request").read(GuestTarget::Agent),
     MethodSpec::request("agent.model.set.request").write(GuestTarget::AgentDrive),

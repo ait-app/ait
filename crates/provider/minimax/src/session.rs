@@ -598,11 +598,9 @@ impl AgentSession for Session {
     }
 
     fn control_settings(&self, config: &StoredAgentConfig) -> Option<Value> {
-        Some(config::settings(
-            &self.options,
-            &self.client.outcomes,
-            config,
-        ))
+        let mut settings = config::settings(&self.options, &self.client.outcomes, config);
+        settings["capabilities"]["supportsSteer"] = json!(self.supports_steer);
+        Some(settings)
     }
 
     fn failure_diagnostic(&self) -> Option<provider_core::ports::diagnostics::Diagnostic> {

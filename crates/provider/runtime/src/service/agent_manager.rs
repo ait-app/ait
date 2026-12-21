@@ -163,6 +163,8 @@ struct LiveAgent {
     interruption_requested: bool,
     child_controls: BTreeMap<String, Option<provider_core::ports::controls::ChildControlOutcome>>,
     child_permissions: child_permissions::Pending,
+    /// Active steered inputs awaiting canonical timeline confirmation on the current turn.
+    pending_steers: Vec<crate::storage::timeline::inbox::QueuedInputSummary>,
     /// Usage ledger calls of this session's turns.
     calls: ledger::Calls,
 }
@@ -199,6 +201,7 @@ impl LiveAgent {
             interruption_requested: false,
             child_controls: BTreeMap::new(),
             child_permissions: child_permissions::Pending::default(),
+            pending_steers: Vec::new(),
             calls,
         }
     }
@@ -213,6 +216,7 @@ impl LiveAgent {
         self.pending = None;
         self.exclusive = false;
         self.interruption_requested = false;
+        self.pending_steers.clear();
     }
 }
 
@@ -1202,14 +1206,34 @@ impl AgentManager {
     /// # Errors
     /// Returns native interruption failures. An idle Agent is an idempotent success.
     pub(crate) async fn cancel(&mut self, agent_id: &str) -> Result<(), AgentManagerError> {
+        self.cancel_with_options(agent_id, false).await
+    }
+
+    /// Request interruption, optionally keeping queued next-turn inputs to run afterwards.
+    ///
+    /// # Errors
+    /// Returns native interruption failures. An idle Agent is an idempotent success.
+    pub(crate) async fn cancel_with_options(
+        &mut self,
+        agent_id: &str,
+        keep_queue: bool,
+    ) -> Result<(), AgentManagerError> {
         self.require_managed(agent_id)?;
         self.discard_preset_refresh(agent_id);
-        if let Some(timeline) = &self.timeline {
-            timeline
+        let mut removed = 0;
+        if !keep_queue && let Some(timeline) = &self.timeline {
+            removed = timeline
                 .cancel_inputs(agent_id)
                 .map_err(|_| AgentManagerError::Registry)?;
         }
-        if self.active_turn(agent_id).is_none() {
+        let queued = self
+            .timeline
+            .as_ref()
+            .map(|timeline| timeline.has_queued_input(agent_id))
+            .transpose()
+            .map_err(|_| AgentManagerError::Registry)?
+            .unwrap_or(false);
+        if self.active_turn(agent_id).is_none() && !queued {
             self.registry
                 .update(agent_id, &|current| {
                     let mut next = current.clone();
@@ -1220,6 +1244,9 @@ impl AgentManager {
                 })
                 .map_err(map_registry)?;
         }
+        if removed > 0 {
+            self.publish_queue_updated(agent_id);
+        }
         let Some(agent) = self.live.get_mut(agent_id) else {
             return Ok(());
         };
@@ -1229,6 +1256,62 @@ impl AgentManager {
         }
         agent.session.cancel_pending().await.map_err(map_session)?;
         Ok(())
+    }
+
+    /// Build the current host-owned input queue projection for a managed Agent.
+    /// # Errors
+    /// Returns storage errors while reading queued input summaries.
+    pub(crate) fn input_queue(
+        &self,
+        agent_id: &str,
+    ) -> Result<crate::storage::timeline::inbox::InputQueueSnapshot, crate::rpc::ErrorCode> {
+        let next_turn = self
+            .timeline
+            .as_ref()
+            .map(|timeline| timeline.queued_summaries(agent_id, recovery::RESTART_INPUT_PREFIX))
+            .transpose()?
+            .unwrap_or_default();
+        let next_step = self
+            .live
+            .get(agent_id)
+            .map_or_default(|live| live.pending_steers.clone());
+        Ok(crate::storage::timeline::inbox::InputQueueSnapshot {
+            next_turn,
+            next_step,
+        })
+    }
+
+    /// Publish the latest committed input queue snapshot to stream observers.
+    pub(crate) fn publish_queue_updated(&self, agent_id: &str) {
+        let Some(timeline) = &self.timeline else {
+            return;
+        };
+        let Ok(queue) = self.input_queue(agent_id) else {
+            return;
+        };
+        let provider = self
+            .live
+            .get(agent_id)
+            .map(|agent| agent.record.provider.clone())
+            .or_else(|| {
+                self.registry
+                    .get(agent_id)
+                    .ok()
+                    .flatten()
+                    .map(|record| record.provider)
+            });
+        let Some(provider) = provider else {
+            return;
+        };
+        timeline.events().publish(
+            agent_id,
+            "agent_stream",
+            &serde_json::json!({
+                "agentId": agent_id,
+                "event": {"type": "queue_updated", "provider": provider, "queue": queue},
+                "timestamp": now_timestamp(),
+            }),
+        );
     }
 
     /// Persist queued native terminal events before exposing completion to clients.
@@ -1274,40 +1357,26 @@ impl AgentManager {
             let now = now_timestamp();
             let ended = !(permission || cancelled || queued);
             let origin = agent.origin;
-            let quiet = ended && !failed && attention::disabled(self.daemon_config.as_deref());
-            let committed = self
-                .registry
-                .update(&id, &|current| {
-                    let mut next = current.clone();
-                    next.last_status = if queued {
-                        AgentRuntimeStatus::Running
-                    } else if failed {
-                        AgentRuntimeStatus::Error
-                    } else {
-                        AgentRuntimeStatus::Idle
-                    };
-                    next.last_error =
-                        failed.then(|| streaming::failure_message(agent).into_owned());
-                    quota_resume::settle(&mut next, agent, ended);
-                    next.updated_at.clone_from(&now);
-                    next.last_activity_at = Some(now.clone());
-                    next.shared_attention = None;
-                    next.requires_attention = session_permission || ended;
-                    next.attention_reason =
-                        next.requires_attention.then_some(if session_permission {
-                            domain::agent_runtime::AgentAttentionReason::Permission
-                        } else if failed {
-                            domain::agent_runtime::AgentAttentionReason::Error
-                        } else {
-                            domain::agent_runtime::AgentAttentionReason::Finished
-                        });
-                    next.attention_timestamp = next.requires_attention.then(|| now.clone());
-                    // Decided from the committed labels, which outlive the live snapshot.
-                    next.muted_attention =
-                        (quiet && attention::background(origin, current)).then(|| now.clone());
-                    next
-                })
-                .map_err(map_registry)?;
+            let status = TerminalStatus {
+                next_status: if queued {
+                    AgentRuntimeStatus::Running
+                } else if failed {
+                    AgentRuntimeStatus::Error
+                } else {
+                    AgentRuntimeStatus::Idle
+                },
+                failed,
+                ended,
+                session_permission,
+                now: &now,
+            };
+            let committed = commit_terminal_status(
+                self.registry.as_ref(),
+                self.daemon_config.as_deref(),
+                &id,
+                agent,
+                &status,
+            )?;
             if let AgentTurnEvent::Completed(message) = event {
                 agent.last_message.clone_from(message);
             }
@@ -1320,7 +1389,11 @@ impl AgentManager {
             );
             let completed = committed.as_ref().filter(|_| ended && !failed);
             let config = self.daemon_config.as_deref();
+            let had_steers = !agent.pending_steers.is_empty();
             agent.end_turn(suggestions::after_turn(config, origin, completed));
+            if had_steers {
+                self.publish_queue_updated(&id);
+            }
             if let Some(record) = committed.as_ref().filter(|record| !record.internal) {
                 if ended && record.archived_at.is_none() {
                     publish_terminal_attention(&self.events, record, &now, failed);
@@ -1699,6 +1772,53 @@ fn restore_command_admission(
         })
         .map_err(map_registry)?;
     Ok(())
+}
+
+struct TerminalStatus<'a> {
+    next_status: AgentRuntimeStatus,
+    failed: bool,
+    ended: bool,
+    session_permission: bool,
+    now: &'a str,
+}
+
+fn commit_terminal_status(
+    registry: &dyn AgentRuntimeRegistry,
+    daemon_config: Option<&dyn model::storage::daemon_config::DaemonConfigStore>,
+    id: &str,
+    agent: &LiveAgent,
+    status: &TerminalStatus<'_>,
+) -> Result<Option<PersistedAgentRuntimeRecord>, AgentManagerError> {
+    let origin = agent.origin;
+    let quiet = status.ended && !status.failed && attention::disabled(daemon_config);
+    registry
+        .update(id, &|current| {
+            let mut next = current.clone();
+            next.last_status = status.next_status;
+            next.last_error = status
+                .failed
+                .then(|| streaming::failure_message(agent).into_owned());
+            quota_resume::settle(&mut next, agent, status.ended);
+            status.now.clone_into(&mut next.updated_at);
+            next.last_activity_at = Some(status.now.to_owned());
+            next.shared_attention = None;
+            next.requires_attention = status.session_permission || status.ended;
+            next.attention_reason =
+                next.requires_attention
+                    .then_some(if status.session_permission {
+                        domain::agent_runtime::AgentAttentionReason::Permission
+                    } else if status.failed {
+                        domain::agent_runtime::AgentAttentionReason::Error
+                    } else {
+                        domain::agent_runtime::AgentAttentionReason::Finished
+                    });
+            next.attention_timestamp = next.requires_attention.then(|| status.now.to_owned());
+            // Decided from the committed labels, which outlive the live snapshot.
+            next.muted_attention =
+                (quiet && attention::background(origin, current)).then(|| status.now.to_owned());
+            next
+        })
+        .map_err(map_registry)
 }
 
 const fn map_registry(

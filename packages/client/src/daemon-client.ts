@@ -61,9 +61,11 @@ import {
   type ServerInfoStatusPayload,
 } from "@ait/protocol/messages";
 import { validateWSOutboundMessage } from "@ait/protocol/validation/ws-outbound";
+import type { AgentMessagePlacement, AgentQueueUpdateAction } from "@ait/protocol/agent-types";
 import type {
   AgentStreamEventPayload,
   AgentSnapshotPayload,
+  UpdateAgentQueueResponseMessage,
   ProjectPlacementPayload,
   AgentPermissionResolvedMessage,
   CreateAgentRequestMessage,
@@ -3793,6 +3795,14 @@ export class DaemonClient {
     text: string,
     options?: SendMessageOptions,
   ): Promise<void> {
+    await this.sendAgentMessageWithPlacement(agentId, text, options);
+  }
+
+  async sendAgentMessageWithPlacement(
+    agentId: string,
+    text: string,
+    options?: SendMessageOptions,
+  ): Promise<{ messageId: string; placement?: AgentMessagePlacement }> {
     const requestId = this.createRequestId();
     const messageId = options?.messageId ?? crypto.randomUUID();
     const message = SessionInboundMessageSchema.parse({
@@ -3822,6 +3832,44 @@ export class DaemonClient {
     if (!payload.accepted) {
       throw new Error(payload.error ?? "sendAgentMessage rejected");
     }
+    return {
+      messageId: payload.messageId ?? messageId,
+      ...(payload.placement ? { placement: payload.placement } : {}),
+    };
+  }
+
+  /** Whether the host advertises host-owned input queue projection and controls. */
+  supportsAgentInputQueue(): boolean {
+    return this.lastServerInfoMessage?.features?.agentInputQueue === true;
+  }
+
+  async updateAgentQueue(
+    agentId: string,
+    params: { messageId: string; action: AgentQueueUpdateAction; text?: string },
+  ): Promise<UpdateAgentQueueResponseMessage["payload"]> {
+    const requestId = this.createRequestId();
+    const message = SessionInboundMessageSchema.parse({
+      type: "agent.queue.update.request",
+      requestId,
+      agentId,
+      messageId: params.messageId,
+      action: params.action,
+      ...(params.text === undefined ? {} : { text: params.text }),
+    });
+    return this.sendRequest({
+      requestId,
+      message,
+      options: { skipQueue: true },
+      select: (msg) => {
+        if (msg.type !== "agent.queue.update.response") {
+          return null;
+        }
+        if (msg.payload.requestId !== requestId) {
+          return null;
+        }
+        return msg.payload;
+      },
+    });
   }
 
   async sendMessage(agentId: string, text: string, options?: SendMessageOptions): Promise<void> {
@@ -3861,11 +3909,12 @@ export class DaemonClient {
     return payload;
   }
 
-  async cancelAgent(agentId: string): Promise<void> {
+  async cancelAgent(agentId: string, options?: { keepQueue?: boolean }): Promise<void> {
     const requestId = this.createRequestId();
     const message = SessionInboundMessageSchema.parse({
       type: "agent.cancel.request",
       agentId,
+      ...(options?.keepQueue ? { keepQueue: true } : {}),
       requestId,
     });
     const payload = await this.sendRequest({

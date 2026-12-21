@@ -8614,3 +8614,97 @@ test("never trusts ownership completeness on a failed v2 catalog", async () => {
   );
   expect((await pending).ownershipComplete).toBe(false);
 });
+
+test("supports placement send, keepQueue cancel, and host-owned queue updates", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "queue-client",
+    logger: createMockLogger(),
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+  const connected = client.connect();
+  mock.triggerOpen({ features: { agentInputQueue: true } });
+  await connected;
+  expect(client.supportsAgentInputQueue()).toBe(true);
+
+  const sendPromise = client.sendAgentMessageWithPlacement("agent-1", "queued", {
+    messageId: "m-1",
+    activeTurnBehavior: "queue",
+  });
+  const sendReq = parseSentFrame(mock.sent[0]);
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "agent.message.send.response",
+      payload: {
+        requestId: sendReq.requestId,
+        agentId: "agent-1",
+        accepted: true,
+        error: null,
+        messageId: "m-1",
+        placement: "queued",
+      },
+    }),
+  );
+  await expect(sendPromise).resolves.toEqual({ messageId: "m-1", placement: "queued" });
+
+  const updatePromise = client.updateAgentQueue("agent-1", {
+    messageId: "m-1",
+    action: "edit",
+    text: "edited",
+  });
+  const updateReq = parseSentFrame(mock.sent[1]);
+  expect(updateReq).toMatchObject({
+    type: "agent.queue.update.request",
+    agentId: "agent-1",
+    messageId: "m-1",
+    action: "edit",
+    text: "edited",
+  });
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "agent.queue.update.response",
+      payload: {
+        requestId: updateReq.requestId,
+        agentId: "agent-1",
+        accepted: true,
+        error: null,
+        queue: {
+          nextTurn: [
+            {
+              messageId: "m-1",
+              text: "edited",
+              imageCount: 0,
+              attachmentCount: 0,
+              createdAt: "2026-12-21T00:00:00Z",
+            },
+          ],
+          nextStep: [],
+        },
+      },
+    }),
+  );
+  await expect(updatePromise).resolves.toMatchObject({ accepted: true });
+
+  const cancelPromise = client.cancelAgent("agent-1", { keepQueue: true });
+  const cancelReq = parseSentFrame(mock.sent[2]);
+  expect(cancelReq).toMatchObject({
+    type: "agent.cancel.request",
+    agentId: "agent-1",
+    keepQueue: true,
+  });
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "agent.cancel.response",
+      payload: {
+        requestId: cancelReq.requestId,
+        agentId: "agent-1",
+        agent: null,
+        error: null,
+      },
+    }),
+  );
+  await expect(cancelPromise).resolves.toBeUndefined();
+});

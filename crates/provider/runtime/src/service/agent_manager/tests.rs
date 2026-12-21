@@ -26,6 +26,7 @@ mod observed;
 mod paseo;
 mod preset_selection;
 mod presets;
+mod queue;
 mod queued_delivery;
 mod recovery;
 mod resume;
@@ -147,6 +148,12 @@ enum ChildControlSupport {
 }
 
 #[derive(Debug)]
+enum RichSteer {
+    Reject,
+    Accept,
+}
+
+#[derive(Debug)]
 struct FakeState {
     mcp_support: mcp::Support,
     system_prompt: SystemPrompt,
@@ -175,6 +182,7 @@ struct FakeState {
     cancel_turn_calls: usize,
     steer_result: Result<(), AgentSessionError>,
     steer_calls: Vec<(String, String)>,
+    rich_steer: RichSteer,
     poll_error: Option<AgentSessionError>,
     failure_message: Option<&'static str>,
     failure_diagnostic: Option<provider_core::ports::diagnostics::Diagnostic>,
@@ -237,6 +245,7 @@ impl Default for FakeState {
             cancel_turn_calls: 0,
             steer_result: Err(AgentSessionError::Rejected),
             steer_calls: Vec::new(),
+            rich_steer: RichSteer::Reject,
             poll_error: None,
             failure_message: None,
             failure_diagnostic: None,
@@ -544,6 +553,26 @@ impl AgentSession for FakeSession {
             .steer_calls
             .push((turn_id.to_owned(), text.to_owned()));
         state.steer_result
+    }
+
+    async fn steer_input(
+        &mut self,
+        turn_id: &str,
+        prompt: &provider_core::protocol::prompt::AgentPrompt,
+    ) -> Result<(), AgentSessionError> {
+        prompt.validate()?;
+        let accept_rich = matches!(self.0.lock().unwrap().rich_steer, RichSteer::Accept);
+        if accept_rich {
+            return self.steer_turn(turn_id, &prompt.text).await;
+        }
+        if !prompt.images.is_empty()
+            || !prompt.attachments.is_empty()
+            || prompt.output_schema.is_some()
+            || (prompt.client_message_id.is_some() && !prompt.host_generated_id)
+        {
+            return Err(AgentSessionError::Rejected);
+        }
+        self.steer_turn(turn_id, &prompt.text).await
     }
 
     async fn cancel_pending(&mut self) -> Result<(), AgentSessionError> {

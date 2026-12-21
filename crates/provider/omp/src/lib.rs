@@ -343,7 +343,7 @@ impl AgentClient for OmpClient {
             "supportsToolInvocations":true,"supportsMcpServers":false,
             "supportsDynamicModes":true,"supportsChildGuide":true,"supportsChildStop":true,
             "supportsRewindConversation":true,
-            "supportsRewindFiles":false,"supportsRewindBoth":false}})
+            "supportsRewindFiles":false,"supportsRewindBoth":false,"supportsSteer":true}})
     }
 
     fn refresh_discovery_cache(&self, cwd: &str) {
