@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- When a tool needs approval during a scheduled run, Ait now explains why the run stopped
+  in the agent's conversation. The message stays visible after you reopen the conversation.
+
 - **New workspace** has a new type, **Super workspace**, for work that spans repositories. Pick
   several Git projects and Ait creates one workspace folder holding a worktree of each project,
   all on a new branch with the same name. Each project's `worktree.setup` and

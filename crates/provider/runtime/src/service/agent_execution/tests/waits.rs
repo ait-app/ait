@@ -71,6 +71,37 @@ async fn in_flight_wait_keeps_final_text_after_auto_archive_but_later_wait_is_st
 }
 
 #[tokio::test]
+async fn scheduled_approval_failures_are_display_only_and_deduplicated_per_run() {
+    let fixture = Fixture::new();
+    let (execution, registry) = worker(&fixture);
+    let created = create(&execution, &fixture).await;
+    let id = created["agentId"].as_str().unwrap();
+
+    for run in ["first", "first", "second"] {
+        execution
+            .record_scheduled_approval_failure(id, run, Some("turn"))
+            .await
+            .unwrap();
+    }
+
+    let entries = execution.timeline().read(id).unwrap().1;
+    assert_eq!(entries.len(), 2);
+    for row in entries {
+        assert_eq!(row.entry.turn_id.as_deref(), Some("turn"));
+        assert_eq!(row.entry.item["type"], "error");
+    }
+    assert!(registry.get(id).unwrap().unwrap().last_error.is_none());
+    assert!(!execution.timeline().has_queued_input(id).unwrap());
+    assert_eq!(
+        execution
+            .record_scheduled_approval_failure("missing", "third", None)
+            .await,
+        Err(ErrorCode::AgentNotFound)
+    );
+    execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn pending_permission_finishes_a_wait_without_canceling_the_native_turn() {
     let fixture = Fixture::new();
     let (execution, _) = worker(&fixture);

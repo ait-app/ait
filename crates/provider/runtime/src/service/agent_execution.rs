@@ -250,6 +250,42 @@ impl AgentExecution {
             .map_err(|_| ErrorCode::AgentIo)
     }
 
+    /// Show why scheduled run `run_id` failed on Agent `id`, attached to `turn_id` when known.
+    /// Repeating the same notice succeeds without adding another row or sending model input.
+    ///
+    /// # Errors
+    /// Returns an error if the Agent is missing or its timeline cannot be read or written.
+    pub async fn record_scheduled_approval_failure(
+        &self,
+        id: &str,
+        run_id: &str,
+        turn_id: Option<&str>,
+    ) -> Result<(), ErrorCode> {
+        const MESSAGE: &str = concat!(
+            "This scheduled run stopped because a tool needed approval. ",
+            "Review the agent's permissions before retrying."
+        );
+        let entry = provider_core::protocol::timeline::NativeItem {
+            key: format!("host:provider-failure:schedule-approval:{run_id}"),
+            turn_id: turn_id.map(str::to_owned),
+            timestamp: crate::support::time::now_timestamp(),
+            item: json!({"type":"error","message":MESSAGE}),
+        };
+        let id = id.to_owned();
+        let worker = self.0.clone();
+        tokio::task::spawn_blocking(move || {
+            let record = worker
+                .registry
+                .get_shared(&id)
+                .map_err(|_| ErrorCode::AgentIo)?
+                .ok_or(ErrorCode::AgentNotFound)?;
+            worker.timeline.append(&id, &record.provider, &[entry])?;
+            Ok(())
+        })
+        .await
+        .map_err(|_| ErrorCode::AgentIo)?
+    }
+
     /// Return the installed durable timeline projection and its observers.
     #[must_use]
     pub(crate) fn timeline(&self) -> crate::storage::timeline::Timeline {

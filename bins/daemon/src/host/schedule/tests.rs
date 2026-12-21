@@ -38,6 +38,8 @@ const AGENT: &str = "11111111-1111-4111-8111-111111111111";
 #[derive(Debug, Default)]
 struct Recorded {
     calls: Mutex<Vec<(String, Value)>>,
+    approval_notices: Mutex<Vec<Value>>,
+    fail_notice: bool,
     /// Workspace of the existing heartbeat target Agent.
     workspace: String,
     /// Whether every prompt stops at a permission request instead of finishing.
@@ -59,6 +61,22 @@ impl AgentRpc for Recorded {
         failure: &str,
     ) -> Result<bool, provider::rpc::ErrorCode> {
         Ok(id == AGENT && failure == FAILURE)
+    }
+
+    async fn record_scheduled_approval_failure(
+        &self,
+        id: &str,
+        run_id: &str,
+        turn_id: Option<&str>,
+    ) -> Result<(), provider::rpc::ErrorCode> {
+        self.approval_notices
+            .lock()
+            .unwrap()
+            .push(json!({"agentId":id,"runId":run_id,"turnId":turn_id}));
+        if self.fail_notice {
+            return Err(provider::rpc::ErrorCode::AgentIo);
+        }
+        Ok(())
     }
 
     async fn execute(
@@ -99,7 +117,8 @@ impl AgentRpc for Recorded {
                     {"id":"q","kind":"question"}]}})
             }
             "agent.finish.wait.request" if self.asks_permission.load(Ordering::Relaxed) => {
-                json!({"status":"permission","final":{"pendingPermissions":[{"id":"p"}]}})
+                json!({"status":"permission","final":{"activeTurn":{"turnId":"turn"},
+                    "pendingPermissions":[{"id":"p"}]}})
             }
             "agent.finish.wait.request" => json!({"status":"idle","lastMessage":"done"}),
             _ => json!({}),
@@ -675,11 +694,12 @@ async fn a_scheduled_turn_waits_for_the_answer_to_its_question() {
         ..Recorded::default()
     };
 
-    let output = finish_turn(&agents, AGENT, &CancellationToken::new()).await;
+    let output = finish_turn(&agents, AGENT, "run", &CancellationToken::new()).await;
 
     assert_eq!(output, Ok(Some("done".to_owned())));
     assert_eq!(agents.calls("agent.finish.wait.request").len(), 3);
     assert!(agents.calls("agent.cancel.request").is_empty());
+    assert!(agents.approval_notices.lock().unwrap().is_empty());
 }
 
 #[tokio::test(start_paused = true)]
@@ -695,9 +715,10 @@ async fn a_scheduled_turn_asking_a_question_is_cancelled_with_its_run() {
         stop.cancel();
     });
 
-    let output = finish_turn(&agents, AGENT, &cancel).await;
+    let output = finish_turn(&agents, AGENT, "run", &cancel).await;
 
     assert_eq!(output, Err("Scheduled run canceled"));
+    assert!(agents.approval_notices.lock().unwrap().is_empty());
     assert!(agents.calls("agent.finish.wait.request").len() > 1);
     assert_eq!(
         agents.calls("agent.cancel.request"),
@@ -712,10 +733,29 @@ async fn a_scheduled_turn_waiting_for_an_approval_is_cancelled() {
         ..Recorded::default()
     };
 
-    let output = finish_turn(&agents, AGENT, &CancellationToken::new()).await;
+    let output = finish_turn(&agents, AGENT, "run", &CancellationToken::new()).await;
 
     assert_eq!(output, Err("Scheduled agent is waiting for permission"));
     assert_eq!(agents.calls("agent.cancel.request").len(), 1);
+    assert_eq!(
+        *agents.approval_notices.lock().unwrap(),
+        [json!({"agentId":AGENT,"runId":"run","turnId":"turn"})]
+    );
+}
+
+#[tokio::test]
+async fn a_notice_write_failure_preserves_the_approval_failure() {
+    let agents = Recorded {
+        asks_permission: AtomicBool::new(true),
+        fail_notice: true,
+        ..Recorded::default()
+    };
+
+    let output = finish_turn(&agents, AGENT, "run", &CancellationToken::new()).await;
+
+    assert_eq!(output, Err("Scheduled agent is waiting for permission"));
+    assert_eq!(agents.calls("agent.cancel.request").len(), 1);
+    assert_eq!(agents.approval_notices.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]

@@ -48,6 +48,14 @@ trait AgentRpc: Send + Sync + std::fmt::Debug {
         failure: &str,
     ) -> Result<bool, provider::rpc::ErrorCode>;
 
+    /// Record the failed run on the affected Agent without starting another turn.
+    async fn record_scheduled_approval_failure(
+        &self,
+        id: &str,
+        run_id: &str,
+        turn_id: Option<&str>,
+    ) -> Result<(), provider::rpc::ErrorCode>;
+
     /// Execute Agent RPC `method` with `params`.
     async fn execute(&self, method: &str, params: Value)
     -> Result<Value, provider::rpc::ErrorCode>;
@@ -61,6 +69,15 @@ impl AgentRpc for AgentExecution {
         failure: &str,
     ) -> Result<bool, provider::rpc::ErrorCode> {
         Self::awaits_quota_resume(self, id, failure)
+    }
+
+    async fn record_scheduled_approval_failure(
+        &self,
+        id: &str,
+        run_id: &str,
+        turn_id: Option<&str>,
+    ) -> Result<(), provider::rpc::ErrorCode> {
+        Self::record_scheduled_approval_failure(self, id, run_id, turn_id).await
     }
 
     async fn execute(
@@ -604,17 +621,17 @@ impl AgentRunner {
             request["messageId"] = json!(occurrence.run_id);
             request["activeTurnBehavior"] = json!("idle");
         }
-        self.send_and_wait(&id, request, cancel, outcome).await
+        self.send_and_wait(&id, request, occurrence, outcome).await
     }
 
     async fn send_and_wait(
         &self,
         id: &str,
         request: Value,
-        cancel: &CancellationToken,
+        occurrence: &Occurrence<'_>,
         outcome: &mut Outcome,
     ) -> Result<(), &'static str> {
-        if cancel.is_cancelled() {
+        if occurrence.cancel.is_cancelled() {
             return Err("Scheduled run canceled");
         }
         let sent = self
@@ -625,7 +642,13 @@ impl AgentRunner {
         if sent["accepted"] != true {
             return Err("Scheduled agent is busy or rejected the prompt");
         }
-        outcome.output = finish_turn(self.execution.as_ref(), id, cancel).await?;
+        outcome.output = finish_turn(
+            self.execution.as_ref(),
+            id,
+            occurrence.run_id,
+            occurrence.cancel,
+        )
+        .await?;
         Ok(())
     }
 }
@@ -659,7 +682,7 @@ impl Pending {
     }
 }
 
-/// Wait until the turn an occurrence started on Agent `id` ends.
+/// Wait until the turn that `run_id` started on Agent `id` ends.
 ///
 /// A question the Agent asks stays open, and the wait goes on, until the user answers it on the
 /// Agent: cancelling the turn would withdraw the question before anyone could see it.
@@ -675,6 +698,7 @@ impl Pending {
 async fn finish_turn(
     execution: &dyn AgentRpc,
     id: &str,
+    run_id: &str,
     cancel: &CancellationToken,
 ) -> Result<Option<String>, &'static str> {
     loop {
@@ -700,6 +724,18 @@ async fn finish_turn(
                 let _ = execution
                     .execute("agent.cancel.request", json!({"agentId":id}))
                     .await;
+                let turn_id = waited["final"]["activeTurn"]["turnId"].as_str();
+                if let Err(error) = execution
+                    .record_scheduled_approval_failure(id, run_id, turn_id)
+                    .await
+                {
+                    tracing::warn!(
+                        ?error,
+                        agent_id = id,
+                        run_id,
+                        "schedule approval notice failed"
+                    );
+                }
                 return Err("Scheduled agent is waiting for permission");
             }
         }

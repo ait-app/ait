@@ -270,6 +270,31 @@ async fn schedule_archives_created_agent_and_preserves_owning_workspace() {
     terminate(&mut process).await;
 }
 
+async fn assert_approval_failure(socket: &mut Socket, agent: &Value) {
+    let timeline = success(
+        socket,
+        "agent.timeline.get.request",
+        json!({"agentId":agent}),
+    )
+    .await;
+    let entries = timeline["entries"].as_array().unwrap();
+    let errors = entries
+        .iter()
+        .filter(|entry| entry["item"]["type"] == "error")
+        .collect::<Vec<_>>();
+    assert_eq!(errors.len(), 1, "{entries:?}");
+    let message = errors[0]["item"]["message"].as_str().unwrap();
+    assert!(message.contains("scheduled run"), "{message}");
+    assert!(message.contains("approval"), "{message}");
+    let mut prompts = entries
+        .iter()
+        .filter(|entry| entry["item"]["type"] == "user_message");
+    let prompt = prompts.next().unwrap();
+    assert!(prompts.next().is_none());
+    assert!(prompt["turnId"].is_string());
+    assert_eq!(errors[0]["turnId"], prompt["turnId"]);
+}
+
 #[tokio::test]
 async fn permission_wait_fails_and_restart_recovers_agent_without_archiving_owner() {
     let fixture = super::native::NativeFixture::new();
@@ -295,6 +320,8 @@ async fn permission_wait_fails_and_restart_recovers_agent_without_archiving_owne
             .contains("permission"),
         "{ran}"
     );
+    let agent_id = &ran["schedule"]["runs"][0]["agentId"];
+    assert_approval_failure(&mut socket, agent_id).await;
     terminate(&mut process).await;
     drop(socket);
     // Reproduce a crash after identity checkpoint, before final settlement.
@@ -323,10 +350,11 @@ async fn permission_wait_fails_and_restart_recovers_agent_without_archiving_owne
     let agent = success(
         &mut socket,
         "agent.get.request",
-        json!({"agentId":ran["schedule"]["runs"][0]["agentId"]}),
+        json!({"agentId":agent_id}),
     )
     .await;
     assert!(agent["agent"]["archivedAt"].is_string());
+    assert_approval_failure(&mut socket, agent_id).await;
     assert_eq!(
         success(
             &mut socket,
