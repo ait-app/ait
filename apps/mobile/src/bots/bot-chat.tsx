@@ -79,6 +79,10 @@ interface BotChatScrollState {
  */
 const scrollMemory = new Map<string, BotChatScrollState>();
 
+function buildScrollKey(serverId: string, workspaceId: string, conversationId: string): string {
+  return `${serverId}\0${workspaceId}\0${conversationId}`;
+}
+
 function readScrollMemory(key: string): BotChatScrollState {
   return scrollMemory.get(key) ?? { atBottom: true, offset: 0 };
 }
@@ -370,11 +374,19 @@ export function BotChat({
   const activeConversationId = viewed?.id ?? conversation.data?.id;
   const history = useBotHistory(serverId, workspaceId, activeConversationId, interactive);
   // One remembered position per conversation, shared with a remount of this panel.
-  const scrollKey = `${serverId}\0${workspaceId}\0${activeConversationId ?? bot.builtinChannelId}`;
+  const scrollKey = buildScrollKey(
+    serverId,
+    workspaceId,
+    activeConversationId ?? bot.builtinChannelId,
+  );
+  const scrollKeyRef = useRef(scrollKey);
   // Turns to place, or a history read that finished empty: a restore waits for either.
   const contentReady =
     Boolean(activeConversationId) && ((history.data?.length ?? 0) > 0 || !history.isPending);
   const contentReadyRef = useRef(contentReady);
+  useLayoutEffect(() => {
+    scrollKeyRef.current = scrollKey;
+  }, [scrollKey]);
   useLayoutEffect(() => {
     contentReadyRef.current = contentReady;
   }, [contentReady]);
@@ -390,14 +402,17 @@ export function BotChat({
     restoreFrame.current = null;
   }, []);
   const rememberScrollState = useCallback((key: string, state: BotChatScrollState) => {
+    writeScrollMemory(key, state);
+    if (scrollKeyRef.current !== key) return;
     scrollState.current = state;
     pendingRestore.current = false;
-    writeScrollMemory(key, state);
   }, []);
   /**
    * Restores again on the next frame: a panel returning from `display: none` or switching to a
    * cached conversation can finish laying out after the first offset write. Settling here only
-   * happens once this conversation's history is ready, so a slow load still waits for its content.
+   * happens once this conversation's history is ready and tall enough to reach the saved offset;
+   * running out of frame retries only stops polling and keeps the restore pending for later data
+   * or content-size updates.
    */
   const canSettleRestore = useCallback(() => {
     if (!contentReadyRef.current) return false;
@@ -419,13 +434,28 @@ export function BotChat({
           pendingRestore.current = false;
         } else if (remaining > 1) {
           scheduleRestoreFrame(remaining - 1);
-        } else {
-          pendingRestore.current = false;
         }
       });
     },
     [applyScrollPosition, cancelRestoreFrame, canSettleRestore],
   );
+  // Resume a pending restore once a slow history read finishes after the frame retry budget.
+  useLayoutEffect(() => {
+    if (!contentReady || !panelActiveRef.current || !pendingRestore.current) return undefined;
+    applyScrollPosition();
+    if (canSettleRestore()) {
+      pendingRestore.current = false;
+      return undefined;
+    }
+    scheduleRestoreFrame();
+    return cancelRestoreFrame;
+  }, [
+    contentReady,
+    applyScrollPosition,
+    canSettleRestore,
+    scheduleRestoreFrame,
+    cancelRestoreFrame,
+  ]);
   // Leaving a retained panel clears its scroll offset and keeps reporting zero-size scroll
   // events, so hold the read position and put it back on return.
   useLayoutEffect(() => {
@@ -495,7 +525,13 @@ export function BotChat({
       setText("");
       attempt.current = null;
       // The new turn is what the reader wants to see, so follow it to the bottom.
-      rememberScrollState(scrollKey, { atBottom: true, offset: scrollState.current.offset });
+      // Use the turn's own conversation key because the reader may have switched away in flight.
+      const turnScrollKey = buildScrollKey(serverId, workspaceId, turn.conversationId);
+      const previous =
+        scrollKeyRef.current === turnScrollKey
+          ? scrollState.current
+          : readScrollMemory(turnScrollKey);
+      rememberScrollState(turnScrollKey, { atBottom: true, offset: previous.offset });
       refresh();
     },
   });
@@ -521,7 +557,10 @@ export function BotChat({
     },
     onSuccess: (updated) => {
       if (updated) {
-        rememberScrollState(scrollKey, { atBottom: true, offset: 0 });
+        rememberScrollState(buildScrollKey(serverId, workspaceId, updated.id), {
+          atBottom: true,
+          offset: 0,
+        });
         queryClient.setQueryData(conversationKey, updated);
         if (sharedContext) {
           void queryClient.invalidateQueries({
@@ -646,8 +685,12 @@ export function BotChat({
           if (!panelActiveRef.current || height <= 0) return;
           if (pendingRestore.current) {
             applyScrollPosition();
-            // An empty list that has finished loading is settled too; one still loading waits.
-            if (canSettleRestore()) pendingRestore.current = false;
+            if (canSettleRestore()) {
+              cancelRestoreFrame();
+              pendingRestore.current = false;
+            } else if (restoreFrame.current === null) {
+              scheduleRestoreFrame();
+            }
             return;
           }
           if (scrollState.current.atBottom && list.current) scrollListToEnd(list.current);

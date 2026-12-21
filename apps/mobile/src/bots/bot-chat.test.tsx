@@ -1349,4 +1349,136 @@ describe("Bot chat scroll restoration", () => {
     expect(scrollHarness.scrollToEnd).toHaveBeenCalledWith({ animated: false });
     expect(scrollHarness.scrollToOffset).not.toHaveBeenCalled();
   });
+
+  it("keeps the saved history position pending when history arrives after 30 frames", async () => {
+    let resolveHistory: ((value: { turns: BotTurn[]; nextSequence: null }) => void) | null = null;
+    let delayHistory = false;
+    botRequest.mockImplementation(async (method: string) => {
+      if (method === "bot.conversation.open.request") return { conversation };
+      if (method === "bot.conversation.list.request") return { conversations: [conversation] };
+      if (method === "bot.history.get.request") {
+        if (delayHistory) {
+          return new Promise<{ turns: BotTurn[]; nextSequence: null }>((resolve) => {
+            resolveHistory = resolve;
+          });
+        }
+        return { turns: [receipt], nextSequence: null };
+      }
+      throw new Error(`Unexpected ${method}`);
+    });
+
+    const first = renderChat();
+    await screen.findByText("reply");
+    measureContent();
+    scrollList(320);
+    await settleFrames();
+    first.unmount();
+    scrollHarness.scrollToEnd.mockClear();
+    scrollHarness.scrollToOffset.mockClear();
+
+    // Remount with an empty history cache and a slow history response that resolves after 35 frames.
+    queryClient.removeQueries({ queryKey: botKeys.histories("host", "workspace") });
+    delayHistory = true;
+    renderChat();
+    await waitFor(() => expect(resolveHistory).not.toBeNull());
+    for (let frame = 0; frame < 35; frame += 1) {
+      await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    }
+    // Frame retries stop after 30 frames, but the restore stays pending until history arrives.
+    scrollHarness.scrollToOffset.mockClear();
+    scrollHarness.scrollToEnd.mockClear();
+
+    await act(async () => {
+      resolveHistory?.({ turns: [receipt], nextSequence: null });
+    });
+    await screen.findByText("reply");
+    measureContent();
+    await settleFrames();
+    expect(scrollHarness.scrollToOffset).toHaveBeenLastCalledWith({
+      offset: 320,
+      animated: false,
+    });
+    expect(scrollHarness.scrollToEnd).not.toHaveBeenCalled();
+  });
+
+  it("applies a delayed send receipt only to the conversation that sent it", async () => {
+    const sent: BotTurn = {
+      ...receipt,
+      id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      conversationId: conversation.id,
+      sequence: 2,
+      text: "delayed question",
+      reply: "delayed reply",
+      messages: [{ id: "m4", text: "delayed reply", status: "completed" }],
+    };
+    let resolveSend: ((value: { turn: BotTurn; accepted: true; duplicate: false }) => void) | null =
+      null;
+    let builtinTurns = [receipt];
+    botRequest.mockImplementation(async (method: string, params?: { conversationId?: string }) => {
+      if (method === "bot.conversation.open.request") return { conversation };
+      if (method === "bot.conversation.list.request")
+        return { conversations: [conversation, telegram] };
+      if (method === "bot.history.get.request")
+        return {
+          turns: params?.conversationId === telegram.id ? [answered] : builtinTurns,
+          nextSequence: null,
+        };
+      if (method === "bot.message.send.request") {
+        return new Promise((resolve) => {
+          resolveSend = resolve;
+        });
+      }
+      throw new Error(`Unexpected ${method}`);
+    });
+
+    const { rerender } = renderChat();
+    await screen.findByText("reply");
+    measureContent();
+    scrollList(320);
+    await settleFrames();
+
+    const input = screen.getByTestId("bot-message-input") as HTMLTextAreaElement;
+    await waitFor(() => expect(input.disabled).toBe(false));
+    fireEvent.change(input, { target: { value: "delayed question" } });
+    fireEvent.click(screen.getByTestId("bot-message-send"));
+    await waitFor(() => expect(resolveSend).not.toBeNull());
+
+    // Switch to Telegram and scroll into its history before the send receipt arrives.
+    fireEvent.change(screen.getByTestId("bot-conversation-options"), {
+      target: { value: telegram.id },
+    });
+    await screen.findByText("Deployed.");
+    measureContent(1600);
+    await settleFrames();
+    scrollList(560, { content: 1600 });
+    await settleFrames();
+
+    await act(async () => {
+      builtinTurns = [...builtinTurns, sent];
+      resolveSend?.({ turn: sent, accepted: true, duplicate: false });
+    });
+    await settleFrames();
+    scrollHarness.scrollToEnd.mockClear();
+    scrollHarness.scrollToOffset.mockClear();
+
+    // Switching away and back must keep Telegram at 560 px.
+    rerender(chatTree({ active: false }));
+    rerender(chatTree({ active: true }));
+    await settleFrames();
+    expect(scrollHarness.scrollToOffset).toHaveBeenLastCalledWith({
+      offset: 560,
+      animated: false,
+    });
+    expect(scrollHarness.scrollToEnd).not.toHaveBeenCalled();
+
+    // Switching back to the built-in conversation follows the newly sent turn to the bottom.
+    scrollHarness.scrollToEnd.mockClear();
+    scrollHarness.scrollToOffset.mockClear();
+    fireEvent.change(screen.getByTestId("bot-conversation-options"), { target: { value: "" } });
+    await screen.findByText("delayed reply");
+    measureContent(1500);
+    await settleFrames();
+    expect(scrollHarness.scrollToEnd).toHaveBeenLastCalledWith({ animated: false });
+    expect(scrollHarness.scrollToOffset).not.toHaveBeenCalled();
+  });
 });
