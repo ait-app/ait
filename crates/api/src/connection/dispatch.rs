@@ -241,17 +241,15 @@ async fn daemon_snapshot(
     method: Method,
     params: serde_json::Value,
 ) -> Result<serde_json::Value, ErrorCode> {
-    let providers = match &state.provider.agent_execution {
-        Some(execution) => {
-            // Status and diagnostics identify the running process, so they answer from the
-            // discovered catalog and never wait on a rediscovery of known Providers.
-            let value = execution
-                .execute("internal.provider.availability", serde_json::json!({}))
-                .await?;
-            serde_json::from_value(value["providers"].clone()).map_err(|_| ErrorCode::AgentIo)?
-        }
-        None => Vec::new(),
-    };
+    // Status and diagnostics identify the running process, so they answer from the
+    // discovered catalog and never wait on a rediscovery of known Providers.
+    let value = state
+        .provider
+        .agent_execution
+        .execute("internal.provider.availability", serde_json::json!({}))
+        .await?;
+    let providers =
+        serde_json::from_value(value["providers"].clone()).map_err(|_| ErrorCode::AgentIo)?;
     metadata::dispatch::daemon_snapshot(&state.metadata, method, params, providers).await
 }
 

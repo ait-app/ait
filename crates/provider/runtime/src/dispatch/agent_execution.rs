@@ -123,10 +123,11 @@ fn respond_projected<R: Send + 'static>(
     if state.cancellation.is_cancelled() {
         return context.respond(Err(ErrorCode::ServerDraining));
     }
-    let Some(execution) = &state.agent_execution else {
-        return context.respond(Err(ErrorCode::UnsupportedCapability));
-    };
-    let mut response = match admit(execution, method.as_str(), context.request.params) {
+    let mut response = match admit(
+        &state.agent_execution,
+        method.as_str(),
+        context.request.params,
+    ) {
         Ok(response) => response,
         Err(error) => {
             return context
@@ -169,8 +170,6 @@ pub(crate) fn wait(
     let permit = state.execution_waits.clone().try_acquire_owned();
     let error = if state.cancellation.is_cancelled() {
         Some(ErrorCode::ServerDraining)
-    } else if state.agent_execution.is_none() {
-        Some(ErrorCode::UnsupportedCapability)
     } else if permit.is_err() {
         Some(ErrorCode::ResourceExhausted)
     } else {
@@ -179,10 +178,7 @@ pub(crate) fn wait(
     if let Some(code) = error {
         return outbound.respond(request_id, Err(code));
     }
-    let execution = state
-        .agent_execution
-        .clone()
-        .expect("installed execution checked above");
+    let execution = state.agent_execution.clone();
     let outbound = outbound.clone();
     let cancellation = state.cancellation.clone();
     state.tasks.spawn(
@@ -220,11 +216,8 @@ pub(crate) async fn compact(params: Value, state: &Shared) -> Result<Value, Erro
     {
         return Err(ErrorCode::InvalidMessage);
     }
-    let source = state
+    let summary = state
         .summary_source
-        .as_ref()
-        .ok_or(ErrorCode::UnsupportedCapability)?;
-    let summary = source
         .generate(domain::summary::SummaryRequest {
             kind: domain::summary::SummaryKind::ChatHistory,
             cwd: request.cwd,
@@ -241,21 +234,20 @@ pub(crate) async fn compact(params: Value, state: &Shared) -> Result<Value, Erro
     Ok(serde_json::json!({"summary":summary["summary"]}))
 }
 
-/// Execute `method` on the installed native executor while tracking it for shutdown.
+/// Execute `method` on the native executor while tracking it for shutdown.
 /// # Errors
-/// Returns `UnsupportedCapability` without an executor, `ServerDraining` after shutdown
-/// begins, or the executor's failure.
+/// Returns `ServerDraining` after shutdown begins, or the executor's failure.
 pub(crate) async fn dispatch(
     method: &str,
     params: Value,
     state: &Shared,
 ) -> Result<Value, ErrorCode> {
-    let execution = state
-        .agent_execution
-        .as_ref()
-        .ok_or(ErrorCode::UnsupportedCapability)?;
     let tracking = track(state)?;
-    let result = execution.execute(method, params).await.map_err(Into::into);
+    let result = state
+        .agent_execution
+        .execute(method, params)
+        .await
+        .map_err(Into::into);
     drop(tracking);
     result
 }

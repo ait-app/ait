@@ -18,7 +18,7 @@ pub(super) async fn skills(
     context
         .rpc(
             method,
-            state.skills.clone(),
+            Some(state.skills.clone()),
             ErrorCode::RegistryIo,
             crate::skills::service::Skills::execute,
         )

@@ -31,15 +31,14 @@ pub(super) async fn dispatch(
             .map_err(|_| ErrorCode::InvalidMessage)
     } else {
         match serde_json::from_value::<Request>(params) {
-            Ok(request) => match state.agent_execution.as_ref() {
-                Some(execution) => execution.export_timeline(request).await.map(|export| {
-                    Completion::TimelineExport {
-                        request_id: context.request.id.clone(),
-                        export,
-                    }
+            Ok(request) => state
+                .agent_execution
+                .export_timeline(request)
+                .await
+                .map(|export| Completion::TimelineExport {
+                    request_id: context.request.id.clone(),
+                    export,
                 }),
-                None => Err(ErrorCode::NotImplemented),
-            },
             Err(_) => Err(ErrorCode::InvalidMessage),
         }
     };

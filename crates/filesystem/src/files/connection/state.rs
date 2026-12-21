@@ -123,9 +123,11 @@ impl FileConnection {
         let initial_cwd = cwd.clone();
         let initial_path = path.clone();
         let initial = state
-            .run(state.files.clone(), ErrorCode::ProjectIo, move |files| {
-                Ok(files.filesystem.version(&initial_cwd, &initial_path))
-            })
+            .run(
+                Some(state.files.clone()),
+                ErrorCode::ProjectIo,
+                move |files| Ok(files.filesystem.version(&initial_cwd, &initial_path)),
+            )
             .await;
         let initial = match initial {
             Ok(initial) => initial,
@@ -143,20 +145,18 @@ impl FileConnection {
                 ErrorCode::ProjectIo,
             ),
         )?;
-        if let Some(service) = state.files.clone() {
-            let subscription = start_polling(
-                Observation {
-                    subscription_id: subscription_id.clone(),
-                    cwd,
-                    path,
-                    initial,
-                    service,
-                },
-                state,
-                outbound,
-            );
-            self.subscriptions.insert(subscription_id, subscription);
-        }
+        let subscription = start_polling(
+            Observation {
+                subscription_id: subscription_id.clone(),
+                cwd,
+                path,
+                initial,
+                service: state.files.clone(),
+            },
+            state,
+            outbound,
+        );
+        self.subscriptions.insert(subscription_id, subscription);
         Ok(())
     }
 
@@ -175,9 +175,11 @@ impl FileConnection {
             return respond(outbound, id, Err(ErrorCode::InvalidMessage));
         };
         let result = state
-            .run_queued(state.files.clone(), ErrorCode::ProjectIo, move |files| {
-                Ok(upload.apply(frame, files))
-            })
+            .run_queued(
+                Some(state.files.clone()),
+                ErrorCode::ProjectIo,
+                move |files| Ok(upload.apply(frame, files)),
+            )
             .await;
         match result {
             Ok(Ok(UploadStep::Pending(upload))) => {

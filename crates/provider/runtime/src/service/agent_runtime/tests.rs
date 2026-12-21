@@ -15,36 +15,6 @@ mod paseo_api;
 mod shared_snapshots;
 mod synchronization;
 
-#[tokio::test]
-async fn hosts_without_execution_retire_nothing_and_cannot_check_identities() {
-    let runtime = Arc::new(model::Runtime::new(model::ServerInfo {
-        server_id: "server".to_owned(),
-        instance_id: "instance".to_owned(),
-        version: None,
-        listen: "127.0.0.1:1".to_owned(),
-        lifecycle: model::Lifecycle::Ready,
-        protocol: model::VERSION,
-        capabilities: Vec::new(),
-        implemented_capabilities: Vec::new(),
-        features: Vec::new(),
-        limits: model::Limits::default(),
-    }));
-    let state = crate::dispatch::State {
-        runtime,
-        skills: None,
-        agent_execution: None,
-        summary_source: None,
-        directory_changes: None,
-        has_terminals: false,
-    };
-
-    let retired = crate::dispatch::retire_workspaces(&state, vec!["wks-two".to_owned()]).await;
-    let contained = crate::dispatch::contains_identity(&state, "independent".to_owned()).await;
-
-    assert_eq!(retired.unwrap(), [] as [String; 0]);
-    assert_eq!(contained, Err(model::ErrorCode::UnsupportedCapability));
-}
-
 #[test]
 fn creation_identity_checks_include_internal_agents_without_prefix_or_title_resolution() {
     let (service, agents) = service();

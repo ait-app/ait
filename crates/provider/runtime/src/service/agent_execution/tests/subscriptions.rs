@@ -59,17 +59,20 @@ struct Peer {
     outbound: Outbound,
     receiver: mpsc::Receiver<Queued>,
     state: State,
+    _root: tempfile::TempDir,
 }
 
 impl Peer {
     fn new(execution: &AgentExecution) -> Self {
+        let root = tempfile::tempdir().unwrap();
         let (outbound, receiver) = Outbound::new();
         Self {
             connection: Connection::new("shared-logical-client"),
             outbound,
             receiver,
-            state: State {
-                runtime: Arc::new(Runtime::new(ServerInfo {
+            state: crate::test_support::state(
+                root.path(),
+                Arc::new(Runtime::new(ServerInfo {
                     server_id: "server".to_owned(),
                     instance_id: "instance".to_owned(),
                     version: None,
@@ -81,12 +84,9 @@ impl Peer {
                     features: Vec::new(),
                     limits: Limits::default(),
                 })),
-                skills: None,
-                agent_execution: Some(execution.clone()),
-                summary_source: None,
-                directory_changes: None,
-                has_terminals: false,
-            },
+                execution.clone(),
+            ),
+            _root: root,
         }
     }
 

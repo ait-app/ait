@@ -14,8 +14,26 @@ use super::Connection;
 use crate::dispatch::{State, dispatch};
 use crate::files::local::LocalFiles;
 use crate::files::service::files::Files;
+use crate::forge::local::forge::LocalForge;
+use crate::forge::service::Forge;
 use crate::git::local::checkout::LocalCheckout;
 use crate::git::service::checkout::Checkout;
+
+/// A summary source that never generates, so requests use local wording.
+#[derive(Debug)]
+struct Unavailable;
+
+#[async_trait::async_trait]
+impl model::summary::SummarySource for Unavailable {
+    async fn generate(
+        &self,
+        _: domain::summary::SummaryRequest,
+    ) -> Result<Value, domain::summary::SummaryError> {
+        Err(domain::summary::SummaryError::Unavailable)
+    }
+
+    fn shutdown(&self) {}
+}
 
 struct Harness {
     root: Arc<tempfile::TempDir>,
@@ -30,7 +48,7 @@ impl Harness {
     fn new() -> Self {
         let root = Arc::new(tempfile::tempdir().unwrap());
         let state = Arc::new(State {
-            summary_source: None,
+            summary_source: Arc::new(Unavailable),
             runtime: Arc::new(Runtime::new(ServerInfo {
                 server_id: "test-server".to_owned(),
                 instance_id: "test-instance".to_owned(),
@@ -43,14 +61,14 @@ impl Harness {
                 features: Vec::new(),
                 limits: Limits::default(),
             })),
-            files: Some(Arc::new(Mutex::new(Files::new(Box::new(LocalFiles::new(
+            files: Arc::new(Mutex::new(Files::new(Box::new(LocalFiles::new(
                 root.path().to_owned(),
                 &root.path().join("data"),
-            )))))),
-            checkout: Some(Arc::new(Mutex::new(Checkout::new(Box::new(
-                LocalCheckout::new(root.path().join("managed")),
             ))))),
-            forge: None,
+            checkout: Arc::new(Mutex::new(Checkout::new(Box::new(LocalCheckout::new(
+                root.path().join("managed"),
+            ))))),
+            forge: Arc::new(Mutex::new(Forge::new(Box::new(LocalForge::new())))),
         });
         let (outbound, receiver) = Outbound::new();
         Self {

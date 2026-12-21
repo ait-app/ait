@@ -33,3 +33,46 @@ pub(crate) fn worker_with_ledger(
         |manager| manager.with_ledger(ledger),
     )
 }
+
+/// Dispatch state over `execution`, with skills under `root/skills` and no summary generator.
+/// Panics when the skill directories cannot be created.
+pub(crate) fn state(
+    root: &std::path::Path,
+    runtime: Arc<model::Runtime>,
+    execution: AgentExecution,
+) -> crate::dispatch::State {
+    let skills = root.join("skills");
+    let targets = ["a", "b", "c"].map(|name| skills.join(name));
+    crate::dispatch::State {
+        runtime,
+        skills: Arc::new(std::sync::Mutex::new(crate::skills::service::Skills::new(
+            Box::new(
+                crate::skills::local::LocalSkills::new(
+                    &skills.join("source"),
+                    &targets,
+                    &skills.join("state"),
+                )
+                .unwrap(),
+            ),
+        ))),
+        agent_execution: execution,
+        summary_source: Arc::new(Unavailable),
+        directory_changes: None,
+    }
+}
+
+/// A summary source that never generates.
+#[derive(Debug)]
+struct Unavailable;
+
+#[async_trait::async_trait]
+impl model::summary::SummarySource for Unavailable {
+    async fn generate(
+        &self,
+        _: domain::summary::SummaryRequest,
+    ) -> Result<serde_json::Value, domain::summary::SummaryError> {
+        Err(domain::summary::SummaryError::Unavailable)
+    }
+
+    fn shutdown(&self) {}
+}

@@ -59,7 +59,7 @@ const OWNED_METHODS: &[&str] = &[
 ];
 
 #[tokio::test]
-async fn provider_handles_host_skills_without_filesystem_or_native_execution() {
+async fn provider_handles_host_skills_through_its_own_service() {
     let root = tempfile::tempdir().unwrap();
     let store = provider::skills::local::LocalSkills::new(
         &root.path().join("bundle"),
@@ -74,13 +74,12 @@ async fn provider_handles_host_skills_without_filesystem_or_native_execution() {
     let (_offline, api) = api();
     let state = provider::dispatch::State {
         runtime: api.shared.runtime.clone(),
-        skills: Some(Arc::new(Mutex::new(
-            provider::skills::service::Skills::new(Box::new(store)),
+        skills: Arc::new(Mutex::new(provider::skills::service::Skills::new(
+            Box::new(store),
         ))),
-        agent_execution: None,
-        summary_source: None,
+        agent_execution: api.shared.provider.agent_execution.clone(),
+        summary_source: api.shared.provider.summary_source.clone(),
         directory_changes: None,
-        has_terminals: false,
     };
     for (method, params) in [
         (

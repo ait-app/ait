@@ -174,7 +174,7 @@ async fn browser_artifact_download_preserves_origin_policy_and_single_use_grants
         )
         .unwrap();
     let state = Arc::get_mut(&mut api.shared).unwrap();
-    Arc::get_mut(&mut state.filesystem).unwrap().files = Some(shared_service(files));
+    Arc::get_mut(&mut state.filesystem).unwrap().files = shared_service(files);
     let fixture = Fixture::serve(listener, api);
     let endpoint = fixture.url("/api/files/download?token=browser-export");
     let client = reqwest::Client::builder().no_proxy().build().unwrap();

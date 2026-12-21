@@ -40,13 +40,7 @@ pub(super) async fn register(state: &Shared, export: ExportedTimeline) -> Result
         expires_at: (chrono::Utc::now() + chrono::Duration::seconds(60)).to_rfc3339(),
     };
     let agent_id = receipt.agent_id.clone();
-    let files = Arc::clone(
-        state
-            .filesystem
-            .files
-            .as_ref()
-            .ok_or(ErrorCode::NotImplemented)?,
-    );
+    let files = Arc::clone(&state.filesystem.files);
     let runtime = Arc::clone(&state.runtime);
     state
         .run(
@@ -92,13 +86,7 @@ pub(super) async fn release(
     struct Released {
         released: bool,
     }
-    let files = Arc::clone(
-        state
-            .filesystem
-            .files
-            .as_ref()
-            .ok_or(ErrorCode::NotImplemented)?,
-    );
+    let files = Arc::clone(&state.filesystem.files);
     // Explicit cancellation must clean up even while other requests fill the short-job budget.
     let released = tokio::task::spawn_blocking(move || {
         let mut files = files.lock().map_err(|_| ErrorCode::AgentIo)?;

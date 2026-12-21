@@ -107,7 +107,7 @@ pub(crate) async fn dispatch(
 ) -> Result<Dispatch, ErrorCode> {
     state
         .run_checkout(
-            state.checkout.clone(),
+            Some(state.checkout.clone()),
             ErrorCode::ProjectIo,
             move |checkout| {
                 let value = crate::git::rpc::execute(checkout, &method, params)?;
@@ -131,7 +131,7 @@ pub(crate) async fn subscribe(
 ) -> Result<Dispatch, ErrorCode> {
     let (observation, value) = state
         .run_checkout(
-            state.checkout.clone(),
+            Some(state.checkout.clone()),
             ErrorCode::ProjectIo,
             move |checkout| DiffObservation::prepare(checkout, params).map_err(Into::into),
         )
@@ -140,10 +140,7 @@ pub(crate) async fn subscribe(
         value,
         subscription: Some(PendingSubscription {
             observation,
-            service: state
-                .checkout
-                .clone()
-                .ok_or(ErrorCode::UnsupportedCapability)?,
+            service: state.checkout.clone(),
             jobs: state.checkout_poll_jobs.clone(),
             tracker: state.tasks.clone(),
             server_cancel: state.cancellation.clone(),

@@ -551,7 +551,7 @@ async fn guest_download_tokens_are_bound_to_their_visitor() {
         filesystem::files::local::LocalFiles::new(root.clone(), &root.join("data")),
     ));
     let state = Arc::get_mut(&mut guest.fixture.api.shared).unwrap();
-    Arc::get_mut(&mut state.filesystem).unwrap().files = Some(crate::shared_service(files));
+    Arc::get_mut(&mut state.filesystem).unwrap().files = crate::shared_service(files);
     let decision = guest
         .decide(
             "fs.file.download_token.request",
@@ -572,7 +572,7 @@ async fn guest_download_tokens_are_bound_to_their_visitor() {
     .unwrap();
     let token = reply["token"].as_str().unwrap().to_owned();
     let visitor = guest.visitor.user_id.to_string();
-    let files = guest.fixture.api.shared.filesystem.files.clone().unwrap();
+    let files = guest.fixture.api.shared.filesystem.files.clone();
     let mut files = files.lock().unwrap();
     assert!(files.consume_download(&token, None).is_err());
     assert!(

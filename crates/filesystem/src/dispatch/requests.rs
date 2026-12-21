@@ -35,7 +35,7 @@ pub(super) async fn forge(
     context
         .rpc(
             method,
-            state.forge.clone(),
+            Some(state.forge.clone()),
             ErrorCode::ProjectIo,
             |service, method, params| crate::forge::rpc::execute(service, method, params),
         )

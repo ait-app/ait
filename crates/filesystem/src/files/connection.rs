@@ -30,8 +30,10 @@ pub mod transfer;
 
 async fn execute(method: Method, params: Value, state: &Shared) -> Result<Value, ErrorCode> {
     state
-        .run(state.files.clone(), ErrorCode::ProjectIo, move |files| {
-            crate::files::rpc::dispatch(files, &method, params).map_err(Into::into)
-        })
+        .run(
+            Some(state.files.clone()),
+            ErrorCode::ProjectIo,
+            move |files| crate::files::rpc::dispatch(files, &method, params).map_err(Into::into),
+        )
         .await
 }

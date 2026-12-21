@@ -16,6 +16,10 @@ use std::time::Duration;
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
 use filesystem::connection::Connection;
 use filesystem::dispatch::{State, dispatch};
+use filesystem::files::local::LocalFiles;
+use filesystem::files::service::files::Files;
+use filesystem::forge::local::forge::LocalForge;
+use filesystem::forge::service::Forge;
 use filesystem::git::local::checkout::LocalCheckout;
 use filesystem::git::service::checkout::Checkout;
 use model::methods::Method;
@@ -27,10 +31,8 @@ use tempfile::TempDir;
 use tokio::runtime::Runtime as Tokio;
 
 // Cargo passes the complete package dependency set to this benchmark.
-use async_trait as _;
 use base64 as _;
 use chrono as _;
-use domain as _;
 #[cfg(unix)]
 use libc as _;
 use memchr as _;
@@ -187,10 +189,30 @@ fn repository(scenario: &Scenario) -> TempDir {
     directory
 }
 
+/// A summary source that never generates; the benchmark only reads diffs.
+#[derive(Debug)]
+struct Unavailable;
+
+#[async_trait::async_trait]
+impl model::summary::SummarySource for Unavailable {
+    async fn generate(
+        &self,
+        _: domain::summary::SummaryRequest,
+    ) -> Result<Value, domain::summary::SummaryError> {
+        Err(domain::summary::SummaryError::Unavailable)
+    }
+
+    fn shutdown(&self) {}
+}
+
 fn state(worktrees: &Path) -> State {
     let checkout = Checkout::new(Box::new(LocalCheckout::new(worktrees.to_path_buf())));
+    let files = Files::new(Box::new(LocalFiles::new(
+        worktrees.to_path_buf(),
+        &worktrees.join(".data"),
+    )));
     State {
-        summary_source: None,
+        summary_source: Arc::new(Unavailable),
         runtime: Arc::new(Runtime::new(ServerInfo {
             server_id: "bench".to_owned(),
             version: None,
@@ -203,9 +225,9 @@ fn state(worktrees: &Path) -> State {
             features: Vec::new(),
             limits: Limits::default(),
         })),
-        checkout: Some(Arc::new(Mutex::new(checkout))),
-        forge: None,
-        files: None,
+        checkout: Arc::new(Mutex::new(checkout)),
+        forge: Arc::new(Mutex::new(Forge::new(Box::new(LocalForge::new())))),
+        files: Arc::new(Mutex::new(files)),
     }
 }
 

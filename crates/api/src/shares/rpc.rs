@@ -123,12 +123,9 @@ pub(crate) async fn agent_workspace(
     id: &str,
     writable: bool,
 ) -> Result<String, ErrorCode> {
-    let execution = state
+    let response = state
         .provider
         .agent_execution
-        .as_ref()
-        .ok_or(ErrorCode::Forbidden)?;
-    let response = execution
         .execute("agent.get.request", serde_json::json!({"agentId":id}))
         .await
         .map_err(|_| ErrorCode::Forbidden)?;
@@ -137,12 +134,14 @@ pub(crate) async fn agent_workspace(
         return Err(ErrorCode::Forbidden);
     }
     if writable
-        && (!agent["provider"]
-            .as_str()
-            .is_some_and(|provider| execution.supports_shared_input(provider))
-            || agent["labels"]
-                .get(provider::service::agent_mcp::GUEST_SHARE_LABEL)
-                .is_some()
+        && (!agent["provider"].as_str().is_some_and(|provider| {
+            state
+                .provider
+                .agent_execution
+                .supports_shared_input(provider)
+        }) || agent["labels"]
+            .get(provider::service::agent_mcp::GUEST_SHARE_LABEL)
+            .is_some()
             || agent["labels"].get(domain::bot::BOT_SCOPE_LABEL).is_some())
     {
         return Err(ErrorCode::Forbidden);

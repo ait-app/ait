@@ -184,6 +184,7 @@ async fn blocked_native_creation_keeps_the_connection_worker_responsive() {
         outbound,
         mut receiver,
         state,
+        _root,
     } = Peer::new(&execution);
     let method = Method::from("agent.create.request");
     let creating = Connection::create(

@@ -89,12 +89,9 @@ async fn lookup(
     state: &Shared,
     identifier: &str,
 ) -> Result<(String, bool), ErrorCode> {
-    let execution = state
+    let value = state
         .provider
         .agent_execution
-        .as_ref()
-        .ok_or(ErrorCode::Forbidden)?;
-    let value = execution
         .execute("agent.get.request", json!({"agentId": identifier}))
         .await
         .map_err(|code| conceal(code.into()))?;

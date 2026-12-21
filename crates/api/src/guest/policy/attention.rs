@@ -89,10 +89,11 @@ async fn activities(
     state: &Shared,
     selection: Selection,
 ) -> Result<Activities, ErrorCode> {
-    let Some(execution) = &state.provider.agent_execution else {
-        return Ok(BTreeMap::new());
-    };
-    let mut activity = execution.shared_activity(selection).await?;
+    let mut activity = state
+        .provider
+        .agent_execution
+        .shared_activity(selection)
+        .await?;
     let user = session.registration.grant().user_id;
     for (id, item) in &mut activity {
         let attention = &mut item.attention;

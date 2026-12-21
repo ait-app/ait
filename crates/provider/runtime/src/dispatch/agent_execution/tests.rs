@@ -8,7 +8,6 @@ use provider_codex::testing::Fixture;
 use serde_json::{Value, json};
 
 use super::{request, wait};
-use crate::dispatch::State;
 use crate::test_support::worker_with_client;
 
 #[derive(Clone, Default)]
@@ -45,14 +44,7 @@ async fn spawned_agent_responses_keep_request_span_without_logging_payload() {
         features: Vec::new(),
         limits: Limits::default(),
     }));
-    let state = State {
-        runtime: runtime.clone(),
-        skills: None,
-        agent_execution: Some(execution.clone()),
-        summary_source: None,
-        directory_changes: None,
-        has_terminals: false,
-    };
+    let state = crate::test_support::state(fixture.root.path(), runtime.clone(), execution.clone());
     let capture = Capture::default();
     let writer = capture.clone();
     let subscriber = tracing_subscriber::fmt()

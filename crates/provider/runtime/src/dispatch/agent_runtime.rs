@@ -13,9 +13,6 @@ pub(crate) async fn dispatch(
     let terminal_ids = if method.split() == ("items", "close") {
         let request: crate::protocol::agent_lifecycle::AgentItemsCloseRequest =
             serde_json::from_value(params.clone()).map_err(|_| ErrorCode::InvalidMessage)?;
-        if !request.terminal_ids.is_empty() && !state.has_terminals {
-            return Err(ErrorCode::NotImplemented);
-        }
         params["terminalIds"] = serde_json::json!([]);
         request.terminal_ids
     } else {

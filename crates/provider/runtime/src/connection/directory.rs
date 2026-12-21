@@ -14,16 +14,12 @@ pub(crate) mod pages;
 
 #[derive(Clone)]
 struct Reader {
-    execution: Option<AgentExecution>,
+    execution: AgentExecution,
 }
 
 impl Reader {
     async fn read(&self, params: Value) -> Result<Value, ErrorCode> {
-        let execution = self
-            .execution
-            .as_ref()
-            .ok_or(ErrorCode::UnsupportedCapability)?;
-        execution
+        self.execution
             .execute("internal.agent.directory.prepare", params)
             .await
             .map_err(Into::into)

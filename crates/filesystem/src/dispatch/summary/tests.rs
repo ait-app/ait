@@ -182,15 +182,22 @@ fn state(root: &std::path::Path, fail: bool) -> (State, std::sync::Arc<Generator
     });
     (
         State {
-            summary_source: Some(generator.clone()),
+            summary_source: generator.clone(),
             runtime,
-            checkout: Some(Arc::new(Mutex::new(
-                crate::git::service::checkout::Checkout::new(Box::new(
-                    crate::git::local::checkout::LocalCheckout::new(root.join("managed")),
+            checkout: Arc::new(Mutex::new(crate::git::service::checkout::Checkout::new(
+                Box::new(crate::git::local::checkout::LocalCheckout::new(
+                    root.join("managed"),
                 )),
             ))),
-            forge: None,
-            files: None,
+            forge: Arc::new(Mutex::new(crate::forge::service::Forge::new(Box::new(
+                crate::forge::local::forge::LocalForge::new(),
+            )))),
+            files: Arc::new(Mutex::new(crate::files::service::files::Files::new(
+                Box::new(crate::files::local::LocalFiles::new(
+                    root.to_owned(),
+                    &root.join("data"),
+                )),
+            ))),
         },
         generator,
     )
@@ -269,19 +276,4 @@ async fn malformed_git_and_provider_failures_have_distinct_fallbacks() {
             .context
             .contains("new file")
     );
-}
-
-#[tokio::test]
-async fn missing_summary_provider_uses_local_commit_wording() {
-    let root = tempfile::tempdir().unwrap();
-    git(root.path(), &["init", "-b", "main"]);
-    std::fs::write(root.path().join("new.txt"), "new file\n").unwrap();
-    let (mut state, generator) = state(root.path(), false);
-    state.summary_source = None;
-    let mut params = json!({"cwd":root.path()});
-    fill(&state, SummaryKind::CommitMessage, &mut params)
-        .await
-        .unwrap();
-    assert_eq!(params["message"], "Update files");
-    assert!(generator.requests.lock().unwrap().is_empty());
 }

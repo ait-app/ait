@@ -183,9 +183,7 @@ impl Shared {
         self.bot.bots.stop();
         self.relay.begin_shutdown();
         self.schedule.schedules.stop();
-        if let Some(generator) = &self.filesystem.summary_source {
-            generator.shutdown();
-        }
+        self.filesystem.summary_source.shutdown();
         if let Some(names) = &self.workspace_names {
             names.shutdown();
         }
@@ -319,9 +317,10 @@ impl Api {
             .metadata
             .creations
             .set_publisher(publisher.clone());
-        if let Some(execution) = &self.shared.provider.agent_execution {
-            execution.set_timeline_publisher(publisher);
-        }
+        self.shared
+            .provider
+            .agent_execution
+            .set_timeline_publisher(publisher);
     }
 
     /// Claim exclusive Relay control before sharing or serving the API.
@@ -412,19 +411,18 @@ impl Api {
             has_git_fetch: true,
         });
         let filesystem = Arc::new(filesystem::dispatch::State {
-            summary_source: Some(services.summary_source.clone()),
+            summary_source: services.summary_source.clone(),
             runtime: runtime.clone(),
-            checkout: Some(shared_service(services.checkout)),
-            forge: Some(shared_service(services.forge)),
-            files: Some(shared_service(services.files)),
+            checkout: shared_service(services.checkout),
+            forge: shared_service(services.forge),
+            files: shared_service(services.files),
         });
         let provider = Arc::new(provider::dispatch::State {
             runtime: runtime.clone(),
-            skills: Some(shared_service(services.skills)),
-            agent_execution: Some(services.agent_execution),
-            summary_source: Some(services.summary_source),
+            skills: shared_service(services.skills),
+            agent_execution: services.agent_execution,
+            summary_source: services.summary_source,
             directory_changes,
-            has_terminals: true,
         });
         let terminal = terminal_activity::compose(
             &runtime,
@@ -476,11 +474,14 @@ impl Api {
     }
 
     fn start_runtime_services(self) -> Result<Self, ConfigError> {
-        if let Some(execution) = &self.shared.provider.agent_execution {
-            let book: Arc<dyn provider::ports::mcp_scope::AgentShares> = self.shared.shares.clone();
-            if !execution.attach_shares(Arc::downgrade(&book)) {
-                return Err(ConfigError::SharedConfiguration);
-            }
+        let book: Arc<dyn provider::ports::mcp_scope::AgentShares> = self.shared.shares.clone();
+        if !self
+            .shared
+            .provider
+            .agent_execution
+            .attach_shares(Arc::downgrade(&book))
+        {
+            return Err(ConfigError::SharedConfiguration);
         }
         workspace_cleanup::configure(&self.shared)?;
         terminal::connection::maintain(&self.shared.terminal);
@@ -588,8 +589,13 @@ impl Api {
         if !matches!(result, Ok(Ok(()))) {
             tracing::error!("terminal shutdown failed");
         }
-        if let Some(execution) = &self.shared.provider.agent_execution
-            && execution.shutdown().await.is_err()
+        if self
+            .shared
+            .provider
+            .agent_execution
+            .shutdown()
+            .await
+            .is_err()
         {
             tracing::error!("native Provider shutdown failed");
         }

@@ -37,7 +37,7 @@ pub(super) async fn fill(
     let read_cwd = cwd.clone();
     let (root, context) = state
         .run(
-            state.checkout.clone(),
+            Some(state.checkout.clone()),
             ErrorCode::ProjectIo,
             move |checkout| {
                 let status = checkout
@@ -61,18 +61,16 @@ pub(super) async fn fill(
             },
         )
         .await?;
-    let generated = match &state.summary_source {
-        Some(generator) => generator
-            .generate(SummaryRequest {
-                kind,
-                cwd: root,
-                context,
-                selection: None,
-            })
-            .await
-            .ok(),
-        None => None,
-    };
+    let generated = state
+        .summary_source
+        .generate(SummaryRequest {
+            kind,
+            cwd: root,
+            context,
+            selection: None,
+        })
+        .await
+        .ok();
     apply(params, kind, generated.as_ref());
     Ok(())
 }

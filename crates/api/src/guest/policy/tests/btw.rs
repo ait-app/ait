@@ -42,10 +42,9 @@ pub(super) async fn guest_with_attention(reason: &str) -> (Guest, AgentExecution
     state.provider = Arc::new(provider::dispatch::State {
         runtime: previous.runtime.clone(),
         skills: previous.skills.clone(),
-        agent_execution: Some(execution.clone()),
+        agent_execution: execution.clone(),
         summary_source: previous.summary_source.clone(),
         directory_changes: previous.directory_changes.clone(),
-        has_terminals: previous.has_terminals,
     });
     let visitor = fixture
         .accept(ResourceKind::Workspace, &fixture.shared)

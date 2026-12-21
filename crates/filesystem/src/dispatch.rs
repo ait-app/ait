@@ -11,16 +11,16 @@ mod requests;
 /// Services installed for this capability crate, sharing server-wide runtime resources.
 #[derive(Debug)]
 pub struct State {
-    /// Optional model-backed wording service; unavailable generation uses deterministic fallbacks.
-    pub summary_source: Option<Arc<dyn model::summary::SummarySource>>,
+    /// Model-backed wording service; unavailable generation uses deterministic fallbacks.
+    pub summary_source: Arc<dyn model::summary::SummarySource>,
     /// Shared Tokio admission, cancellation and task tracking.
     pub runtime: Arc<Runtime>,
-    /// Installed checkout service.
-    pub checkout: Option<Arc<Mutex<crate::git::service::checkout::Checkout>>>,
-    /// Installed forge service.
-    pub forge: Option<Arc<Mutex<crate::forge::service::Forge>>>,
-    /// Installed files service.
-    pub files: Option<Arc<Mutex<crate::files::service::files::Files>>>,
+    /// Checkout service.
+    pub checkout: Arc<Mutex<crate::git::service::checkout::Checkout>>,
+    /// Forge service.
+    pub forge: Arc<Mutex<crate::forge::service::Forge>>,
+    /// Files service.
+    pub files: Arc<Mutex<crate::files::service::files::Files>>,
 }
 
 impl std::ops::Deref for State {

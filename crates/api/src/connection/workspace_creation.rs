@@ -83,9 +83,6 @@ struct Input {
 }
 
 async fn prepare(context: &mut Context, state: &Shared) -> Result<Input, ErrorCode> {
-    if state.provider.agent_execution.is_none() {
-        return Err(ErrorCode::UnsupportedCapability);
-    }
     let request: domain::workspace::protocol::directory::WorkspaceCreateRequest =
         serde_json::from_value(context.request.params.clone())
             .map_err(|_| ErrorCode::InvalidMessage)?;
@@ -279,12 +276,9 @@ async fn finish(
     created: &mut WorkspaceCreated,
     receipt: Snapshot,
 ) -> Result<(), ErrorCode> {
-    let execution = composition
+    let result = composition
         .provider
         .agent_execution
-        .as_ref()
-        .ok_or(ErrorCode::UnsupportedCapability)?;
-    let result = execution
         .execute(
             "internal.workspace.agent.create",
             json!({

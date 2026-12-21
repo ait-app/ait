@@ -106,10 +106,7 @@ impl Connection {
         };
         context.request.params["idempotencyKey"] = json!(key);
         let pending = if observe {
-            let Some(execution) = &state.agent_execution else {
-                return context.respond(Err(ErrorCode::UnsupportedCapability));
-            };
-            let creations = execution.creations();
+            let creations = state.agent_execution.creations();
             let outbound = context.outbound.clone();
             // This request is already admitted; a Diff read may temporarily hold the job permit.
             let result = context
@@ -162,11 +159,8 @@ impl Connection {
             if context.available_subscriptions == 0 {
                 return Err(ErrorCode::ResourceExhausted);
             }
-            let execution = state
+            let resolved = state
                 .agent_execution
-                .as_ref()
-                .ok_or(ErrorCode::UnsupportedCapability)?;
-            let resolved = execution
                 .execute(
                     "internal.agent.identities.resolve",
                     json!({"agentIds":request.agent_ids}),
@@ -174,7 +168,7 @@ impl Connection {
                 .await?;
             let ids: BTreeSet<String> =
                 serde_json::from_value(resolved).map_err(|_| ErrorCode::AgentIo)?;
-            let subscription = execution.timeline().events().subscribe(
+            let subscription = state.agent_execution.timeline().events().subscribe(
                 Uuid::new_v4().to_string(),
                 ids.clone(),
                 context.outbound.clone(),

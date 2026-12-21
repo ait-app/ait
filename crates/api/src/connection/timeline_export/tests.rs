@@ -18,9 +18,9 @@ fn api(root: &std::path::Path) -> Api {
     )
     .unwrap();
     let state = Arc::get_mut(&mut api.shared).unwrap();
-    Arc::get_mut(&mut state.filesystem).unwrap().files = Some(crate::shared_service(Files::new(
+    Arc::get_mut(&mut state.filesystem).unwrap().files = crate::shared_service(Files::new(
         Box::new(LocalFiles::new(root.to_owned(), &root.join("data"))),
-    )));
+    ));
     api
 }
 
@@ -50,7 +50,7 @@ async fn registered_export_is_a_real_single_use_existing_download_and_cancel_is_
     assert_eq!(receipt["source"], "persisted_timeline");
     assert_eq!(receipt["size"], 8);
     let token = receipt["token"].as_str().unwrap();
-    let files = api.shared.filesystem.files.as_ref().unwrap();
+    let files = &api.shared.filesystem.files;
     assert!(files.lock().unwrap().bind_download(token, "visitor"));
     assert!(files.lock().unwrap().consume_download(token, None).is_err());
     let (mut reader, name) = files
@@ -111,8 +111,6 @@ async fn idle_expiry_removes_artifact_without_a_later_request() {
         !api.shared
             .filesystem
             .files
-            .as_ref()
-            .unwrap()
             .lock()
             .unwrap()
             .release_artifact("agent", token)

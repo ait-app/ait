@@ -14,16 +14,14 @@ mod requests;
 pub struct State {
     /// Shared Tokio admission, cancellation and task tracking.
     pub runtime: Arc<Runtime>,
-    /// Installed host-wide skills service, synchronized independently of native execution.
-    pub skills: Option<Arc<Mutex<crate::skills::service::Skills>>>,
-    /// Installed native Agent executor.
-    pub agent_execution: Option<crate::service::agent_execution::AgentExecution>,
+    /// Host-wide skills service, synchronized independently of native execution.
+    pub skills: Arc<Mutex<crate::skills::service::Skills>>,
+    /// Native Agent executor.
+    pub agent_execution: crate::service::agent_execution::AgentExecution,
     /// Isolated generator used for explicit chat-history compaction requests.
-    pub summary_source: Option<Arc<dyn model::summary::SummarySource>>,
+    pub summary_source: Arc<dyn model::summary::SummarySource>,
     /// Shared wakeup signal for committed Agent and placement changes.
     pub directory_changes: Option<model::changes::Changes>,
-    /// Whether the host can finish a coordinated Terminal close.
-    pub has_terminals: bool,
 }
 
 impl std::ops::Deref for State {
@@ -40,12 +38,9 @@ pub(crate) mod catalog;
 
 /// Check exact Agent resource occupancy without serializing behind a native startup.
 /// # Errors
-/// Returns unavailable-service, admission, or registry failures.
+/// Returns admission or registry failures.
 pub async fn contains_identity(state: &State, id: String) -> Result<bool, ErrorCode> {
-    let execution = state
-        .agent_execution
-        .clone()
-        .ok_or(ErrorCode::UnsupportedCapability)?;
+    let execution = state.agent_execution.clone();
     state
         .runtime
         .run_queued(
@@ -63,10 +58,8 @@ pub async fn retire_workspaces(
     state: &State,
     workspace_ids: Vec<String>,
 ) -> Result<Vec<String>, ErrorCode> {
-    let Some(execution) = &state.agent_execution else {
-        return Ok(Vec::new());
-    };
-    let value = execution
+    let value = state
+        .agent_execution
         .execute(
             "internal.workspace.retire",
             serde_json::json!(workspace_ids),
