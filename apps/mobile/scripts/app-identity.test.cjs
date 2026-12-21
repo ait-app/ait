@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const test = require("node:test");
-const { getConfig } = require("@expo/config");
+const { getConfig } = require("expo/config");
 
 test("Expo production and development identities coexist with Paseo", () => {
   const saved = { ...process.env };
