@@ -84,7 +84,7 @@ async fn deliver(
     payload: Value,
 ) {
     let delivery = state
-        .run_queued(Some(state.push_tokens.clone()), ErrorCode::RegistryIo, {
+        .run_queued(state.push_tokens.clone(), ErrorCode::RegistryIo, {
             let server = state.info().server_id;
             let agents = dependencies.agents.clone();
             move |tokens| {
@@ -128,7 +128,7 @@ async fn deliver(
                 state.session_events.clear_push_token(&token);
                 if state
                     .run_queued(
-                        Some(state.push_tokens.clone()),
+                        state.push_tokens.clone(),
                         ErrorCode::RegistryIo,
                         move |tokens| tokens.invalidate(&token).map_err(|_| ErrorCode::RegistryIo),
                     )

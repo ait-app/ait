@@ -13,7 +13,7 @@ async fn checkout_jobs_are_serialized_and_do_not_occupy_catalog_admission() {
     let checkout = service.clone();
     let task = tokio::spawn(async move {
         task_runtime
-            .run_checkout(Some(checkout), ErrorCode::ProjectIo, move |value| {
+            .run_checkout(checkout, ErrorCode::ProjectIo, move |value| {
                 started.send(()).unwrap();
                 released.recv().unwrap();
                 *value += 1;
@@ -24,7 +24,7 @@ async fn checkout_jobs_are_serialized_and_do_not_occupy_catalog_admission() {
     start.await.unwrap();
     let mut queued =
         Box::pin(
-            runtime.run_checkout(Some(service.clone()), ErrorCode::ProjectIo, |value| {
+            runtime.run_checkout(service.clone(), ErrorCode::ProjectIo, |value| {
                 *value += 1;
                 Ok(*value)
             }),
@@ -38,11 +38,7 @@ async fn checkout_jobs_are_serialized_and_do_not_occupy_catalog_admission() {
     assert_eq!(runtime.checkout_jobs.available_permits(), 0);
     assert_eq!(
         runtime
-            .run(
-                Some(Arc::new(Mutex::new(()))),
-                ErrorCode::RegistryIo,
-                |()| Ok(7)
-            )
+            .run(Arc::new(Mutex::new(())), ErrorCode::RegistryIo, |()| Ok(7))
             .await,
         Ok(7)
     );
@@ -53,17 +49,11 @@ async fn checkout_jobs_are_serialized_and_do_not_occupy_catalog_admission() {
 }
 
 #[tokio::test]
-async fn shutdown_cancels_checkout_waiters_and_missing_services_do_not_queue() {
+async fn shutdown_cancels_checkout_waiters() {
     let runtime = runtime();
     let held = runtime.checkout_jobs.clone().acquire_owned().await.unwrap();
-    assert_eq!(
-        runtime
-            .run_checkout::<(), ()>(None, ErrorCode::ProjectIo, |()| Ok(()))
-            .await,
-        Err(ErrorCode::UnsupportedCapability)
-    );
     let mut queued = Box::pin(runtime.run_checkout(
-        Some(Arc::new(Mutex::new(()))),
+        Arc::new(Mutex::new(())),
         ErrorCode::ProjectIo,
         |()| -> Result<(), ErrorCode> { panic!("shutdown prevents queued Git operations") },
     ));
@@ -89,7 +79,7 @@ async fn dropped_checkout_response_retains_its_tracked_blocking_job() {
     let checkout = service.clone();
     let task = tokio::spawn(async move {
         task_runtime
-            .run_checkout(Some(checkout), ErrorCode::ProjectIo, move |value| {
+            .run_checkout(checkout, ErrorCode::ProjectIo, move |value| {
                 started.send(()).unwrap();
                 released.recv().unwrap();
                 *value += 1;

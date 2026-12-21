@@ -167,7 +167,7 @@ async fn daemon_config(state: &Shared) -> Result<Value, model::ErrorCode> {
     state
         .runtime
         .run_shared_queued(
-            Some(state.metadata.daemon.clone()),
+            state.metadata.daemon.clone(),
             model::ErrorCode::DaemonIo,
             |daemon| daemon.get_config().map_err(|_| model::ErrorCode::DaemonIo),
         )

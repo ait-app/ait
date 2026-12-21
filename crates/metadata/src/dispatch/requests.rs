@@ -46,7 +46,7 @@ pub(super) async fn directory(
     context
         .rpc(
             method,
-            Some(state.directory.clone()),
+            state.directory.clone(),
             ErrorCode::RegistryIo,
             |directory, method, params| {
                 crate::directory::rpc::directory::execute(directory, method, params)
@@ -106,7 +106,7 @@ pub(super) async fn automation(
     context
         .rpc(
             method,
-            Some(state.workspace_automation.clone()),
+            state.workspace_automation.clone(),
             ErrorCode::RegistryIo,
             |service, method, params| crate::automation::rpc::execute(service, method, params),
         )
@@ -124,7 +124,7 @@ pub(super) async fn notepad(
     context
         .rpc(
             method,
-            Some(state.workspace_notepads.clone()),
+            state.workspace_notepads.clone(),
             ErrorCode::RegistryIo,
             |service, method, params| crate::notepad::rpc::execute(service, method, params),
         )
@@ -142,7 +142,7 @@ pub(super) async fn workspace_state(
     context
         .rpc(
             method,
-            Some(state.workspace_state.clone()),
+            state.workspace_state.clone(),
             ErrorCode::RegistryIo,
             |service, method, params| {
                 crate::directory::rpc::workspace_state::execute(service, method, params)
@@ -163,7 +163,7 @@ pub(super) async fn worktrees(
     let result = context
         .call(
             method,
-            Some(state.worktrees.clone()),
+            state.worktrees.clone(),
             ErrorCode::RegistryIo,
             |service, method, params| {
                 crate::worktrees::rpc::worktrees::execute(service, method, params)
@@ -175,7 +175,7 @@ pub(super) async fn worktrees(
     {
         let _ = state
             .run(
-                Some(state.workspace_automation.clone()),
+                state.workspace_automation.clone(),
                 ErrorCode::RegistryIo,
                 move |automation| {
                     automation
@@ -203,7 +203,7 @@ pub(super) async fn workspace_recovery(
     let result = context
         .call(
             method,
-            Some(state.workspace_recovery.clone()),
+            state.workspace_recovery.clone(),
             ErrorCode::RegistryIo,
             |service, method, params| {
                 crate::worktrees::rpc::workspace_recovery::execute(service, method, params)
@@ -230,7 +230,7 @@ pub(super) async fn github_projects(
     context
         .rpc(
             method,
-            Some(state.github_projects.clone()),
+            state.github_projects.clone(),
             ErrorCode::RegistryIo,
             |service, method, params| {
                 crate::directory::rpc::github_projects::execute(service, method, params)
@@ -251,7 +251,7 @@ async fn clone_github_project(
     let result = state
         .runtime
         .run_queued(
-            Some(state.github_projects.clone()),
+            state.github_projects.clone(),
             ErrorCode::RegistryIo,
             move |service| {
                 crate::directory::rpc::github_projects::execute_with_progress(

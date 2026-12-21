@@ -307,7 +307,7 @@ async fn repeated_fetch_failures_keep_runtime_ready_and_foreground_jobs_availabl
             harness
                 .runtime
                 .run(
-                    Some(Arc::new(Mutex::new(()))),
+                    Arc::new(Mutex::new(())),
                     model::ErrorCode::RegistryIo,
                     |()| Ok(())
                 )

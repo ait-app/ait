@@ -32,7 +32,7 @@ pub async fn register(
     let registration = token.clone();
     state
         .run(
-            Some(state.push_tokens.clone()),
+            state.push_tokens.clone(),
             ErrorCode::RegistryIo,
             move |service| {
                 service
@@ -66,7 +66,7 @@ pub async fn heartbeat(state: &State, connection: &Connection) -> Result<(), Err
 async fn renew(state: &State, token: String) -> Result<(), ErrorCode> {
     state
         .run(
-            Some(state.push_tokens.clone()),
+            state.push_tokens.clone(),
             ErrorCode::RegistryIo,
             move |service| {
                 service
@@ -89,7 +89,7 @@ pub(crate) async fn unregister(
         let revoke = token.clone();
         state
             .run(
-                Some(state.push_tokens.clone()),
+                state.push_tokens.clone(),
                 ErrorCode::RegistryIo,
                 move |service| service.revoke(&revoke).map_err(error),
             )

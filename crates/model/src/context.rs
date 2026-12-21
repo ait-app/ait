@@ -63,8 +63,8 @@ impl Context {
     ///
     /// # Arguments
     /// * `method` - The request's method, at the segment position the operation matches from.
-    /// * `service` - Installed service the operation runs against.
-    /// * `failure` - Error returned when the service is absent or its task fails.
+    /// * `service` - Service the operation runs against.
+    /// * `failure` - Error returned when the service lock or its task fails.
     /// * `operation` - Blocking operation that receives the method and the taken parameters.
     ///
     /// # Errors
@@ -72,7 +72,7 @@ impl Context {
     pub async fn call<S, R, E>(
         &mut self,
         method: Method,
-        service: Option<Arc<Mutex<S>>>,
+        service: Arc<Mutex<S>>,
         failure: ErrorCode,
         operation: fn(&mut S, &Method, Value) -> Result<R, E>,
     ) -> Result<R, ErrorCode>
@@ -96,7 +96,7 @@ impl Context {
     pub async fn rpc<S, E>(
         mut self,
         method: Method,
-        service: Option<Arc<Mutex<S>>>,
+        service: Arc<Mutex<S>>,
         failure: ErrorCode,
         operation: fn(&mut S, &Method, Value) -> Result<Value, E>,
     ) -> Result<(), QueueError>

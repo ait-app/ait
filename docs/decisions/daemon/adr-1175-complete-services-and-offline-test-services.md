@@ -17,6 +17,9 @@ paths:
   crate 级服务"与"精简 host 可以没有业务服务"；[ADR-249](../providers/adr-249-omp-adapter-crate.md)
   第 5 条的依赖守卫。
 - 范围：`api::Services`、API 的 transport composition、`api` 的测试入口与依赖守卫。
+- 修订说明（2026-12-21）：决策 1 的后续已完成，各 crate 的 `dispatch::State` 直接持有服务，
+  [`model::Runtime`](../../../crates/model/src/runtime.rs) 的 `run*` 与 `Context::call`/`rpc` 直接接收服务，
+  不再有"未安装时返回 `unsupported_capability`"的路径。
 
 ## 背景
 

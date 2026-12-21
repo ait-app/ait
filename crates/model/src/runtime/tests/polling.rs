@@ -32,7 +32,7 @@ async fn saturated_checkout_polling_does_not_consume_foreground_admission() {
     let service = Arc::new(Mutex::new(0_u8));
     let result = tokio::time::timeout(
         Duration::from_secs(5),
-        runtime.run(Some(service.clone()), ErrorCode::RegistryIo, |value| {
+        runtime.run(service.clone(), ErrorCode::RegistryIo, |value| {
             *value += 1;
             Ok(*value)
         }),
@@ -59,7 +59,7 @@ async fn directory_reads_wait_on_their_own_budget_without_rejecting_foreground_r
     let read_directory = directory.clone();
     let read = tokio::spawn(async move {
         reader
-            .run_directory_read(Some(read_directory), ErrorCode::RegistryIo, move |value| {
+            .run_directory_read(read_directory, ErrorCode::RegistryIo, move |value| {
                 started.send(()).unwrap();
                 released.recv().unwrap();
                 *value += 1;
@@ -73,7 +73,7 @@ async fn directory_reads_wait_on_their_own_budget_without_rejecting_foreground_r
 
     let foreground = Arc::new(Mutex::new(0_u8));
     let admitted = runtime
-        .run(Some(foreground.clone()), ErrorCode::RegistryIo, |value| {
+        .run(foreground.clone(), ErrorCode::RegistryIo, |value| {
             *value += 1;
             Ok(*value)
         })
@@ -88,7 +88,7 @@ async fn directory_reads_wait_on_their_own_budget_without_rejecting_foreground_r
     let queued_directory = directory.clone();
     let queued = tokio::spawn(async move {
         queued_runtime
-            .run_directory_read(Some(queued_directory), ErrorCode::RegistryIo, |value| {
+            .run_directory_read(queued_directory, ErrorCode::RegistryIo, |value| {
                 *value += 1;
                 Ok(*value)
             })
@@ -120,7 +120,7 @@ async fn shutdown_cancels_directory_reads_waiting_for_their_budget() {
     let waiting = tokio::spawn(async move {
         waiting_runtime
             .run_directory_read(
-                Some(Arc::new(Mutex::new(()))),
+                Arc::new(Mutex::new(())),
                 ErrorCode::RegistryIo,
                 |()| -> Result<(), ErrorCode> { panic!("shutdown must prevent this read") },
             )
@@ -129,10 +129,4 @@ async fn shutdown_cancels_directory_reads_waiting_for_their_budget() {
     tokio::task::yield_now().await;
     runtime.cancellation.cancel();
     assert_eq!(waiting.await.unwrap(), Err(ErrorCode::ServerDraining));
-    assert_eq!(
-        runtime
-            .run_directory_read::<(), ()>(None, ErrorCode::RegistryIo, |()| Ok(()))
-            .await,
-        Err(ErrorCode::UnsupportedCapability)
-    );
 }

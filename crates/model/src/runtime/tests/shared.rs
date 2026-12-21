@@ -5,23 +5,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 async fn shared_services_use_existing_admission_and_preserve_business_errors() {
     let runtime = runtime();
     let service = Arc::new(AtomicUsize::new(0));
-    assert_eq!(
-        runtime
-            .run_shared::<AtomicUsize, ()>(None, ErrorCode::RegistryIo, |_| Ok(()))
-            .await,
-        Err(ErrorCode::UnsupportedCapability)
-    );
     let permit = runtime.jobs.clone().acquire_many_owned(3).await.unwrap();
     assert_eq!(
         runtime
-            .run_shared(Some(service.clone()), ErrorCode::RegistryIo, |_| Ok(()))
+            .run_shared(service.clone(), ErrorCode::RegistryIo, |_| Ok(()))
             .await,
         Err(ErrorCode::ResourceExhausted)
     );
     drop(permit);
     assert_eq!(
         runtime
-            .run_shared(Some(service.clone()), ErrorCode::RegistryIo, |counter| {
+            .run_shared(service.clone(), ErrorCode::RegistryIo, |counter| {
                 counter.fetch_add(1, Ordering::SeqCst);
                 Err::<(), _>(ErrorCode::InvalidMessage)
             })
@@ -33,7 +27,7 @@ async fn shared_services_use_existing_admission_and_preserve_business_errors() {
     runtime.cancellation.cancel();
     assert_eq!(
         runtime
-            .run_shared(Some(service.clone()), ErrorCode::RegistryIo, |_| Ok(()))
+            .run_shared(service.clone(), ErrorCode::RegistryIo, |_| Ok(()))
             .await,
         Err(ErrorCode::ServerDraining)
     );
@@ -50,7 +44,7 @@ async fn dropped_shared_response_retains_the_owner_and_tracked_job() {
     let owner = service.clone();
     let task = tokio::spawn(async move {
         task_runtime
-            .run_shared(Some(owner), ErrorCode::RegistryIo, move |counter| {
+            .run_shared(owner, ErrorCode::RegistryIo, move |counter| {
                 started.send(()).unwrap();
                 released.recv().unwrap();
                 counter.fetch_add(1, Ordering::SeqCst);
@@ -77,7 +71,7 @@ async fn shared_service_panics_return_the_safe_failure_and_release_admission() {
     let runtime = runtime();
     let result = runtime
         .run_shared(
-            Some(Arc::new(())),
+            Arc::new(()),
             ErrorCode::RegistryIo,
             |()| -> Result<(), ErrorCode> {
                 panic!("inject shared service panic");
@@ -96,7 +90,7 @@ async fn queued_shared_services_wait_for_the_existing_budget() {
     let task = tokio::spawn(async move {
         queued
             .run_shared_queued(
-                Some(Arc::new(AtomicUsize::new(4))),
+                Arc::new(AtomicUsize::new(4)),
                 ErrorCode::RegistryIo,
                 |value| Ok(value.fetch_add(1, Ordering::SeqCst) + 1),
             )
@@ -110,7 +104,7 @@ async fn queued_shared_services_wait_for_the_existing_budget() {
     runtime.cancellation.cancel();
     assert_eq!(
         runtime
-            .run_shared_queued(Some(Arc::new(())), ErrorCode::RegistryIo, |()| Ok(()))
+            .run_shared_queued(Arc::new(()), ErrorCode::RegistryIo, |()| Ok(()))
             .await,
         Err(ErrorCode::ServerDraining)
     );

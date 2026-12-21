@@ -276,19 +276,15 @@ pub async fn daemon_snapshot(
     let capabilities = state.info.implemented_capabilities.clone();
     let lifecycle = state.info().lifecycle;
     state
-        .run_shared(
-            Some(state.daemon.clone()),
-            ErrorCode::DaemonIo,
-            move |daemon| {
-                crate::daemon::rpc::snapshot(
-                    daemon,
-                    &method,
-                    params,
-                    &providers,
-                    (&capabilities, lifecycle),
-                )
-                .map_err(Into::into)
-            },
-        )
+        .run_shared(state.daemon.clone(), ErrorCode::DaemonIo, move |daemon| {
+            crate::daemon::rpc::snapshot(
+                daemon,
+                &method,
+                params,
+                &providers,
+                (&capabilities, lifecycle),
+            )
+            .map_err(Into::into)
+        })
         .await
 }

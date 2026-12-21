@@ -74,18 +74,16 @@ async fn wait_for_run(
 ) -> Result<Value, ErrorCode> {
     let observed = request.clone();
     let completion = runtime
-        .run_queued(
-            Some(automation.clone()),
-            ErrorCode::RegistryIo,
-            move |service| Ok(rpc::run_completion(service, &observed)),
-        )
+        .run_queued(automation.clone(), ErrorCode::RegistryIo, move |service| {
+            Ok(rpc::run_completion(service, &observed))
+        })
         .await?;
     if let Some(completion) = completion {
         // An elapsed bound is reported by the projected run, which is then still running.
         let _ = tokio::time::timeout(bound, completion.finished()).await;
     }
     runtime
-        .run_queued(Some(automation), ErrorCode::RegistryIo, move |service| {
+        .run_queued(automation, ErrorCode::RegistryIo, move |service| {
             rpc::wait_result(service, &request).map_err(Into::into)
         })
         .await
@@ -129,7 +127,7 @@ pub(crate) async fn subscribe(
     let params = std::mem::take(&mut context.request.params);
     let result = state
         .run_queued(
-            Some(state.workspace_automation.clone()),
+            state.workspace_automation.clone(),
             ErrorCode::RegistryIo,
             move |service| rpc::status(service, params).map_err(Into::into),
         )

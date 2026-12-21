@@ -80,15 +80,15 @@ impl Runtime {
         info
     }
 
-    /// Run `execute` against an installed service outside the Tokio reactor.
+    /// Run `execute` against `service` outside the Tokio reactor.
     ///
     /// Admission, the job permit and task tracking survive a dropped response future.
     /// # Errors
-    /// Rejects missing services, draining or exhausted runtime resources. A poisoned service
+    /// Rejects draining or exhausted runtime resources. A poisoned service
     /// lock or panicked blocking task returns `failure`; business errors are passed through.
     pub async fn run<S: Send + 'static, R: Send + 'static>(
         &self,
-        service: Option<Arc<Mutex<S>>>,
+        service: Arc<Mutex<S>>,
         failure: ErrorCode,
         execute: impl FnOnce(&mut S) -> Result<R, ErrorCode> + Send + 'static,
     ) -> Result<R, ErrorCode> {
@@ -99,15 +99,14 @@ impl Runtime {
     /// Run `execute` against a shared service that owns its synchronization.
     /// Uses the existing job budget, cancellation and tracking without wrapping another lock.
     /// # Errors
-    /// Rejects missing services, draining or exhausted resources. Panics return `failure`;
+    /// Rejects draining or exhausted resources. Panics return `failure`;
     /// business errors are passed through. An admitted job survives a dropped response future.
     pub async fn run_shared<S: Send + Sync + ?Sized + 'static, R: Send + 'static>(
         &self,
-        service: Option<Arc<S>>,
+        service: Arc<S>,
         failure: ErrorCode,
         execute: impl FnOnce(&S) -> Result<R, ErrorCode> + Send + 'static,
     ) -> Result<R, ErrorCode> {
-        let service = service.ok_or(ErrorCode::UnsupportedCapability)?;
         if self.cancellation.is_cancelled() {
             return Err(ErrorCode::ServerDraining);
         }
@@ -127,10 +126,10 @@ impl Runtime {
     /// Wait for the existing job budget to finish a step of an already admitted operation.
     /// Waiting is cancelled by shutdown; an admitted blocking job remains tracked after disconnect.
     /// # Errors
-    /// Returns missing services, shutdown, poisoned service locks or business failures.
+    /// Returns shutdown, poisoned service locks or business failures.
     pub async fn run_queued<S: Send + 'static, R: Send + 'static>(
         &self,
-        service: Option<Arc<Mutex<S>>>,
+        service: Arc<Mutex<S>>,
         failure: ErrorCode,
         execute: impl FnOnce(&mut S) -> Result<R, ErrorCode> + Send + 'static,
     ) -> Result<R, ErrorCode> {
@@ -140,10 +139,10 @@ impl Runtime {
 
     /// [`Runtime::run_queued`] for a shared service that owns its synchronization.
     /// # Errors
-    /// Returns missing services, shutdown, panics as `failure` or business failures.
+    /// Returns shutdown, panics as `failure` or business failures.
     pub async fn run_shared_queued<S: Send + Sync + ?Sized + 'static, R: Send + 'static>(
         &self,
-        service: Option<Arc<S>>,
+        service: Arc<S>,
         failure: ErrorCode,
         execute: impl FnOnce(&S) -> Result<R, ErrorCode> + Send + 'static,
     ) -> Result<R, ErrorCode> {
@@ -157,10 +156,10 @@ impl Runtime {
     /// so a burst of directory wakeups cannot make concurrent requests fail admission. The
     /// service lock still orders the read with foreground operations on the same service.
     /// # Errors
-    /// Returns missing services, shutdown, poisoned service locks or business failures.
+    /// Returns shutdown, poisoned service locks or business failures.
     pub async fn run_directory_read<S: Send + 'static, R: Send + 'static>(
         &self,
-        service: Option<Arc<Mutex<S>>>,
+        service: Arc<Mutex<S>>,
         failure: ErrorCode,
         execute: impl FnOnce(&mut S) -> Result<R, ErrorCode> + Send + 'static,
     ) -> Result<R, ErrorCode> {
@@ -176,7 +175,7 @@ impl Runtime {
     /// Run an admitted Checkout operation on its own serialized foreground budget.
     ///
     /// # Arguments
-    /// * `service` - Installed Checkout service with its existing synchronization.
+    /// * `service` - Checkout service with its existing synchronization.
     /// * `failure` - Safe error returned when its lock or blocking task fails.
     /// * `execute` - Git operation executed off the reactor after admission.
     ///
@@ -184,11 +183,11 @@ impl Runtime {
     /// Returns the operation's result after preceding Checkout work finishes.
     ///
     /// # Errors
-    /// Returns missing services, shutdown, poisoned service locks or business failures.
+    /// Returns shutdown, poisoned service locks or business failures.
     /// An admitted blocking job remains tracked after its response future is dropped.
     pub async fn run_checkout<S: Send + 'static, R: Send + 'static>(
         &self,
-        service: Option<Arc<Mutex<S>>>,
+        service: Arc<Mutex<S>>,
         failure: ErrorCode,
         execute: impl FnOnce(&mut S) -> Result<R, ErrorCode> + Send + 'static,
     ) -> Result<R, ErrorCode> {
@@ -204,11 +203,10 @@ impl Runtime {
     async fn run_waiting<S: Send + Sync + ?Sized + 'static, R: Send + 'static>(
         &self,
         budget: &Arc<Semaphore>,
-        service: Option<Arc<S>>,
+        service: Arc<S>,
         failure: ErrorCode,
         execute: impl FnOnce(&S) -> Result<R, ErrorCode> + Send + 'static,
     ) -> Result<R, ErrorCode> {
-        let service = service.ok_or(ErrorCode::UnsupportedCapability)?;
         let permit = tokio::select! {
             biased;
             () = self.cancellation.cancelled() => return Err(ErrorCode::ServerDraining),

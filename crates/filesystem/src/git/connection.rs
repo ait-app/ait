@@ -107,7 +107,7 @@ pub(crate) async fn dispatch(
 ) -> Result<Dispatch, ErrorCode> {
     state
         .run_checkout(
-            Some(state.checkout.clone()),
+            state.checkout.clone(),
             ErrorCode::ProjectIo,
             move |checkout| {
                 let value = crate::git::rpc::execute(checkout, &method, params)?;
@@ -131,7 +131,7 @@ pub(crate) async fn subscribe(
 ) -> Result<Dispatch, ErrorCode> {
     let (observation, value) = state
         .run_checkout(
-            Some(state.checkout.clone()),
+            state.checkout.clone(),
             ErrorCode::ProjectIo,
             move |checkout| DiffObservation::prepare(checkout, params).map_err(Into::into),
         )

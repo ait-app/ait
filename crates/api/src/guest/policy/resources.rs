@@ -281,7 +281,7 @@ async fn repository(session: &Session, state: &Shared, params: &Value) -> Result
     let cwd = cwd.to_owned();
     let admitted = state
         .run(
-            Some(state.filesystem.forge.clone()),
+            state.filesystem.forge.clone(),
             ErrorCode::Forbidden,
             move |forge| {
                 forge

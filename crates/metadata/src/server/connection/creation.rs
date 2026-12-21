@@ -28,7 +28,7 @@ pub(crate) async fn dispatch(
     let result = context
         .runtime
         .run(
-            Some(std::sync::Arc::new(std::sync::Mutex::new(creations))),
+            std::sync::Arc::new(std::sync::Mutex::new(creations)),
             ErrorCode::RegistryIo,
             move |creations| {
                 if observe {

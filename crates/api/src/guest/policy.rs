@@ -343,7 +343,7 @@ async fn notepad_workspace(state: &Shared, cwd: &str) -> Result<Option<String>, 
     let directory = std::path::PathBuf::from(cwd);
     state
         .runtime
-        .run_queued(Some(notepads), ErrorCode::RegistryIo, move |notepads| {
+        .run_queued(notepads, ErrorCode::RegistryIo, move |notepads| {
             Ok(notepads.workspace_of(&directory))
         })
         .await

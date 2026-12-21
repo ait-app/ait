@@ -112,7 +112,7 @@ impl Connection {
             let result = context
                 .runtime
                 .run_queued(
-                    Some(std::sync::Arc::new(std::sync::Mutex::new(creations))),
+                    std::sync::Arc::new(std::sync::Mutex::new(creations)),
                     ErrorCode::RegistryIo,
                     move |creations| {
                         creations.observe(domain::creation::protocol::Kind::Agent, &key, outbound)

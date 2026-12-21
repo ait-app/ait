@@ -37,7 +37,7 @@ async fn metadata(
     let (value, workspace_ids) = state
         .runtime
         .run_queued(
-            Some(state.metadata.directory.clone()),
+            state.metadata.directory.clone(),
             ErrorCode::RegistryIo,
             move |directory| prepare_metadata(directory, &method, params),
         )
@@ -134,7 +134,7 @@ async fn begin(
     state
         .runtime
         .run_queued(
-            Some(state.metadata.worktrees.clone()),
+            state.metadata.worktrees.clone(),
             ErrorCode::RegistryIo,
             move |worktrees| Ok(worktrees.begin_archive(&input, &chrono::Utc::now().to_rfc3339())),
         )
@@ -148,7 +148,7 @@ async fn finish(
     state
         .runtime
         .run_queued(
-            Some(state.metadata.worktrees.clone()),
+            state.metadata.worktrees.clone(),
             ErrorCode::RegistryIo,
             move |worktrees| Ok(worktrees.finish_archive(plan).map(|_| ())),
         )
@@ -166,7 +166,7 @@ async fn teardown(state: &Shared, plan: PendingArchive) -> Result<PendingArchive
     let (target, plan) = state
         .runtime
         .run_queued(
-            Some(state.metadata.worktrees.clone()),
+            state.metadata.worktrees.clone(),
             ErrorCode::RegistryIo,
             move |worktrees| Ok((worktrees.teardown_workspace(&plan), plan)),
         )
@@ -183,7 +183,7 @@ async fn teardown(state: &Shared, plan: PendingArchive) -> Result<PendingArchive
     let job = state
         .runtime
         .run_queued(
-            Some(state.metadata.workspace_automation.clone()),
+            state.metadata.workspace_automation.clone(),
             ErrorCode::RegistryIo,
             move |automation| Ok(automation.prepare_teardown(&workspace)),
         )
@@ -222,7 +222,7 @@ async fn retire(state: &Shared, workspace_ids: Vec<String>) -> Result<Vec<String
     state
         .runtime
         .run_queued(
-            Some(state.metadata.workspace_automation.clone()),
+            state.metadata.workspace_automation.clone(),
             ErrorCode::RegistryIo,
             move |automation| {
                 automation

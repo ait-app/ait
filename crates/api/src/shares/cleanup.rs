@@ -125,7 +125,7 @@ impl Owners {
         match state
             .runtime
             .run_queued(
-                Some(state.terminals.clone()),
+                state.terminals.clone(),
                 model::ErrorCode::TerminalIo,
                 |service| Ok(service.guest_terminals()),
             )

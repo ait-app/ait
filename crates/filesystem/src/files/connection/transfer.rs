@@ -30,18 +30,14 @@ pub(crate) async fn stream_preview(
     let open_cwd = cwd.clone();
     let open_path = path.clone();
     let preview = state
-        .run(
-            Some(state.files.clone()),
-            ErrorCode::ProjectIo,
-            move |files| {
-                Ok(crate::files::rpc::binary_preview(
-                    files,
-                    &open_cwd,
-                    &open_path,
-                    request.max_bytes,
-                ))
-            },
-        )
+        .run(state.files.clone(), ErrorCode::ProjectIo, move |files| {
+            Ok(crate::files::rpc::binary_preview(
+                files,
+                &open_cwd,
+                &open_path,
+                request.max_bytes,
+            ))
+        })
         .await;
     let (metadata, mut cursor) = match preview {
         Ok(Ok(preview)) => preview,

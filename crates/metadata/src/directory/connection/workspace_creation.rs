@@ -35,7 +35,7 @@ pub(crate) async fn create(mut context: Context, state: &State) -> Result<(), Qu
         let result = context
             .runtime
             .run(
-                Some(Arc::new(Mutex::new(creations))),
+                Arc::new(Mutex::new(creations)),
                 ErrorCode::RegistryIo,
                 move |creations| creations.observe(Kind::Workspace, &key, outbound),
             )
@@ -57,7 +57,7 @@ pub(crate) async fn create(mut context: Context, state: &State) -> Result<(), Qu
     let result = context
         .runtime
         .run_queued(
-            Some(Arc::new(Mutex::new(directory))),
+            Arc::new(Mutex::new(directory)),
             ErrorCode::RegistryIo,
             move |directory| {
                 let directory = directory.lock().map_err(|_| ErrorCode::RegistryIo)?.clone();
@@ -71,7 +71,7 @@ pub(crate) async fn create(mut context: Context, state: &State) -> Result<(), Qu
     {
         let _ = state
             .run(
-                Some(state.workspace_automation.clone()),
+                state.workspace_automation.clone(),
                 ErrorCode::RegistryIo,
                 move |automation| {
                     automation

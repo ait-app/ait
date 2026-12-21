@@ -13,14 +13,10 @@ async fn admitted_continuations_wait_for_the_existing_budget() {
     let queued = runtime.clone();
     let task = tokio::spawn(async move {
         queued
-            .run_queued(
-                Some(Arc::new(Mutex::new(4))),
-                ErrorCode::RegistryIo,
-                |value| {
-                    *value += 1;
-                    Ok(*value)
-                },
-            )
+            .run_queued(Arc::new(Mutex::new(4)), ErrorCode::RegistryIo, |value| {
+                *value += 1;
+                Ok(*value)
+            })
             .await
     });
     tokio::task::yield_now().await;
@@ -38,7 +34,7 @@ async fn shutdown_cancels_queued_continuations_before_they_start() {
     let task = tokio::spawn(async move {
         queued
             .run_queued(
-                Some(Arc::new(Mutex::new(()))),
+                Arc::new(Mutex::new(())),
                 ErrorCode::RegistryIo,
                 |()| -> Result<(), ErrorCode> {
                     panic!("shutdown must prevent this operation");
@@ -54,19 +50,13 @@ async fn shutdown_cancels_queued_continuations_before_they_start() {
 }
 
 #[tokio::test]
-async fn admission_rejects_missing_exhausted_and_draining_work() {
+async fn admission_rejects_exhausted_and_draining_work() {
     let runtime = runtime();
     let service = Arc::new(Mutex::new(()));
-    assert_eq!(
-        runtime
-            .run::<(), ()>(None, ErrorCode::RegistryIo, |()| Ok(()))
-            .await,
-        Err(ErrorCode::UnsupportedCapability)
-    );
     let permit = runtime.jobs.clone().acquire_many_owned(3).await.unwrap();
     assert_eq!(
         runtime
-            .run(Some(service.clone()), ErrorCode::RegistryIo, |()| Ok(()))
+            .run(service.clone(), ErrorCode::RegistryIo, |()| Ok(()))
             .await,
         Err(ErrorCode::ResourceExhausted)
     );
@@ -75,7 +65,7 @@ async fn admission_rejects_missing_exhausted_and_draining_work() {
     assert_eq!(runtime.info().lifecycle, Lifecycle::Draining);
     assert_eq!(
         runtime
-            .run(Some(service), ErrorCode::RegistryIo, |()| Ok(()))
+            .run(service, ErrorCode::RegistryIo, |()| Ok(()))
             .await,
         Err(ErrorCode::ServerDraining)
     );
@@ -91,7 +81,7 @@ async fn dropped_response_keeps_the_started_job_tracked_until_it_finishes() {
     let task_service = service.clone();
     let task = tokio::spawn(async move {
         task_runtime
-            .run(Some(task_service), ErrorCode::RegistryIo, move |value| {
+            .run(task_service, ErrorCode::RegistryIo, move |value| {
                 started.send(()).unwrap();
                 released.recv().unwrap();
                 *value = 1;

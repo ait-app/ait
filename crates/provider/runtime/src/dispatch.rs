@@ -44,7 +44,7 @@ pub async fn contains_identity(state: &State, id: String) -> Result<bool, ErrorC
     state
         .runtime
         .run_queued(
-            Some(Arc::new(Mutex::new(execution))),
+            Arc::new(Mutex::new(execution)),
             ErrorCode::AgentIo,
             move |execution| execution.contains_identity(&id).map_err(Into::into),
         )

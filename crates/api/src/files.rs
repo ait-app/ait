@@ -35,7 +35,7 @@ pub(crate) async fn download(
     };
     let result = state
         .run(
-            Some(state.filesystem.files.clone()),
+            state.filesystem.files.clone(),
             ErrorCode::ProjectIo,
             move |files| Ok(files.consume_download(&token, visitor.as_deref())),
         )

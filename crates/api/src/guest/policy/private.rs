@@ -258,7 +258,7 @@ pub(crate) async fn execute(
             let visitor = session.registration.grant().user_id.to_string();
             let bound = state
                 .run(
-                    Some(state.filesystem.files.clone()),
+                    state.filesystem.files.clone(),
                     ErrorCode::ProjectIo,
                     move |files| Ok(files.bind_download(&token, &visitor)),
                 )

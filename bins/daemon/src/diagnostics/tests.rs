@@ -206,11 +206,7 @@ async fn tracing_preserves_exhausted_budget_and_safe_event_context() {
 
     assert_eq!(
         runtime
-            .run_shared(
-                Some(Arc::new(())),
-                model::ErrorCode::RegistryIo,
-                |()| Ok(())
-            )
+            .run_shared(Arc::new(()), model::ErrorCode::RegistryIo, |()| Ok(()))
             .instrument(span)
             .await,
         Err(model::ErrorCode::ResourceExhausted)

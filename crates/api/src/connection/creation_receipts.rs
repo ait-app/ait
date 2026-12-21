@@ -13,7 +13,7 @@ pub(super) async fn validate(params: &serde_json::Value, state: &Shared) -> Resu
     let creations = Arc::new(state.metadata.creations.clone());
     let snapshot = state
         .runtime
-        .run_shared(Some(creations), ErrorCode::RegistryIo, move |creations| {
+        .run_shared(creations, ErrorCode::RegistryIo, move |creations| {
             creations.snapshot(request.kind, &request.idempotency_key)
         })
         .await?;
@@ -27,7 +27,7 @@ pub(super) async fn validate(params: &serde_json::Value, state: &Shared) -> Resu
         let exists = state
             .runtime
             .run(
-                Some(state.metadata.directory.clone()),
+                state.metadata.directory.clone(),
                 ErrorCode::RegistryIo,
                 move |directory| {
                     directory

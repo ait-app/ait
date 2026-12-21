@@ -40,19 +40,15 @@ pub(crate) async fn dispatch(
     }
     let events = state.session_events.clone();
     state
-        .run_shared(
-            Some(state.daemon.clone()),
-            ErrorCode::DaemonIo,
-            move |daemon| {
-                let executed = rpc::execute(daemon, &method, params)?;
-                if let Some(config) = executed.changed_config {
-                    events.publish(
-                        domain::session::protocol::SessionEventKind::DaemonConfig,
-                        &serde_json::json!({"status":"daemon_config_changed","config":config}),
-                    );
-                }
-                Ok(executed.value)
-            },
-        )
+        .run_shared(state.daemon.clone(), ErrorCode::DaemonIo, move |daemon| {
+            let executed = rpc::execute(daemon, &method, params)?;
+            if let Some(config) = executed.changed_config {
+                events.publish(
+                    domain::session::protocol::SessionEventKind::DaemonConfig,
+                    &serde_json::json!({"status":"daemon_config_changed","config":config}),
+                );
+            }
+            Ok(executed.value)
+        })
         .await
 }

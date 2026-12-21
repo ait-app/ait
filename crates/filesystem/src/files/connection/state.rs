@@ -123,11 +123,9 @@ impl FileConnection {
         let initial_cwd = cwd.clone();
         let initial_path = path.clone();
         let initial = state
-            .run(
-                Some(state.files.clone()),
-                ErrorCode::ProjectIo,
-                move |files| Ok(files.filesystem.version(&initial_cwd, &initial_path)),
-            )
+            .run(state.files.clone(), ErrorCode::ProjectIo, move |files| {
+                Ok(files.filesystem.version(&initial_cwd, &initial_path))
+            })
             .await;
         let initial = match initial {
             Ok(initial) => initial,
@@ -175,11 +173,9 @@ impl FileConnection {
             return respond(outbound, id, Err(ErrorCode::InvalidMessage));
         };
         let result = state
-            .run_queued(
-                Some(state.files.clone()),
-                ErrorCode::ProjectIo,
-                move |files| Ok(upload.apply(frame, files)),
-            )
+            .run_queued(state.files.clone(), ErrorCode::ProjectIo, move |files| {
+                Ok(upload.apply(frame, files))
+            })
             .await;
         match result {
             Ok(Ok(UploadStep::Pending(upload))) => {

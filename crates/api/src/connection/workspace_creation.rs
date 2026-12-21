@@ -108,7 +108,7 @@ async fn prepare(context: &mut Context, state: &Shared) -> Result<Input, ErrorCo
         Some(
             context
                 .runtime
-                .run_shared(Some(creations), ErrorCode::RegistryIo, move |creations| {
+                .run_shared(creations, ErrorCode::RegistryIo, move |creations| {
                     creations.observe(Kind::Workspace, &key, outbound)
                 })
                 .await?,
@@ -136,7 +136,7 @@ async fn validate_agent_identity(
     let key = key.to_owned();
     let existing = state
         .runtime
-        .run_shared(Some(creations), ErrorCode::RegistryIo, move |creations| {
+        .run_shared(creations, ErrorCode::RegistryIo, move |creations| {
             creations.snapshot(Kind::Workspace, &key)
         })
         .await?;
@@ -158,7 +158,7 @@ async fn create(
     let mut created = composition
         .runtime
         .run_shared(
-            Some(composition.metadata.directory.clone()),
+            composition.metadata.directory.clone(),
             ErrorCode::RegistryIo,
             move |directory| {
                 let directory = directory.lock().map_err(|_| ErrorCode::RegistryIo)?.clone();
@@ -174,7 +174,7 @@ async fn create(
         let _ = composition
             .runtime
             .run_queued(
-                Some(composition.metadata.workspace_automation.clone()),
+                composition.metadata.workspace_automation.clone(),
                 ErrorCode::RegistryIo,
                 move |automation| {
                     automation
@@ -226,14 +226,10 @@ async fn await_finished(composition: &Composition, key: String) -> Result<Snapsh
     // Observe before reading so no later transition goes unnoticed.
     let (progress_guard, mut snapshot) = composition
         .runtime
-        .run_shared_queued(
-            Some(creations.clone()),
-            ErrorCode::RegistryIo,
-            move |creations| {
-                let guard = creations.observe(Kind::Workspace, &first_key, outbound)?;
-                Ok((guard, current(creations, &first_key)?))
-            },
-        )
+        .run_shared_queued(creations.clone(), ErrorCode::RegistryIo, move |creations| {
+            let guard = creations.observe(Kind::Workspace, &first_key, outbound)?;
+            Ok((guard, current(creations, &first_key)?))
+        })
         .await?;
     progress_guard
         .activate()
@@ -248,11 +244,9 @@ async fn await_finished(composition: &Composition, key: String) -> Result<Snapsh
         let key = key.clone();
         snapshot = composition
             .runtime
-            .run_shared_queued(
-                Some(creations.clone()),
-                ErrorCode::RegistryIo,
-                move |creations| current(creations, &key),
-            )
+            .run_shared_queued(creations.clone(), ErrorCode::RegistryIo, move |creations| {
+                current(creations, &key)
+            })
             .await?;
     }
     Ok(snapshot)
@@ -287,7 +281,7 @@ async fn finish(
     let creations = Arc::new(composition.metadata.creations.clone());
     let snapshot = composition
         .runtime
-        .run_shared_queued(Some(creations), ErrorCode::RegistryIo, move |creations| {
+        .run_shared_queued(creations, ErrorCode::RegistryIo, move |creations| {
             let mut snapshot = creations
                 .snapshot(Kind::Workspace, &receipt.idempotency_key)?
                 .ok_or(ErrorCode::RegistryIo)?;

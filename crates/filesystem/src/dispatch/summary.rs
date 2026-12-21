@@ -37,7 +37,7 @@ pub(super) async fn fill(
     let read_cwd = cwd.clone();
     let (root, context) = state
         .run(
-            Some(state.checkout.clone()),
+            state.checkout.clone(),
             ErrorCode::ProjectIo,
             move |checkout| {
                 let status = checkout

@@ -15,7 +15,7 @@ async fn three_short_jobs_execute_concurrently_and_a_fourth_is_rejected() {
         completions.push(finish);
         tasks.push(tokio::spawn(async move {
             worker
-                .run_shared(Some(Arc::new(())), ErrorCode::RegistryIo, move |()| {
+                .run_shared(Arc::new(()), ErrorCode::RegistryIo, move |()| {
                     started.blocking_send(()).unwrap();
                     gate.recv_timeout(Duration::from_secs(5)).unwrap();
                     Ok(())
@@ -33,7 +33,7 @@ async fn three_short_jobs_execute_concurrently_and_a_fourth_is_rejected() {
     assert_eq!(runtime.jobs.available_permits(), 0);
     assert_eq!(
         runtime
-            .run_shared(Some(Arc::new(())), ErrorCode::RegistryIo, |()| Ok(()))
+            .run_shared(Arc::new(()), ErrorCode::RegistryIo, |()| Ok(()))
             .await,
         Err(ErrorCode::ResourceExhausted)
     );
