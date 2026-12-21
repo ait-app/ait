@@ -3,6 +3,8 @@ import { schedules as enSchedules } from "../en/schedules";
 import { scheduleTemplatePrompts } from "./schedule-template-prompts";
 
 export const schedules = {
+  openInWorkspace: "Afficher dans l’espace de travail",
+  openTargetSession: "Ouvrir la session cible",
   pageDescription: "Lancez des agents automatiquement selon un calendrier.",
   activeToggle: "Actif : {{title}}",
   templates: {

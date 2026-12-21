@@ -448,6 +448,8 @@ export const bots = {
     cancelled: "已取消",
   },
   directory: {
+    openChat: "打开 Bot 对话",
+    openSettings: "Bot 设置",
     pageDescription: "在聊天软件里把消息交给 Agent 处理。每个 Bot 属于一个工作区，使用一个模型。",
     title: "Bot",
     empty: "还没有 Bot",

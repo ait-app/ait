@@ -488,6 +488,8 @@ export const bots = {
     cancelled: "Cancelled",
   },
   directory: {
+    openChat: "Open Bot chat",
+    openSettings: "Bot settings",
     pageDescription:
       "Hand chat messages to an agent. Each Bot belongs to one workspace and uses one model.",
     title: "Bots",

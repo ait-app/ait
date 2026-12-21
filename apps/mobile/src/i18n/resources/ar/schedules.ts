@@ -4,6 +4,8 @@ import { schedules as enSchedules } from "../en/schedules";
 import { scheduleTemplatePrompts } from "./schedule-template-prompts";
 
 export const schedules = {
+  openInWorkspace: "عرض في مساحة العمل",
+  openTargetSession: "فتح الجلسة المستهدفة",
   pageDescription: "شغّل الوكلاء تلقائيًا وفق جدول زمني.",
   activeToggle: "نشط: {{title}}",
   templates: {

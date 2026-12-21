@@ -419,6 +419,8 @@ export const bots = {
     cancelled: "Cancelado",
   },
   directory: {
+    openChat: "Abrir chat del Bot",
+    openSettings: "Ajustes del Bot",
     pageDescription:
       "Pasa mensajes de chat a un agente. Cada Bot pertenece a un espacio de trabajo y usa un modelo.",
     title: "Bots",

@@ -409,6 +409,8 @@ export const bots = {
     cancelled: "취소됨",
   },
   directory: {
+    openChat: "Bot 채팅 열기",
+    openSettings: "Bot 설정",
     pageDescription:
       "채팅 메시지를 에이전트에게 맡깁니다. 각 Bot은 하나의 워크스페이스에 속하고 하나의 모델을 사용합니다.",
     title: "Bot",

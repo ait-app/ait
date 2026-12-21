@@ -1,4 +1,8 @@
 export const workspace = {
+  open: {
+    action: "打开工作区",
+    unavailable: "工作区不可用",
+  },
   settings: {
     guestTools: "访客 Agent 无 AIT MCP 权限",
     title: "工作区设置",

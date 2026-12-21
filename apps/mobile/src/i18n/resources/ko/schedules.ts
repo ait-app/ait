@@ -1,4 +1,6 @@
 export const schedules = {
+  openInWorkspace: "워크스페이스에서 보기",
+  openTargetSession: "대상 세션 열기",
   pageDescription: "정해진 시간에 에이전트를 자동으로 실행합니다.",
   activeToggle: "활성: {{title}}",
   templates: {

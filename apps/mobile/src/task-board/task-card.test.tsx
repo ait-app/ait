@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   },
   archiveAgent: vi.fn(),
   navigateToAgent: vi.fn(),
+  navigateToWorkspace: vi.fn(),
   providerIcon: vi.fn(),
 }));
 
@@ -30,6 +31,12 @@ vi.mock("@/hooks/use-archive-agent", () => ({
   useArchiveAgent: () => ({ archiveAgent: h.archiveAgent }),
 }));
 vi.mock("@/navigation/navigate-to-agent", () => ({ navigateToAgent: h.navigateToAgent }));
+vi.mock("@/stores/navigation-active-workspace-store", () => ({
+  navigateToWorkspace: h.navigateToWorkspace,
+}));
+vi.mock("@/workspace/open-in-new-window/menu-item", () => ({
+  OpenWorkspaceInNewWindowMenuItem: () => null,
+}));
 vi.mock("@/components/provider-icons", () => ({
   getProviderIcon: (provider: string, serverId: string) => {
     h.providerIcon(provider, serverId);
@@ -260,6 +267,40 @@ describe("TaskCard", () => {
     expect(queryByTestId("task-inline-archive")).toBeNull();
     fireEvent.click(getByTestId("task-summary"));
     expect(h.navigateToAgent).not.toHaveBeenCalled();
+  });
+
+  it("opens the session or its workspace from the card's right-click menu", async () => {
+    const task = taskFor(agent("a1", { workspaceId: "ws-1", status: "running" }));
+    const { getByTestId, findByTestId, queryByTestId, onSelect } = renderCard(task);
+
+    fireEvent.contextMenu(getByTestId("task-summary"));
+    await findByTestId("task-context-menu-local-a1");
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(getByTestId("task-menu-stop")).toBeTruthy();
+    expect(queryByTestId("task-menu-archive")).toBeNull();
+
+    fireEvent.click(getByTestId("task-menu-open-workspace"));
+    expect(h.navigateToWorkspace).toHaveBeenCalledWith({ serverId: "local", workspaceId: "ws-1" });
+
+    fireEvent.contextMenu(getByTestId("task-summary"));
+    fireEvent.click(await findByTestId("task-menu-open"));
+    expect(h.navigateToAgent).toHaveBeenCalledWith({
+      serverId: "local",
+      agentId: "a1",
+      workspaceId: "ws-1",
+      pin: true,
+    });
+  });
+
+  it("archives a finished task from its menu", async () => {
+    const task = taskFor(agent("a1", { workspaceId: "ws-1" }));
+    const { getByTestId, findByTestId } = renderCard(task);
+
+    fireEvent.contextMenu(getByTestId("task-summary"));
+    fireEvent.click(await findByTestId("task-menu-archive"));
+    await waitFor(() =>
+      expect(h.archiveAgent).toHaveBeenCalledWith({ serverId: "local", agentId: "a1" }),
+    );
   });
 
   it("shows pending approvals with the live client and routes their links", () => {

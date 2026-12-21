@@ -1,7 +1,11 @@
 import { useTranslation } from "react-i18next";
 import { useCallback, useState, type ReactElement } from "react";
 import { View } from "react-native";
-import { ScheduleRow, type ScheduleRowPending } from "@/components/schedules/schedule-row";
+import {
+  ScheduleRow,
+  type ScheduleRowPending,
+  type ScheduleRowWorkspaceLink,
+} from "@/components/schedules/schedule-row";
 import { useScheduleMutations } from "@/hooks/use-schedule-mutations";
 import type { AggregatedSchedule } from "@/hooks/use-schedules";
 import type { ScheduleDerivedState } from "@/schedules/schedule-derivation";
@@ -21,6 +25,8 @@ export interface ScheduleRowView {
   serverName: string;
   /** True when a sole configured host or a specific filter makes row host names redundant. */
   singleHost: boolean;
+  /** Where the row's menu can jump; set by the cross-workspace Schedules page. */
+  workspaceLink?: ScheduleRowWorkspaceLink;
 }
 
 interface SchedulesTableProps {
@@ -142,6 +148,7 @@ function SchedulesTableRow({
       serverName={row.serverName}
       singleHost={row.singleHost}
       isFirst={isFirst}
+      workspaceLink={row.workspaceLink}
       readOnly={!canManageBackgroundTasks(serverId)}
       pending={pending}
       onEdit={handleEdit}

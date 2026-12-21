@@ -19,6 +19,14 @@ vi.mock("@/contexts/toast-context", () => ({
   useToast: () => ({ show: vi.fn(), copied: vi.fn(), error: vi.fn() }),
 }));
 vi.mock("@/utils/confirm-dialog", () => ({ confirmDialog: confirm }));
+const navigation = vi.hoisted(() => ({ workspace: vi.fn(), agent: vi.fn() }));
+vi.mock("@/stores/navigation-active-workspace-store", () => ({
+  navigateToWorkspace: navigation.workspace,
+}));
+vi.mock("@/navigation/navigate-to-agent", () => ({ navigateToAgent: navigation.agent }));
+vi.mock("@/workspace/open-in-new-window/menu-item", () => ({
+  OpenWorkspaceInNewWindowMenuItem: () => null,
+}));
 // The real switch animates through reanimated, which jsdom cannot run.
 vi.mock("@/components/ui/switch", () => ({
   Switch: ({
@@ -159,5 +167,56 @@ describe("ScheduleRow hover", () => {
 
     expect(hovered).not.toBe(resting);
     expect(container.style.backgroundColor).toBe(resting);
+  });
+});
+
+describe("SchedulesTable workspace menu", () => {
+  it("opens the schedule's workspace from a right click, beside the schedule's own actions", async () => {
+    const linked = { ...row(), workspaceLink: { workspaceId: "workspace-a", targetAgentId: null } };
+    render(<SchedulesTable rows={[linked]} onEditSchedule={vi.fn()} />);
+
+    fireEvent.contextMenu(screen.getByTestId("schedule-row-nightly"));
+    await screen.findByTestId("schedule-context-menu-nightly");
+    expect(screen.getByTestId("schedule-menu-delete-nightly")).toBeTruthy();
+    expect(screen.queryByTestId("schedule-menu-open-target-nightly")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("schedule-menu-nightly-open-workspace"));
+    expect(navigation.workspace).toHaveBeenCalledWith({
+      serverId: "host-a",
+      workspaceId: "workspace-a",
+    });
+  });
+
+  it("shows the schedule in its workspace's schedule tab", async () => {
+    const linked = { ...row(), workspaceLink: { workspaceId: "workspace-a", targetAgentId: null } };
+    render(<SchedulesTable rows={[linked]} onEditSchedule={vi.fn()} />);
+
+    fireEvent.click(screen.getByTestId("schedule-kebab-nightly"));
+    fireEvent.click(await screen.findByTestId("schedule-menu-show-in-workspace-nightly"));
+    expect(navigation.workspace).toHaveBeenCalledWith({
+      serverId: "host-a",
+      workspaceId: "workspace-a",
+      target: { kind: "schedule", scheduleId: "nightly" },
+    });
+  });
+
+  it("offers the target session and disables the workspace when it is gone", async () => {
+    const linked = { ...row(), workspaceLink: { workspaceId: null, targetAgentId: "agent-1" } };
+    render(<SchedulesTable rows={[linked]} onEditSchedule={vi.fn()} />);
+
+    fireEvent.contextMenu(screen.getByTestId("schedule-row-nightly"));
+    await screen.findByTestId("schedule-context-menu-nightly");
+    expect(screen.getByTestId("schedule-menu-nightly-open-workspace").textContent).toContain(
+      "Workspace not available",
+    );
+    fireEvent.click(screen.getByTestId("schedule-menu-nightly-open-workspace"));
+    expect(navigation.workspace).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("schedule-menu-open-target-nightly"));
+    expect(navigation.agent).toHaveBeenCalledWith({
+      serverId: "host-a",
+      agentId: "agent-1",
+      workspaceId: undefined,
+    });
   });
 });

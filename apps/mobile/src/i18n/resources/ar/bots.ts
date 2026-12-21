@@ -401,6 +401,8 @@ export const bots = {
     cancelled: "أُلغي",
   },
   directory: {
+    openChat: "فتح محادثة Bot",
+    openSettings: "إعدادات Bot",
     pageDescription:
       "سلّم رسائل الدردشة إلى وكيل. يتبع كل Bot مساحة عمل واحدة ويستخدم نموذجًا واحدًا.",
     title: "Bots",

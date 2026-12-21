@@ -4,6 +4,7 @@ import { Pressable, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import {
+  Archive,
   ArrowUpRight,
   Brain,
   Check,
@@ -13,6 +14,7 @@ import {
   GitBranch,
   GitFork,
   Hourglass,
+  MessageSquare,
   Monitor,
   Power,
   WifiOff,
@@ -22,6 +24,13 @@ import { ProjectIconView } from "@/components/project-icon-view";
 import { PermissionRequestCard } from "@/components/permission-request-card";
 import { useRetainedPermissions } from "@/agent-stream/use-retained-permissions";
 import { Button } from "@/components/ui/button";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
 import { useCompactTimeAgo } from "@/hooks/use-compact-time-ago";
 import { useHostRuntimeClient } from "@/runtime/host-runtime";
 import { formatDuration } from "@/utils/time";
@@ -29,6 +38,7 @@ import { toErrorMessage } from "@/utils/error-messages";
 import { taskDescendants, type BoardTask } from "./model";
 import { TaskStatusIcon } from "./task-status";
 import { useTaskActions } from "./use-task-actions";
+import { OpenWorkspaceMenuItems } from "@/workspace/open-workspace/menu-items";
 
 export function TaskProvider({ task }: { task: BoardTask }) {
   const { theme } = useUnistyles();
@@ -100,6 +110,75 @@ function TaskTime({ task }: { task: BoardTask }) {
   );
 }
 
+const MENU_ICON_SIZE = 14;
+
+/** Right click or long press on a card: jump to its session or workspace, then its actions. */
+function TaskCardMenu({
+  task,
+  actions,
+}: {
+  task: BoardTask;
+  actions: ReturnType<typeof useTaskActions>;
+}) {
+  const { t } = useTranslation();
+  const { theme } = useUnistyles();
+  const { action, allowed, disabled, open } = actions;
+  const { agent } = task;
+  const icon = (Icon: typeof Power, color = theme.colors.foregroundMuted) => (
+    <Icon size={MENU_ICON_SIZE} color={color} />
+  );
+  const hasActions = allowed.stop || allowed.read || allowed.archive;
+  return (
+    <ContextMenuContent
+      align="start"
+      width={240}
+      testID={`task-context-menu-${agent.serverId}-${agent.id}`}
+    >
+      <ContextMenuItem leading={icon(MessageSquare)} onSelect={open} testID="task-menu-open">
+        {t("taskBoard.openConversation")}
+      </ContextMenuItem>
+      <OpenWorkspaceMenuItems
+        surface="context"
+        serverId={agent.serverId}
+        workspaceId={agent.workspaceId}
+        testIDPrefix="task-menu"
+      />
+      {hasActions ? <ContextMenuSeparator /> : null}
+      {allowed.stop ? (
+        <ContextMenuItem
+          leading={icon(Power, theme.colors.statusDanger)}
+          destructive
+          disabled={disabled}
+          onSelect={() => action.mutate("stop")}
+          testID="task-menu-stop"
+        >
+          {t("taskBoard.stop")}
+        </ContextMenuItem>
+      ) : null}
+      {allowed.read ? (
+        <ContextMenuItem
+          leading={icon(Check)}
+          disabled={disabled}
+          onSelect={() => action.mutate("read")}
+          testID="task-menu-mark-read"
+        >
+          {t("taskBoard.markRead")}
+        </ContextMenuItem>
+      ) : null}
+      {allowed.archive ? (
+        <ContextMenuItem
+          leading={icon(Archive)}
+          disabled={disabled}
+          onSelect={() => action.mutate("archive")}
+          testID="task-menu-archive"
+        >
+          {t("taskBoard.archive")}
+        </ContextMenuItem>
+      ) : null}
+    </ContextMenuContent>
+  );
+}
+
 export const TaskCard = memo(function TaskCard({
   task,
   selected,
@@ -122,7 +201,8 @@ export const TaskCard = memo(function TaskCard({
   const descendants = taskDescendants(task);
   const client = useHostRuntimeClient(task.agent.serverId);
   const permissions = useRetainedPermissions(client, task.agent.id, task.agent.pendingPermissions);
-  const { action, allowed, disabled, open } = useTaskActions(task, online);
+  const taskActions = useTaskActions(task, online);
+  const { action, allowed, disabled, open } = taskActions;
   const observed = task.agent.management === "observed" || Boolean(task.agent.observation);
   const select = () => onSelect(task.key);
   return (
@@ -135,54 +215,57 @@ export const TaskCard = memo(function TaskCard({
         selected && styles.selected,
       ]}
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ selected }}
-        accessibilityLabel={`${task.agent.title || t("agentList.fallbackTitle")}, ${t(`taskBoard.status.${task.bucket}`)}`}
-        testID="task-summary"
-        onPress={select}
-        onHoverIn={() => setHovered(true)}
-        onHoverOut={() => setHovered(false)}
-        style={styles.summary}
-      >
-        <View style={styles.line}>
-          <ProjectIconView
-            iconDataUri={iconDataUri}
-            initial={projectMonogram(task.projectName)}
-            projectViewKey={task.projectKey}
-            size={12}
-            textStyle={styles.projectInitial}
-          />
-          <Text style={styles.meta} numberOfLines={1}>
-            {task.projectName}
-            {task.workspaceName !== task.projectName ? ` › ${task.workspaceName}` : ""}
-          </Text>
-          {observed ? <Text style={styles.readOnly}>{t("taskBoard.readOnly")}</Text> : null}
-        </View>
-        <View style={styles.titleRow}>
-          <View style={styles.titleIcon}>
-            <TaskStatusIcon bucket={task.bucket} />
+      <ContextMenu>
+        <ContextMenuTrigger
+          accessibilityRole="button"
+          accessibilityState={{ selected }}
+          accessibilityLabel={`${task.agent.title || t("agentList.fallbackTitle")}, ${t(`taskBoard.status.${task.bucket}`)}`}
+          testID="task-summary"
+          onPress={select}
+          onHoverIn={() => setHovered(true)}
+          onHoverOut={() => setHovered(false)}
+          style={styles.summary}
+        >
+          <View style={styles.line}>
+            <ProjectIconView
+              iconDataUri={iconDataUri}
+              initial={projectMonogram(task.projectName)}
+              projectViewKey={task.projectKey}
+              size={12}
+              textStyle={styles.projectInitial}
+            />
+            <Text style={styles.meta} numberOfLines={1}>
+              {task.projectName}
+              {task.workspaceName !== task.projectName ? ` › ${task.workspaceName}` : ""}
+            </Text>
+            {observed ? <Text style={styles.readOnly}>{t("taskBoard.readOnly")}</Text> : null}
           </View>
-          <Text style={styles.title} numberOfLines={2}>
-            {task.agent.title || t("agentList.fallbackTitle")}
-          </Text>
-        </View>
-        <TaskProvider task={task} />
-        <View style={styles.metadata}>
-          <TaskTime task={task} />
-          <View style={styles.host}>
-            {online ? (
-              <Monitor size={12} color={theme.colors.foregroundMuted} />
-            ) : (
-              <WifiOff size={12} color={theme.colors.statusWarning} />
-            )}
-            <Text style={[styles.meta, !online && styles.warning]} numberOfLines={1}>
-              {task.hostLabel}
-              {!online ? ` · ${t("taskBoard.offline")}` : ""}
+          <View style={styles.titleRow}>
+            <View style={styles.titleIcon}>
+              <TaskStatusIcon bucket={task.bucket} />
+            </View>
+            <Text style={styles.title} numberOfLines={2}>
+              {task.agent.title || t("agentList.fallbackTitle")}
             </Text>
           </View>
-        </View>
-      </Pressable>
+          <TaskProvider task={task} />
+          <View style={styles.metadata}>
+            <TaskTime task={task} />
+            <View style={styles.host}>
+              {online ? (
+                <Monitor size={12} color={theme.colors.foregroundMuted} />
+              ) : (
+                <WifiOff size={12} color={theme.colors.statusWarning} />
+              )}
+              <Text style={[styles.meta, !online && styles.warning]} numberOfLines={1}>
+                {task.hostLabel}
+                {!online ? ` · ${t("taskBoard.offline")}` : ""}
+              </Text>
+            </View>
+          </View>
+        </ContextMenuTrigger>
+        <TaskCardMenu task={task} actions={taskActions} />
+      </ContextMenu>
       {(allowed.approve ? permissions : []).map((request) => (
         <View style={styles.permission} key={request.id}>
           <PermissionRequestCard

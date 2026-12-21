@@ -4,6 +4,8 @@ import { schedules as enSchedules } from "../en/schedules";
 import { scheduleTemplatePrompts } from "./schedule-template-prompts";
 
 export const schedules = {
+  openInWorkspace: "Показать в рабочем пространстве",
+  openTargetSession: "Открыть целевой сеанс",
   pageDescription: "Запускайте агентов автоматически по расписанию.",
   activeToggle: "Активно: {{title}}",
   templates: {

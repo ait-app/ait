@@ -1,4 +1,8 @@
 export const workspace = {
+  open: {
+    action: "ワークスペースを開く",
+    unavailable: "ワークスペースを利用できません",
+  },
   settings: {
     guestTools: "ゲストの Agent は AIT MCP 不可",
     title: "ワークスペース設定",

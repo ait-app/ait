@@ -34,6 +34,9 @@ vi.mock("@/stores/navigation-active-workspace-store", () => ({
   navigateToWorkspace: state.navigate,
 }));
 vi.mock("@/components/headers/menu-header", () => ({ MenuHeader: () => null }));
+vi.mock("@/workspace/open-in-new-window/menu-item", () => ({
+  OpenWorkspaceInNewWindowMenuItem: () => null,
+}));
 vi.mock("@/components/provider-icons", () => ({ getProviderIcon: () => () => null }));
 vi.mock("@/components/hosts/host-filter", () => ({
   HostFilter: ({
@@ -182,6 +185,34 @@ describe("BotsScreen", () => {
     show({ rows: [row("w1", { state: { kind: "paused", reason: "user" } })] });
     const view = render(<BotsScreen />);
     fireEvent.click(view.getByTestId("bots-row-host-a:w1"));
+    expect(state.navigate).toHaveBeenCalledWith({
+      serverId: "host-a",
+      workspaceId: "w1",
+      target: { kind: "settings", botFocusRequestId: expect.any(Number) },
+    });
+  });
+
+  it("opens the row's workspace, chat or settings from its right-click menu", async () => {
+    show({ rows: [row("w1")] });
+    const view = render(<BotsScreen />);
+
+    fireEvent.contextMenu(view.getByTestId("bots-row-host-a:w1"));
+    await view.findByTestId("bots-context-menu-host-a:w1");
+    expect(view.getByTestId("bots-menu-host-a:w1-open-chat").textContent).toContain(
+      "Open Bot chat",
+    );
+    fireEvent.click(view.getByTestId("bots-menu-host-a:w1-open-workspace"));
+    expect(state.navigate).toHaveBeenCalledWith({ serverId: "host-a", workspaceId: "w1" });
+  });
+
+  it("leaves the chat out of a paused Bot's menu", async () => {
+    show({ rows: [row("w1", { state: { kind: "paused", reason: "user" } })] });
+    const view = render(<BotsScreen />);
+
+    fireEvent.contextMenu(view.getByTestId("bots-row-host-a:w1"));
+    await view.findByTestId("bots-context-menu-host-a:w1");
+    expect(view.queryByTestId("bots-menu-host-a:w1-open-chat")).toBeNull();
+    fireEvent.click(view.getByTestId("bots-menu-host-a:w1-settings"));
     expect(state.navigate).toHaveBeenCalledWith({
       serverId: "host-a",
       workspaceId: "w1",

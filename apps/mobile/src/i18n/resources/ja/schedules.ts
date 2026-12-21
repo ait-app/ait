@@ -1,4 +1,6 @@
 export const schedules = {
+  openInWorkspace: "ワークスペースで表示",
+  openTargetSession: "対象のセッションを開く",
   pageDescription: "設定した時刻にエージェントを自動で実行します。",
   activeToggle: "有効: {{title}}",
   templates: {

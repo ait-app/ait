@@ -1,4 +1,8 @@
 export const workspace = {
+  open: {
+    action: "워크스페이스 열기",
+    unavailable: "워크스페이스를 사용할 수 없음",
+  },
   settings: {
     guestTools: "게스트 Agent의 AIT MCP 사용 불가",
     title: "워크스페이스 설정",

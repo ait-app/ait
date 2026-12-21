@@ -1,4 +1,8 @@
 export const workspace = {
+  open: {
+    action: "فتح مساحة العمل",
+    unavailable: "مساحة العمل غير متاحة",
+  },
   settings: {
     guestTools: "لا يتاح AIT MCP لوكلاء الضيوف",
     title: "إعدادات مساحة العمل",

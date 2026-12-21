@@ -1,8 +1,9 @@
 import { useIsFocused } from "@react-navigation/native";
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, ScrollView, Text, View, type PressableStateCallbackType } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
+import { ScrollView, Text, View } from "react-native";
+import { MessageSquare, Settings } from "lucide-react-native";
+import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import type { BotDirectoryRow } from "@/bots/bot-directory";
 import { useBotDirectory, type BotDirectory } from "@/bots/use-bot-directory";
 import { MenuHeader } from "@/components/headers/menu-header";
@@ -11,16 +12,31 @@ import { ALL_HOSTS_OPTION_ID } from "@/components/hosts/host-picker-constants";
 import { getProviderIcon } from "@/components/provider-icons";
 import { SettingsCard, SettingsRow } from "@/components/settings";
 import { PageHeader } from "@/components/page-header";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import { mutedIconColorMapping } from "@/components/ui/icon-color";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import type { MenuTriggerState } from "@/components/ui/menu";
 import { StatusBadge, type StatusBadgeVariant } from "@/components/ui/status-badge";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { getHostGroupServerIds, groupHosts } from "@/hosts/host-groups";
 import { useAppSettings } from "@/hooks/use-settings";
 import { navigateToWorkspace } from "@/stores/navigation-active-workspace-store";
 import { settingsStyles } from "@/styles/settings";
+import { OpenWorkspaceMenuItems } from "@/workspace/open-workspace/menu-items";
 import type { TFunction } from "i18next";
 
 const PROVIDER_ICON_SIZE = 16;
+const MENU_ICON_SIZE = 14;
+const ThemedMessageSquare = withUnistyles(MessageSquare);
+const ThemedSettings = withUnistyles(Settings);
+const chatLeading = <ThemedMessageSquare size={MENU_ICON_SIZE} uniProps={mutedIconColorMapping} />;
+const settingsLeading = <ThemedSettings size={MENU_ICON_SIZE} uniProps={mutedIconColorMapping} />;
 
 /**
  * Every workspace Bot across the connected hosts. Unfocused, it renders nothing and so
@@ -207,16 +223,20 @@ function BotRow({
   const isCompact = useIsCompactFormFactor();
   const { serverId, workspaceId } = row;
 
-  const handlePress = useCallback(() => {
+  const openChat = useCallback(() => {
+    navigateToWorkspace({ serverId, workspaceId, target: { kind: "bot" } });
+  }, [serverId, workspaceId]);
+  const openSettings = useCallback(() => {
     navigateToWorkspace({
       serverId,
       workspaceId,
-      target: row.active ? { kind: "bot" } : { kind: "settings", botFocusRequestId: Date.now() },
+      target: { kind: "settings", botFocusRequestId: Date.now() },
     });
-  }, [serverId, workspaceId, row.active]);
+  }, [serverId, workspaceId]);
+  const handlePress = row.active ? openChat : openSettings;
 
   const rowStyle = useCallback(
-    ({ pressed, hovered }: PressableStateCallbackType & { hovered?: boolean }) => [
+    ({ pressed, hovered }: MenuTriggerState) => [
       settingsStyles.row,
       styles.row,
       !isFirst && settingsStyles.rowBorder,
@@ -235,30 +255,58 @@ function BotRow({
     .filter(Boolean)
     .join(" · ");
 
+  const rowKey = `${serverId}:${workspaceId}`;
   return (
-    <Pressable
-      style={rowStyle}
-      onPress={handlePress}
-      accessibilityRole="button"
-      accessibilityLabel={t("bots.directory.open", { workspace: row.name })}
-      testID={`bots-row-${serverId}:${workspaceId}`}
-    >
-      <View style={styles.leading}>
-        <ProviderGlyph provider={row.bot.execution.provider} serverId={serverId} />
-      </View>
-      <View style={styles.textGroup}>
-        <Text
-          style={[settingsStyles.rowTitle, !row.active && styles.titlePaused]}
-          numberOfLines={1}
+    <ContextMenu>
+      <ContextMenuTrigger
+        style={rowStyle}
+        onPress={handlePress}
+        accessibilityRole="button"
+        accessibilityLabel={t("bots.directory.open", { workspace: row.name })}
+        testID={`bots-row-${rowKey}`}
+      >
+        <View style={styles.leading}>
+          <ProviderGlyph provider={row.bot.execution.provider} serverId={serverId} />
+        </View>
+        <View style={styles.textGroup}>
+          <Text
+            style={[settingsStyles.rowTitle, !row.active && styles.titlePaused]}
+            numberOfLines={1}
+          >
+            {row.name}
+          </Text>
+          <Text style={settingsStyles.rowHint} numberOfLines={1}>
+            {meta}
+          </Text>
+        </View>
+        <StatusBadge label={badge.label} variant={badge.variant} />
+      </ContextMenuTrigger>
+      <ContextMenuContent align="start" width={240} testID={`bots-context-menu-${rowKey}`}>
+        {row.active ? (
+          <ContextMenuItem
+            leading={chatLeading}
+            onSelect={openChat}
+            testID={`bots-menu-${rowKey}-open-chat`}
+          >
+            {t("bots.directory.openChat")}
+          </ContextMenuItem>
+        ) : null}
+        <OpenWorkspaceMenuItems
+          surface="context"
+          serverId={serverId}
+          workspaceId={workspaceId}
+          testIDPrefix={`bots-menu-${rowKey}`}
+        />
+        <ContextMenuSeparator />
+        <ContextMenuItem
+          leading={settingsLeading}
+          onSelect={openSettings}
+          testID={`bots-menu-${rowKey}-settings`}
         >
-          {row.name}
-        </Text>
-        <Text style={settingsStyles.rowHint} numberOfLines={1}>
-          {meta}
-        </Text>
-      </View>
-      <StatusBadge label={badge.label} variant={badge.variant} />
-    </Pressable>
+          {t("bots.directory.openSettings")}
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
 

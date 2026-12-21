@@ -1,4 +1,8 @@
 export const workspace = {
+  open: {
+    action: "Открыть рабочее пространство",
+    unavailable: "Рабочее пространство недоступно",
+  },
   settings: {
     guestTools: "Гостевым агентам AIT MCP недоступен",
     title: "Настройки рабочего пространства",

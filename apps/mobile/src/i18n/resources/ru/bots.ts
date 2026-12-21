@@ -423,6 +423,8 @@ export const bots = {
     cancelled: "Отменено",
   },
   directory: {
+    openChat: "Открыть чат Bot",
+    openSettings: "Настройки Bot",
     pageDescription:
       "Передавайте сообщения из чатов агенту. Каждый Бот привязан к одному рабочему пространству и одной модели.",
     title: "Боты",

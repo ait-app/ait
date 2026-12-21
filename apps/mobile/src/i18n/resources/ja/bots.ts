@@ -418,6 +418,8 @@ export const bots = {
     cancelled: "キャンセル済み",
   },
   directory: {
+    openChat: "Bot チャットを開く",
+    openSettings: "Bot 設定",
     pageDescription:
       "チャットのメッセージをエージェントに任せます。Bot はそれぞれ 1 つのワークスペースに属し、1 つのモデルを使います。",
     title: "Bot",

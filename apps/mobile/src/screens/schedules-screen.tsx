@@ -37,6 +37,7 @@ import {
 } from "@/schedules/schedule-derivation";
 import { resolveSchedulesScreenBodyState } from "./schedules-screen-state";
 import { useScheduleWorkspaces } from "@/schedules/use-schedule-workspaces";
+import { resolveScheduleWorkspaceLink } from "@/schedules/schedule-workspace-link";
 import {
   buildProjectNameByCwd,
   buildScheduleProjectTargets,
@@ -134,6 +135,15 @@ function SchedulesScreenContent(): ReactElement {
     return map;
   }, [agents]);
 
+  // A row jumps to the schedule's own workspace, else to the one its target session lives in.
+  const agentWorkspaceByKey = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const agent of agents) {
+      if (agent.workspaceId) map.set(`${agent.serverId}:${agent.id}`, agent.workspaceId);
+    }
+    return map;
+  }, [agents]);
+
   const projectNameByCwd = useMemo(
     () => buildProjectNameByCwd(buildScheduleProjectTargets(projects)),
     [projects],
@@ -170,6 +180,12 @@ function SchedulesScreenContent(): ReactElement {
       }
       const row: ScheduleRowView = {
         schedule,
+        workspaceLink: resolveScheduleWorkspaceLink(
+          schedule,
+          agentsByKey,
+          agentWorkspaceByKey,
+          workspaceNameByKey,
+        ),
         targetLabel: resolved.target.label,
         provider: resolved.target.provider,
         state: resolved.state,
@@ -188,7 +204,7 @@ function SchedulesScreenContent(): ReactElement {
         a.schedule.id.localeCompare(b.schedule.id),
     );
     return { runnableRows, endedRows };
-  }, [resolvedRows, selectedHost, hosts]);
+  }, [resolvedRows, selectedHost, hosts, agentsByKey, agentWorkspaceByKey, workspaceNameByKey]);
 
   const showLoadError = isError && loadState.status !== "loaded";
   const showHostFilter = groupHosts(hosts).length > 1;

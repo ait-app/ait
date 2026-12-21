@@ -1,8 +1,24 @@
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { MoreVertical, Pause, Pencil, Play, RotateCw, Trash2 } from "lucide-react-native";
-import { useCallback, useState, type ReactElement } from "react";
-import { Pressable, Text, View, type PressableStateCallbackType } from "react-native";
+import {
+  CalendarClock,
+  MessageSquare,
+  MoreVertical,
+  Pause,
+  Pencil,
+  Play,
+  RotateCw,
+  Trash2,
+} from "lucide-react-native";
+import { useCallback, useState, type ReactElement, type ReactNode } from "react";
+import {
+  Pressable,
+  Text,
+  View,
+  type PressableStateCallbackType,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
   DropdownMenu,
@@ -11,6 +27,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -31,6 +48,12 @@ import {
   scheduleProductName,
 } from "@/utils/schedule-format";
 import type { ScheduleSummary } from "@ait/protocol/schedule/types";
+import { navigateToAgent } from "@/navigation/navigate-to-agent";
+import { navigateToWorkspace } from "@/stores/navigation-active-workspace-store";
+import { OpenWorkspaceMenuItems } from "@/workspace/open-workspace/menu-items";
+import type { ScheduleRowWorkspaceLink } from "@/schedules/schedule-workspace-link";
+
+export type { ScheduleRowWorkspaceLink };
 
 // Themed lucide wrappers — module-scope so only the icon re-renders on theme
 // change (never call useUnistyles in render).
@@ -40,6 +63,8 @@ const ThemedPlay = withUnistyles(Play);
 const ThemedRotateCw = withUnistyles(RotateCw);
 const ThemedTrash2 = withUnistyles(Trash2);
 const ThemedKebab = withUnistyles(MoreVertical);
+const ThemedCalendarClock = withUnistyles(CalendarClock);
+const ThemedMessageSquare = withUnistyles(MessageSquare);
 
 const MENU_ICON_SIZE = 14;
 const PROVIDER_ICON_SIZE = 16;
@@ -77,6 +102,7 @@ interface ScheduleRowProps extends ScheduleRowActions {
   pending?: ScheduleRowPending;
   readOnly?: boolean;
   isFirst: boolean;
+  workspaceLink?: ScheduleRowWorkspaceLink;
 }
 
 function stateBadge(
@@ -170,6 +196,7 @@ export function ScheduleRow({
   pending,
   readOnly = false,
   isFirst,
+  workspaceLink,
   onEdit,
   onPause,
   onResume,
@@ -202,7 +229,10 @@ export function ScheduleRow({
   const handleToggle = (next: boolean) => (next ? onResume() : onPause());
 
   const rowStyle = useCallback(
-    ({ pressed }: PressableStateCallbackType) => [styles.main, pressed && styles.rowPressed],
+    ({ pressed }: { pressed: boolean }): StyleProp<ViewStyle> => [
+      styles.main,
+      pressed && styles.rowPressed,
+    ],
     [],
   );
 
@@ -218,15 +248,31 @@ export function ScheduleRow({
       onPointerEnter={handlePointerEnter}
       onPointerLeave={handlePointerLeave}
     >
-      <Pressable
+      <ScheduleRowMain
+        schedule={schedule}
+        workspaceLink={workspaceLink}
         style={rowStyle}
-        onPress={onEdit}
-        disabled={readOnly}
-        accessibilityRole={readOnly ? undefined : "button"}
+        readOnly={readOnly}
         accessibilityLabel={
           readOnly ? title : t("schedules.editNamed", { product: productName.toLowerCase(), title })
         }
-        testID={`schedule-row-${schedule.id}`}
+        menuItems={
+          <ScheduleMenuItems
+            serverId={serverId}
+            schedule={schedule}
+            workspaceLink={workspaceLink}
+            readOnly={readOnly}
+            canChangeStatus={canChangeStatus}
+            canRun={canRun}
+            pending={pending}
+            onEdit={onEdit}
+            onPause={onPause}
+            onResume={onResume}
+            onRunNow={onRunNow}
+            onDelete={onDelete}
+          />
+        }
+        onEdit={onEdit}
       >
         <View style={styles.leading}>
           <ProviderGlyph provider={provider} serverId={serverId} />
@@ -242,7 +288,7 @@ export function ScheduleRow({
             {meta}
           </Text>
         </View>
-      </Pressable>
+      </ScheduleRowMain>
       <View style={styles.trailing}>
         {hasSwitch ? (
           <Switch
@@ -258,6 +304,8 @@ export function ScheduleRow({
         {!readOnly ? (
           <ScheduleKebabMenu
             schedule={schedule}
+            serverId={serverId}
+            workspaceLink={workspaceLink}
             canChangeStatus={canChangeStatus}
             canRun={canRun}
             pending={pending}
@@ -352,26 +400,194 @@ function renderKebabTriggerIcon({ hovered }: { hovered?: boolean }): ReactElemen
   );
 }
 
-function ScheduleKebabMenu({
-  schedule,
-  canChangeStatus,
-  canRun,
-  pending,
-  onEdit,
-  onPause,
-  onResume,
-  onRunNow,
-  onDelete,
-}: Pick<
+type ScheduleMenuProps = Pick<
   ScheduleRowProps,
-  "schedule" | "pending" | "onEdit" | "onPause" | "onResume" | "onRunNow" | "onDelete"
+  | "serverId"
+  | "schedule"
+  | "workspaceLink"
+  | "pending"
+  | "onEdit"
+  | "onPause"
+  | "onResume"
+  | "onRunNow"
+  | "onDelete"
 > & {
   canChangeStatus: boolean;
   canRun: boolean;
+};
+
+/**
+ * The row's whole menu, shared by the kebab and the right click / long press menu: the
+ * workspace jumps first, then the schedule's own actions, which a read-only row leaves out.
+ */
+function ScheduleMenuItems({
+  readOnly = false,
+  ...props
+}: ScheduleMenuProps & { readOnly?: boolean }): ReactElement {
+  const { t } = useTranslation();
+  const { schedule, pending, onEdit, onDelete } = props;
+  const productNameLower = scheduleProductName(t).toLowerCase();
+  return (
+    <>
+      {props.workspaceLink ? (
+        <ScheduleWorkspaceMenuItems
+          serverId={props.serverId}
+          scheduleId={schedule.id}
+          link={props.workspaceLink}
+        />
+      ) : null}
+      {props.workspaceLink && !readOnly ? <DropdownMenuSeparator /> : null}
+      {readOnly ? null : (
+        <>
+          <DropdownMenuItem
+            leading={editLeading}
+            onSelect={onEdit}
+            testID={`schedule-menu-edit-${schedule.id}`}
+          >
+            {t("schedules.edit", { product: productNameLower })}
+          </DropdownMenuItem>
+          <ScheduleExecutionMenuItems
+            schedule={schedule}
+            canChangeStatus={props.canChangeStatus}
+            canRun={props.canRun}
+            pending={pending}
+            onPause={props.onPause}
+            onResume={props.onResume}
+            onRunNow={props.onRunNow}
+          />
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            leading={deleteLeading}
+            destructive
+            status={pending?.delete ? "pending" : "idle"}
+            pendingLabel={t("schedules.deleting")}
+            onSelect={onDelete}
+            testID={`schedule-menu-delete-${schedule.id}`}
+          >
+            {t("schedules.delete", { product: productNameLower })}
+          </DropdownMenuItem>
+        </>
+      )}
+    </>
+  );
+}
+
+const showInWorkspaceLeading = (
+  <ThemedCalendarClock size={MENU_ICON_SIZE} uniProps={mutedIconColorMapping} />
+);
+const openSessionLeading = (
+  <ThemedMessageSquare size={MENU_ICON_SIZE} uniProps={mutedIconColorMapping} />
+);
+
+function ScheduleWorkspaceMenuItems({
+  serverId,
+  scheduleId,
+  link,
+}: {
+  serverId: string;
+  scheduleId: string;
+  link: ScheduleRowWorkspaceLink;
 }): ReactElement {
   const { t } = useTranslation();
+  const { workspaceId, targetAgentId } = link;
+  const showInWorkspace = useCallback(() => {
+    if (!workspaceId) return;
+    navigateToWorkspace({ serverId, workspaceId, target: { kind: "schedule", scheduleId } });
+  }, [serverId, workspaceId, scheduleId]);
+  const openTargetSession = useCallback(() => {
+    if (!targetAgentId) return;
+    navigateToAgent({ serverId, agentId: targetAgentId, workspaceId: workspaceId ?? undefined });
+  }, [serverId, targetAgentId, workspaceId]);
+  return (
+    <>
+      <OpenWorkspaceMenuItems
+        surface="dropdown"
+        serverId={serverId}
+        workspaceId={workspaceId}
+        testIDPrefix={`schedule-menu-${scheduleId}`}
+      />
+      {workspaceId ? (
+        <DropdownMenuItem
+          leading={showInWorkspaceLeading}
+          onSelect={showInWorkspace}
+          testID={`schedule-menu-show-in-workspace-${scheduleId}`}
+        >
+          {t("schedules.openInWorkspace")}
+        </DropdownMenuItem>
+      ) : null}
+      {targetAgentId ? (
+        <DropdownMenuItem
+          leading={openSessionLeading}
+          onSelect={openTargetSession}
+          testID={`schedule-menu-open-target-${scheduleId}`}
+        >
+          {t("schedules.openTargetSession")}
+        </DropdownMenuItem>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * The row's pressable body. With a workspace link it also opens the row menu on right click
+ * (wide layouts) or long press (phones); without one it stays a plain press target.
+ */
+function ScheduleRowMain({
+  schedule,
+  workspaceLink,
+  style,
+  readOnly,
+  accessibilityLabel,
+  menuItems,
+  onEdit,
+  children,
+}: {
+  schedule: ScheduleSummary;
+  workspaceLink?: ScheduleRowWorkspaceLink;
+  style: (state: { pressed: boolean }) => StyleProp<ViewStyle>;
+  readOnly: boolean;
+  accessibilityLabel: string;
+  menuItems: ReactElement;
+  onEdit: () => void;
+  children: ReactNode;
+}): ReactElement {
+  const testID = `schedule-row-${schedule.id}`;
+  if (!workspaceLink) {
+    return (
+      <Pressable
+        style={style}
+        onPress={onEdit}
+        disabled={readOnly}
+        accessibilityRole={readOnly ? undefined : "button"}
+        accessibilityLabel={accessibilityLabel}
+        testID={testID}
+      >
+        {children}
+      </Pressable>
+    );
+  }
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger
+        style={style}
+        // Read-only rows cannot be edited, but they still open their workspace menu.
+        onPress={readOnly ? undefined : onEdit}
+        accessibilityRole={readOnly ? undefined : "button"}
+        accessibilityLabel={accessibilityLabel}
+        testID={testID}
+      >
+        {children}
+      </ContextMenuTrigger>
+      <ContextMenuContent align="start" width={240} testID={`schedule-context-menu-${schedule.id}`}>
+        {menuItems}
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+function ScheduleKebabMenu(props: ScheduleMenuProps): ReactElement {
+  const { t } = useTranslation();
   const productName = scheduleProductName(t);
-  const productNameLower = productName.toLowerCase();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -379,38 +595,12 @@ function ScheduleKebabMenu({
         style={kebabTriggerStyle}
         accessibilityRole={isNative ? "button" : undefined}
         accessibilityLabel={t("schedules.actions", { product: productName })}
-        testID={`schedule-kebab-${schedule.id}`}
+        testID={`schedule-kebab-${props.schedule.id}`}
       >
         {renderKebabTriggerIcon}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" width={220}>
-        <DropdownMenuItem
-          leading={editLeading}
-          onSelect={onEdit}
-          testID={`schedule-menu-edit-${schedule.id}`}
-        >
-          {t("schedules.edit", { product: productNameLower })}
-        </DropdownMenuItem>
-        <ScheduleExecutionMenuItems
-          schedule={schedule}
-          canChangeStatus={canChangeStatus}
-          canRun={canRun}
-          pending={pending}
-          onPause={onPause}
-          onResume={onResume}
-          onRunNow={onRunNow}
-        />
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          leading={deleteLeading}
-          destructive
-          status={pending?.delete ? "pending" : "idle"}
-          pendingLabel={t("schedules.deleting")}
-          onSelect={onDelete}
-          testID={`schedule-menu-delete-${schedule.id}`}
-        >
-          {t("schedules.delete", { product: productNameLower })}
-        </DropdownMenuItem>
+        <ScheduleMenuItems {...props} />
       </DropdownMenuContent>
     </DropdownMenu>
   );

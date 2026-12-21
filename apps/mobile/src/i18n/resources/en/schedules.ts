@@ -1,4 +1,6 @@
 export const schedules = {
+  openInWorkspace: "Show in workspace",
+  openTargetSession: "Open target session",
   pageDescription: "Run agents automatically on a schedule.",
   activeToggle: "Active: {{title}}",
   workspaceUnavailable:
