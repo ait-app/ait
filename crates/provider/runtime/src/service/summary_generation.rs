@@ -183,6 +183,7 @@ impl<'a> SummaryCall<'a> {
                 call_id,
                 outcome,
                 ended_at: now_unix_ms(),
+                first_text_ms: None,
                 token_usage_available: false,
             });
         }

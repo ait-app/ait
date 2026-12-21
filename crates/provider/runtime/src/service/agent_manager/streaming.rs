@@ -497,6 +497,14 @@ fn take_processed(id: &str, agent: &mut super::LiveAgent) {
     if let (Some(observation), Some(event)) = (&mut agent.baseline, &agent.pending) {
         observation.record(event, agent.turn.as_deref());
     }
+    if let Some(AgentTurnEvent::Progress { entry, .. } | AgentTurnEvent::Timeline(entry)) =
+        &agent.pending
+        && entry.turn_id == agent.turn
+        && entry.item["type"] == "assistant_message"
+        && let Some(text) = entry.item["text"].as_str()
+    {
+        agent.calls.observe_text(text);
+    }
     match agent.pending.take() {
         Some(AgentTurnEvent::Started(turn)) => adopt_started(agent, turn),
         Some(AgentTurnEvent::RequestUsage(usage)) => agent.calls.record(id, usage),

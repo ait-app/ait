@@ -216,6 +216,7 @@ const StatusBarItemsSchema = z
     pr: z.boolean().catch(DEFAULT_STATUS_BAR_ITEMS.pr),
     context: z.boolean().catch(DEFAULT_STATUS_BAR_ITEMS.context),
     sessionCost: z.boolean().catch(DEFAULT_STATUS_BAR_ITEMS.sessionCost),
+    generationSpeed: z.boolean().catch(DEFAULT_STATUS_BAR_ITEMS.generationSpeed),
     tasks: z.boolean().catch(DEFAULT_STATUS_BAR_ITEMS.tasks),
     usage: z.boolean().catch(DEFAULT_STATUS_BAR_ITEMS.usage),
     appVersion: z.boolean().catch(DEFAULT_STATUS_BAR_ITEMS.appVersion),

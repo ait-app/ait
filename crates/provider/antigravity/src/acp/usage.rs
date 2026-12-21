@@ -73,6 +73,15 @@ pub(super) fn request(
     let read = counter("cachedReadTokens")?;
     let write = counter("cachedWriteTokens")?;
     let request = RequestUsage {
+        metrics: provider_core::ports::usage_ledger::RequestMetrics {
+            input_known: input.is_some(),
+            output_known: output.is_some(),
+            cache: provider_core::ports::usage_ledger::CacheCoverage {
+                read: read.is_some(),
+                write: write.is_some(),
+            },
+            ..provider_core::ports::usage_ledger::RequestMetrics::default()
+        },
         segment_id: format!("antigravity:{turn}"),
         parent: None,
         model: None,

@@ -8,7 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 
 use super::cumulative::UsageCounters;
-use provider_core::ports::usage_ledger::{RequestUsage, UsageBoundary};
+use super::timing::{StreamTiming, generation};
+use provider_core::ports::usage_ledger::{RequestMetrics, RequestUsage, UsageBoundary};
 
 /// Longest segment identity emitted, matching the Codex turn identity bound.
 pub const MAX_SEGMENT_ID: usize = 512;
@@ -28,6 +29,8 @@ struct Request {
     model: Option<String>,
     /// Disjoint token buckets, merged field-wise by maximum.
     counters: UsageCounters,
+    metrics: RequestMetrics,
+    timing: StreamTiming,
     /// One-hour subset of `counters.cache_write`.
     cache_write_1h: Option<u64>,
     /// Whether the terminal native frame arrived.
@@ -38,6 +41,10 @@ impl Request {
     /// Merge one Anthropic `usage` object by taking the maximum of each reported field.
     fn merge(&mut self, usage: &Value) {
         let field = |name: &str| usage[name].as_u64().unwrap_or_default();
+        self.metrics.input_known |= usage["input_tokens"].is_u64();
+        self.metrics.output_known |= usage["output_tokens"].is_u64();
+        self.metrics.cache.read |= usage["cache_read_input_tokens"].is_u64();
+        self.metrics.cache.write |= usage["cache_creation_input_tokens"].is_u64();
         let counters = &mut self.counters;
         counters.input = counters.input.max(field("input_tokens"));
         counters.output = counters.output.max(field("output_tokens"));
@@ -117,6 +124,19 @@ impl ClaudeRequests {
         match (record["type"].as_str(), event["type"].as_str()) {
             (Some("stream_event"), Some("message_start")) => {
                 self.open(parent, &event["message"], turn)
+            }
+            (Some("stream_event"), Some("content_block_delta")) => {
+                let delta = &event["delta"];
+                if parent.is_none()
+                    && ["text", "thinking", "partial_json"]
+                        .iter()
+                        .any(|key| delta[*key].as_str().is_some_and(|part| !part.is_empty()))
+                    && let Some(open) = &mut self.foreground
+                    && !open.complete
+                {
+                    open.timing.observe();
+                }
+                None
             }
             (Some("stream_event"), Some("message_delta")) => {
                 let open = match parent {
@@ -229,6 +249,10 @@ impl ClaudeRequests {
             .map(|hour| hour.min(counters.cache_write));
         let usage = RequestUsage {
             segment_id,
+            metrics: RequestMetrics {
+                generation: request.timing.measure(counters.output),
+                ..request.metrics
+            },
             parent: parent.map(str::to_owned),
             model: request.model,
             boundary,
@@ -308,6 +332,16 @@ impl CodexRequests {
                 None => format!("codex:{turn}:{total}"),
                 Some(child) => format!("codex:{turn}:{child}:{total}"),
             },
+            metrics: RequestMetrics {
+                input_known: input.is_some(),
+                output_known: output.is_some(),
+                cache: provider_core::ports::usage_ledger::CacheCoverage {
+                    read: field(last, "cachedInputTokens", "cached_input_tokens").is_some(),
+                    // Codex defines a missing cache-write count as zero.
+                    write: true,
+                },
+                ..RequestMetrics::default()
+            },
             parent: child.map(str::to_owned),
             model: None,
             boundary: UsageBoundary::Request,
@@ -355,7 +389,27 @@ pub fn pi_request(
     if input_tokens == 0 && output_tokens == 0 && cache_read == 0 && cache_write == 0 {
         return None;
     }
+    let duration_ms = message["duration"]
+        .as_u64()
+        .or_else(|| message["durationMs"].as_u64())
+        .filter(|value| (1..=86_400_000).contains(value));
+    let first_token_ms = message["ttft"]
+        .as_u64()
+        .filter(|value| *value <= duration_ms.unwrap_or(86_400_000));
     let request = RequestUsage {
+        metrics: RequestMetrics {
+            input_known: input.is_some(),
+            output_known: output.is_some(),
+            cache: provider_core::ports::usage_ledger::CacheCoverage {
+                read: usage["cacheRead"].is_u64(),
+                write: usage["cacheWrite"].is_u64(),
+            },
+            duration_ms,
+            first_token_ms,
+            generation: duration_ms
+                .zip(first_token_ms)
+                .and_then(|(duration, first)| generation(output_tokens, duration - first, false)),
+        },
         segment_id: format!("{provider}:{turn}:{identity}"),
         parent: None,
         model: message["model"]
@@ -367,7 +421,9 @@ pub fn pi_request(
         output_tokens,
         cache_read_tokens: cache_read,
         cache_write_tokens: cache_write,
-        cache_write_1h_tokens: None,
+        cache_write_1h_tokens: usage["cacheWrite1h"]
+            .as_u64()
+            .filter(|count| *count <= cache_write),
         reasoning_tokens: usage["reasoning"]
             .as_u64()
             .map(|reasoning| reasoning.min(output_tokens)),

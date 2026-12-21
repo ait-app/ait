@@ -318,6 +318,7 @@ fn recorded_ledger(fixture: &Fixture) -> Arc<SqliteUsageLedger> {
         agent_id: "agent-1".into(),
         recorded_at: started_at + 1_000,
         usage: RequestUsage {
+            metrics: provider_core::ports::usage_ledger::RequestMetrics::default(),
             segment_id: "codex:turn-1:1".into(),
             parent: None,
             model: None,
@@ -336,6 +337,7 @@ fn recorded_ledger(fixture: &Fixture) -> Arc<SqliteUsageLedger> {
         call_id: "call-1".into(),
         outcome: CallOutcome::Completed,
         ended_at: started_at + 2_000,
+        first_text_ms: None,
         token_usage_available: true,
     });
     ledger
@@ -432,6 +434,60 @@ async fn ledger_summaries_are_unsupported_on_a_host_without_a_ledger() {
             )
             .await,
         Err(ErrorCode::UnsupportedCapability)
+    );
+    execution.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn statistics_reads_authorized_agent_on_the_read_lane_and_validates_scope() {
+    let fixture = Fixture::new();
+    let ledger = recorded_ledger(&fixture);
+    let (execution, _) = worker_with_ledger(
+        &fixture,
+        model::creation::Creations::default(),
+        Box::new(fixture.client()),
+        ledger.clone(),
+    );
+    let created = request(
+        &execution,
+        "agent.create.request",
+        json!({
+            "config":{"provider":"codex","cwd":fixture.cwd.canonicalize().unwrap()}
+        }),
+    )
+    .await;
+    let id = &created["agentId"];
+    let method = "agent.statistics.get.request";
+    let empty = request(&execution, method, json!({"agentId":id,"scope":"history"})).await;
+    assert_eq!(empty["calls"], 0);
+    assert_eq!(empty["outputTokens"], Value::Null);
+    ledger.begin_call(CallBegin {
+        call_id: "test-turn".into(),
+        agent_id: id.as_str().unwrap().into(),
+        provider: "codex".into(),
+        model: None,
+        source: CallSource::User,
+        workspace_id: None,
+        started_at: LEDGER_SINCE,
+    });
+    let active = request(&execution, method, json!({"agentId":id,"scope":"latest"})).await;
+    assert_eq!(active["running"], true);
+    assert_eq!(active["turnId"], "test-turn");
+    for params in [
+        json!({"agentId":id,"scope":"history","turnId":"test-turn"}),
+        json!({"agentId":id,"scope":"unknown"}),
+        json!({"agentId":id,"scope":"latest","extra":1}),
+    ] {
+        assert_eq!(
+            execution.execute(method, params).await,
+            Err(ErrorCode::InvalidMessage)
+        );
+    }
+    assert_eq!(
+        execution
+            .execute(method, json!({"agentId":"unknown","scope":"latest"}))
+            .await,
+        Err(ErrorCode::AgentNotFound)
     );
     execution.shutdown().await.unwrap();
 }

@@ -31,6 +31,46 @@ impl UsageBoundary {
     }
 }
 
+/// A measured interval of output following the first token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Generation {
+    /// Tokens following the first sample.
+    pub tokens: u64,
+    /// Milliseconds from first sample to last.
+    pub elapsed_ms: u64,
+    /// Whether the sample measures only message content, excluding hidden output.
+    pub content_only: bool,
+}
+
+/// Which cache buckets were reported, including explicit zeroes.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CacheCoverage {
+    /// The source reported cache reads.
+    pub read: bool,
+    /// The source reported cache writes.
+    pub write: bool,
+}
+
+/// Reporting scope and timings for one segment. Additive buckets still default to zero.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RequestMetrics {
+    /// Input was reported, including an explicit zero.
+    pub input_known: bool,
+    /// Output was reported.
+    pub output_known: bool,
+    /// Availability of cache counters.
+    pub cache: CacheCoverage,
+    /// Native request time including first-token latency.
+    pub duration_ms: Option<u64>,
+    /// Native first-token latency.
+    pub first_token_ms: Option<u64>,
+    /// Measured output interval excluding prompt processing and tools.
+    pub generation: Option<Generation>,
+}
+
 /// One model request inside a provider turn, in disjoint token buckets.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -38,6 +78,9 @@ pub struct RequestUsage {
     /// Stable identity of the native request, unique within an Agent; the idempotency key.
     /// It includes the provider and turn identity so replays map to the same segment.
     pub segment_id: String,
+    /// Per-field reporting and timing for this segment only.
+    #[serde(default)]
+    pub metrics: RequestMetrics,
     /// Stream key of the native sub-agent that issued the request, if any.
     pub parent: Option<String>,
     /// Model the provider reported for this request, if any.
@@ -62,6 +105,21 @@ pub struct RequestUsage {
     pub complete: bool,
 }
 
+impl RequestMetrics {
+    /// Whether timings fit a single bounded request and safely cross the wire.
+    fn is_valid(self) -> bool {
+        self.duration_ms
+            .is_none_or(|ms| (1..=86_400_000).contains(&ms))
+            && self
+                .first_token_ms
+                .is_none_or(|ms| ms <= self.duration_ms.unwrap_or(86_400_000))
+            && self.generation.is_none_or(|sample| {
+                (1..=MAX_EXACT_COUNTER).contains(&sample.tokens)
+                    && (1..=86_400_000).contains(&sample.elapsed_ms)
+            })
+    }
+}
+
 impl RequestUsage {
     /// Whether this record is safe to store and sum.
     ///
@@ -69,7 +127,8 @@ impl RequestUsage {
     /// and diagnostic subsets larger than their parent bucket.
     #[must_use]
     pub fn is_valid(&self) -> bool {
-        !self.segment_id.is_empty()
+        self.metrics.is_valid()
+            && !self.segment_id.is_empty()
             && [
                 Some(self.input_tokens),
                 Some(self.output_tokens),

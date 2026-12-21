@@ -38,7 +38,12 @@ import {
   StatusBarSeparator,
   StatusBarValue,
 } from "./parts";
-import { resolveSessionItems, SessionItems, useFocusedAgentUsage } from "./session-group";
+import {
+  SessionSpeed,
+  resolveSessionItems,
+  SessionItems,
+  useFocusedAgentUsage,
+} from "./session-group";
 import { TasksItems } from "./tasks-items";
 import { UsageItems } from "./usage-items";
 import { WorkspaceGroup } from "./workspace-group";
@@ -116,6 +121,9 @@ export function StatusBar() {
                 showContext={shown("context")}
                 showCost={shown("sessionCost")}
               />
+              {shown("generationSpeed") && workspace ? (
+                <SessionSpeed serverId={workspace.serverId} />
+              ) : null}
               {hasTasks ? (
                 <>
                   {hasSession ? <StatusBarSeparator /> : null}
@@ -269,6 +277,8 @@ function itemLabel(item: StatusBarItemKey, t: ReturnType<typeof useTranslation>[
       return t("hostMonitor.disk");
     case "network":
       return t("hostMonitor.network");
+    case "generationSpeed":
+      return t("contextWindow.speed");
     case "context":
       return t("contextWindow.title");
     case "usage":

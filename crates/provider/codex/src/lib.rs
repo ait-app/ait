@@ -23,6 +23,7 @@ mod subagents;
 mod terminal;
 #[cfg(all(unix, any(test, feature = "test-support")))]
 pub mod testing;
+mod timing;
 mod transport;
 mod user_images;
 mod voice_transcript;
@@ -289,6 +290,7 @@ impl CodexClient {
                     manual_compactions: 0,
                     pending_goal_start: false,
                     requests: provider_native::usage::requests::CodexRequests::default(),
+                    timing: timing::ContentTiming::default(),
                     child_requests: std::collections::BTreeMap::new(),
                     prediction: prediction::Prediction::new(spec.prompt_suggestions && !history),
                     config: spec.config.clone(),
@@ -739,6 +741,7 @@ struct CodexSession {
     pending_goal_start: bool,
     /// Live per-request usage deduplicated by the thread's running token total.
     requests: provider_native::usage::requests::CodexRequests,
+    timing: timing::ContentTiming,
     /// Live per-request usage of each sub-agent thread, keyed by its thread id.
     child_requests:
         std::collections::BTreeMap<String, provider_native::usage::requests::CodexRequests>,
@@ -1468,9 +1471,10 @@ impl AgentSession for CodexSession {
                 .get("turnId")
                 .or_else(|| params.pointer("/turn/id"))
                 .and_then(Value::as_str);
-            if self.active_turn.is_none() || turn_id != self.active_turn.as_deref() {
+            let Some(turn) = turn_id.filter(|id| Some(*id) == self.active_turn.as_deref()) else {
                 continue;
-            }
+            };
+            self.timing.observe(turn, method, &message);
             if method == "error" {
                 if let Some(notice) = self.observe_turn_error(params, turn_id) {
                     return Ok(Some(notice));

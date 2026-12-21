@@ -80,6 +80,7 @@ pub(crate) enum Operation {
     Usage,
     UsageGet,
     UsageLedger,
+    Statistics,
     Available,
     /// `internal.provider.availability`: availability from discovered entries, for daemon
     /// status and diagnostics; waits only for a Provider that has no answer yet.
@@ -170,6 +171,7 @@ impl Operation {
                 "stop" => Self::ChildStop,
                 _ => return None,
             },
+            ("statistics", "get") => Self::Statistics,
             ("get", "") => Self::Get,
             ("list", "") => Self::List,
             ("history", "get") => Self::History,
@@ -288,6 +290,7 @@ impl Operation {
             Self::PresetDelete => "provider.presets.delete.request",
             Self::Usage => "provider.usage.list.request",
             Self::UsageGet => "provider.usage.get.request",
+            Self::Statistics => "agent.statistics.get.request",
             Self::UsageLedger => "provider.usage.ledger.request",
             Self::Available => "provider.available.list.request",
             Self::KnownAvailable => "internal.provider.availability",
@@ -366,6 +369,7 @@ impl Operation {
             | Self::List
             | Self::History
             | Self::UsageLedger
+            | Self::Statistics
             | Self::PrepareDirectory
             | Self::ResolveIdentities => Access::Read,
             Self::ModelPresetContext
@@ -402,7 +406,7 @@ impl Operation {
     pub(crate) const fn inspects_agent(self) -> bool {
         matches!(
             self,
-            Self::Get | Self::Timeline | Self::SearchTimeline | Self::Prompts
+            Self::Get | Self::Statistics | Self::Timeline | Self::SearchTimeline | Self::Prompts
         )
     }
 
@@ -429,6 +433,7 @@ impl Operation {
             | Self::Usage
             | Self::UsageGet
             | Self::Get
+            | Self::Statistics
             | Self::Update
             | Self::Archive
             | Self::Delete

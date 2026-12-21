@@ -8,6 +8,9 @@ pub mod cumulative;
 /// Live per-request segments for the usage ledger; history replay never feeds them.
 pub mod requests;
 
+/// Timing of a single streamed response.
+pub mod timing;
+
 /// Codex token usage from a `tokenUsage` update, or `None` when it carries no valid counts.
 pub fn codex(value: &Value) -> Option<AgentUsage> {
     let last = value.get("last")?.as_object()?;

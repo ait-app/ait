@@ -18,6 +18,7 @@ export const STATUS_BAR_ITEMS = [
   "pr",
   "context",
   "sessionCost",
+  "generationSpeed",
   "tasks",
   "usage",
   "appVersion",
@@ -44,6 +45,7 @@ export const DEFAULT_STATUS_BAR_ITEMS: StatusBarItems = {
   pr: true,
   context: true,
   sessionCost: false,
+  generationSpeed: false,
   tasks: true,
   usage: true,
   appVersion: false,
@@ -58,7 +60,7 @@ export const STATUS_BAR_ITEM_GROUPS: readonly {
 }[] = [
   { group: "host", items: ["host", "cpu", "memory", "disk", "network"] },
   { group: "workspace", items: ["branch", "sync", "diff", "pr"] },
-  { group: "session", items: ["context", "sessionCost"] },
+  { group: "session", items: ["context", "sessionCost", "generationSpeed"] },
   { group: "global", items: ["tasks", "usage", "appVersion"] },
 ];
 

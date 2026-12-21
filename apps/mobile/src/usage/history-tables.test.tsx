@@ -211,7 +211,9 @@ describe("UsageHistoryBody", () => {
       }),
     ]);
 
-    expect(screen.getByTestId("usage-history-totals").textContent).toBe("Tokens1Calls2Requests3");
+    expect(screen.getByTestId("usage-history-totals").textContent).toBe(
+      "Tokens1Calls2Requests3Cache hit rate0%",
+    );
     const byProvider = within(screen.getByTestId("usage-history-by-provider"));
     expect(byProvider.getByText("Claude")).toBeTruthy();
     expect(byProvider.queryByText("Codex")).toBeNull();

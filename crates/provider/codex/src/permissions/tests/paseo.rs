@@ -13,6 +13,7 @@ fn session() -> CodexSession {
         stop: crate::Stop::Idle,
         unsaved: false,
         requests: provider_native::usage::requests::CodexRequests::default(),
+        timing: crate::timing::ContentTiming::default(),
         child_requests: std::collections::BTreeMap::new(),
         prediction: crate::prediction::Prediction::default(),
         notes: provider_native::notes::Notes::default(),

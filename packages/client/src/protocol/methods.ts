@@ -417,6 +417,12 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     channel: 0,
     response: "agent.list.response",
   },
+  "agent.statistics.get.request": {
+    method: "agent.statistics.get.request",
+    kind: "request",
+    channel: 4,
+    response: "agent.statistics.get.response",
+  },
   "agent.get.request": {
     method: "agent.get.request",
     kind: "request",

@@ -29,8 +29,10 @@ export function totalTokens(row: LedgerRow): number {
 }
 
 /** Cache read over all prompt input, or null when no prompt input was counted. */
-export function cacheHitRate(row: LedgerRow): number | null {
-  const denominator = row.inputTokens + row.cacheReadTokens;
+export function cacheHitRate(
+  row: Pick<LedgerRow, "inputTokens" | "cacheReadTokens" | "cacheWriteTokens">,
+): number | null {
+  const denominator = row.inputTokens + row.cacheReadTokens + row.cacheWriteTokens;
   return denominator > 0 ? row.cacheReadTokens / denominator : null;
 }
 

@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { isNative } from "@/constants/platform";
+import { useHostFeature } from "@/runtime/host-features";
 import { useHostReportsUsage } from "@/usage";
 import type { Theme } from "@/styles/theme";
 import { ContextWindowDetails } from "./context-window-details";
@@ -160,7 +161,8 @@ export function ContextWindowMeter({
   const { width, height } = useWindowDimensions();
   // Usage cards need a wider popover; without them it keeps the plain tooltip shape.
   const showsUsage = useHostReportsUsage(serverId);
-  const popoverWidth = Math.min(USAGE_POPOVER_WIDTH, width - 24);
+  const hasStats = useHostFeature(serverId, "agentStatistics");
+  const popoverWidth = Math.min(hasStats ? 346 : USAGE_POPOVER_WIDTH, width - 24);
   // Native screens use the interactive sheet too: export controls must accept presses.
   const isCompact = useIsCompactFormFactor();
   const [isSheetOpen, setIsSheetOpen] = useState(false);
@@ -198,7 +200,9 @@ export function ContextWindowMeter({
   );
   const accessibilityLabel = context
     ? t("contextWindow.accessibility", { percentage: context.percentage })
-    : t("contextWindow.accessibilityNoData");
+    : hasStats
+      ? t("contextWindow.usage")
+      : t("contextWindow.accessibilityNoData");
 
   if (isCompact || isNative) {
     return (
@@ -226,9 +230,8 @@ export function ContextWindowMeter({
     );
   }
 
-  const popoverStyle = showsUsage
-    ? [styles.usagePopover, { width: popoverWidth }]
-    : styles.plainPopover;
+  const popoverStyle =
+    showsUsage || hasStats ? [styles.usagePopover, { width: popoverWidth }] : styles.plainPopover;
 
   return (
     <HoverCard>
@@ -248,7 +251,9 @@ export function ContextWindowMeter({
           >
             {context
               ? t("contextWindow.meter", { percentage: context.percentage })
-              : t("contextWindow.meterNoData")}
+              : hasStats
+                ? t("contextWindow.usage")
+                : t("contextWindow.meterNoData")}
           </Text>
         </View>
       </HoverCardTrigger>

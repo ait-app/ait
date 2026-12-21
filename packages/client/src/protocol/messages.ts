@@ -214,6 +214,7 @@ export function serverInfo(
     workspaceRecovery: has("workspace.recovery.inspect.request"),
     workspaceFileEditing: has("fs.file.write.request"),
     providerUsageList: has("provider.usage.list.request"),
+    agentStatistics: has("agent.statistics.get.request"),
     providerUsageLedger: has("provider.usage.ledger.request"),
     agentDetach: has("agent.detach.request"),
     agentTimelineExport:

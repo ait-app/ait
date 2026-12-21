@@ -602,3 +602,39 @@ describe("viewed timeline subscription messages", () => {
     });
   });
 });
+
+test("agent statistics preserve explicit zeroes and reject invalid speed intervals", () => {
+  const request = {
+    type: "agent.statistics.get.request",
+    agentId: "a",
+    scope: "history",
+    requestId: "r",
+  };
+  expect(SessionInboundMessageSchema.parse(request)).toEqual(request);
+  const payload = {
+    requestId: "r",
+    since: 0,
+    turnId: null,
+    running: false,
+    calls: 1,
+    partial: false,
+    requests: 1,
+    inputTokens: 10,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 10,
+    cacheWrite1hTokens: 6,
+    childTokens: 91,
+    outputTokens: 2,
+    reasoningTokens: null,
+    reportedCostUsd: null,
+    durationMs: null,
+    firstTextMs: null,
+    firstTokenMs: null,
+    requestDurationMs: null,
+    generation: { tokens: 1, elapsedMs: 1000, contentOnly: true, requests: 1 },
+  };
+  const response = { type: "agent.statistics.get.response", payload };
+  expect(SessionOutboundMessageSchema.parse(response)).toEqual(response);
+  payload.generation.elapsedMs = 0;
+  expect(SessionOutboundMessageSchema.safeParse(response).success).toBe(false);
+});

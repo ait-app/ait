@@ -538,6 +538,15 @@ pub(super) fn turn_request(turn: &str, usage: &Value) -> Option<RequestUsage> {
     let input = usage["inputTokens"].as_u64();
     let output = usage["outputTokens"].as_u64();
     let request = RequestUsage {
+        metrics: provider_core::ports::usage_ledger::RequestMetrics {
+            input_known: input.is_some(),
+            output_known: output.is_some(),
+            cache: provider_core::ports::usage_ledger::CacheCoverage {
+                read: usage["cachedReadTokens"].is_u64(),
+                write: usage["cachedWriteTokens"].is_u64(),
+            },
+            ..provider_core::ports::usage_ledger::RequestMetrics::default()
+        },
         segment_id: format!("minimax:{turn}"),
         parent: None,
         model: None,

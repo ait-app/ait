@@ -3,6 +3,7 @@
 //! Every write is queued by the ledger and never fails or delays the turn.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use domain::agent_runtime::{
     PersistedAgentRuntimeRecord, StoredAgentConfig, StoredAgentRuntimeInfo, labels,
@@ -10,14 +11,24 @@ use domain::agent_runtime::{
 
 use super::usage::Activity;
 use crate::ports::usage_ledger::{
-    CallBegin, CallFinish, CallOutcome, CallSource, RequestRecord, UsageLedger, UsageLedgerError,
-    UsageQuery, UsageSummary,
+    AgentStatistics, CallBegin, CallFinish, CallOutcome, CallSource, RequestRecord,
+    StatisticsQuery, UsageLedger, UsageLedgerError, UsageQuery, UsageSummary,
 };
 use crate::support::time::now_unix_ms;
 use provider_core::ports::agent_session::AgentTurnEvent;
 use provider_core::ports::usage_ledger::RequestUsage;
 
 impl super::AgentManager {
+    /// Read `query` from the same ordered ledger as the running turns.
+    /// # Errors
+    /// Propagates unavailable storage and failed reads.
+    pub(crate) async fn statistics(
+        &self,
+        query: StatisticsQuery,
+    ) -> Result<AgentStatistics, UsageLedgerError> {
+        self.usage_ledger.statistics(query).await
+    }
+
     /// Summarize this host's ledger for `query`.
     /// # Errors
     /// Returns unavailable when the host has no ledger, or a failed storage read.
@@ -38,6 +49,8 @@ pub(super) struct Calls {
     activity: Activity,
     /// Call of the active native turn; its id is the turn id.
     active: Option<String>,
+    started: Option<Instant>,
+    first_text_ms: Option<u64>,
 }
 
 impl Calls {
@@ -49,6 +62,8 @@ impl Calls {
             ledger,
             activity,
             active: None,
+            started: None,
+            first_text_ms: None,
         }
     }
 
@@ -66,6 +81,18 @@ impl Calls {
             .begin_call(call_begin(call_id.clone(), record, model, source));
         self.activity.mark();
         self.active = Some(call_id);
+        self.started = Some(Instant::now());
+        self.first_text_ms = None;
+    }
+
+    /// Observe the first nonempty assistant `text`, ignoring history and tool messages.
+    pub(super) fn observe_text(&mut self, text: &str) {
+        if self.first_text_ms.is_none()
+            && !text.trim().is_empty()
+            && let Some(start) = self.started.take()
+        {
+            self.first_text_ms = u64::try_from(start.elapsed().as_millis()).ok();
+        }
     }
 
     /// Open the call of `turn`, which host input to the Agent of `record` just started.
@@ -102,6 +129,7 @@ impl Calls {
             call_id,
             outcome: CallOutcome::Rejected,
             ended_at: now_unix_ms(),
+            first_text_ms: None,
             token_usage_available,
         });
     }
@@ -133,6 +161,7 @@ impl Calls {
                 call_id,
                 outcome,
                 ended_at: now_unix_ms(),
+                first_text_ms: self.first_text_ms.take(),
                 token_usage_available,
             });
             self.activity.mark();

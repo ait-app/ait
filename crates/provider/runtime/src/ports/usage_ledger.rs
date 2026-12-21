@@ -140,6 +140,8 @@ pub(crate) struct CallFinish {
     pub(crate) outcome: CallOutcome,
     /// End time in Unix milliseconds (UTC).
     pub(crate) ended_at: i64,
+    /// Time to first assistant text observed by the host.
+    pub(crate) first_text_ms: Option<u64>,
     /// Whether the session reports token usage; `false` makes the call [`UsageStatus::Missing`].
     pub(crate) token_usage_available: bool,
 }
@@ -235,6 +237,59 @@ pub(crate) struct UsageSummary {
     pub(crate) since: i64,
 }
 
+/// The latest call (optionally a specific turn), or the retained history of one Agent.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum StatisticsScope {
+    Latest,
+    History,
+}
+
+/// Read one authorized Agent's statistics without resuming its session.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct StatisticsQuery {
+    pub(crate) agent_id: String,
+    pub(crate) scope: StatisticsScope,
+    pub(crate) turn_id: Option<String>,
+}
+
+/// Same-scope generation sample, aggregated by time, never an average of request rates.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GenerationSample {
+    pub(crate) tokens: u64,
+    pub(crate) elapsed_ms: u64,
+    pub(crate) content_only: bool,
+    pub(crate) requests: u64,
+}
+
+/// Retained foreground usage. Null distinguishes absent facts from reported zeroes.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AgentStatistics {
+    pub(crate) since: i64,
+    pub(crate) turn_id: Option<String>,
+    pub(crate) running: bool,
+    pub(crate) calls: u64,
+    pub(crate) partial: bool,
+    pub(crate) requests: Option<u64>,
+    pub(crate) input_tokens: Option<u64>,
+    pub(crate) cache_read_tokens: Option<u64>,
+    pub(crate) cache_write_tokens: Option<u64>,
+    pub(crate) cache_write_1h_tokens: Option<u64>,
+    /// Identified child streams, excluded from every foreground counter and rate.
+    pub(crate) child_tokens: Option<u64>,
+    pub(crate) output_tokens: Option<u64>,
+    pub(crate) reasoning_tokens: Option<u64>,
+    pub(crate) reported_cost_usd: Option<f64>,
+    pub(crate) duration_ms: Option<u64>,
+    pub(crate) first_text_ms: Option<u64>,
+    pub(crate) first_token_ms: Option<u64>,
+    pub(crate) request_duration_ms: Option<u64>,
+    pub(crate) generation: Option<GenerationSample>,
+}
+
 /// Ledger read failure; writes never report errors to callers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum UsageLedgerError {
@@ -263,6 +318,16 @@ pub(crate) trait UsageLedger: Debug + Send + Sync {
 
     /// Queue marking every call still running as interrupted, as of `ended_at` (Unix ms).
     fn recover_interrupted(&self, ended_at: i64);
+
+    /// Read foreground statistics for `query`.
+    /// # Errors
+    /// Returns unavailable without a ledger, or failed on a storage error.
+    async fn statistics(
+        &self,
+        _query: StatisticsQuery,
+    ) -> Result<AgentStatistics, UsageLedgerError> {
+        Err(UsageLedgerError::Unavailable)
+    }
 
     /// Summarize the calls and requests within the query range.
     /// # Errors

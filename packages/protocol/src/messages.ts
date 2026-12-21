@@ -2287,6 +2287,14 @@ export const ProviderUsageGetRequestMessageSchema = z.object({
   requestId: z.string(),
 });
 
+export const AgentStatisticsRequestMessageSchema = z.object({
+  type: z.literal("agent.statistics.get.request"),
+  agentId: z.string().min(1),
+  scope: z.enum(["latest", "history"]),
+  turnId: z.string().min(1).max(512).optional(),
+  requestId: z.string(),
+});
+
 export const UsageLedgerGroupSchema = z.enum(["provider", "model", "source", "outcome", "day"]);
 
 // `from` is inclusive and `to` exclusive, both Unix ms (UTC). The host rejects an empty or
@@ -3844,6 +3852,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   ProviderPresetsDeleteRequestMessageSchema,
   ProviderUsageListRequestMessageSchema,
   ProviderUsageGetRequestMessageSchema,
+  AgentStatisticsRequestMessageSchema,
   ProviderUsageLedgerRequestMessageSchema,
   ResumeAgentRequestMessageSchema,
   ImportAgentRequestMessageSchema,
@@ -4290,6 +4299,7 @@ export const ServerInfoStatusPayloadSchema = z
         providerUsageList: z.boolean().optional(),
         // COMPAT(providerUsageLedger): added in v0.2.8, remove gate after 2027-02-11.
         providerUsageLedger: z.boolean().optional(),
+        agentStatistics: z.boolean().optional(),
         // COMPAT(agentDetach): added in v0.1.98, remove gate after 2026-12-19 once daemon floor >= v0.1.98.
         agentDetach: z.boolean().optional(),
         // COMPAT(agentThinkingUpdate): added in v0.2.4, remove gate after 2027-01-28.
@@ -7348,6 +7358,42 @@ export const ProviderUsageLedgerResponseMessageSchema = z.object({
   }),
 });
 
+const statisticCount = z.number().int().nonnegative();
+
+export const AgentStatisticsResponseMessageSchema = z.object({
+  type: z.literal("agent.statistics.get.response"),
+  payload: z.object({
+    requestId: z.string(),
+    since: z.number().int(),
+    turnId: z.string().nullable(),
+    running: z.boolean(),
+    calls: statisticCount,
+    partial: z.boolean(),
+    requests: statisticCount.nullable(),
+    inputTokens: statisticCount.nullable(),
+    cacheReadTokens: statisticCount.nullable(),
+    cacheWriteTokens: statisticCount.nullable(),
+    cacheWrite1hTokens: statisticCount.nullable(),
+    childTokens: statisticCount.nullable(),
+    outputTokens: statisticCount.nullable(),
+    reasoningTokens: statisticCount.nullable(),
+    reportedCostUsd: z.number().nonnegative().nullable(),
+    durationMs: statisticCount.nullable(),
+    firstTextMs: statisticCount.nullable(),
+    firstTokenMs: statisticCount.nullable(),
+    requestDurationMs: statisticCount.nullable(),
+    generation: z
+      .object({
+        tokens: z.number().int().positive(),
+        elapsedMs: z.number().int().positive(),
+        contentOnly: z.boolean(),
+        requests: z.number().int().positive(),
+      })
+      .nullable(),
+  }),
+});
+export type AgentStatistics = z.infer<typeof AgentStatisticsResponseMessageSchema>["payload"];
+
 const AgentSlashCommandSchema = z.object({
   name: z.string(),
   description: z.string(),
@@ -7799,6 +7845,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   ProviderPresetsDeleteResponseMessageSchema,
   ProviderUsageListResponseMessageSchema,
   ProviderUsageGetResponseMessageSchema,
+  AgentStatisticsResponseMessageSchema,
   ProviderUsageLedgerResponseMessageSchema,
   ListCommandsResponseSchema,
   ListCommandsV2ResponseSchema,

@@ -2498,6 +2498,12 @@ describe("Composer surface", () => {
     expect(screen.queryByTestId("context-meter")).toBeNull();
   });
 
+  it("keeps token statistics reachable without a context window", () => {
+    seedAgent({ lastUsage: { inputTokens: 30, cachedInputTokens: 0 } });
+    mount();
+    expect(screen.getByTestId("context-meter").getAttribute("data-max")).toBe("null");
+  });
+
   it("shows no usage meter before there is an agent", () => {
     mount({ onSubmitMessage: vi.fn(async () => undefined) });
 

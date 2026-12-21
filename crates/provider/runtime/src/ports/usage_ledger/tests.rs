@@ -6,6 +6,7 @@ use super::*;
 
 fn request() -> RequestUsage {
     RequestUsage {
+        metrics: provider_core::ports::usage_ledger::RequestMetrics::default(),
         segment_id: "claude:turn-1:msg_1".into(),
         parent: None,
         model: Some("claude-sonnet".into()),
@@ -125,6 +126,7 @@ async fn noop_ledger_discards_writes_and_cannot_summarize() {
         call_id: "call-1".into(),
         outcome: CallOutcome::Completed,
         ended_at: 3,
+        first_text_ms: None,
         token_usage_available: true,
     });
 

@@ -84,8 +84,12 @@ describe("row figures", () => {
   });
 
   it("rates cache hits over all prompt input, and only when there was some", () => {
-    expect(cacheHitRate(row({}, { inputTokens: 100, cacheReadTokens: 300 }))).toBe(0.75);
-    expect(cacheHitRate(row({}, { inputTokens: 0, cacheReadTokens: 0 }))).toBeNull();
+    expect(cacheHitRate(row({}, { inputTokens: 100, cacheReadTokens: 300 }))).toBeCloseTo(
+      300 / 410,
+    );
+    expect(
+      cacheHitRate(row({}, { inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 })),
+    ).toBeNull();
     expect(cacheHitRate(row({}, { inputTokens: 40, cacheReadTokens: 0 }))).toBe(0);
   });
 });

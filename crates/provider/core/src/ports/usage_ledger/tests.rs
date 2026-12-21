@@ -4,6 +4,7 @@ const MAX: u64 = 9_007_199_254_740_991;
 
 fn request() -> RequestUsage {
     RequestUsage {
+        metrics: RequestMetrics::default(),
         segment_id: "claude:turn-1:msg_1".into(),
         parent: None,
         model: Some("claude-sonnet".into()),
@@ -114,4 +115,22 @@ fn usage_boundary_uses_snake_case_names_for_storage_and_the_wire() {
 
     assert_eq!(variants.map(UsageBoundary::as_str), expected);
     assert_eq!(variants.map(|variant| serde_json::json!(variant)), expected);
+}
+
+#[test]
+fn request_usage_rejects_unusable_intervals() {
+    let mut item = request();
+    item.metrics.duration_ms = Some(1000);
+    item.metrics.first_token_ms = Some(1001);
+    assert!(!item.is_valid());
+    item.metrics.first_token_ms = Some(500);
+    assert!(item.is_valid());
+    for (tokens, elapsed_ms) in [(0, 1), (1, 0), (u64::MAX, 100), (10, u64::MAX)] {
+        item.metrics.generation = Some(Generation {
+            tokens,
+            elapsed_ms,
+            content_only: false,
+        });
+        assert!(!item.is_valid());
+    }
 }

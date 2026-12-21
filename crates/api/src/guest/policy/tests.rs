@@ -133,6 +133,7 @@ async fn methods_are_classified_by_default_deny() {
         ("workspace.script.run.wait.request", Rule::Workspace),
         ("workspace.list.request", Rule::WorkspaceList),
         ("agent.get.request", Rule::Agent),
+        ("agent.statistics.get.request", Rule::Agent),
         ("agent.timeline.get.request", Rule::Timeline),
         ("agent.message.send.request", Rule::Send),
         ("agent.commands.list.v2.request", Rule::AgentCommands),

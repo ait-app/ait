@@ -267,6 +267,13 @@ function buildAgentStateSelector(serverId: string, agentId: string) {
     const agent = state.sessions[serverId]?.agents?.get(agentId) ?? null;
     return {
       status: agent?.status ?? null,
+      hasStatistics:
+        !!agent &&
+        (state.sessions[serverId]?.serverInfo?.features?.agentStatistics === true ||
+          agent.lastUsage?.inputTokens != null ||
+          agent.lastUsage?.cachedInputTokens != null ||
+          agent.lastUsage?.outputTokens != null ||
+          agent.lastUsage?.totalCostUsd != null),
       contextWindowMaxTokens: agent?.lastUsage?.contextWindowMaxTokens ?? null,
       contextWindowUsedTokens: agent?.lastUsage?.contextWindowUsedTokens ?? null,
       totalCostUsd: agent?.lastUsage?.totalCostUsd ?? null,
@@ -283,11 +290,11 @@ function renderContextWindowMeter(
   totalCostUsd: number | null,
   serverId: string,
   agentId: string | null,
-  pending: boolean,
+  showUsage: boolean,
   glyphSize: number,
 ): ReactElement | null {
   const hasData = contextWindowMaxTokens !== null && contextWindowUsedTokens !== null;
-  if (!hasData && !pending) {
+  if (!hasData && !showUsage) {
     return null;
   }
   return (
@@ -2303,7 +2310,8 @@ function ComposerContentImpl({
     agentState.contextWindowUsedTokens,
   );
 
-  const contextWindowPending = agentState.status === "initializing" || isAgentRunning;
+  const showUsage =
+    agentState.hasStatistics || agentState.status === "initializing" || isAgentRunning;
   const contextWindowMeterGlyphSize = isCompactLayout ? ICON_SIZE.md : buttonIconSize;
 
   const contextWindowMeter = useMemo(
@@ -2314,7 +2322,7 @@ function ComposerContentImpl({
         agentState.totalCostUsd,
         serverId,
         agentId,
-        contextWindowPending,
+        showUsage,
         contextWindowMeterGlyphSize,
       ),
     [
@@ -2323,7 +2331,7 @@ function ComposerContentImpl({
       agentState.totalCostUsd,
       serverId,
       agentId,
-      contextWindowPending,
+      showUsage,
       contextWindowMeterGlyphSize,
     ],
   );

@@ -6,9 +6,11 @@ import {
   buildOrchestrationDetailLines,
   readOrchestrationRuntimeInfo,
 } from "@/agent-controls/orchestration";
+import { useHostFeature } from "@/runtime/host-features";
 import { useSessionStore } from "@/stores/session-store";
 import { AgentUsage } from "@/usage";
 import { formatTokenCount } from "./context-window-meter.utils";
+import { ChatStatistics } from "./agent-statistics";
 import { TimelineExport } from "./timeline-export";
 
 interface ContextWindowDetailsProps {
@@ -39,6 +41,7 @@ export function ContextWindowDetails({
   refreshable,
 }: ContextWindowDetailsProps) {
   const { t } = useTranslation();
+  const hasStats = useHostFeature(serverId, "agentStatistics");
   const { runtimeInfo, disconnected, provider, configuredModelId, runtimeModelId } =
     useSessionStore(
       useShallow((state) => {
@@ -77,6 +80,13 @@ export function ContextWindowDetails({
                 max: formatTokenCount(context.maxTokens),
               })}
             </Text>
+            {hasStats ? (
+              <Text style={styles.detail}>
+                {t("contextWindow.remaining", {
+                  value: Math.max(0, context.maxTokens - context.usedTokens).toLocaleString(),
+                })}
+              </Text>
+            ) : null}
           </>
         ) : (
           <Text style={styles.detail}>{t("contextWindow.noData")}</Text>
@@ -85,6 +95,11 @@ export function ContextWindowDetails({
           <Text style={styles.detail}>{t("contextWindow.sessionCost", { cost: sessionCost })}</Text>
         ) : null}
       </View>
+      <ChatStatistics
+        key={JSON.stringify([serverId, agentId])}
+        serverId={serverId}
+        agentId={agentId}
+      />
       {orchestrationLines.length > 0 ? (
         <View style={styles.summary} testID="context-window-orchestration">
           <Text style={styles.title}>{t("agentControls.orchestration.detailsTitle")}</Text>

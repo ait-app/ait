@@ -144,7 +144,8 @@ impl CodexSession {
                 None => self.active_turn.as_deref(),
             };
             // Queued behind the snapshot; `turn/completed` queues the terminal event after it.
-            if let Some(request) = self.requests.observe(&params["tokenUsage"], turn, None) {
+            if let Some(mut request) = self.requests.observe(&params["tokenUsage"], turn, None) {
+                request.metrics.generation = self.timing.take(turn);
                 self.stream
                     .events
                     .push_back(AgentTurnEvent::RequestUsage(request));

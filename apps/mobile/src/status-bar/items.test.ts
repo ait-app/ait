@@ -23,10 +23,10 @@ function depsWith(stored?: unknown) {
 }
 
 describe("status bar items", () => {
-  it("shows every item by default except network, session cost and app version", () => {
+  it("shows every item by default except network, session cost, speed and app version", () => {
     const hidden = STATUS_BAR_ITEMS.filter((item) => !DEFAULT_STATUS_BAR_ITEMS[item]);
 
-    expect(hidden).toEqual(["network", "sessionCost", "appVersion"]);
+    expect(hidden).toEqual(["network", "sessionCost", "generationSpeed", "appVersion"]);
   });
 
   it("lists every item exactly once in the menu's groups", () => {

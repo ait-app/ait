@@ -8,6 +8,8 @@ import {
   getUsagePercentage,
 } from "@/components/context-window-meter";
 import { formatTokenCount } from "@/components/context-window-meter.utils";
+import { useAgentStatistics, generationRate } from "@/usage/agent-statistics";
+import { useHostFeature } from "@/runtime/host-features";
 import { useSessionStore } from "@/stores/session-store";
 import type { Theme } from "@/styles/theme";
 import { StatusBarCard, StatusBarItem, StatusBarValue } from "./parts";
@@ -122,5 +124,31 @@ export function SessionItems({
         </StatusBarItem>
       ) : null}
     </>
+  );
+}
+
+/** Only mount the query on opted-in desktops with a negotiated Agent read. */
+export function SessionSpeed({ serverId }: { serverId: string }) {
+  const supported = useHostFeature(serverId, "agentStatistics");
+  const agentId = useSessionStore((state) => state.sessions[serverId]?.focusedAgentId);
+  return agentId && supported ? <SpeedValue serverId={serverId} agentId={agentId} /> : null;
+}
+
+function SpeedValue({ serverId, agentId }: { serverId: string; agentId: string }) {
+  const { t } = useTranslation();
+  const { data } = useAgentStatistics(serverId, agentId, "latest");
+  const sample = data?.generation;
+  if (!sample) return null;
+  const speed = generationRate(sample);
+  const title = t(sample.contentOnly ? "contextWindow.contentSpeed" : "contextWindow.speed");
+  return (
+    <StatusBarItem
+      id="generation-speed"
+      zone="right"
+      accessibilityLabel={`${title} ${speed}`}
+      content={<StatusBarCard headline={title} lines={[{ text: speed }]} />}
+    >
+      <StatusBarValue>{speed}</StatusBarValue>
+    </StatusBarItem>
   );
 }

@@ -8708,3 +8708,58 @@ test("supports placement send, keepQueue cancel, and host-owned queue updates", 
   );
   await expect(cancelPromise).resolves.toBeUndefined();
 });
+
+test.each([true, false])("Agent statistics respect host support %s", async (supported) => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "statistics",
+    transportFactory: () => mock.transport,
+    reconnect: { enabled: false },
+    logger: createMockLogger(),
+  });
+  clients.push(client);
+  const connected = client.connect();
+  mock.triggerOpen({ features: { agentStatistics: supported } });
+  await connected;
+  const options = {
+    agentId: "agent-1",
+    scope: "latest",
+    turnId: "turn-1",
+    requestId: "stats",
+  } as const;
+  const result = client.getAgentStatistics(options);
+  if (!supported) {
+    await expect(result).rejects.toMatchObject({ code: "unsupported_capability" });
+    expect(mock.sent).toHaveLength(0);
+    return;
+  }
+  expect(parseSentFrame(mock.sent[0])).toEqual({
+    type: "agent.statistics.get.request",
+    ...options,
+  });
+  const payload = {
+    requestId: "stats",
+    since: 10,
+    turnId: "turn-1",
+    running: false,
+    calls: 1,
+    partial: false,
+    requests: 1,
+    inputTokens: 1,
+    cacheReadTokens: 4,
+    cacheWriteTokens: 0,
+    cacheWrite1hTokens: null,
+    childTokens: null,
+    outputTokens: 61,
+    reasoningTokens: null,
+    reportedCostUsd: null,
+    durationMs: 2300,
+    firstTextMs: 300,
+    firstTokenMs: 300,
+    requestDurationMs: 2300,
+    generation: { tokens: 60, elapsedMs: 2000, contentOnly: false, requests: 1 },
+  };
+  mock.triggerMessage(wrapSessionMessage({ type: "agent.statistics.get.response", payload }));
+  await expect(result).resolves.toEqual(payload);
+});

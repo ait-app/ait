@@ -29,6 +29,7 @@ pub(super) struct Events {
     pub(super) failure: Option<Diagnostic>,
     cwd: String,
     message: u64,
+    timing: provider_native::usage::timing::StreamTiming,
     tools: HashMap<String, NativeItem>,
 }
 
@@ -168,14 +169,27 @@ impl Events {
                     self.queue.push_back(Event::PermissionResolved(id));
                 }
             }
-            EventPayload::Usage { usage }
-                if usage.input > 0
-                    || usage.output > 0
-                    || usage.cache_read > 0
-                    || usage.cache_write > 0 =>
-            {
+            EventPayload::Usage { usage } => {
+                let timing = std::mem::take(&mut self.timing);
+                if usage.input == 0
+                    && usage.output == 0
+                    && usage.cache_read == 0
+                    && usage.cache_write == 0
+                {
+                    return;
+                }
                 self.queue.push_back(Event::RequestUsage(RequestUsage {
                     segment_id: observation,
+                    metrics: provider_core::ports::usage_ledger::RequestMetrics {
+                        input_known: true,
+                        output_known: true,
+                        cache: provider_core::ports::usage_ledger::CacheCoverage {
+                            read: true,
+                            write: true,
+                        },
+                        generation: timing.measure(usage.output),
+                        ..provider_core::ports::usage_ledger::RequestMetrics::default()
+                    },
                     parent: None,
                     model: Some(model.into()),
                     boundary: UsageBoundary::Request,
@@ -220,11 +234,21 @@ impl Events {
         match event {
             AgentEvent::MessageStart {
                 message: Message::Assistant(_),
-            } => self.message += 1,
+            } => {
+                self.message += 1;
+                self.timing = provider_native::usage::timing::StreamTiming::default();
+            }
+            AgentEvent::MessageUpdate {
+                assistant_message_event:
+                    AssistantMessageEvent::ThinkingDelta { delta, .. }
+                    | AssistantMessageEvent::ToolcallDelta { delta, .. },
+                ..
+            } if !delta.is_empty() => self.timing.observe(),
             AgentEvent::MessageUpdate {
                 assistant_message_event: AssistantMessageEvent::TextDelta { delta, .. },
                 ..
             } if !delta.is_empty() => {
+                self.timing.observe();
                 // A slow consumer must not accumulate one queued event per token.
                 if let Some(Event::Progress { entry, .. }) = self.queue.back_mut()
                     && entry.key == key

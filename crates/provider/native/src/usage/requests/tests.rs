@@ -39,6 +39,15 @@ fn claude_maps_disjoint_buckets_and_merges_split_frames_by_maximum() {
     assert_eq!(
         emitted,
         [RequestUsage {
+            metrics: provider_core::ports::usage_ledger::RequestMetrics {
+                input_known: true,
+                output_known: true,
+                cache: provider_core::ports::usage_ledger::CacheCoverage {
+                    read: true,
+                    write: true
+                },
+                ..provider_core::ports::usage_ledger::RequestMetrics::default()
+            },
             segment_id: "claude:turn:msg_1".to_owned(),
             parent: None,
             model: Some("claude-test".to_owned()),
@@ -177,6 +186,15 @@ fn codex_maps_last_request_and_accepts_only_growing_totals() {
     assert_eq!(
         requests.observe(&usage(500), Some("turn-1"), None),
         Some(RequestUsage {
+            metrics: provider_core::ports::usage_ledger::RequestMetrics {
+                input_known: true,
+                output_known: true,
+                cache: provider_core::ports::usage_ledger::CacheCoverage {
+                    read: true,
+                    write: true
+                },
+                ..provider_core::ports::usage_ledger::RequestMetrics::default()
+            },
             segment_id: "codex:turn-1:500".to_owned(),
             parent: None,
             model: None,
@@ -356,4 +374,34 @@ fn pi_request_drops_invalid_cost_and_all_zero_usage() {
         pi_request("pi", &"t".repeat(600), "0", &json!({"usage":{"input":1}})),
         None
     );
+}
+
+#[test]
+fn omp_timing_excludes_first_token_and_ignores_invalid_intervals() {
+    let mut message = json!({"duration":2800,"ttft":800,
+        "usage":{"input":7,"output":101,"cacheRead":0,"cacheWrite":5,"cacheWrite1h":4}});
+    let usage = pi_request("omp", "turn", "message", &message).unwrap();
+    assert_eq!(usage.cache_write_1h_tokens, Some(4));
+    let sample = usage.metrics.generation.unwrap();
+    assert_eq!((sample.tokens, sample.elapsed_ms), (100, 2000));
+    assert!(usage.metrics.cache.read);
+    message["ttft"] = json!(3000);
+    message["usage"]
+        .as_object_mut()
+        .unwrap()
+        .remove("cacheRead");
+    let metrics = pi_request("omp", "turn", "message", &message)
+        .unwrap()
+        .metrics;
+    assert!(!metrics.cache.read);
+    assert_eq!(metrics.generation, None);
+    assert_eq!(metrics.first_token_ms, None);
+}
+
+#[test]
+fn pi_request_duration_alone_does_not_imply_generation_speed() {
+    let message = json!({"durationMs":1200,"usage":{"output":12}});
+    let request = pi_request("pi", "turn", "message", &message).unwrap();
+    assert_eq!(request.metrics.duration_ms, Some(1200));
+    assert_eq!(request.metrics.generation, None);
 }

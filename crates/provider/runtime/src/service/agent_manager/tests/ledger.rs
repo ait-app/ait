@@ -134,6 +134,7 @@ async fn each_turn_is_one_call_that_owns_its_requests() {
         finish.outcome == CallOutcome::Completed && finish.token_usage_available
     }));
     assert!(begins[0].started_at <= finishes[0].ended_at);
+    assert!(finishes.iter().all(|finish| finish.first_text_ms.is_some()));
 }
 
 #[tokio::test]
@@ -190,6 +191,9 @@ async fn each_terminal_event_finishes_the_call_with_its_outcome() {
         ]
     );
     assert!(finishes.iter().all(|finish| finish.token_usage_available));
+    // Cancellation produced no content. The failed turn emitted text before failing.
+    assert!(finishes[0].first_text_ms.is_none());
+    assert!(finishes[1].first_text_ms.is_some());
     assert_eq!(
         harness.registry.get(AGENT).unwrap().unwrap().last_status,
         AgentRuntimeStatus::Error
@@ -278,6 +282,7 @@ async fn ledger_writes_never_change_the_turn() {
 /// Request usage reported by the fake session.
 fn request_usage(segment_id: &str) -> RequestUsage {
     RequestUsage {
+        metrics: provider_core::ports::usage_ledger::RequestMetrics::default(),
         segment_id: segment_id.to_owned(),
         parent: None,
         model: None,

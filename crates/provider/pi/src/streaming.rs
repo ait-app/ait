@@ -82,6 +82,7 @@ pub(super) struct Stream {
     queued_notices: BTreeMap<String, String>,
     turn: String,
     message: usize,
+    timing: provider_native::usage::timing::StreamTiming,
     /// Accepted steering inputs within this turn, keeping each input's keys distinct.
     steers: usize,
     pending_summary_separators: BTreeSet<u64>,
@@ -606,6 +607,7 @@ impl Stream {
                 self.resume_running();
             }
             Some("message_start") if event["message"]["role"] == "assistant" => {
+                self.timing = provider_native::usage::timing::StreamTiming::default();
                 self.pending_summary_separators.clear();
                 self.message += 1;
                 if self.message > MAX_ITEMS {
@@ -744,6 +746,14 @@ impl Stream {
     }
 
     fn delta(&mut self, event: &Value) -> Result<(), AgentSessionError> {
+        if event["delta"].as_str().is_some_and(|part| !part.is_empty())
+            && matches!(
+                event["type"].as_str(),
+                Some("text_delta" | "thinking_delta" | "toolcall_delta")
+            )
+        {
+            self.timing.observe();
+        }
         let kind = match event["type"].as_str() {
             Some("text_delta") => "assistant_message",
             Some("thinking_delta") => "reasoning",
@@ -848,9 +858,12 @@ impl Stream {
     fn push_request(&mut self, message: &Value) {
         let index = self.message.to_string();
         let identity = requests::response_id(message).unwrap_or(&index);
-        let Some(request) = requests::pi_request("pi", &self.turn, identity, message) else {
+        let Some(mut request) = requests::pi_request("pi", &self.turn, identity, message) else {
             return;
         };
+        if request.metrics.generation.is_none() {
+            request.metrics.generation = self.timing.measure(request.output_tokens);
+        }
         self.discard_notices_at_capacity(2 + REQUEST_HEADROOM);
         if self.events.len() + self.tools.len() + 2 + REQUEST_HEADROOM >= self.event_limit() {
             tracing::warn!(provider = "pi", turn = %self.turn, "dropped request usage: display queue full");

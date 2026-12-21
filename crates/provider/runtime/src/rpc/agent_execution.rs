@@ -141,6 +141,7 @@ impl ExecutionState {
                 method,
                 Operation::Create
                     | Operation::Get
+                    | Operation::Statistics
                     | Operation::Update
                     | Operation::Archive
                     | Operation::ClearAttention
@@ -196,6 +197,7 @@ impl ExecutionState {
             Operation::PresetDelete => self.presets(Preset::Delete, &params).await,
             Operation::Usage => self.usage(params).await,
             Operation::UsageGet => self.usage_get(params).await,
+            Operation::Statistics => self.statistics(params).await,
             Operation::UsageLedger => self.usage_ledger(params).await,
             Operation::RecentSessions => self.recent_sessions(params).await,
             Operation::SessionPreview => self.session_preview(params).await,
