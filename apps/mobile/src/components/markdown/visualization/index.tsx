@@ -1,7 +1,7 @@
 import { memo, useId, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
-import { useAssistantFileLinkActions } from "@/assistant-file-links";
+import { useAssistantFileLinkEnvironment } from "@/assistant-file-links";
 import { getFileNameFromPath } from "@/attachments/utils";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useFetchQuery } from "@/data/query";
@@ -33,9 +33,10 @@ export const VisualizationPreview = memo(function VisualizationPreview({
   serverId,
 }: Pick<MarkdownImageContext, "client" | "workspaceRoot" | "serverId"> & Visualization) {
   const { theme } = useUnistyles();
-  const actions = useAssistantFileLinkActions();
+  const { onOpenWorkspaceFile } = useAssistantFileLinkEnvironment();
   const occurrence = useId();
   const [height, setHeight] = useState(240);
+  const [failedPath, setFailedPath] = useState<string>();
   const cwd = previewRoot(path, workspaceRoot);
   const canPreview = !!client && !!cwd;
   const result = useFetchQuery({
@@ -60,12 +61,13 @@ export const VisualizationPreview = memo(function VisualizationPreview({
   const label = title || getFileNameFromPath(path) || path;
   if (canPreview && result.isPending)
     return <LoadingSpinner color={theme.colors.foregroundMuted} />;
-  if (!canPreview || !html) {
+  if (!canPreview || !html || failedPath === path) {
+    if (!onOpenWorkspaceFile) return <Text selectable>{path}</Text>;
     return (
       <Text
         accessibilityRole="link"
         style={styles.link}
-        onPress={() => actions.open({ href: path, text: path, markup: "linkify" }, "preferred")}
+        onPress={() => onOpenWorkspaceFile({ raw: path, path }, "preferred")}
       >
         {label}
       </Text>
@@ -73,7 +75,12 @@ export const VisualizationPreview = memo(function VisualizationPreview({
   }
   return (
     <View style={styles.frame(height, wide)}>
-      <VisualizationViewer html={html} title={label} onContentHeight={setHeight} />
+      <VisualizationViewer
+        html={html}
+        title={label}
+        onContentHeight={setHeight}
+        onFailure={() => setFailedPath(path)}
+      />
     </View>
   );
 });

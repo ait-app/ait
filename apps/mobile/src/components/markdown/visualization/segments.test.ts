@@ -25,7 +25,7 @@ describe("Codex visualization references", () => {
     });
   });
 
-  it("hides a streaming prefix until the JSON and closing delimiter arrive", () => {
+  it("hides the marker until the streaming block settles", () => {
     for (let end = 1; end < marker.length; end++) {
       const text = "之前\n\n" + marker.slice(0, end);
       expect(splitVisualizations(text, true)).toMatchObject([
@@ -33,10 +33,22 @@ describe("Codex visualization references", () => {
       ]);
       expect(splitVisualizations(text, false)).toBeNull();
     }
-    expect(splitVisualizations(marker, true)).toMatchObject([
+    expect(splitVisualizations(marker, true)).toEqual([]);
+    expect(splitVisualizations(marker, false)).toMatchObject([
       { kind: "visualization", reference: { path } },
     ]);
   });
+
+  it.each([`${marker} inline`, `\`code\n${marker}\ncode\``, `${marker}\n===`])(
+    "never mounts a preview while revealing a literal example: %s",
+    (source) => {
+      for (let end = 1; end <= source.length; end++) {
+        const parts = splitVisualizations(source.slice(0, end), true);
+        expect(parts?.some((part) => part.kind === "visualization")).not.toBe(true);
+      }
+      expect(splitVisualizations(source, false)).toBeNull();
+    },
+  );
 
   it.each([
     `example: ${marker}`,

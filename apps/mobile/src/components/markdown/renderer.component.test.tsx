@@ -18,6 +18,7 @@ const env = vi.hoisted(() => ({
   web: false,
   engines: [] as EngineProps[],
   environment: {} as {
+    onOpenWorkspaceFile?: () => void;
     client?: { readFile?: (cwd: string, path: string) => Promise<unknown> };
     workspaceRoot?: string;
     serverId?: string;
@@ -104,7 +105,22 @@ describe("MarkdownRenderer", () => {
     expect(readFile).not.toHaveBeenCalled();
   });
 
+  it("shows the full path when no file opener is available", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MarkdownRenderer
+          allowVisualizations
+          text={'\uE200visualize\uE202{"path":"/repo/scene.html","title":"Scene"}\uE201'}
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText("/repo/scene.html")).toBeTruthy();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
   it("uses file links for missing, non-text, oversized and unrelated HTML files", async () => {
+    const onOpenWorkspaceFile = vi.fn();
+    env.environment = { onOpenWorkspaceFile };
     const readFile = vi
       .fn()
       .mockRejectedValueOnce(new Error("File unavailable"))
@@ -137,8 +153,8 @@ describe("MarkdownRenderer", () => {
     expect(readFile).toHaveBeenCalledTimes(3);
     expect(readFile).toHaveBeenCalledWith("/repo", "/repo/missing.html", undefined, 1024 * 1024);
     act(() => link.click());
-    expect(env.open).toHaveBeenCalledWith(
-      expect.objectContaining({ href: "/repo/missing.html" }),
+    expect(onOpenWorkspaceFile).toHaveBeenCalledWith(
+      { raw: "/repo/missing.html", path: "/repo/missing.html" },
       "preferred",
     );
   });

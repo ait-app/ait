@@ -32,7 +32,13 @@ const ORIGIN_WHITELIST = ["*"];
 // would arrive with no injected policy and a clean slate to egress from.
 const BASE_URL = "about:blank";
 
-export function FileHtmlPreview({ html, testID, title, onContentHeight }: FileHtmlPreviewProps) {
+export function FileHtmlPreview({
+  html,
+  testID,
+  title,
+  onContentHeight,
+  onFailure,
+}: FileHtmlPreviewProps) {
   const measure = !!onContentHeight;
   const document = useMemo(() => previewDocument(html, measure), [html, measure]);
   const receive = useCallback(
@@ -64,6 +70,9 @@ export function FileHtmlPreview({ html, testID, title, onContentHeight }: FileHt
       testID={testID}
       accessibilityLabel={title}
       onMessage={measure ? receive : undefined}
+      onError={onFailure}
+      onRenderProcessGone={onFailure}
+      onContentProcessDidTerminate={onFailure}
       style={styles.webview}
       source={source}
       originWhitelist={ORIGIN_WHITELIST}

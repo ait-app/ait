@@ -5,6 +5,7 @@ export interface FileHtmlPreviewProps {
   testID?: string;
   title?: string;
   onContentHeight?: (height: number) => void;
+  onFailure?: () => void;
 }
 
 // Inline previews can grow or shrink. Observe the body, not the viewport, so a

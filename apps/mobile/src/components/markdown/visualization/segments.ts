@@ -105,7 +105,9 @@ export function splitVisualizations(
       (START.startsWith(line) || (line.startsWith(START) && !line.includes(END)));
     if (!reference && !pending) continue;
     markdown(source.lastIndexOf("\n", offset - 1) + 1);
-    if (reference) segments.push({ kind: "visualization", start: offset, reference });
+    // The live block may still become a code example. It also moves to a new
+    // list row when settled. Only start the Host read and mount the viewer there.
+    if (reference && !streaming) segments.push({ kind: "visualization", start: offset, reference });
     cursor = end;
   }
   if (!cursor) return null;

@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
+import { AssistantFileLinkResolverProvider } from "@/assistant-file-links";
 import { previewDocument, previewHeight } from "@/file-pane/html-preview-height";
 import { UserMessageBody } from "../user-message-body";
 import { MarkdownRenderer } from "./renderer";
@@ -56,7 +57,7 @@ async function renderMath(text: string, streaming = false) {
   return host;
 }
 
-it("keeps the Codex frame mounted through streaming, fullscreen and zoom", async () => {
+it("loads a settled Codex block once and keeps the frame mounted through fullscreen and zoom", async () => {
   const host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   client = new QueryClient();
@@ -90,8 +91,11 @@ it("keeps the Codex frame mounted through streaming, fullscreen and zoom", async
     );
   }
   await renderReply(false);
-  await expect.poll(() => host.querySelector("iframe")?.clientHeight).toBe(188);
   await expect.poll(() => host.textContent).toBe("切换场景");
+  expect(readFile).not.toHaveBeenCalled();
+  expect(host.querySelector("iframe")).toBeNull();
+  await renderReply(true);
+  await expect.poll(() => host.querySelector("iframe")?.clientHeight).toBe(188);
   const frame = host.querySelector("iframe")!;
   expect(frame.title).toBe("推演");
   expect(frame.sandbox.value).toBe("allow-scripts");
@@ -99,7 +103,6 @@ it("keeps the Codex frame mounted through streaming, fullscreen and zoom", async
   expect(frame.srcdoc).toContain("--viz-series-1:");
   expect(frame.srcdoc).toMatch(/--background: #[\da-f]{6}/i);
   expect(host.querySelector("#scene")).toBeNull();
-  await renderReply(true);
   await expect.poll(() => host.querySelector("strong")?.textContent).toBe("结论");
   await expect.poll(() => host.textContent).toBe("切换场景结论");
   expect(host.querySelector("iframe")).toBe(frame);
@@ -129,6 +132,35 @@ it("keeps the Codex frame mounted through streaming, fullscreen and zoom", async
     path,
     undefined,
     1024 * 1024,
+  );
+});
+
+it("opens a fallback as the exact file path, including spaces, percent signs and hashes", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  client = new QueryClient();
+  const path = "/repo/Mac 验收 #1%20.html";
+  const onOpenWorkspaceFile = vi.fn();
+  await act(async () =>
+    root!.render(
+      <QueryClientProvider client={client!}>
+        <AssistantFileLinkResolverProvider
+          workspaceRoot="/repo"
+          onOpenWorkspaceFile={onOpenWorkspaceFile}
+        >
+          <MarkdownRenderer
+            allowVisualizations
+            text={"\uE200visualize\uE202" + JSON.stringify({ path }) + "\uE201"}
+            workspaceRoot="/repo"
+          />
+        </AssistantFileLinkResolverProvider>
+      </QueryClientProvider>,
+    ),
+  );
+  await act(() => page.getByText("Mac 验收 #1%20.html").click());
+  expect(onOpenWorkspaceFile).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ path }),
+    "preferred",
   );
 });
 

@@ -8,6 +8,7 @@ export interface ViewerProps {
   html: string;
   title: string;
   onContentHeight: (height: number) => void;
+  onFailure: () => void;
 }
 
 export const INITIAL_ZOOM = 125;

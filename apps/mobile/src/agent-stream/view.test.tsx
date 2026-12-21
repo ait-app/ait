@@ -741,6 +741,26 @@ describe("AgentStreamView rows", () => {
     expect(lastProps("AssistantMessage")).toMatchObject({ message: "Answer given" });
   });
 
+  it("settles a visualization block when a new paragraph starts and keeps its row at turn completion", () => {
+    const marker = '\uE200visualize\uE202{"path":"/repo/scene.html"}\uE201';
+    const first = assistantMessage("viz", 1, { text: marker });
+    const next = assistantMessage("viz", 1, { text: marker + "\n\nConclusion" });
+    render(createProps({ streamHead: [first], turnPresentation: RUNNING_TURN }));
+    expect(lastProps("AssistantMessage")).toMatchObject({ message: marker, phase: "streaming" });
+
+    render(createProps({ streamHead: [next], turnPresentation: RUNNING_TURN }));
+    expect(propsOf("AssistantMessage")).toMatchObject([
+      { message: marker, phase: "complete" },
+      { message: "Conclusion", phase: "streaming" },
+    ]);
+    const previewRow = '[data-row="viz:block:0"] [data-stub="AssistantMessage"]';
+    const settled = container?.querySelector(previewRow);
+    expect(settled).toBeTruthy();
+
+    render(createProps({ streamItems: [next], streamHead: [], turnPresentation: IDLE_TURN }));
+    expect(container?.querySelector(previewRow)).toBe(settled);
+  });
+
   it("keeps showing the last active stream while its panel is hidden", () => {
     const first = [userMessage("u1", 1)];
     render(createProps({ streamItems: first }));

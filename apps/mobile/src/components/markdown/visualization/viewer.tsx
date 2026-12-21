@@ -7,7 +7,7 @@ import { FileHtmlPreview } from "@/file-pane/html-preview";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { ExpandButton, INITIAL_ZOOM, ViewerToolbar, type ViewerProps } from "./controls";
 
-export function VisualizationViewer({ html, title, onContentHeight }: ViewerProps) {
+export function VisualizationViewer({ html, title, onContentHeight, onFailure }: ViewerProps) {
   const host = useId();
   const [fullscreen, setFullscreen] = useState(false);
   const [zoom, setZoom] = useState(INITIAL_ZOOM);
@@ -26,6 +26,7 @@ export function VisualizationViewer({ html, title, onContentHeight }: ViewerProp
             html={html}
             title={title}
             onContentHeight={measureInline}
+            onFailure={onFailure}
             testID="assistant-visualization"
           />
         </Portal>
