@@ -1,5 +1,13 @@
-import { useState } from "react";
-import { RotateCw } from "lucide-react-native";
+import { useRef, useState } from "react";
+import { ActionLog, type JobReading } from "./review-logs";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuItem,
+  DropdownMenuContent,
+} from "@/components/ui/dropdown-menu";
+import { useUnistyles } from "react-native-unistyles";
+import { RotateCw, ChevronDown, Ellipsis } from "lucide-react-native";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
@@ -125,136 +133,45 @@ export function useChecks({
 }
 type Checks = ReturnType<typeof useChecks>;
 
-function CheckRow({
-  check,
-  choose,
-  active,
-}: {
-  check: PrPaneCheck;
-  choose: (check: PrPaneCheck) => void;
-  active?: boolean;
-}) {
-  const { t } = useTranslation();
-  const tr = useGithubText();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      style={({ hovered }) => [
-        ui.row,
-        styles.job,
-        active !== undefined && styles.jobNav,
-        (hovered || active) && ui.active,
-      ]}
-      onPress={() => choose(check)}
-    >
-      <CheckPresentationIcon presentation={classifyCheck(check)} size={14} />
-      <Text numberOfLines={1} style={[ui.text, ui.fill]}>
-        {active === undefined && check.workflow ? check.workflow + " / " : ""}
-        {check.name}
-      </Text>
-      <Text
-        style={
-          check.status === "failure"
-            ? ui.danger
-            : check.status === "pending"
-              ? ui.warning
-              : ui.muted
-        }
-      >
-        {active !== undefined
-          ? check.timing
-          : check.status === "failure"
-            ? t("workspace.git.pr.reviewPage.failed")
-            : check.status === "success"
-              ? t("workspace.git.pr.checksSummary.passedLabel")
-              : check.status === "pending"
-                ? t("workspace.git.pr.checksSummary.runningLabel")
-                : check.status === "cancelled"
-                  ? tr("Cancelled", "已取消")
-                  : tr("Skipped", "已跳过")}
-      </Text>
-      {active === undefined ? <Text style={ui.muted}>›</Text> : null}
-    </Pressable>
-  );
-}
-
-export function CheckList({
-  model,
-  choose,
-  selected,
-}: {
+type JobProps = {
   model: Checks;
   choose: (check: PrPaneCheck) => void;
-  selected?: PrPaneCheck;
-}) {
-  const { t } = useTranslation();
+};
+export function CheckList({ model, choose, selected }: JobProps & { selected: PrPaneCheck }) {
   const grouped = new Map<string, PrPaneCheck[]>();
   for (const check of model.checks) {
-    const key = selected ? (check.workflow ?? "") : "";
+    const key = check.workflow ?? "";
     const items = grouped.get(key) ?? [];
     items.push(check);
     grouped.set(key, items);
   }
   return (
-    <View style={selected ? ui.fill : ui.card}>
-      {!selected ? (
-        <View style={ui.bar}>
-          <View style={ui.fill}>
-            <Text style={ui.strong}>
-              {t("workspace.git.pr.sections.checks")} {model.checks.length}
-            </Text>
-            {model.failed.length ? (
-              <Text style={ui.muted}>
-                {model.failed.length} {t("workspace.git.pr.checksSummary.failedLabel")}
-              </Text>
-            ) : null}
-          </View>
-          {model.canRerun && model.failed.some((c) => c.detailRef?.workflowRunId) ? (
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={model.busy}
-              onPress={() => void model.retry()}
+    <ScrollView style={ui.fill}>
+      {Array.from(grouped, ([name, items]) => (
+        <View key={name}>
+          {name ? <Text style={[ui.muted, styles.job]}>{name}</Text> : null}
+          {items.map((check) => (
+            <Pressable
+              key={getCheckIdentity(check)}
+              accessibilityRole="button"
+              onPress={() => choose(check)}
+              style={({ hovered }) => [
+                ui.row,
+                styles.job,
+                styles.jobNav,
+                (hovered || selected === check) && ui.active,
+              ]}
             >
-              {t("workspace.git.pr.reviewPage.rerun")}
-            </Button>
-          ) : null}
-        </View>
-      ) : null}
-      <ScrollView nestedScrollEnabled style={selected ? ui.fill : styles.list}>
-        {Array.from(grouped, ([workflow, checks]) => (
-          <View key={workflow}>
-            {workflow ? (
-              <Text style={[ui.muted, styles.job]}>
-                {workflow}{" "}
-                {checks[0].detailRef?.workflowRunId ? "#" + checks[0].detailRef.workflowRunId : ""}
+              <CheckPresentationIcon presentation={classifyCheck(check)} size={14} />
+              <Text numberOfLines={1} style={[ui.text, ui.fill]}>
+                {check.name}
               </Text>
-            ) : null}
-            {checks.map((c) => (
-              <CheckRow
-                key={getCheckIdentity(c)}
-                check={c}
-                choose={choose}
-                active={selected ? c === selected : undefined}
-              />
-            ))}
-          </View>
-        ))}
-      </ScrollView>
-      {model.failed.length && !selected ? (
-        <View style={styles.job}>
-          <Button
-            size="xs"
-            variant="default"
-            loading={model.busy}
-            disabled={model.busy}
-            onPress={() => void model.fix(model.failed)}
-          >
-            {t("workspace.git.pr.reviewPage.fix")}
-          </Button>
+              <Text style={ui.muted}>{check.timing}</Text>
+            </Pressable>
+          ))}
         </View>
-      ) : null}
-    </View>
+      ))}
+    </ScrollView>
   );
 }
 
@@ -263,69 +180,38 @@ export function CheckDetails({
   check,
   openFile,
   addCheck,
-}: {
-  model: Checks;
+  wide,
+  choose,
+  reading,
+}: JobProps & {
+  wide: boolean;
+  reading: JobReading;
   check: PrPaneCheck;
   openFile: (path: string, line?: number) => void;
   addCheck?: (check: PrPaneCheck) => void;
 }) {
   const { t } = useTranslation();
+  const stepsScroll = useRef<ScrollView>(null);
   const query = useQuery(model.options(check));
   const details = query.data;
   const job = details?.failedJobs.find((j) => j.jobId === check.detailRef?.checkRunId);
   const tr = useGithubText();
   const log = details?.logTail ?? job?.logTail;
   const truncated = details?.logTruncated ?? job?.logTruncated;
-  const lines = log?.split("\n") ?? [];
+  const { theme } = useUnistyles();
   const completed =
     check.status === "failure" || check.status === "success" || check.status === "cancelled";
   const action = !!check.detailRef?.workflowRunId && !!check.detailRef.checkRunId;
-  const [view, setView] = useState<"log" | "steps">("log");
+  const [view, selectView] = useState(reading.view ?? "log");
+  const setView = (next: "log" | "steps") => {
+    reading.view = next;
+    selectView(next);
+  };
   const showSteps = !!details?.steps?.length && (view === "steps" || !log);
   const output = details?.output;
-  return (
-    <ScrollView style={ui.fill} contentContainerStyle={ui.pad} key={getCheckIdentity(check)}>
-      <View style={ui.wrap}>
-        <CheckPresentationIcon presentation={classifyCheck(check)} size={16} />
-        <View style={ui.fill}>
-          <Text style={[ui.strong, styles.jobHeading]}>
-            {[check.workflow, check.name].filter(Boolean).join(" / ")}
-          </Text>
-          <Text style={ui.muted}>
-            {[
-              check.timing,
-              check.detailRef?.workflowRunId ? "#" + check.detailRef.workflowRunId : "",
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </Text>
-        </View>
-        <Button variant="ghost" size="xs" onPress={() => followLink(check.url)}>
-          {t("workspace.git.pr.actions.openOn", { brand: "GitHub" })}
-        </Button>
-        {model.canRerun && completed && action ? (
-          <Button
-            testID="pr-action-rerun"
-            leftIcon={RotateCw}
-            size="xs"
-            variant="outline"
-            disabled={model.busy}
-            onPress={() => void model.retry(check)}
-          >
-            {t("workspace.git.pr.reviewPage.rerunJob")}
-          </Button>
-        ) : null}
-        {check.status === "failure" && model.failed.length > 1 ? (
-          <Button size="xs" disabled={model.busy} onPress={() => void model.fix([check])}>
-            {t("workspace.git.pr.reviewPage.fix")}
-          </Button>
-        ) : null}
-        {addCheck ? (
-          <Button size="xs" variant="outline" onPress={() => addCheck(check)}>
-            {t("workspace.fileActions.addToChat")}
-          </Button>
-        ) : null}
-      </View>
+  const name = [check.workflow, check.name].filter(Boolean).join(" / ");
+  const detailsBelow = (
+    <>
       {query.isFetching ? <Text style={ui.muted}>{t("common.states.loading")}</Text> : null}
       {query.error || (!query.isFetching && completed && action && !log) ? (
         <View style={ui.wrap}>
@@ -344,84 +230,6 @@ export function CheckDetails({
           >
             {tr("Reload log", "重新加载日志")}
           </Button>
-        </View>
-      ) : null}
-      {log || details?.steps?.length ? (
-        <View style={ui.wrap}>
-          {log ? (
-            <Choice
-              testID="pr-action-log"
-              label={tr("Actions log", "Actions 日志")}
-              active={!showSteps}
-              onPress={() => setView("log")}
-            />
-          ) : null}
-          {details?.steps?.length ? (
-            <Choice
-              testID="pr-action-steps"
-              label={tr("Steps", "步骤") + " " + details.steps.length}
-              active={showSteps}
-              onPress={() => setView("steps")}
-            />
-          ) : null}
-          <View style={ui.fill} />
-          {!showSteps && log ? (
-            <Text style={ui.muted}>
-              {truncated
-                ? tr("Last " + lines.length + " lines", "末尾 " + lines.length + " 行")
-                : t("workspace.git.pr.reviewPage.logLines", { count: lines.length })}
-            </Text>
-          ) : null}
-        </View>
-      ) : null}
-      {showSteps && details?.steps ? (
-        <View style={ui.card}>
-          {details.steps.map((step, index) => (
-            <View key={index} style={ui.bar}>
-              <CheckPresentationIcon
-                size={14}
-                presentation={
-                  step.status === "success"
-                    ? "success"
-                    : step.status === "failure"
-                      ? "failure"
-                      : step.status === "skipped"
-                        ? "ignored"
-                        : "pending"
-                }
-              />
-              <Text dataSet={CODE_SURFACE_DATASET} style={[ui.mono, ui.fill]}>
-                {step.name}
-              </Text>
-              <Text style={ui.muted}>{step.duration ?? step.status}</Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
-      {!showSteps && log ? (
-        <View style={[ui.card, styles.logBody]} testID="pr-action-output">
-          {lines.map((line, i) => (
-            <View
-              key={i}
-              style={[ui.row, styles.log, /error|failed|panic/i.test(line) && ui.minus]}
-            >
-              <Text dataSet={CODE_SURFACE_DATASET} style={[ui.mono, ui.muted, styles.logNumber]}>
-                {i + 1}
-              </Text>
-              <Text
-                dataSet={CODE_SURFACE_DATASET}
-                selectable
-                style={[
-                  ui.mono,
-                  ui.fill,
-                  styles.logText,
-                  /error|failed|panic/i.test(line) && ui.danger,
-                ]}
-              >
-                {line.replace(/^\d{4}-\d\d-\d\dT(\d\d:\d\d:\d\d)(?:\.\d+)?Z /, "$1  ")}
-              </Text>
-            </View>
-          ))}
         </View>
       ) : null}
       {details?.annotations.map((a, index) => (
@@ -465,16 +273,184 @@ export function CheckDetails({
       {details?.truncated ? (
         <Text style={ui.muted}>{t("workspace.git.pr.reviewPage.truncated")}</Text>
       ) : null}
-    </ScrollView>
+    </>
+  );
+  const jobTitle = (
+    <>
+      <CheckPresentationIcon presentation={classifyCheck(check)} size={15} />
+      <Text numberOfLines={1} style={[ui.strong, ui.fill]}>
+        {name}
+      </Text>
+    </>
+  );
+  return (
+    <View style={ui.fill}>
+      <View style={[ui.row, styles.heading]}>
+        {wide ? (
+          jobTitle
+        ) : (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              testID="pr-select-job"
+              accessibilityRole="button"
+              accessibilityLabel={tr("Choose job", "选择作业") + " · " + name}
+              style={() => [ui.row, ui.fill, styles.selector]}
+            >
+              {jobTitle}
+              <ChevronDown size={14} color={theme.colors.foregroundMuted} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent width={290} align="start">
+              {model.checks.map((item) => (
+                <DropdownMenuItem key={getCheckIdentity(item)} onSelect={() => choose(item)}>
+                  <View style={ui.row}>
+                    <CheckPresentationIcon presentation={classifyCheck(item)} size={14} />
+                    <Text numberOfLines={1} style={ui.text}>
+                      {[item.workflow, item.name].filter(Boolean).join(" / ")}
+                    </Text>
+                  </View>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        {wide && check.detailRef?.workflowRunId ? (
+          <Text style={ui.muted}>#{check.detailRef.workflowRunId}</Text>
+        ) : null}
+        {model.canRerun && completed && action ? (
+          <Button
+            testID="pr-action-rerun"
+            leftIcon={RotateCw}
+            size="xs"
+            variant="outline"
+            disabled={model.busy}
+            onPress={() => void model.retry(check)}
+          >
+            {t("workspace.git.pr.reviewPage.rerunJob")}
+          </Button>
+        ) : null}
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            accessibilityRole="button"
+            accessibilityLabel={tr("Job actions", "作业操作")}
+            style={() => styles.menu}
+          >
+            <Ellipsis size={16} color={theme.colors.foregroundMuted} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" width={232}>
+            <DropdownMenuItem onSelect={() => followLink(check.url)}>
+              {t("workspace.git.pr.actions.openOn", { brand: "GitHub" })}
+            </DropdownMenuItem>
+            {addCheck ? (
+              <DropdownMenuItem onSelect={() => addCheck(check)}>
+                {t("workspace.fileActions.addToChat")}
+              </DropdownMenuItem>
+            ) : null}
+            {check.status === "failure" && model.failed.length > 1 ? (
+              <DropdownMenuItem disabled={model.busy} onSelect={() => void model.fix([check])}>
+                {tr("Fix this job with Agent", "交给 Agent 修复此作业")}
+              </DropdownMenuItem>
+            ) : null}
+            {model.failed.length ? (
+              <DropdownMenuItem disabled={model.busy} onSelect={() => void model.fix(model.failed)}>
+                {t("workspace.git.pr.reviewPage.fix")}
+              </DropdownMenuItem>
+            ) : null}
+            {model.canRerun && model.failed.some((c) => c.detailRef?.workflowRunId) ? (
+              <DropdownMenuItem disabled={model.busy} onSelect={() => void model.retry()}>
+                {t("workspace.git.pr.reviewPage.rerun")}
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </View>
+      {log && details?.steps?.length ? (
+        <View style={[ui.row, styles.tabs]}>
+          <Choice
+            testID="pr-action-log"
+            label={tr("Actions log", "Actions 日志")}
+            active={!showSteps}
+            onPress={() => setView("log")}
+          />
+          <Choice
+            testID="pr-action-steps"
+            label={tr("Steps", "步骤") + " " + details.steps.length}
+            active={showSteps}
+            onPress={() => setView("steps")}
+          />
+        </View>
+      ) : null}
+      {!showSteps && log ? (
+        <ActionLog
+          log={log}
+          reading={reading}
+          failed={check.status === "failure"}
+          truncated={truncated}
+          url={check.url}
+        >
+          {detailsBelow}
+        </ActionLog>
+      ) : (
+        <ScrollView
+          key={showSteps ? "steps" : "info"}
+          style={ui.fill}
+          contentContainerStyle={ui.pad}
+          ref={stepsScroll}
+          testID="pr-step-list"
+          onContentSizeChange={() => {
+            if (showSteps && reading.stepsOffset)
+              stepsScroll.current?.scrollTo({ y: reading.stepsOffset, animated: false });
+          }}
+          scrollEventThrottle={1}
+          onScroll={(e) => {
+            if (stepsScroll.current && showSteps)
+              reading.stepsOffset = e.nativeEvent.contentOffset.y;
+          }}
+        >
+          {showSteps && details?.steps ? (
+            <View style={ui.card}>
+              {details.steps.map((step, index) => (
+                <View key={index} style={ui.bar}>
+                  <CheckPresentationIcon
+                    size={14}
+                    presentation={
+                      step.status === "success"
+                        ? "success"
+                        : step.status === "failure"
+                          ? "failure"
+                          : step.status === "skipped"
+                            ? "ignored"
+                            : "pending"
+                    }
+                  />
+                  <Text dataSet={CODE_SURFACE_DATASET} style={[ui.mono, ui.fill]}>
+                    {step.name}
+                  </Text>
+                  <Text style={ui.muted}>{step.duration ?? step.status}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+          {detailsBelow}
+        </ScrollView>
+      )}
+    </View>
   );
 }
-const styles = StyleSheet.create(() => ({
-  jobHeading: { fontSize: 15, marginBottom: 3 },
+const styles = StyleSheet.create((theme) => ({
+  heading: {
+    height: 42,
+    paddingHorizontal: 10,
+    borderBottomWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  selector: {
+    paddingHorizontal: 6,
+    paddingVertical: 5,
+    borderRadius: 6,
+    backgroundColor: theme.colors.surface1,
+  },
+  menu: { padding: 6 },
+  tabs: { paddingHorizontal: 8, paddingVertical: 3, alignSelf: "flex-start" },
   jobNav: { borderRadius: 6, paddingVertical: 7 },
-  job: { paddingHorizontal: 12, paddingVertical: 8 },
-  logBody: { paddingVertical: 8 },
-  log: { paddingHorizontal: 10, minHeight: 19, alignItems: "flex-start" },
-  logNumber: { width: 32, textAlign: "right", lineHeight: 19 },
-  logText: { lineHeight: 19 },
-  list: { maxHeight: 324 },
+  job: { paddingHorizontal: 10, paddingVertical: 8 },
 }));

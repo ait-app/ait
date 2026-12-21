@@ -1,4 +1,5 @@
-import { useMemo, useState, type ReactNode } from "react";
+import type { JobReading } from "./review-logs";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
@@ -33,11 +34,12 @@ import {
 } from "./review-model";
 import { DispatchPreview } from "./review-dispatch";
 import { ReviewFiles } from "./review-files";
-import { Person, ui, followLink } from "./review-ui";
+import { Person, ui, followLink, useGithubText } from "./review-ui";
 
 import { FollowOptions } from "./github-settings";
 import {
   GithubWriter,
+  GithubDialog,
   ReviewField,
   ReviewActions,
   ThreadActions,
@@ -73,6 +75,13 @@ export function ReviewPage(props: PageProps) {
   const [width, setWidth] = useState(0);
   const [loadedFiles, setLoadedFiles] = useState(false);
   const wide = width >= 760;
+  const showActions = wide || (width >= 540 && !!props.navigation);
+  const [short, setShort] = useState(false);
+  const tr = useGithubText();
+  const conversation = useRef<ScrollView>(null);
+  const discussionY = useRef(0);
+  const [info, setInfo] = useState(false);
+  const readings = useRef(new Map<string, JobReading>());
   const [localTab, setLocalTab] = useState<ReviewTab>("conversation");
   const tab = props.navigation?.tab ?? localTab;
   const setTab = props.navigation?.select ?? setLocalTab;
@@ -89,6 +98,12 @@ export function ReviewPage(props: PageProps) {
     prNumber: props.prNumber,
   });
   const selected = model.checks.find((item) => getCheckIdentity(item) === job) ?? model.checks[0];
+  const jobKey = selected ? getCheckIdentity(selected) : "";
+  const reading = useMemo(() => {
+    const saved = readings.current.get(jobKey) ?? {};
+    readings.current.set(jobKey, saved);
+    return saved;
+  }, [jobKey]);
   const choose = (check: PrPaneCheck) => {
     setJob(getCheckIdentity(check));
     setTab("checks");
@@ -110,9 +125,9 @@ export function ReviewPage(props: PageProps) {
     .map(([login]) => login);
   const pending = model.checks.filter((c) => c.status === "pending").length;
   const failed = model.failed.length;
-  const passed = model.checks.filter((check) => check.status === "success").length;
+
   const blocked =
-    failed > 0 ||
+    changes.length > 0 ||
     data.reviewDecision === "changes_requested" ||
     data.forgeSpecific?.mergeStateStatus === "BLOCKED";
 
@@ -142,13 +157,21 @@ export function ReviewPage(props: PageProps) {
       <View
         testID="pr-pane"
         style={[ui.fill, styles.root]}
-        onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+        onLayout={({ nativeEvent: { layout } }) => {
+          setWidth(layout.width);
+          setShort(layout.height > 0 && layout.height < 460);
+        }}
       >
-        <View style={styles.header}>
+        <View style={[styles.header, !wide && styles.tight]}>
           <View style={ui.row}>
-            <Text testID="pr-pane-title" style={[styles.title, ui.fill]} numberOfLines={2}>
+            <Text
+              testID="pr-pane-title"
+              style={[styles.title, ui.fill, !wide && styles.smallTitle]}
+              numberOfLines={wide && !short ? 2 : 1}
+            >
               {data.title}
             </Text>
+            {showActions ? props.actions : null}
             <Button
               size="xs"
               variant="outline"
@@ -172,45 +195,63 @@ export function ReviewPage(props: PageProps) {
           </View>
           {more ? (
             <View style={ui.wrap}>
+              {!showActions ? props.actions : null}
               {refresh}
               {workspaceId ? <FollowOptions serverId={serverId} workspaceId={workspaceId} /> : null}
               {tab !== "files" ? <SubmitReview /> : null}
               {props.extraActions}
             </View>
           ) : null}
-          <View style={ui.wrap}>
-            <View style={[ui.row, ui.pill, styles.state, data.state === "open" && ui.plus]}>
-              <PullRequestStateIcon size={14} state={data.state} />
-              <Text testID="pr-pane-state" style={[ui.strong, data.state === "open" && ui.success]}>
-                {t(`workspace.git.pr.states.${data.state}`)}
+          {!short || more ? (
+            <View style={wide || more ? ui.wrap : ui.row}>
+              <View style={[ui.row, ui.pill, styles.state, data.state === "open" && ui.plus]}>
+                <PullRequestStateIcon size={14} state={data.state} />
+                <Text
+                  testID="pr-pane-state"
+                  style={[ui.strong, data.state === "open" && ui.success]}
+                >
+                  {t(`workspace.git.pr.states.${data.state}`)}
+                </Text>
+              </View>
+              {wide || more ? (
+                <>
+                  <Text style={ui.text} numberOfLines={1}>
+                    {data.repoOwner && data.repoName
+                      ? data.repoOwner + "/" + data.repoName
+                      : data.projectPath}
+                  </Text>
+                  <View style={[ui.row, styles.refs]}>
+                    <Text
+                      dataSet={CODE_SURFACE_DATASET}
+                      style={[ui.mono, ui.pill]}
+                      numberOfLines={1}
+                    >
+                      {data.baseRefName}
+                    </Text>
+                    <Text style={ui.muted}>←</Text>
+                    <Text
+                      dataSet={CODE_SURFACE_DATASET}
+                      style={[ui.mono, ui.pill]}
+                      numberOfLines={1}
+                    >
+                      {data.headRefName}
+                    </Text>
+                  </View>
+                </>
+              ) : null}
+              <Text style={ui.success}>+{summary.additions}</Text>
+              <Text style={ui.danger}>−{summary.deletions}</Text>
+              <Text style={ui.muted} numberOfLines={1}>
+                #{data.number} · {summary.author} · {summary.headSha.slice(0, 7)}
               </Text>
+              {wide ? (
+                <>
+                  <View style={ui.fill} />
+                  <Text style={ui.muted}>{formatTimeAgo(new Date(summary.updatedAt))}</Text>
+                </>
+              ) : null}
             </View>
-            <Text style={ui.text} numberOfLines={1}>
-              {data.repoOwner && data.repoName
-                ? data.repoOwner + "/" + data.repoName
-                : data.projectPath}
-            </Text>
-            <View style={[ui.row, styles.refs]}>
-              <Text dataSet={CODE_SURFACE_DATASET} style={[ui.mono, ui.pill]} numberOfLines={1}>
-                {data.baseRefName}
-              </Text>
-              <Text style={ui.muted}>←</Text>
-              <Text dataSet={CODE_SURFACE_DATASET} style={[ui.mono, ui.pill]} numberOfLines={1}>
-                {data.headRefName}
-              </Text>
-            </View>
-            <Text style={ui.success}>+{summary.additions}</Text>
-            <Text style={ui.danger}>−{summary.deletions}</Text>
-            <Text style={ui.muted} numberOfLines={1}>
-              #{data.number} · {summary.author} · {summary.headSha.slice(0, 7)}
-            </Text>
-            {wide ? (
-              <>
-                <View style={ui.fill} />
-                <Text style={ui.muted}>{formatTimeAgo(new Date(summary.updatedAt))}</Text>
-              </>
-            ) : null}
-          </View>
+          ) : null}
           <View style={ui.row}>
             {(["conversation", "checks", "files"] as const).map((name) => {
               const Icon = tabIcons[name];
@@ -223,10 +264,12 @@ export function ReviewPage(props: PageProps) {
                   testID={"pr-tab-" + name}
                   onPress={() => {
                     setFocus(undefined);
+                    if (name === "conversation" && tab === "conversation")
+                      conversation.current?.scrollTo({ y: discussionY.current });
                     setTab(name);
                     if (name === "files") setLoadedFiles(true);
                   }}
-                  style={[styles.tab, tab === name && styles.current]}
+                  style={[styles.tab, !wide && styles.smallTab, tab === name && styles.current]}
                 >
                   <Icon
                     size={13}
@@ -237,47 +280,66 @@ export function ReviewPage(props: PageProps) {
                       ? t("workspace.git.pr.sections.checks")
                       : t(`${labels}.${name}`)}
                   </Text>
-                  {name !== "conversation" ? (
+                  {name !== "conversation" || items.length ? (
                     <Text style={[ui.muted, ui.pill]}>
-                      {name === "files" ? summary.changedFiles : model.checks.length}
+                      {name === "files"
+                        ? summary.changedFiles
+                        : name === "checks"
+                          ? model.checks.length
+                          : items.length}
                     </Text>
                   ) : null}
                 </Pressable>
               );
             })}
+            {!wide && tab === "conversation" ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: info }}
+                onPress={() => setInfo(!info)}
+              >
+                <Text style={ui.muted}>{tr("Details", "详情")}</Text>
+              </Pressable>
+            ) : null}
           </View>
         </View>
-        <View style={[ui.bar, styles.status]}>
-          {blocked && data.state === "open" ? (
-            <View style={ui.row}>
-              <View style={styles.issueDot} />
-              <Text style={ui.strong}>{t(`${labels}.blocked`)}</Text>
-            </View>
-          ) : null}
-          {changes.length ? (
-            <Text style={ui.muted} numberOfLines={1}>
-              {changes.join(", ")} {t(`${labels}.changes`)}
-            </Text>
-          ) : null}
-          {failed ? (
-            <Text style={ui.muted}>
-              {failed} {t("workspace.git.pr.checksSummary.failedLabel")}
-            </Text>
-          ) : null}
-          {pending ? (
-            <Text style={ui.warning}>
-              {pending} {t("workspace.git.pr.checksSummary.runningLabel")}
-            </Text>
-          ) : null}
-          {!blocked && !pending && passed ? (
-            <Text style={ui.success}>
-              {passed} {t("workspace.git.pr.checksSummary.passedLabel")}
-            </Text>
-          ) : null}
-          <View style={ui.fill} />
-          {props.actions}
-        </View>
+        {tab === "conversation" && (failed || pending || (blocked && data.state === "open")) ? (
+          <View style={[ui.row, styles.attention]}>
+            <Pressable
+              accessibilityRole="button"
+              style={ui.fill}
+              onPress={() => {
+                const issue = model.failed[0] ?? model.checks.find((c) => c.status === "pending");
+                if (issue) choose(issue);
+                else if (changes.length) conversation.current?.scrollTo({ y: discussionY.current });
+                else followLink(data.url);
+              }}
+            >
+              <Text numberOfLines={1} style={failed ? ui.danger : ui.warning}>
+                {failed
+                  ? failed + " " + t("workspace.git.pr.checksSummary.failedLabel")
+                  : pending
+                    ? pending + " " + t("workspace.git.pr.checksSummary.runningLabel")
+                    : changes.length
+                      ? changes.join(", ") + " " + t(`${labels}.changes`)
+                      : t(`${labels}.blocked`)}{" "}
+                ›
+              </Text>
+            </Pressable>
+            {failed ? (
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={model.busy}
+                onPress={() => void model.fix(model.failed)}
+              >
+                {t(`${labels}.fix`)}
+              </Button>
+            ) : null}
+          </View>
+        ) : null}
         <ScrollView
+          ref={conversation}
           style={[ui.fill, tab !== "conversation" && styles.hidden]}
           contentContainerStyle={[ui.pad, wide && styles.content, wide && styles.columns]}
         >
@@ -297,85 +359,48 @@ export function ReviewPage(props: PageProps) {
                 )}
               </View>
             </View>
-            {!wide ? (
-              <ReviewInfo summary={summary}>
-                <CheckList model={model} choose={choose} />
-              </ReviewInfo>
-            ) : null}
-            <Comments
-              items={items}
-              renderEntry={props.renderEntry}
-              dispatch={dispatch}
-              openFile={openFile}
-              addAll={props.addAll}
-            />
-            <ReviewActions />
+            <View
+              style={ui.column}
+              onLayout={(e) => {
+                discussionY.current = e.nativeEvent.layout.y;
+              }}
+            >
+              <Comments
+                items={items}
+                renderEntry={props.renderEntry}
+                dispatch={dispatch}
+                openFile={openFile}
+                addAll={props.addAll}
+              />
+              <ReviewActions />
+            </View>
+
             {data.truncated ? <Text style={ui.muted}>{t(`${labels}.truncated`)}</Text> : null}
           </View>
           {wide ? (
             <View style={styles.aside}>
-              <ReviewInfo summary={summary}>
-                <CheckList model={model} choose={choose} />
-              </ReviewInfo>
+              <ReviewInfo summary={summary} />
             </View>
           ) : null}
         </ScrollView>
         {tab === "checks" ? (
           selected ? (
-            <View style={ui.fill}>
-              <View style={[ui.bar, styles.checkBar]}>
-                <Text style={ui.muted}>
-                  head{" "}
-                  <Text dataSet={CODE_SURFACE_DATASET} style={ui.mono}>
-                    {summary.headSha.slice(0, 7)}
-                  </Text>
-                </Text>
-                <Text style={ui.muted}>
-                  {passed} {t("workspace.git.pr.checksSummary.passedLabel")}
-                </Text>
-                {failed ? (
-                  <Text style={ui.danger}>
-                    {failed} {t("workspace.git.pr.checksSummary.failedLabel")}
-                  </Text>
-                ) : null}
-                {pending ? (
-                  <Text style={ui.warning}>
-                    {pending} {t("workspace.git.pr.checksSummary.runningLabel")}
-                  </Text>
-                ) : null}
-                <View style={ui.fill} />
-                {model.canRerun && model.failed.some((c) => c.detailRef?.workflowRunId) ? (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={model.busy}
-                    onPress={() => void model.retry()}
-                  >
-                    {t(`${labels}.rerun`)}
-                  </Button>
-                ) : null}
-                {failed ? (
-                  <Button
-                    size="xs"
-                    disabled={model.busy}
-                    onPress={() => void model.fix(model.failed)}
-                  >
-                    {t(`${labels}.fix`)}
-                  </Button>
-                ) : null}
-              </View>
-              <View style={[ui.fill, wide && styles.checkColumns]}>
-                <View style={wide ? styles.checkNav : styles.short}>
+            <View style={[ui.fill, wide && styles.checkColumns]}>
+              {wide ? (
+                <View style={styles.checkNav}>
                   <CheckList model={model} choose={choose} selected={selected} />
                 </View>
-                <CheckDetails
-                  key={getCheckIdentity(selected)}
-                  model={model}
-                  check={selected}
-                  openFile={openFile}
-                  addCheck={props.addCheck}
-                />
-              </View>
+              ) : null}
+              <CheckDetails
+                key={jobKey}
+                reading={reading}
+                wide={wide}
+                choose={choose}
+                model={model}
+                check={selected}
+                openFile={openFile}
+                addCheck={props.addCheck}
+              />
             </View>
           ) : (
             <Text style={[ui.muted, ui.pad]}>{t("workspace.git.pr.empty.noJobs")}</Text>
@@ -398,6 +423,11 @@ export function ReviewPage(props: PageProps) {
             />
           </View>
         ) : null}
+        {!wide && info ? (
+          <GithubDialog title={tr("Details", "详情")} close={() => setInfo(false)}>
+            <ReviewInfo summary={summary} />
+          </GithubDialog>
+        ) : null}
         {request ? (
           <DispatchPreview
             serverId={serverId}
@@ -413,7 +443,7 @@ export function ReviewPage(props: PageProps) {
   );
 }
 
-function ReviewInfo({ summary, children }: { summary: Summary; children: ReactNode }) {
+function ReviewInfo({ summary }: { summary: Summary }) {
   const { t } = useTranslation();
   const { theme } = useUnistyles();
   return (
@@ -445,7 +475,6 @@ function ReviewInfo({ summary, children }: { summary: Summary; children: ReactNo
           </Text>
         </View>
       ))}
-      {children}
       <ReviewField field="labels" title={t(`${labels}.labels`)} />
       {summary.labels.length ? (
         <>
@@ -685,7 +714,6 @@ const styles = StyleSheet.create((theme) => ({
     borderBottomWidth: 1,
     borderColor: theme.colors.border,
   },
-  issueDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: theme.colors.statusDanger },
   more: {
     width: 29,
     height: 29,
@@ -698,8 +726,6 @@ const styles = StyleSheet.create((theme) => ({
   state: { gap: 4, paddingHorizontal: 8, paddingVertical: 3 },
   refs: { flexShrink: 1, gap: 5 },
   content: { paddingHorizontal: 20, paddingVertical: 16 },
-  status: { paddingHorizontal: 20, minHeight: 46 },
-  checkBar: { backgroundColor: theme.colors.surface1, paddingHorizontal: 20 },
   checkColumns: { flexDirection: "row" },
   checkNav: { width: 264, borderRightWidth: 1, borderColor: theme.colors.border, padding: 8 },
   title: { fontSize: 20, fontWeight: "600", color: theme.colors.foreground },
@@ -715,7 +741,15 @@ const styles = StyleSheet.create((theme) => ({
   },
   current: { borderColor: theme.colors.foreground },
   aside: { width: "26%", minWidth: 255, maxWidth: 360 },
-  short: { height: 180 },
+  tight: { paddingHorizontal: 10, paddingTop: 5, gap: 3 },
+  smallTitle: { fontSize: 16 },
+  smallTab: { paddingVertical: 6, paddingHorizontal: 2, gap: 3 },
+  attention: {
+    paddingHorizontal: 14,
+    minHeight: 32,
+    borderBottomWidth: 1,
+    borderColor: theme.colors.border,
+  },
   columns: { flexDirection: "row", gap: 18 },
   hidden: { display: "none" },
   snippet: { maxHeight: 300 },

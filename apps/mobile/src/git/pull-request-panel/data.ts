@@ -55,6 +55,7 @@ export interface PrPaneActivity {
   reviewState?: ReviewState;
   body: string;
   age: string;
+  createdAt?: number;
   url: string;
   /** For inline review comments: the review this comment was submitted with. */
   reviewId?: string;
@@ -262,6 +263,7 @@ function mapActivity(item: PullRequestTimelineItem, nowMs: number, forge: Forge)
         avatarColor: deriveAvatarColor(item.author),
         avatarUrl: item.avatarUrl,
         body: item.body,
+        createdAt: item.createdAt,
         age: formatAge(item.createdAt, nowMs),
         url: item.url,
         reviewId: item.reviewId,
@@ -287,6 +289,7 @@ function mapActivity(item: PullRequestTimelineItem, nowMs: number, forge: Forge)
       avatarUrl: item.avatarUrl,
       reviewState: item.reviewState,
       body: item.body,
+      createdAt: item.createdAt,
       age: formatAge(item.createdAt, nowMs),
       url: item.url,
     },

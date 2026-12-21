@@ -205,13 +205,20 @@ function Repository(
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   const [label, setLabel] = useState("");
-  const [selected, choose] = useState<number>();
+  const [selected, choose] = useState<GithubItem>();
+  const [focused, setFocused] = useState(false);
+  const [matching, setMatching] = useState(false);
+  function clearFilters() {
+    setMatching(false);
+    setSearch("");
+    setLabel("");
+    setFilter("all");
+  }
   const [create, setCreate] = useState(false);
   const reset = () => {
     choose(undefined);
     setOverview(false);
-    setLabel("");
-    setSearch("");
+    clearFilters();
   };
   const issues = useWorkList(props, "issue", kind === "issue" ? filter : "all");
   const pulls = useWorkList(props, "pr", kind === "pr" ? filter : "all");
@@ -224,7 +231,21 @@ function Repository(
       (!label || item.labels?.some((tag) => tag.name === label)) &&
       (item.title + " #" + item.number).toLowerCase().includes(search.trim().toLowerCase()),
   );
-  const active = items.find((item) => item.number === selected) ?? (!narrow ? items[0] : undefined);
+  const active =
+    list.data?.items.find((item) => item.url === selected?.url) ??
+    selected ??
+    (!narrow ? list.data?.items[0] : undefined);
+  function beginFilter() {
+    choose(active);
+    setMatching(true);
+  }
+  function selectRow(row: GithubItem, tab?: ReviewTab) {
+    if (tab || row.url !== active?.url) setReviewPage({ url: row.url, tab: tab ?? "conversation" });
+    choose(row);
+    setOverview(false);
+    setMatching(false);
+    if (!listExpanded && !narrow) clearFilters();
+  }
   const detail = useQuery({
     queryKey: ["github-work", serverId, cwd, kind, "detail", active?.url],
     retry: false,
@@ -267,7 +288,7 @@ function Repository(
     const id = links.get(item.url);
     if (id) router.push(buildHostWorkspaceRoute(serverId, id));
     else {
-      choose(item.number);
+      choose(item);
       setCreate(true);
     }
   };
@@ -282,22 +303,27 @@ function Repository(
   const repo = sourceUrl?.split("/").slice(3, 5).join("/") || list.data?.repository;
   const filters = (
     <View style={work.tools}>
-      {(["assigned", "review", "authored"] as const).map((key) => (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ selected: filter === key }}
-          key={key}
-          onPress={() => {
-            if (key === "review") setKind("pr");
-            setFilter(filter === key ? "all" : key);
-            setLabel("");
-            choose(undefined);
-          }}
-          style={({ hovered }) => [work.chip, hovered && work.hover, filter === key && work.chipOn]}
-        >
-          <Text style={filter === key ? work.accent : ui.muted}>{labels[key]}</Text>
-        </Pressable>
-      ))}
+      {(["assigned", "review", "authored"] as const)
+        .filter((key) => kind === "pr" || key !== "review")
+        .map((key) => (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: filter === key }}
+            key={key}
+            onPress={() => {
+              beginFilter();
+              setFilter(filter === key ? "all" : key);
+              setLabel("");
+            }}
+            style={({ hovered }) => [
+              work.chip,
+              hovered && work.hover,
+              filter === key && work.chipOn,
+            ]}
+          >
+            <Text style={filter === key ? work.accent : ui.muted}>{labels[key]}</Text>
+          </Pressable>
+        ))}
       <Picker
         chip
         label={tr("Label", "标签")}
@@ -307,8 +333,8 @@ function Repository(
         ]}
         value={label}
         change={(id) => {
+          beginFilter();
           setLabel(id);
-          choose(undefined);
         }}
       />
     </View>
@@ -323,7 +349,9 @@ function Repository(
   const review = detail.data?.review;
   const canShowTable = kind === "pr" && width >= TABLE_MIN_WIDTH;
   const fullTable = canShowTable && overview;
-  const showList = !active || fullTable || (!narrow && listExpanded);
+  const filtering = !!search.trim() || !!label || filter !== "all";
+  const results = filtering && matching;
+  const showList = !active || fullTable || (!narrow && (listExpanded || results));
   if (create && active)
     return (
       <>
@@ -375,21 +403,22 @@ function Repository(
       >
         {active && !narrow ? (
           <ToolbarButton
-            selected={listExpanded && !fullTable}
-            aria-expanded={listExpanded && !fullTable}
+            selected={showList && !fullTable}
+            aria-expanded={showList && !fullTable}
             label={
-              listExpanded && !fullTable ? tr("Hide list", "收起列表") : tr("Show list", "展开列表")
+              showList && !fullTable ? tr("Hide list", "收起列表") : tr("Show list", "展开列表")
             }
             testID="github-toggle-list"
             onPress={() => {
               setOverview(false);
-              setListExpanded(fullTable || !listExpanded);
+              setMatching(false);
+              setListExpanded(fullTable || !showList);
             }}
           >
             <PanelLeft
               size={16}
               color={
-                listExpanded && !fullTable ? theme.colors.foreground : theme.colors.foregroundMuted
+                showList && !fullTable ? theme.colors.foreground : theme.colors.foregroundMuted
               }
             />
           </ToolbarButton>
@@ -429,7 +458,6 @@ function Repository(
                   onPress={() => {
                     if (k !== kind) {
                       setKind(k);
-                      setFilter("all");
                       reset();
                     }
                   }}
@@ -445,13 +473,24 @@ function Repository(
           </View>
           {narrow ? hosts : null}
           {filters}
-          <View style={[ui.row, work.search]}>
+          <View style={[ui.row, work.search, focused && work.searchFocus]}>
             <Search size={14} color={theme.colors.foregroundMuted} />
             <TextInput
               value={search}
               onChangeText={(s) => {
+                beginFilter();
                 setSearch(s);
-                choose(undefined);
+              }}
+              onBlur={() => setFocused(false)}
+              onFocus={() => {
+                setFocused(true);
+                if (filtering) setMatching(true);
+              }}
+              onSubmitEditing={() => {
+                if (items.length === 1 && items[0]) selectRow(items[0]);
+              }}
+              onKeyPress={(e) => {
+                if (e.nativeEvent.key === "Escape") clearFilters();
               }}
               style={[ui.fill, work.input]}
               placeholderTextColor={theme.colors.foregroundExtraMuted}
@@ -481,6 +520,17 @@ function Repository(
           >
             {(table) => (
               <>
+                {filtering && list.data ? (
+                  <View style={ui.bar}>
+                    <Text testID="github-matches" style={[ui.muted, ui.fill]}>
+                      {tr(items.length + " matches", items.length + " 个匹配")}
+                      {list.data.items.length >= 100 ? tr(" · 100 loaded", " · 已加载 100 个") : ""}
+                    </Text>
+                    <Button size="xs" variant="ghost" onPress={clearFilters}>
+                      {tr("Clear filters", "清空筛选")}
+                    </Button>
+                  </View>
+                ) : null}
                 {list.error ? (
                   <Text style={[ui.warning, work.footer]}>{list.error.message}</Text>
                 ) : !list.data ? (
@@ -494,12 +544,7 @@ function Repository(
                     active: row.url === active?.url,
                     linked: links.has(row.url),
                     open: () => open(row),
-                    select: (tab?: ReviewTab) => {
-                      if (tab || row.url !== active?.url)
-                        setReviewPage({ url: row.url, tab: tab ?? "conversation" });
-                      choose(row.number);
-                      setOverview(false);
-                    },
+                    select: (tab?: ReviewTab) => selectRow(row, tab),
                   };
                   return table ? (
                     <PullRow key={row.url} {...props} />
@@ -507,7 +552,7 @@ function Repository(
                     <CompactRow key={row.url} {...props} issue={kind === "issue"} />
                   );
                 })}
-                {list.data ? (
+                {list.data && (!filtering || !items.length) ? (
                   <Text style={[ui.muted, work.footer]}>
                     {items.length
                       ? tr(
@@ -748,7 +793,7 @@ function WorkActions({
     <>
       <View style={ui.wrap}>
         <Button variant="default" size={embedded ? "xs" : "sm"} onPress={open}>
-          {linked ? tr("Open workspace", "打开工作区") : tr("New workspace", "开工作区")}
+          {linked ? tr("Open workspace", "打开工作区") : tr("New workspace", "新建工作区")}
         </Button>
         {!embedded || candidates.length ? (
           <Button

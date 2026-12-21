@@ -1,3 +1,4 @@
+import { useReviewDraft } from "./review-drafts";
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import { Modal, View, Text, ScrollView, TextInput } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -22,6 +23,7 @@ type Inline = NonNullable<Change["comments"]>[number];
 type Editor = "description" | "labels" | "assignees" | "reviewers" | "review";
 type Edit = { action: Editor; body: string };
 type Writer = {
+  scope: string;
   busy: boolean;
   send: (change: Change) => Promise<boolean>;
   edit: (action: Editor) => void;
@@ -109,7 +111,11 @@ export function GithubWriter({
   const [draft, setDraft] = useState<Edit>();
   const [preview, setPreview] = useState(false);
   const [event, setEvent] = useState<NonNullable<Change["event"]>>("COMMENT");
-  const [queue, setQueue] = useState<Inline[]>([]);
+  const { scope, current, previous, update, discard } = useReviewDraft(serverId, summary);
+  const { queue } = current;
+  const [inspect, setInspect] = useState(false);
+  const setQueue = (change: (items: Inline[]) => Inline[]) =>
+    update((value) => ({ ...value, queue: change(value.queue) }));
   if (!enabled || !client || !open) return <>{children}</>;
   const send = async (input: Change) => {
     if (lock.current) return false;
@@ -144,7 +150,7 @@ export function GithubWriter({
         .filter(([, v]) => v === "PENDING")
         .map(([login]) => login)
         .join(", "),
-      review: "",
+      review: current.body,
     };
     setPreview(false);
     setEvent("COMMENT");
@@ -170,7 +176,12 @@ export function GithubWriter({
         ? { ...draft, event, comments: queue }
         : draft;
     if (await send(change)) {
-      if (review) setQueue([]);
+      if (review)
+        update((value) => ({
+          ...value,
+          queue: value.queue.filter((item) => !queue.includes(item)),
+          body: value.body === draft.body ? "" : value.body,
+        }));
       setDraft(undefined);
     }
   };
@@ -179,6 +190,7 @@ export function GithubWriter({
   return (
     <Context.Provider
       value={{
+        scope,
         busy,
         send,
         edit,
@@ -186,6 +198,62 @@ export function GithubWriter({
         count: queue.length,
       }}
     >
+      {previous.length ? (
+        <View style={ui.bar}>
+          <Text style={[ui.warning, ui.fill]}>
+            {tr("Drafts from an earlier revision need review", "版本已变更，旧草稿需重新核对")}
+          </Text>
+          <Button size="xs" variant="outline" onPress={() => setInspect(true)}>
+            {tr("View drafts", "查看旧稿")}
+          </Button>
+        </View>
+      ) : null}
+      {inspect ? (
+        <GithubDialog
+          title={tr(
+            "Previous drafts · copy after verifying the lines",
+            "旧版草稿 · 核对行号后复制使用",
+          )}
+          close={() => setInspect(false)}
+        >
+          {previous.map(([key, value]) => {
+            const [head, base] = JSON.parse(key) as string[];
+            return (
+              <View key={key} style={[ui.card, ui.pad]}>
+                <Text style={ui.mono}>
+                  {base?.slice(0, 8)} ← {head?.slice(0, 8)}
+                </Text>
+                {value.body ? (
+                  <Text selectable style={ui.text}>
+                    {value.body}
+                  </Text>
+                ) : null}
+                {[...value.queue, ...Object.values(value.notes)].map((item, index) => {
+                  const first = "start" in item ? item.start : item.startLine;
+                  return (
+                    <Text selectable key={index} style={ui.text}>
+                      {item.path} · {item.side} {first ? first + "–" : ""}
+                      {item.line}
+                      {"\n"}
+                      {item.body}
+                    </Text>
+                  );
+                })}
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onPress={() => {
+                    discard(key);
+                    if (previous.length === 1) setInspect(false);
+                  }}
+                >
+                  {tr("Discard this revision’s drafts", "丢弃此版本草稿")}
+                </Button>
+              </View>
+            );
+          })}
+        </GithubDialog>
+      ) : null}
       {children}
       {draft ? (
         <GithubDialog
@@ -276,7 +344,10 @@ export function GithubWriter({
               multiline={!list}
               value={draft.body}
               editable={!busy}
-              onChangeText={(body) => setDraft({ ...draft, body })}
+              onChangeText={(body) => {
+                if (review) update((value) => ({ ...value, body }));
+                setDraft({ ...draft, body });
+              }}
             />
           )}
         </GithubDialog>
@@ -301,6 +372,7 @@ export function ReviewActions({ edit = false }: { edit?: boolean }) {
     );
   return (
     <GithubComposer
+      scope={writer.scope}
       id="pr-write-comment"
       disabled={writer.busy}
       submit={(body) => writer.send({ action: "comment", body })}
@@ -433,6 +505,7 @@ export function ThreadActions({
         : null}
       {reply && thread ? (
         <GithubComposer
+          scope={writer.scope}
           id={"pr-reply-" + thread}
           onCancel={() => setReply(false)}
           disabled={writer.busy}
@@ -452,6 +525,8 @@ export function InlineActions({
   side,
   path,
   note,
+  start,
+  setStart,
   code,
   update,
   clear,
@@ -460,13 +535,15 @@ export function InlineActions({
   side: "LEFT" | "RIGHT";
   path: string;
   note: string;
+  start: string;
+  setStart: (value: string) => void;
   code: string;
   update: (value: string) => void;
   clear: () => void;
 }) {
   const writer = useWriter();
   const tr = useGithubText();
-  const [start, setStart] = useState("");
+
   const [preview, setPreview] = useState(false);
   if (!writer) return null;
   const comment = { line, side, path, body: note, startLine: start ? Number(start) : undefined };

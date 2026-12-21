@@ -7,17 +7,19 @@ import { Button } from "@/components/ui/button";
 import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
 import { ui, followLink, useGithubText } from "./review-ui";
 
+import { useCommentDraft } from "./review-drafts";
 interface ComposerProps {
+  scope: string;
   id: string;
   disabled?: boolean;
   onCancel?: () => void;
   submit: (body: string) => Promise<boolean>;
 }
 
-export function GithubComposer({ id, disabled, onCancel, submit }: ComposerProps) {
+export function GithubComposer({ scope, id, disabled, onCancel, submit }: ComposerProps) {
   const tr = useGithubText();
   const { theme } = useUnistyles();
-  const [draft, setDraft] = useState("");
+  const { body: draft, write: setDraft } = useCommentDraft(scope, id);
   const [preview, setPreview] = useState(false);
   const [focused, setFocused] = useState(false);
   const [pending, setPending] = useState(false);
@@ -55,7 +57,7 @@ export function GithubComposer({ id, disabled, onCancel, submit }: ComposerProps
     setError(undefined);
     try {
       if (await submit(draft)) {
-        setDraft("");
+        setDraft("", draft);
         setPreview(false);
         setSelection(undefined);
         range.current = { start: 0, end: 0 };

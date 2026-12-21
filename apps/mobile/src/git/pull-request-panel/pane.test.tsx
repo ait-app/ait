@@ -1229,7 +1229,9 @@ describe("GitHub review snapshot", () => {
   }
   it("addresses the selected repository PR for checks, files and context without a workspace", async () => {
     const { checkoutPrDiff, checkoutPrRerun } = renderReview(2, false, "success", true);
+    fireEvent.click(screen.getByTestId("pr-more"));
     expect(screen.getByText("Open task workspace")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("pr-more"));
     fireEvent.click(screen.getByTestId("pr-tab-checks"));
     fireEvent.click(await screen.findByTestId("pr-action-rerun"));
     expect(checkoutPrRerun).toHaveBeenCalledWith(
@@ -1247,6 +1249,30 @@ describe("GitHub review snapshot", () => {
         baseSha: "def",
       });
     }
+  });
+  it("isolates both sides of an inline draft and restores a staged review after remount", async () => {
+    const { checkoutGithubChange } = renderReview(2, true);
+    fireEvent.click(screen.getByTestId("pr-tab-files"));
+    const left = await screen.findByTestId("pr-gutter-old-2");
+    const right = screen.getByTestId("pr-gutter-new-2");
+    fireEvent.click(left);
+    fireEvent.change(screen.getByTestId("pr-line-draft"), { target: { value: "left only" } });
+    fireEvent.click(right);
+    expect((screen.getByTestId("pr-line-draft") as HTMLTextAreaElement).value).toBe("");
+    fireEvent.change(screen.getByTestId("pr-line-draft"), { target: { value: "right only" } });
+    fireEvent.click(left);
+    expect(screen.getByDisplayValue("left only")).toBeTruthy();
+    fireEvent.click(screen.getByText("Add to review"));
+    expect(checkoutGithubChange).not.toHaveBeenCalled();
+    cleanup();
+    renderReview(2, true);
+    fireEvent.click(screen.getByTestId("pr-tab-files"));
+    fireEvent.click(await screen.findByTestId("pr-gutter-new-2"));
+    expect(screen.getByDisplayValue("right only")).toBeTruthy();
+    fireEvent.change(screen.getByTestId("pr-line-draft"), { target: { value: "" } });
+    fireEvent.click(screen.getByText(/Submit review.*1/));
+    expect(screen.getByText("left only")).toBeTruthy();
+    fireEvent.click(screen.getByText("Remove"));
   });
   it("keeps a comment local through editing and writes against the displayed head", async () => {
     const { checkoutGithubChange } = renderReview(2, true);
@@ -1297,8 +1323,10 @@ describe("GitHub review snapshot", () => {
   it("renders people, toggles original thread patches and filters bots without fetching files", () => {
     const { checkoutPrDiff } = renderReview();
     expect(screen.getByText("Review description")).toBeTruthy();
+    fireEvent.click(screen.getByText("Details"));
     expect(screen.getByText("owner")).toBeTruthy();
     expect(screen.getByText("peer")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     const patch = screen.getByTestId("pr-patch-thread:a");
     fireEvent.click(patch);
     expect(screen.getByText("+new line")).toBeTruthy();
@@ -1313,9 +1341,17 @@ describe("GitHub review snapshot", () => {
     const { checkoutPrRerun } = renderReview(2, false, "success");
     fireEvent.click(screen.getByTestId("pr-tab-checks"));
     expect(await screen.findByText("lint passed")).toBeTruthy();
+    expect(screen.queryByText(/^1 passed$/)).toBeNull();
+    fireEvent.click(screen.getByTestId("pr-log-find"));
+    fireEvent.change(screen.getByTestId("pr-log-search"), { target: { value: "lint" } });
+    fireEvent.click(screen.getByTestId("pr-log-next"));
+    expect(screen.getByText("1/1")).toBeTruthy();
     fireEvent.click(screen.getByTestId("pr-action-steps"));
     expect(screen.getByText("Run lint")).toBeTruthy();
     expect(screen.queryByText("lint passed")).toBeNull();
+    fireEvent.click(screen.getByTestId("pr-tab-conversation"));
+    fireEvent.click(screen.getByTestId("pr-tab-checks"));
+    expect(screen.getByText("Run lint")).toBeTruthy();
     fireEvent.click(screen.getByTestId("pr-action-log"));
     expect(checkoutPrRerun).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("pr-action-rerun"));

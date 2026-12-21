@@ -1,3 +1,4 @@
+import { draftScope } from "./review-drafts";
 import { useRef, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
@@ -144,7 +145,11 @@ export function IssueConversation({
               <Message key={comment.url ?? i} {...comment} />
             ))}
             {writable && client && item.state === "OPEN" ? (
-              <GithubComposer id="github-issue" submit={send} />
+              <GithubComposer
+                id="github-issue"
+                scope={draftScope(serverId, item.url)}
+                submit={send}
+              />
             ) : (
               <Button size="sm" variant="outline" onPress={() => followLink(item.url)}>
                 {tr("Comment on GitHub", "在 GitHub 上评论")}

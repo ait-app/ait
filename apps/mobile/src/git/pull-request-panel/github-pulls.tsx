@@ -75,7 +75,7 @@ function Checks({
   ] as const;
   const [state, Icon, color, text] = states.find(([key]) => checks.includes(key)) ?? states[4];
   const count = checks.filter((s) => s === state).length;
-  const label = count + " " + text;
+  const label = state === "success" ? text : count + " " + text;
   return (
     <Pressable
       testID={"github-checks-" + row.number}
@@ -86,15 +86,19 @@ function Checks({
         styles.badge,
         compact && styles.small,
         {
-          borderColor: themeColorWithAlpha(color, 0.32),
-          backgroundColor: themeColorWithAlpha(color, hovered ? 0.17 : 0.07),
+          backgroundColor: themeColorWithAlpha(
+            color,
+            hovered ? 0.17 : state === "success" ? 0 : 0.07,
+          ),
         },
       ]}
     >
       <Icon color={color} size={12} />
-      <Text numberOfLines={1} style={[styles.badgeLabel, { color }]}>
-        {compact ? count : label}
-      </Text>
+      {state !== "success" ? (
+        <Text numberOfLines={1} style={[styles.badgeLabel, { color }]}>
+          {compact ? count : label}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -155,15 +159,11 @@ function Title({
                   {row.author.login}
                 </Text>
               ) : null}
-              {table ? (
-                <Text style={styles.meta} numberOfLines={1}>
-                  {row.url.split("/")[4]}
-                </Text>
-              ) : (
+              {!table ? (
                 <Text style={styles.meta} numberOfLines={1}>
                   {time}
                 </Text>
-              )}
+              ) : null}
               {table && linked ? (
                 <FolderOpen
                   size={13}
@@ -331,7 +331,9 @@ export function PullRow(props: RowProps) {
           onPress={open}
           style={({ hovered }) => [styles.start, hovered && work.hover]}
         >
-          <Text style={ui.strong}>{linked ? tr("Open", "打开") : tr("Start", "开始")}</Text>
+          <Text style={ui.strong}>
+            {linked ? tr("Open", "打开") : tr("New workspace", "新建工作区")}
+          </Text>
           <ArrowRight size={13} color={colors.foreground} />
         </Pressable>
         <DropdownMenu>
@@ -402,6 +404,7 @@ const styles = StyleSheet.create((theme) => ({
   tag: {
     flexShrink: 1,
     minWidth: 0,
+    borderWidth: 0,
     fontSize: 11,
     lineHeight: 14,
     backgroundColor: theme.colors.surface1,
@@ -415,7 +418,7 @@ const styles = StyleSheet.create((theme) => ({
   },
   column: { width: 98, alignItems: "flex-start" },
   time: { width: 76 },
-  action: { width: 97 },
+  action: { width: 152 },
   split: {
     flexDirection: "row",
     borderRadius: 7,
@@ -446,9 +449,7 @@ const styles = StyleSheet.create((theme) => ({
     gap: 4,
     paddingHorizontal: 7,
     height: 25,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
+    borderRadius: 7,
     maxWidth: "100%",
   },
   badgeLabel: { fontSize: 12, flexShrink: 1 },

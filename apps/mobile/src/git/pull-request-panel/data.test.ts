@@ -361,6 +361,7 @@ describe("mapPrPaneData", () => {
         avatarUrl: "https://avatars.githubusercontent.com/u/3?v=4",
         body: "This should include line context.",
         age: "1h ago",
+        createdAt: Date.UTC(2026, 0, 1, 11, 0, 0),
         url: "https://github.com/getpaseo/paseo/pull/42#discussion_r1",
         location: {
           path: "packages/app/src/git/pull-request-panel/data.ts",

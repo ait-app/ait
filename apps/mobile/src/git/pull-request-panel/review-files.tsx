@@ -1,3 +1,4 @@
+import { useLineDraft } from "./review-drafts";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FlatList, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
@@ -96,8 +97,8 @@ export function ReviewFiles(props: FilesProps) {
     new Map<string, { index: number; direction: Direction }>(),
   );
   const [destination, setDestination] = useState<Destination>();
-  const [target, setTarget] = useState<Destination>();
-  const [note, setNote] = useState("");
+  const lineDraft = useLineDraft(serverId, summary);
+  const { target, select: setTarget, body: note, setBody: setNote } = lineDraft;
   const list = useRef<FlatList<Row>>(null);
   const params = {
     cwd,
@@ -349,7 +350,7 @@ export function ReviewFiles(props: FilesProps) {
     const anchor = target?.side === "LEFT" ? row.left : row.right;
     const selected =
       target?.path === path && target.line === (target.side === "LEFT" ? left : right);
-    const add = (side: string, line: number) => {
+    const add = (side: "LEFT" | "RIGHT", line: number) => {
       setTarget({ side, path, line });
     };
     return (
@@ -404,6 +405,9 @@ export function ReviewFiles(props: FilesProps) {
               {path}:{target.line}
             </Text>
             <TextInput
+              testID="pr-line-draft"
+              key={lineDraft.key}
+              editable={!writer?.busy}
               multiline
               value={note}
               onChangeText={setNote}
@@ -419,10 +423,9 @@ export function ReviewFiles(props: FilesProps) {
                 note={note}
                 code={anchor.content}
                 update={setNote}
-                clear={() => {
-                  setNote("");
-                  setTarget(undefined);
-                }}
+                start={lineDraft.start}
+                setStart={lineDraft.setStart}
+                clear={lineDraft.clear}
               />
             ) : null}
             <View style={ui.wrap}>
@@ -431,7 +434,6 @@ export function ReviewFiles(props: FilesProps) {
                 variant="ghost"
                 onPress={() => {
                   setTarget(undefined);
-                  setNote("");
                 }}
               >
                 {t("common.actions.cancel")}
@@ -493,7 +495,7 @@ export function ReviewFiles(props: FilesProps) {
         />
         <View style={ui.fill} />
         <Text style={ui.muted}>
-          {viewed} / {files.length} {t(`${labels}.viewed`)}
+          {viewed} / {files.length} {wide ? t(`${labels}.viewed`) : null}
         </Text>
         {wide ? (
           <View style={styles.track}>
@@ -509,36 +511,54 @@ export function ReviewFiles(props: FilesProps) {
             />
           </View>
         ) : null}
-        <Button
-          leftIcon={MessageSquare}
-          variant={comments ? "secondary" : "outline"}
-          size="xs"
-          onPress={() => {
-            setComments(!comments);
-            if (!wide) setTree(false);
-          }}
-        >
-          {t(`${labels}.comments`)} {threads.length}
-        </Button>
+        {wide ? (
+          <Button
+            leftIcon={MessageSquare}
+            variant={comments ? "secondary" : "outline"}
+            size="xs"
+            onPress={() => {
+              setComments(!comments);
+              if (!wide) setTree(false);
+            }}
+          >
+            {t(`${labels}.comments`)} {threads.length}
+          </Button>
+        ) : null}{" "}
         <Button
           size="xs"
           variant="outline"
           leftIcon={Settings2}
+          accessibilityLabel={t("workspace.git.actions.moreActions")}
           onPress={() => setSettings(!settings)}
         >
-          {t(split ? "workspace.git.pr.reviewPage.split" : "workspace.git.pr.reviewPage.unified")}
+          {wide
+            ? t(split ? "workspace.git.pr.reviewPage.split" : "workspace.git.pr.reviewPage.unified")
+            : null}
         </Button>
-        <Button
-          variant="ghost"
-          size="xs"
-          leftIcon={ExternalLink}
-          accessibilityLabel={t("workspace.git.pr.actions.openOn", { brand: "GitHub" })}
-          onPress={open}
-        />
         <SubmitReview />
       </View>
       {settings ? (
         <View style={ui.bar}>
+          {!wide ? (
+            <Button
+              leftIcon={MessageSquare}
+              variant={comments ? "secondary" : "outline"}
+              size="xs"
+              onPress={() => {
+                setComments(!comments);
+                if (!wide) setTree(false);
+              }}
+            >
+              {t(`${labels}.comments`)} {threads.length}
+            </Button>
+          ) : null}{" "}
+          <Button
+            variant="ghost"
+            size="xs"
+            leftIcon={ExternalLink}
+            accessibilityLabel={t("workspace.git.pr.actions.openOn", { brand: "GitHub" })}
+            onPress={open}
+          />
           <View style={ui.choices}>
             {(["unified", "split"] as const).map((layout) => (
               <Choice
@@ -678,7 +698,7 @@ function CodeRow({
 }: {
   row: Extract<DiffRow, { kind: "line" }>;
   split: boolean;
-  add: (side: string, line: number) => void;
+  add: (side: "LEFT" | "RIGHT", line: number) => void;
 }) {
   const { t } = useTranslation();
   const { theme } = useUnistyles();
@@ -686,6 +706,7 @@ function CodeRow({
   const { left, right, changed } = row;
   const gutter = (cell: SplitDiffDisplayLine | null) => (
     <Pressable
+      testID={cell?.lineNumber ? "pr-gutter-" + cell.side + "-" + cell.lineNumber : undefined}
       style={[styles.gutter, split && styles.splitGutter]}
       disabled={!cell?.lineNumber}
       accessibilityRole="button"

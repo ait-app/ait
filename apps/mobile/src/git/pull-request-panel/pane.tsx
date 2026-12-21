@@ -1,3 +1,5 @@
+import { formatTimeAgo } from "@/utils/time";
+import { useGithubText } from "./review-ui";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Image, Pressable, ScrollView, Text, View, type ViewStyle } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
@@ -797,7 +799,17 @@ function ActivityAvatar({ activity, size }: { activity: PrPaneActivity; size: nu
 }
 
 function ActivityVerb({ activity }: { activity: PrPaneActivity }) {
-  const verb = getActivityVerb(activity).toLowerCase();
+  const tr = useGithubText();
+  const verb = tr(
+    getActivityVerb(activity).toLowerCase(),
+    activity.kind === "comment"
+      ? "评论了"
+      : activity.reviewState === "approved"
+        ? "已批准"
+        : activity.reviewState === "changes_requested"
+          ? "要求修改"
+          : "已评审",
+  );
   if (activity.kind === "review" && activity.reviewState === "approved") {
     return (
       <View style={styles.verbGroup}>
@@ -834,7 +846,9 @@ function ActivityHeader({
       </Text>
       <ActivityVerb activity={activity} />
       <View style={styles.headerTrailing}>
-        <Text style={styles.ageText}>{activity.age}</Text>
+        <Text style={styles.ageText}>
+          {activity.createdAt ? formatTimeAgo(new Date(activity.createdAt)) : activity.age}
+        </Text>
         {children}
       </View>
     </>

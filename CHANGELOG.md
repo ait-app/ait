@@ -10,6 +10,17 @@
   such as Fable 5.2 and Opus 5.5, and **Off** is listed as a thinking level only where Claude
   Code accepts it. Update the Host daemon to use it.
 
+- Open a GitHub pull request in its workspace to review the conversation, inspect failing
+  checks and compare committed files side by side or in one column. Expand hidden lines or
+  a review thread’s original patch, rerun failed jobs, or select feedback and logs to preview
+  before sending them to an agent. Update the Host daemon to use the new view.
+- In **Tasks → GitHub**, filter open issues and pull requests by project, attach an item to a chat
+  or use it to start a worktree. Choose whether to assign the issue to yourself and include a
+  closing reference when opening a pull request.
+- Post comments, reply to threads, submit a review and mark files as viewed from the PR page.
+  **Host settings** shows GitHub usage and lets you opt into PR notifications, local CI repairs
+  and automatic archive after merge. Cancel a pending archive in the sidebar.
+
 - On GitLab, a workspace shows its merge request when the branch was pushed under another
   name, such as `git push -u origin HEAD:fix/login`. The sidebar and the PR panel used to look
   for a merge request from the local branch name only and showed none. Now they also look at
@@ -143,17 +154,6 @@
 
 - When a tool needs approval during a scheduled run, Ait now explains why the run stopped
   in the agent's conversation. The message stays visible after you reopen the conversation.
-
-- Open a GitHub pull request in its workspace to review the conversation, inspect failing
-  checks and compare committed files side by side or in one column. Expand hidden lines or
-  a review thread’s original patch, rerun failed jobs, or select feedback and logs to preview
-  before sending them to an agent. Update the Host daemon to use the new view.
-- In **Tasks → GitHub**, filter open issues and pull requests by project, attach an item to a chat
-  or use it to start a worktree. Choose whether to assign the issue to yourself and include a
-  closing reference when opening a pull request.
-- Post comments, reply to threads, submit a review and mark files as viewed from the PR page.
-  **Host settings** shows GitHub usage and lets you opt into PR notifications, local CI repairs
-  and automatic archive after merge. Cancel a pending archive in the sidebar.
 
 - **New workspace** has a new type, **Super workspace**, for work that spans repositories. Pick
   several Git projects and Ait creates one workspace folder holding a worktree of each project,
