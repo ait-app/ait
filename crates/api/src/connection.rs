@@ -409,6 +409,37 @@ async fn process_terminal_frame(
     Ok(())
 }
 
+/// Deliver a client response to the pending server request it answers, or refuse it.
+fn process_response(
+    (request_id, method, params): (Option<String>, String, serde_json::Value),
+    state: &Shared,
+    outbound: &Outbound,
+    peer: &Peer<'_>,
+    subscriptions: &mut ConnectionSubscriptions,
+) -> Result<(), QueueError> {
+    let capabilities = peer.capabilities.as_slice();
+    if peer
+        .guest
+        .is_some_and(|guest| !policy::accepts(guest, &method, InboundKind::Response))
+    {
+        error(outbound, request_id, ErrorCode::Forbidden)?;
+    } else if method == "browser.automation.execute.response"
+        && capabilities.iter().any(|name| name == &method)
+    {
+        if let Some(id) = request_id {
+            subscriptions
+                .browser
+                .receive(&state.browser.broker, &id, params);
+        } else {
+            error(outbound, None, ErrorCode::InvalidMessage)?;
+        }
+    } else {
+        let code = validation::placeholder(&method, InboundKind::Response, capabilities);
+        error(outbound, request_id, code)?;
+    }
+    Ok(())
+}
+
 async fn process_message(
     message: Option<Result<Incoming, ErrorCode>>,
     state: &Arc<Shared>,
@@ -458,25 +489,13 @@ async fn process_message(
             },
             _lease,
         ))) if valid_id(&method) && request_id.as_deref().is_none_or(valid_id) => {
-            if peer
-                .guest
-                .is_some_and(|guest| !policy::accepts(guest, &method, InboundKind::Response))
-            {
-                error(outbound, request_id, ErrorCode::Forbidden)?;
-            } else if method == "browser.automation.execute.response"
-                && capabilities.iter().any(|name| name == &method)
-            {
-                if let Some(id) = request_id {
-                    subscriptions
-                        .browser
-                        .receive(&state.browser.broker, &id, params);
-                } else {
-                    error(outbound, None, ErrorCode::InvalidMessage)?;
-                }
-            } else {
-                let code = validation::placeholder(&method, InboundKind::Response, capabilities);
-                error(outbound, request_id, code)?;
-            }
+            process_response(
+                (request_id, method, params),
+                state,
+                outbound,
+                peer,
+                subscriptions,
+            )?;
         }
         None => return Ok(ControlFlow::Break(())),
         Some(Ok(Incoming::Binary(bytes))) if bytes.first().is_some_and(|opcode| *opcode < 0x10) => {
