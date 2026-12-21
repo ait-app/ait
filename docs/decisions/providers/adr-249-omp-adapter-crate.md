@@ -17,6 +17,8 @@ paths:
 
 # ADR-249：OMP 适配器独立为 `provider-omp` crate
 
+- 后续修订：[ADR-1175](../daemon/adr-1175-complete-services-and-offline-test-services.md) 允许 `api` 只经 `test-support` 依赖 `persistence`，以及包以 dev 边依赖自身、仅启用 `test-support`。
+
 - 修订：[ADR-089](adr-089-provider-owned-composition.md) 的装配归属、
   [ADR-179](adr-179-provider-owned-tests.md) 的测试位置，以及
   [ADR-116](../daemon/adr-116-crate-visibility.md) 第 3 条的测试入口可见性。
