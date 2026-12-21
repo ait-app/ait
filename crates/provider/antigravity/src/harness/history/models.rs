@@ -1,4 +1,4 @@
-//! Canonical model enum names extracted from the fingerprint-verified installed descriptor.
+//! Canonical model enum names extracted from the installed CLI's embedded model descriptor.
 
 use std::collections::BTreeMap;
 

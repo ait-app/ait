@@ -11,6 +11,14 @@ fn endpoint_uses_only_the_owned_http_listener() {
         http_port("I server.go:1] Language server listening on random port at 41749 for HTTP"),
         Some(41749)
     );
+    // AGY 1.5.30 logs its gRPC listener before the HTTP one.
+    assert_eq!(
+        http_port(
+            "Language server listening on random port at 36973 for HTTPS (gRPC)\n\
+             Language server listening on random port at 45365 for HTTP"
+        ),
+        Some(45365)
+    );
     for port in ["0", "65536", "http://example.com", "-1"] {
         assert_eq!(
             http_port(&format!(
@@ -87,22 +95,106 @@ async fn stream_rejects_truncation_end_frames_and_oversized_envelopes() {
     }
 }
 
+const ROOT: &str = "55b9978a-459f-49b9-ae94-eb51bf4464d4";
+
+async fn metadata_server(
+    replies: Vec<(&'static str, String)>,
+) -> (u16, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move {
+        for (status, body) in replies {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                request.push(socket.read_u8().await.unwrap());
+            }
+            let headers = String::from_utf8(request).unwrap();
+            assert!(
+                headers
+                    .lines()
+                    .next()
+                    .unwrap()
+                    .contains("GetConversationMetadata")
+            );
+            let length: usize = headers
+                .lines()
+                .find_map(|line| {
+                    line.to_ascii_lowercase()
+                        .strip_prefix("content-length:")
+                        .map(|value| value.trim().parse().unwrap())
+                })
+                .unwrap();
+            let mut payload = vec![0; length];
+            socket.read_exact(&mut payload).await.unwrap();
+            let response = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+        }
+    });
+    (port, server)
+}
+
+fn prepare_with_log(directory: &Path, content: &str) -> (Prepared, std::path::PathBuf) {
+    std::fs::create_dir_all(directory.join(".gemini/antigravity-cli/log")).unwrap();
+    let prepared = Prepared::new(directory).unwrap();
+    let log = prepared.log.path().to_owned();
+    std::fs::write(&log, content).unwrap();
+    (prepared, log)
+}
+
 #[tokio::test]
-async fn unsupported_versions_never_bind_a_private_endpoint() {
+async fn bind_connects_without_version_or_descriptor_gate_when_metadata_matches() {
     let directory = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(directory.path().join(".gemini/antigravity-cli/log")).unwrap();
-    let prepared = Prepared::new(directory.path()).unwrap();
-    let path = prepared.log.path().to_owned();
+    let (port, server) = metadata_server(vec![(
+        "200 OK",
+        json!({"metadata":{"rootConversationId":ROOT}}).to_string(),
+    )])
+    .await;
+    let (prepared, _log) = prepare_with_log(
+        directory.path(),
+        &format!("Language server listening on random port at {port} for HTTP\n"),
+    );
+    let client = prepared.bind(ROOT).await.unwrap();
+    assert_eq!(client.root, ROOT);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn bind_fails_closed_on_missing_port_http_error_or_mismatched_root() {
+    let directory = tempfile::tempdir().unwrap();
+    let (missing_port, log) = prepare_with_log(directory.path(), "no listener line\n");
     assert_eq!(
-        prepared
-            .bind(
-                "55b9978a-459f-49b9-ae94-eb51bf4464d4",
-                "99.0.0",
-                std::path::Path::new("unused")
-            )
-            .await
-            .unwrap_err(),
+        missing_port.bind(ROOT).await.unwrap_err(),
         AgentSessionError::Unavailable
     );
-    assert!(!path.exists());
+    assert!(!log.exists());
+
+    let (port, server) = metadata_server(vec![
+        ("404 Not Found", "{}".to_owned()),
+        (
+            "200 OK",
+            json!({"metadata":{"rootConversationId":"00000000-0000-4000-8000-000000000099"}})
+                .to_string(),
+        ),
+        ("500 Internal Server Error", "{}".to_owned()),
+        ("200 OK", "not-json".to_owned()),
+    ])
+    .await;
+    for expected in [
+        AgentSessionError::Rejected,
+        AgentSessionError::Rejected,
+        AgentSessionError::Failed,
+        AgentSessionError::Failed,
+    ] {
+        let (prepared, log) = prepare_with_log(
+            directory.path(),
+            &format!("Language server listening on random port at {port} for HTTP\n"),
+        );
+        assert_eq!(prepared.bind(ROOT).await.unwrap_err(), expected);
+        assert!(!log.exists());
+    }
+    server.await.unwrap();
 }

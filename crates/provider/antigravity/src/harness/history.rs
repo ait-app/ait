@@ -3,7 +3,7 @@
 
 mod models;
 mod projection;
-mod wire;
+pub(super) mod wire;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -62,10 +62,10 @@ pub(crate) struct Reader {
 
 impl Reader {
     /// Bind to the resolved process `home`, exact native `root`, and established `descendants`.
-    /// `program` must contain the currently verified descriptors; this never executes it.
-    /// Call on a blocking worker, like [`Self::read`].
+    /// `program` is inspected on demand for its embedded `Model` enum descriptor; this never
+    /// executes it. Call on a blocking worker, like [`Self::read`].
     /// # Errors
-    /// Returns unavailable for an unknown binary or missing native store, or rejected for a
+    /// Returns unavailable for a missing descriptor or native store, or rejected for a
     /// malformed, orphaned or cyclic authorized tree. No directory is scanned for conversations.
     pub(crate) fn open(
         program: &Path,
@@ -74,7 +74,7 @@ impl Reader {
         descendants: &[VerifiedDescendant],
     ) -> Result<Self> {
         let parents = targets(root, descendants)?;
-        let descriptor = schema::verified_model_descriptor(program).ok_or(Error::Unavailable)?;
+        let descriptor = schema::model_descriptor(program).ok_or(Error::Unavailable)?;
         let models = Models::parse(&descriptor)?;
         let directory = home
             .join(".gemini/antigravity-cli/conversations")

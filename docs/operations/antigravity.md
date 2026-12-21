@@ -76,6 +76,20 @@ Ait 不自动安装或升级 CLI。
 [原生 ACP 测试](../../crates/provider/antigravity/src/acp/tests/native.rs)和
 [录制回放操作说明](provider-replay.md)。
 
+## 原生扩展能力
+
+`/btw` 侧问答、Orchestrator 阶段和原生子代理的观测与控制不在 ACP 内，由 Ait 连接自己启动的 AGY
+进程提供。这些扩展默认开启，不再按版本号或可执行文件内嵌的 protobuf 描述符做预检；
+即使 AGY 刚升级到新版本，也会正常尝试连接。
+
+只有在运行期实际捕获错误时（例如私有日志未输出 HTTP 端口、回环连接失败、根会话身份校验失败、
+事件流异常断开、`/btw` 模型映射或隔离校验失败、子项控制被拒或失败），Ait 才会记录告警日志并关闭
+受影响的扩展能力。主 ACP 会话仍照常使用，且不会自动重发输入。
+
+可选的 SQLite 历史恢复仍会在需要时有界读取 CLI 内嵌的 `codeium_common.proto` 以解析模型枚举；
+读取失败只跳过该次恢复，不影响实时扩展。核对某个 CLI 文件的模型枚举是否仍可解析，可运行默认跳过的
+`installed_native_model_descriptor_parses`（用 `AIT_AGY_TEST_BIN` 指定文件，不发起模型轮次）。
+
 ## 执行模式与会话
 
 | 模式                      | 原生行为                                                   |

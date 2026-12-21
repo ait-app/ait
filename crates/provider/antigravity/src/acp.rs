@@ -229,7 +229,7 @@ async fn open_with_selection(
         harness: None,
         account: account.filter(|identity| Some(identity) == observed_account.as_ref()),
     };
-    session.connect_harness(harness, &initialized).await;
+    session.connect_harness(harness).await;
     Ok(session)
 }
 
@@ -251,16 +251,14 @@ fn validate_handle(handle: &AgentPersistenceHandle, cwd: &str) -> Result<(), Age
 }
 
 impl Session {
-    async fn connect_harness(
-        &mut self,
-        prepared: Option<super::harness::Prepared>,
-        initialized: &Value,
-    ) {
-        let Some(prepared) = prepared else { return };
-        let version = initialized["agentInfo"]["version"]
-            .as_str()
-            .unwrap_or_default();
-        let Ok(client) = prepared.bind(&self.id, version, &self.client.program).await else {
+    async fn connect_harness(&mut self, prepared: Option<super::harness::Prepared>) {
+        let Some(prepared) = prepared else {
+            tracing::warn!(
+                "Antigravity harness log is missing; private harness features are unavailable"
+            );
+            return;
+        };
+        let Ok(client) = prepared.bind(&self.id).await else {
             return;
         };
         let history_source = self
@@ -276,6 +274,7 @@ impl Session {
             history_source,
         )
         .await
+        .inspect_err(|error| tracing::warn!(reason = %error, "Antigravity harness stream failed"))
         .ok();
     }
 

@@ -3,17 +3,17 @@
 use super::{Error, Result};
 
 #[derive(Clone, Copy)]
-pub(super) enum Field<'a> {
+pub(in crate::harness) enum Field<'a> {
     Integer(u64),
     Bytes(&'a [u8]),
     Fixed,
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Message<'a>(pub(super) &'a [u8]);
+pub(in crate::harness) struct Message<'a>(pub(in crate::harness) &'a [u8]);
 
 impl<'a> Message<'a> {
-    pub(super) fn fields(self) -> Fields<'a> {
+    pub(in crate::harness) fn fields(self) -> Fields<'a> {
         Fields(self.0)
     }
 
@@ -28,7 +28,7 @@ impl<'a> Message<'a> {
         Ok(found)
     }
 
-    pub(super) fn integer(self, number: u32) -> Result<Option<u64>> {
+    pub(in crate::harness) fn integer(self, number: u32) -> Result<Option<u64>> {
         match self.field(number)? {
             Some(Field::Integer(value)) => Ok(Some(value)),
             None => Ok(None),
@@ -36,7 +36,7 @@ impl<'a> Message<'a> {
         }
     }
 
-    pub(super) fn bytes(self, number: u32) -> Result<Option<&'a [u8]>> {
+    pub(in crate::harness) fn bytes(self, number: u32) -> Result<Option<&'a [u8]>> {
         match self.field(number)? {
             Some(Field::Bytes(value)) => Ok(Some(value)),
             None => Ok(None),
@@ -44,11 +44,11 @@ impl<'a> Message<'a> {
         }
     }
 
-    pub(super) fn message(self, number: u32) -> Result<Message<'a>> {
+    pub(in crate::harness) fn message(self, number: u32) -> Result<Message<'a>> {
         Ok(Message(self.bytes(number)?.unwrap_or_default()))
     }
 
-    pub(super) fn text(self, number: u32, limit: usize) -> Result<Option<String>> {
+    pub(in crate::harness) fn text(self, number: u32, limit: usize) -> Result<Option<String>> {
         let Some(bytes) = self.bytes(number)? else {
             return Ok(None);
         };
@@ -62,7 +62,7 @@ impl<'a> Message<'a> {
         Ok((!value.is_empty()).then(|| value.to_owned()))
     }
 
-    pub(super) fn indices(self, number: u32) -> Result<Vec<u64>> {
+    pub(in crate::harness) fn indices(self, number: u32) -> Result<Vec<u64>> {
         let mut result = Vec::new();
         for field in self.fields() {
             let (tag, value) = field?;
@@ -91,7 +91,14 @@ fn push_index(indices: &mut Vec<u64>, value: u64) -> Result<()> {
     Ok(())
 }
 
-pub(super) struct Fields<'a>(&'a [u8]);
+pub(in crate::harness) struct Fields<'a>(&'a [u8]);
+
+impl Fields<'_> {
+    /// Bytes not yet consumed, so a caller can tell where the last field ended.
+    pub(in crate::harness) fn remaining(&self) -> usize {
+        self.0.len()
+    }
+}
 
 impl<'a> Iterator for Fields<'a> {
     type Item = Result<(u32, Field<'a>)>;

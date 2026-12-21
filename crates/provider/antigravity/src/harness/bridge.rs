@@ -225,9 +225,17 @@ impl Actor {
     ) {
         // Loading a snapshot after subscribing closes the discovery/recovery race.
         self.restore_history().await;
-        if let Ok(snapshot) = self.client.trajectory(&self.client.root).await {
-            let root = self.client.root.clone();
-            self.observe(&root, &snapshot).await;
+        match self.client.trajectory(&self.client.root).await {
+            Ok(snapshot) => {
+                let root = self.client.root.clone();
+                self.observe(&root, &snapshot).await;
+            }
+            Err(error) => {
+                tracing::warn!(
+                    reason = %error,
+                    "Antigravity harness initial trajectory snapshot failed"
+                );
+            }
         }
         loop {
             tokio::select! {
@@ -237,7 +245,15 @@ impl Actor {
                 },
                 update = incoming.recv() => match update {
                     Some((id, Ok(update))) => self.observe(&id, &update).await,
-                    Some((id, Err(_))) => self.disconnected(&id).await,
+                    Some((id, Err(error))) => {
+                        tracing::warn!(
+                            conversation_id = %id,
+                            reason = %error,
+                            is_root = (id == self.client.root),
+                            "Antigravity harness stream failed; disabling affected extensions"
+                        );
+                        self.disconnected(&id).await;
+                    }
                     None => break,
                 },
                 Some(_) = self.streams.join_next(), if !self.streams.is_empty() => {},
@@ -368,6 +384,13 @@ impl Actor {
                 self.client
                     .guide(&command.id, &message)
                     .await
+                    .inspect_err(|error| {
+                        tracing::warn!(
+                            conversation_id = %command.id,
+                            reason = %error,
+                            "Antigravity harness child control failed"
+                        );
+                    })
                     .map(|()| ChildGuideOutcome::Accepted)
                     .map_err(control_failure),
             )
@@ -376,6 +399,13 @@ impl Actor {
                 self.client
                     .stop(&command.id)
                     .await
+                    .inspect_err(|error| {
+                        tracing::warn!(
+                            conversation_id = %command.id,
+                            reason = %error,
+                            "Antigravity harness child control failed"
+                        );
+                    })
                     .map(|()| ChildStopOutcome::Cancelled)
                     .map_err(control_failure),
             )

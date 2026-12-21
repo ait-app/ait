@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::{AntigravityClient, PROVIDER, discovery, harness};
 
-/// The native process and its schema-checked local server have the same lifetime.
+/// The native process and its loopback local server have the same lifetime.
 #[derive(Debug)]
 pub(crate) struct Connection {
     pub(crate) transport: Transport,
@@ -31,15 +31,29 @@ pub(crate) async fn open(
     let prepared = prepared.ok_or(AgentSessionError::Unavailable)?;
     let mut transport = Transport::spawn(command, &spec.cwd, client.deadline, PROVIDER)?;
     let result = initialize(&mut transport, spec, &selection).await;
-    let (root, version, model, effort) = match result {
+    let (root, model, effort) = match result {
         Ok(result) => result,
         Err(error) => {
             let _ = transport.close().await;
             return Err(error);
         }
     };
-    let harness = prepared.bind(&root, &version, &client.program).await?;
-    let model = harness.side_model(&model, effort.as_deref()).await?;
+    let bound = async {
+        let harness = prepared.bind(&root).await?;
+        let model = harness.side_model(&model, effort.as_deref()).await?;
+        Ok((harness, model))
+    }
+    .await;
+    let (harness, model) = match bound {
+        Ok(bound) => bound,
+        Err(error) => {
+            let _ = transport.close().await;
+            return Err(match error {
+                AgentSessionError::Rejected => AgentSessionError::Unavailable,
+                other => other,
+            });
+        }
+    };
     Ok(Connection {
         transport,
         harness,
@@ -51,7 +65,7 @@ async fn initialize(
     transport: &mut Transport,
     spec: &AgentSessionSpec,
     selection: &discovery::Selection,
-) -> Result<(String, String, String, Option<String>), AgentSessionError> {
+) -> Result<(String, String, Option<String>), AgentSessionError> {
     let initialized = transport
         .request(
             "initialize",
@@ -63,7 +77,6 @@ async fn initialize(
     if initialized["protocolVersion"] != 1 {
         return Err(AgentSessionError::Unavailable);
     }
-    let version = acp_config::text(&initialized["agentInfo"], "version")?.to_owned();
     let result = transport
         .request("session/new", json!({"cwd":spec.cwd,"mcpServers":[]}))
         .await?;
@@ -78,5 +91,5 @@ async fn initialize(
             .map(str::to_owned)
     };
     let model = selected("model").ok_or(AgentSessionError::Unavailable)?;
-    Ok((root, version, model, selected("thought_level")))
+    Ok((root, model, selected("thought_level")))
 }

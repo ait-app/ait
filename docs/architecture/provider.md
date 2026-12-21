@@ -197,8 +197,10 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   这些显示通知不会成为模型输入。仅对原生明确标记 `IsDaemon: true` 且正在执行的 `run_command`，
   在无待决审批和取消请求的正常 `end_turn` 时确认启动，保留同一连接上原轮次与调用的对应关系，
   后续退出状态归入原工具卡。其余未完成工具仍失败收尾，不自动重发。
-  ACP 缺失原生子代理关联信息时，仅经自己启动进程的私有日志定位同进程 harness；版本与 schema
-  校验失败时保留主会话、撤回扩展能力，不自动切换传输重发。原生创建结果与父子元数据共同确认子项
+  ACP 缺失原生子代理关联信息时，仅经自己启动进程的私有日志定位同进程 harness；不再做版本号或二进制
+  schema 预检，扩展能力默认开启，仅在运行期连接、身份校验、流读取、`/btw` 或子项控制捕获错误时记录告警并
+  关闭受影响扩展，主会话保持可用，不自动切换传输重发（[ADR-1165](../decisions/providers/adr-1165-agy-harness-runtime-gating.md)）。
+  原生创建结果与父子元数据共同确认子项
   身份和递归关系，子项保持只读 observed，不因打开历史创建 writer。Orchestrator 使用原始角色模型对、
   execution ID、step indices 和实际生成模型建立事实，迟到元数据不倒退当前阶段，运行事实不反写配置
   （[ADR-331](../decisions/providers/adr-331-agy-owned-harness-observation.md)）。

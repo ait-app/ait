@@ -16,6 +16,8 @@ paths:
 
 # ADR-331：AGY 同进程观测与经过验证的后代控制
 
+后续修订：[ADR-1165](adr-1165-agy-harness-runtime-gating.md) 移除版本号与内置 protobuf schema 预检，改为默认启用同进程 harness 扩展并仅在捕获运行期错误时关闭受影响能力；其余边界不变。
+
 ## 背景
 
 ACP 负责 AGY 主会话，但其转发的子工具事件不足以建立原生父子目录，Orchestrator 内部交接也不应

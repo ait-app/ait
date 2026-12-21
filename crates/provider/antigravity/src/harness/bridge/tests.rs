@@ -218,6 +218,131 @@ async fn disconnected_child_calls_are_not_attributed_to_the_child() {
     );
 }
 
+#[tokio::test]
+async fn root_stream_error_disables_bridge_and_marks_orchestration_unknown() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let (release, wait_release) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(async move {
+        let mut wait_release = Some(wait_release);
+        let mut stream_task = None;
+        for expected in ["StreamAgentStateUpdates", "GetCascadeTrajectory"] {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut headers = Vec::new();
+            while !headers.ends_with(b"\r\n\r\n") {
+                headers.push(socket.read_u8().await.unwrap());
+            }
+            let headers = String::from_utf8(headers).unwrap();
+            assert!(headers.lines().next().unwrap().contains(expected));
+            let length: usize = headers
+                .lines()
+                .find_map(|line| {
+                    line.to_ascii_lowercase()
+                        .strip_prefix("content-length:")
+                        .map(|value| value.trim().parse().unwrap())
+                })
+                .unwrap();
+            let mut request = vec![0; length];
+            socket.read_exact(&mut request).await.unwrap();
+            if expected == "StreamAgentStateUpdates" {
+                let wait = wait_release.take().unwrap();
+                stream_task = Some(tokio::spawn(async move {
+                    let body = serde_json::to_vec(&json!({
+                        "update": {
+                            "conversationId": ROOT,
+                            "trajectoryId": ROOT,
+                            "mainTrajectoryUpdate": {
+                                "stepsUpdate": {
+                                    "indices": [0],
+                                    "steps": [{"metadata": {
+                                        "executionId": "exec-1",
+                                        "generatorModel": "MODEL_PLACEHOLDER_M537"
+                                    }}]
+                                }
+                            }
+                        }
+                    }))
+                    .unwrap();
+                    let mut frame = vec![0];
+                    frame.extend_from_slice(&u32::try_from(body.len()).unwrap().to_be_bytes());
+                    frame.extend(body);
+                    socket
+                        .write_all(
+                            format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: application/connect+json\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n",
+                                frame.len()
+                            )
+                            .as_bytes(),
+                        )
+                        .await
+                        .unwrap();
+                    socket.write_all(&frame).await.unwrap();
+                    socket.write_all(b"\r\n").await.unwrap();
+                    let _ = wait.await;
+                    // Close without a valid end frame so the reader observes a stream error.
+                    drop(socket);
+                }));
+            } else {
+                let body = serde_json::to_vec(&json!({"trajectory": {"cascadeId": ROOT}})).unwrap();
+                socket
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+                socket.write_all(&body).await.unwrap();
+            }
+        }
+        stream_task.unwrap().await.unwrap();
+    });
+    let client = Client {
+        http: reqwest::Client::builder().no_proxy().build().unwrap(),
+        origin,
+        root: ROOT.into(),
+        _log: Arc::new(tempfile::NamedTempFile::new().unwrap()),
+    };
+    let mut bridge = Bridge::open(
+        client,
+        "/workspace".into(),
+        runtime("gemini-pro-orchestrator-neon"),
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(bridge.connected());
+    let first = tokio::time::timeout(std::time::Duration::from_secs(5), bridge.events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let AgentTurnEvent::RuntimeInfo(info) = first else {
+        panic!("expected initial orchestration RuntimeInfo");
+    };
+    assert_eq!(
+        info.extra.as_ref().unwrap()["orchestration"]["execution"]["state"],
+        "current"
+    );
+    assert!(bridge.connected());
+
+    release.send(()).unwrap();
+    let second = tokio::time::timeout(std::time::Duration::from_secs(5), bridge.events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let AgentTurnEvent::RuntimeInfo(info) = second else {
+        panic!("expected unknown orchestration RuntimeInfo after stream error");
+    };
+    assert_eq!(
+        info.extra.as_ref().unwrap()["orchestration"]["execution"]["state"],
+        "unknown"
+    );
+    assert!(!bridge.connected());
+    server.await.unwrap();
+}
+
 fn runtime(model: &str) -> StoredAgentRuntimeInfo {
     StoredAgentRuntimeInfo {
         provider: "antigravity".into(),

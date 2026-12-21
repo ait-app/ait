@@ -285,7 +285,7 @@ async fn native_question_reaches_acp() {
 
 /// Real same-process observation, registry descriptors and independent child transcript.
 #[tokio::test]
-#[ignore = "requires authenticated AGY 1.5.16 and creates one temporary native child"]
+#[ignore = "requires authenticated AGY 1.5.16 or newer and creates one temporary native child"]
 async fn native_harness_discovers_child_and_history() {
     let directory = tempfile::tempdir().unwrap();
     let program = std::env::var("AIT_AGY_TEST_BIN").expect("explicit official CLI under test");
@@ -353,7 +353,7 @@ async fn native_harness_discovers_child_and_history() {
 }
 
 #[tokio::test]
-#[ignore = "requires authenticated AGY 1.5.16; validates native guidance and single-child cancellation"]
+#[ignore = "requires authenticated AGY 1.5.16 or newer; validates native guidance and single-child cancellation"]
 async fn native_child_stop_preserves_sibling_and_parent() {
     use provider_core::ports::controls::{
         ChildControlOutcome, ChildStopOutcome, PermissionRequester,

@@ -9,7 +9,7 @@ mod schema;
 pub(super) mod side;
 mod stream;
 
-use std::{io::Read, sync::Arc, time::Duration};
+use std::{io::Read, path::Path, sync::Arc, time::Duration};
 
 use provider_core::ports::agent_session::AgentSessionError;
 use reqwest::{Client as HttpClient, Response};
@@ -27,7 +27,7 @@ pub(super) struct Prepared {
 
 impl Prepared {
     /// Create an owner-only log in the native state directory already allowed by confinement.
-    pub(super) fn new(home: &std::path::Path) -> Result<Self, AgentSessionError> {
+    pub(super) fn new(home: &Path) -> Result<Self, AgentSessionError> {
         let directory = home.join(".gemini/antigravity-cli/log");
         let log = tempfile::Builder::new()
             .prefix("ait-harness-")
@@ -43,23 +43,20 @@ impl Prepared {
     }
 
     /// Bind after native session creation has completed and confirm the exact conversation.
-    pub(super) async fn bind(
-        self,
-        root: &str,
-        version: &str,
-        program: &std::path::Path,
-    ) -> Result<Client, AgentSessionError> {
-        // Internal methods must not silently use an untested native schema.
-        if version != "1.5.16" {
-            return Err(AgentSessionError::Unavailable);
-        }
+    /// Every failure is logged here with its reason, so a caller may drop the error.
+    pub(super) async fn bind(self, root: &str) -> Result<Client, AgentSessionError> {
+        self.connect(root).await.inspect_err(|&error| {
+            tracing::warn!(
+                reason = %error,
+                "Antigravity side questions, orchestration phase and child control are unavailable"
+            );
+        })
+    }
+
+    async fn connect(self, root: &str) -> Result<Client, AgentSessionError> {
         valid_id(root)?;
         let log = self.log.clone();
-        let program = program.to_owned();
         let port = tokio::task::spawn_blocking(move || {
-            if !schema::compatible(&program) {
-                return Err(AgentSessionError::Unavailable);
-            }
             let mut text = String::new();
             log.reopen()
                 .map_err(|_| AgentSessionError::Failed)?

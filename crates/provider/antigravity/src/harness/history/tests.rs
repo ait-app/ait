@@ -319,3 +319,35 @@ fn restored_recording_and_live_updates_share_exact_handoffs_across_reader_restar
     let mut restarted = recording::reader(fixture.directory.path(), &root);
     assert_eq!(restarted.read(&root).unwrap().handoffs, expected);
 }
+
+#[test]
+fn model_descriptor_extracts_exact_proto_and_parses() {
+    let directory = tempfile::tempdir().unwrap();
+    let program = directory.path().join("agy");
+    let expected = [
+        bytes(
+            1,
+            b"third_party/jetski/codeium_common_pb/codeium_common.proto",
+        ),
+        bytes(2, b"exa.codeium_common_pb"),
+        fixtures::model_descriptor(&[(0, "MODEL_UNSPECIFIED"), (1, "MODEL_OTHER")]),
+        bytes(12, b"proto3"),
+    ]
+    .concat();
+    let mut executable = vec![0; 128];
+    executable.extend_from_slice(&expected);
+    executable.extend_from_slice(&[0xff, 0xff, 0xff]);
+    std::fs::write(&program, executable).unwrap();
+    let descriptor = schema::model_descriptor(&program).unwrap();
+    assert_eq!(descriptor, expected);
+    let models = Models::parse(&descriptor).unwrap();
+    assert_eq!(models.get(Some(1)).unwrap(), Some("MODEL_OTHER"));
+}
+
+#[test]
+#[ignore = "requires an explicitly selected native AGY executable; no model turn"]
+fn installed_native_model_descriptor_parses() {
+    let path = std::env::var("AIT_AGY_TEST_BIN").expect("explicit native executable");
+    let descriptor = schema::model_descriptor(Path::new(&path)).expect("embedded model descriptor");
+    Models::parse(&descriptor).expect("parse Model enum");
+}
