@@ -1,0 +1,37 @@
+name: 缺陷报告
+description: 报告异常行为，并提供复现所需的信息。
+body:
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为与影响
+      description: 在哪里遇到了什么问题？哪些操作受到影响？
+      placeholder: 在任务总览中再次点击侧栏的「任务总览」，页面闪烁并丢失滚动位置。
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 环境与版本
+      description: 请写明操作系统、客户端类型和 Ait 版本。涉及远程主机或 Provider 时，请补充相应版本。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 从初始状态开始列出操作。若无法稳定复现，请说明触发条件和出现频率。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+      description: 完成上述操作后，预期会发生什么？
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 补充材料与临时解决办法
+      description: 可附截图、录屏或相关日志。请先移除令牌、凭据和私人会话内容。

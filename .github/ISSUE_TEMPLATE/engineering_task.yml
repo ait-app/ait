@@ -1,0 +1,31 @@
+name: 工程任务
+description: 跟踪重构、性能优化、测试或工具链改进。
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 问题与影响
+      description: 当前实现有什么问题？它如何影响运行或维护？
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 证据与相关代码
+      description: 指出涉及的模块或文件，并附代码链接、测试结果或测量数据等依据。请先移除敏感信息。
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 工作范围
+      description: 说明本次要改动的部分、需要保持的契约和明确排除的事项。已有相关 ADR 时请附链接。
+    validations:
+      required: true
+  - type: textarea
+    id: completion
+    attributes:
+      label: 完成标准
+      description: 列出可验证的结果，以及如何用测试、测量或人工检查确认这些结果。
+    validations:
+      required: true

@@ -1,0 +1,32 @@
+name: 功能建议
+description: 提出新功能或改进现有的使用体验。
+body:
+  - type: textarea
+    id: use-case
+    attributes:
+      label: 使用场景
+      description: 你在什么场景下想完成什么任务？
+    validations:
+      required: true
+  - type: textarea
+    id: limitation
+    attributes:
+      label: 当前限制
+      description: 现在需要怎么做？哪一步遇到了困难？
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: 期望行为
+      description: 希望 Ait 如何支持这个场景？
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收方式
+      description: 请举一个具体例子，说明执行哪些操作、看到什么结果就满足了需求。
+      placeholder: 在手机上长按任务卡片，选择「打开工作区」后，直接进入该任务所属的工作区。
+    validations:
+      required: true
