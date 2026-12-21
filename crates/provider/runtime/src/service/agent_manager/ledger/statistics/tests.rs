@@ -87,6 +87,28 @@ fn session_sums_disjoint_buckets_and_weights_only_the_current_turn() {
 }
 
 #[test]
+fn combined_counters_stay_representable_even_when_each_request_is_at_the_limit() {
+    let max = MAX_EXACT_COUNTER;
+    let mut session = Session::default();
+    session.begin("turn");
+    let mut large = request("large");
+    large.output_tokens = max;
+    large.reasoning_tokens = Some(max);
+    large.metrics.generation.as_mut().unwrap().tokens = max - 1;
+    assert!(large.is_valid());
+    session.record(&large);
+    session.record(&request("next"));
+    session.finish(CallOutcome::Completed);
+    let stats = session.snapshot();
+    assert!(stats.partial);
+    assert_eq!(stats.output_tokens, Some(max));
+    assert_eq!(stats.input_tokens, Some(16));
+    assert_eq!(stats.reasoning_tokens, None);
+    assert_eq!(stats.turn_output_tokens, None);
+    assert_eq!(stats.generation, None);
+}
+
+#[test]
 fn unknown_coverage_and_incompatible_measurements_do_not_create_false_rates() {
     let mut session = Session::default();
     session.begin("a");

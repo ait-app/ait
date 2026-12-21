@@ -234,7 +234,7 @@ export function ContextWindowMeter({
     showsUsage || hasStats ? [styles.usagePopover, { width: popoverWidth }] : styles.plainPopover;
 
   return (
-    <HoverCard>
+    <HoverCard openOnClick>
       <HoverCardTrigger focusable accessibilityLabel={accessibilityLabel}>
         <View
           style={styles.textContainer}

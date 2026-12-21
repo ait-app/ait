@@ -60,6 +60,8 @@ interface StatusBarItemProps {
   zone: StatusBarZone;
   accessibilityLabel: string;
   onPress?: () => void;
+  /** The card itself is this item's click action. */
+  openCardOnClick?: boolean;
   /** Gives up width before anything else, ellipsizing its text. */
   shrink?: boolean;
   /** Renders as the trigger of the enclosing `DropdownMenu`, which anchors to it. */
@@ -79,6 +81,7 @@ export function StatusBarItem({
   zone,
   accessibilityLabel,
   onPress,
+  openCardOnClick,
   shrink = false,
   menuTrigger = false,
   cardDisabled = false,
@@ -104,7 +107,7 @@ export function StatusBarItem({
   ) : (
     <Pressable
       testID={testID}
-      accessibilityRole={onPress ? "button" : undefined}
+      accessibilityRole={onPress || openCardOnClick ? "button" : undefined}
       accessibilityLabel={accessibilityLabel}
       onPress={onPress}
       style={itemStyle as (state: PressableStateCallbackType) => ReturnType<typeof itemStyle>}
@@ -114,7 +117,7 @@ export function StatusBarItem({
   );
   return (
     <View style={shrink ? styles.slotShrink : styles.slot}>
-      <HoverCard openDelayMs={400} canOpen={() => !cardDisabled}>
+      <HoverCard openDelayMs={400} openOnClick={openCardOnClick} canOpen={() => !cardDisabled}>
         <HoverCardTrigger>{pressable}</HoverCardTrigger>
         <HoverCardContent
           placement="top"

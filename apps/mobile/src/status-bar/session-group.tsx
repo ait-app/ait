@@ -71,6 +71,7 @@ export function SessionItems({ usage }: { usage: FocusedAgentUsage }) {
   return (
     <StatusBarItem
       id="context"
+      openCardOnClick
       zone="right"
       accessibilityLabel={headline}
       content={
@@ -97,7 +98,7 @@ export function SessionItems({ usage }: { usage: FocusedAgentUsage }) {
                 : null,
             ]}
           />
-          <ChatStatistics serverId={usage.serverId} agentId={usage.agentId} sessionCost={cost} />
+          <ChatStatistics serverId={usage.serverId} agentId={usage.agentId} />
         </ScrollView>
       }
     >

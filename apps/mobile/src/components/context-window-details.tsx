@@ -97,7 +97,6 @@ export function ContextWindowDetails({
       </View>
       <ChatStatistics
         key={JSON.stringify([serverId, agentId])}
-        sessionCost={sessionCost}
         serverId={serverId}
         agentId={agentId}
       />

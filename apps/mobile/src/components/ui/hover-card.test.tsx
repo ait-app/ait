@@ -48,18 +48,20 @@ function place(node: Element, box: Box) {
 
 function Card({
   openDelayMs,
+  openOnClick,
   canOpen,
   focusable,
   onRowPress,
 }: {
   openDelayMs?: number;
+  openOnClick?: boolean;
   canOpen?: () => boolean;
   focusable?: boolean;
   onRowPress?: () => void;
 }) {
   return (
     <Pressable testID="row" onPress={onRowPress}>
-      <HoverCard openDelayMs={openDelayMs} canOpen={canOpen}>
+      <HoverCard openDelayMs={openDelayMs} openOnClick={openOnClick} canOpen={canOpen}>
         <HoverCardTrigger focusable={focusable} accessibilityLabel="Details">
           <Text testID="trigger-text">Trigger</Text>
         </HoverCardTrigger>
@@ -172,6 +174,25 @@ describe("HoverCard off the web", () => {
 });
 
 describe("HoverCard on the web", () => {
+  it("reopens a focused trigger immediately on click after Escape", () => {
+    render(<Card focusable openOnClick openDelayMs={400} />);
+    act(() => trigger().focus());
+    expect(card()).not.toBeNull();
+    key(trigger(), "Escape");
+    expect(card()).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+    fireEvent.click(screen.getByTestId("trigger-text"));
+    expect(card()).not.toBeNull();
+  });
+
+  it("keeps the click action of other triggers independent of hover", () => {
+    const onRowPress = vi.fn();
+    render(<Card onRowPress={onRowPress} />);
+    fireEvent.click(screen.getByTestId("trigger-text"));
+    expect(onRowPress).toHaveBeenCalledOnce();
+    expect(card()).toBeNull();
+  });
+
   it("opens under the pointer, measures off-screen, then sits against its trigger", async () => {
     render(<Card />);
     place(trigger(), { left: 100, top: 200, width: 80, height: 20 });

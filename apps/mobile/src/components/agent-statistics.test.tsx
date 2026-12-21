@@ -8,8 +8,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import "@/i18n/i18next";
 import { useSessionStore, type Agent } from "@/stores/session-store";
 import { ChatStatistics } from "./agent-statistics";
+import { ContextWindowDetails } from "./context-window-details";
 
 const mock = vi.hoisted(() => ({ supported: true, getAgentStatistics: vi.fn() }));
+vi.mock("@/usage", () => ({ AgentUsage: () => null }));
+vi.mock("@/components/timeline-export", () => ({ TimelineExport: () => null }));
 vi.mock("@/runtime/host-features", () => ({ useHostFeature: () => mock.supported }));
 vi.mock("@/runtime/host-runtime", () => ({
   useHostRuntimeSnapshot: () => ({
@@ -80,6 +83,31 @@ it("uses the entire prompt for cache share and only sampled generation time for 
   expect(screen.getByText("Last turn")).toBeTruthy();
   expect(screen.queryByRole("tab")).toBeNull();
   expect(mock.getAgentStatistics.mock.calls).toEqual([[{ agentId: "a" }]]);
+});
+
+it("does not attribute a persisted cost to a new session without a cost report", async () => {
+  mock.getAgentStatistics.mockResolvedValue({ ...stats, calls: 1, reportedCostUsd: null });
+  view(
+    <ContextWindowDetails
+      serverId="h"
+      agentId="a"
+      context={null}
+      sessionCost="$9.99"
+      showTitle
+      refreshable
+    />,
+  );
+  expect(await screen.findByText("Current session")).toBeTruthy();
+  expect(screen.queryByText(/\$9\.99/)).toBeNull();
+});
+
+it("keeps individual buckets visible when their sum exceeds the safe integer range", async () => {
+  mock.getAgentStatistics.mockResolvedValue({ ...stats, inputTokens: Number.MAX_SAFE_INTEGER });
+  view();
+  expect(await screen.findByText("Current session")).toBeTruthy();
+  expect(screen.queryByText("Total input")).toBeNull();
+  expect(screen.getByText("70")).toBeTruthy();
+  expect(screen.queryByText(/%/)).toBeNull();
 });
 
 it("distinguishes reported zero from a missing rate", async () => {

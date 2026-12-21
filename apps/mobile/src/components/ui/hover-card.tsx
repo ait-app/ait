@@ -52,6 +52,8 @@ interface HoverCardProps {
    * pause, or every link it passes flashes a card.
    */
   openDelayMs?: number;
+  /** Open immediately on click, even when the trigger still has focus after Escape. */
+  openOnClick?: boolean;
   /** Asked each time the card is about to open. Returning false leaves it closed. */
   canOpen?: () => boolean;
   children: ReactNode;
@@ -76,7 +78,12 @@ export function HoverCard({ children, ...props }: HoverCardProps): ReactNode {
   return <WebHoverCard {...props}>{children}</WebHoverCard>;
 }
 
-function WebHoverCard({ openDelayMs = 0, canOpen, children }: HoverCardProps): ReactElement {
+function WebHoverCard({
+  openDelayMs = 0,
+  openOnClick,
+  canOpen,
+  children,
+}: HoverCardProps): ReactElement {
   const layer = useOverlayLayer("floating");
   const triggerRef = useRef<View>(null);
   const contentRef = useRef<View>(null);
@@ -236,16 +243,18 @@ function WebHoverCard({ openDelayMs = 0, canOpen, children }: HoverCardProps): R
     document.addEventListener("focusin", focusEntered);
     document.addEventListener("focusout", focusLeft);
     trigger.addEventListener("keydown", activateClosedTrigger);
+    if (openOnClick) trigger.addEventListener("click", openNow);
     document.addEventListener("scroll", scrolled, true);
     window.addEventListener("resize", close);
     return () => {
       document.removeEventListener("focusin", focusEntered);
       document.removeEventListener("focusout", focusLeft);
       trigger.removeEventListener("keydown", activateClosedTrigger);
+      if (openOnClick) trigger.removeEventListener("click", openNow);
       document.removeEventListener("scroll", scrolled, true);
       window.removeEventListener("resize", close);
     };
-  }, [clearGraceTimer, clearOpenTimer, keyPressed, open, openNow, scheduleClose]);
+  }, [clearGraceTimer, clearOpenTimer, keyPressed, open, openNow, openOnClick, scheduleClose]);
 
   // While open, the safe zone covers trigger + content + the bridge between
   // them. Close only fires when the pointer leaves the safe zone; re-entering

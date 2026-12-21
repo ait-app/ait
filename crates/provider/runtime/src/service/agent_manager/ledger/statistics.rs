@@ -3,7 +3,9 @@
 use std::collections::HashSet;
 use std::time::Instant;
 
-use provider_core::ports::usage_ledger::{Generation, RequestUsage, UsageBoundary};
+use provider_core::ports::usage_ledger::{
+    Generation, MAX_EXACT_COUNTER, RequestUsage, UsageBoundary,
+};
 
 use crate::ports::usage_ledger::{AgentStatistics, CallOutcome, GenerationSample};
 
@@ -22,25 +24,26 @@ struct Turn {
     start: Option<Instant>,
     seen: HashSet<String>,
     foreground: u64,
-    mixed_timing: bool,
+    unusable_timing: bool,
 }
 
-/// Retain a lower bound when only some requests reported a bucket.
+/// Retain a lower bound when a bucket is incomplete or exceeds the wire's exact range.
 fn count(sum: &mut Option<u64>, value: Option<u64>, first: bool) -> bool {
     let missing = !first && sum.is_some() != value.is_some();
     if let Some(value) = value {
-        *sum = Some(sum.unwrap_or_default().saturating_add(value));
+        let total = sum.unwrap_or_default().saturating_add(value);
+        *sum = Some(total.min(MAX_EXACT_COUNTER));
+        return missing || total > MAX_EXACT_COUNTER;
     }
     missing
 }
 
-/// Only show optional diagnostic totals when every segment reported them.
-fn reported<T: std::ops::Add<Output = T>>(
-    sum: Option<T>,
-    value: Option<T>,
-    first: bool,
-) -> Option<T> {
-    if first { value } else { Some(sum? + value?) }
+/// Optional diagnostics and rate inputs require a complete, exact sum.
+fn reported(sum: Option<u64>, value: Option<u64>, first: bool) -> Option<u64> {
+    let previous = if first { 0 } else { sum? };
+    previous
+        .checked_add(value?)
+        .filter(|n| *n <= MAX_EXACT_COUNTER)
 }
 
 impl Session {
@@ -90,7 +93,7 @@ impl Session {
                 + usage.cache_read_tokens
                 + usage.cache_write_tokens;
             if child > 0 {
-                count(&mut totals.child_tokens, Some(child), true);
+                totals.partial |= count(&mut totals.child_tokens, Some(child), true);
             }
             return;
         }
@@ -126,9 +129,15 @@ impl Session {
             usage.cache_write_1h_tokens,
             first,
         );
-        totals.reported_cost_usd =
-            reported(totals.reported_cost_usd, usage.cost_usd_reported, first)
-                .filter(|c| c.is_finite());
+        let previous = if first {
+            Some(0.0)
+        } else {
+            totals.reported_cost_usd
+        };
+        totals.reported_cost_usd = previous
+            .zip(usage.cost_usd_reported)
+            .map(|(sum, cost)| sum + cost)
+            .filter(|c| c.is_finite());
         self.measure(usage);
     }
 
@@ -151,7 +160,7 @@ impl Session {
             reported(totals.request_duration_ms, metrics.duration_ms, first);
         if let Some(sample) = metrics
             .generation
-            .filter(|_| request && !self.turn.mixed_timing)
+            .filter(|_| request && !self.turn.unusable_timing)
         {
             self.add_sample(sample);
         }
@@ -164,12 +173,13 @@ impl Session {
             content_only: sample.content_only,
             requests: 0,
         });
-        if sum.content_only != sample.content_only {
-            self.turn.mixed_timing = true;
+        if sum.content_only != sample.content_only || sum.tokens > MAX_EXACT_COUNTER - sample.tokens
+        {
+            self.turn.unusable_timing = true;
             self.totals.generation = None;
             return;
         }
-        sum.tokens = sum.tokens.saturating_add(sample.tokens);
+        sum.tokens += sample.tokens;
         sum.elapsed_ms += sample.elapsed_ms;
         sum.requests += 1;
     }

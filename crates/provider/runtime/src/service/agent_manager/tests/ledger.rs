@@ -143,6 +143,27 @@ async fn each_turn_is_one_call_that_owns_its_requests() {
 }
 
 #[tokio::test]
+async fn resuming_the_same_agent_starts_new_statistics_without_reading_old_requests() {
+    let mut harness = harness("normal", AgentRegistration::default()).await;
+    let manager = &mut harness.manager;
+    run(manager, "request-usage").await;
+    assert_eq!(manager.statistics(AGENT).cache_read_tokens, Some(60));
+
+    manager.close(AGENT).await.unwrap();
+    assert_eq!(manager.statistics(AGENT).calls, 0);
+    assert!(manager.live_snapshot(AGENT).is_none());
+    manager.resume(AGENT).await.unwrap();
+    assert_eq!(manager.statistics(AGENT).cache_read_tokens, None);
+
+    run(manager, "request-usage").await;
+    let current = manager.statistics(AGENT);
+    assert_eq!(current.calls, 1);
+    assert_eq!(current.requests, Some(2));
+    assert_eq!(current.cache_read_tokens, Some(60));
+    assert_eq!(harness.ledger.requests().len(), 4);
+}
+
+#[tokio::test]
 async fn steered_input_keeps_the_active_call() {
     let mut harness = harness("normal", AgentRegistration::default()).await;
 

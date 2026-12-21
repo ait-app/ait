@@ -10,7 +10,6 @@ import { cacheHitRate } from "@/usage/history-model";
 interface Target {
   serverId: string;
   agentId: string;
-  sessionCost?: string | null;
 }
 
 function Row({
@@ -59,17 +58,18 @@ function seconds(value: number | null) {
   return value == null ? null : `${(value / 1000).toFixed(2)} s`;
 }
 
-function Breakdown({ data, sessionCost }: { data: AgentStatistics; sessionCost?: string | null }) {
+function Breakdown({ data }: { data: AgentStatistics }) {
   const { t, i18n } = useTranslation();
   const { inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens, generation } = data;
   const buckets =
     inputTokens != null && cacheReadTokens != null && cacheWriteTokens != null
       ? { inputTokens, cacheReadTokens, cacheWriteTokens }
       : null;
-  const total = buckets
+  const promptTokens = buckets
     ? buckets.inputTokens + buckets.cacheReadTokens + buckets.cacheWriteTokens
     : null;
-  const share = buckets && !data.partial ? cacheHitRate(buckets) : null;
+  const total = Number.isSafeInteger(promptTokens) ? promptTokens : null;
+  const share = buckets && total != null && !data.partial ? cacheHitRate(buckets) : null;
   const prefix = data.partial ? "≥ " : "";
   const count = (n: number | null) => (n == null ? null : prefix + n.toLocaleString(i18n.language));
   const requestRate =
@@ -128,9 +128,6 @@ function Breakdown({ data, sessionCost }: { data: AgentStatistics; sessionCost?:
         label={t("providerUsage.history.costTitle")}
         value={data.reportedCostUsd == null ? null : prefix + "$" + data.reportedCostUsd.toFixed(4)}
       />
-      {data.reportedCostUsd == null && sessionCost ? (
-        <Text style={styles.hint}>{t("contextWindow.sessionCost", { cost: sessionCost })}</Text>
-      ) : null}
       <Row label={t("contextWindow.child")} value={count(data.childTokens)} />
       <Text style={[styles.title, styles.divider]}>
         {t(data.running ? "contextWindow.running" : "contextWindow.latest")}
@@ -166,7 +163,7 @@ function StatisticsPanel(target: Target) {
   return (
     <View style={styles.section} testID="agent-statistics">
       {data && data.calls > 0 ? (
-        <Breakdown data={data} sessionCost={target.sessionCost} />
+        <Breakdown data={data} />
       ) : (
         <Text style={styles.hint}>
           {loading

@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Largest counter that JSON clients represent exactly (2^53 - 1).
-const MAX_EXACT_COUNTER: u64 = 9_007_199_254_740_991;
+pub const MAX_EXACT_COUNTER: u64 = 9_007_199_254_740_991;
 
 /// How the provider delimited the tokens in one [`RequestUsage`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
