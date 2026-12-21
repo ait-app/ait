@@ -56,7 +56,7 @@ impl Controls {
             &mut *self.pending.lock().map_err(|_| AgentSessionError::Failed)?,
             project,
         )?;
-        projection.stream.flush();
+        projection.flush_with_assistant_key();
         projection
             .stream
             .events
@@ -430,6 +430,8 @@ fn settle(
 ) -> AgentTurnEvent {
     let can_detach =
         !cancelling && pending.is_empty() && response["result"]["stopReason"] == "end_turn";
+    // Stream::settle flushes any remaining text using the turn-local key.
+    projection.flush_with_assistant_key();
     let terminal = projection
         .stream
         .settle(response, &mut pending, diagnostics);

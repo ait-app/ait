@@ -268,7 +268,8 @@ impl Projection {
             }));
     }
 
-    fn flush_with_assistant_key(&mut self) {
+    /// Commit buffered text under the same native step key as its streamed chunks.
+    pub(super) fn flush_with_assistant_key(&mut self) {
         let first = self.stream.events.len();
         self.stream.flush();
         for event in self.stream.events.iter_mut().skip(first) {
@@ -289,7 +290,7 @@ impl Projection {
         {
             tool.daemon = None;
         }
-        self.stream.flush();
+        self.flush_with_assistant_key();
         self.stream
             .events
             .push_back(AgentTurnEvent::Timeline(NativeItem {

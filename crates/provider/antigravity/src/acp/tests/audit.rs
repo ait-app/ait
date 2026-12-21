@@ -5,6 +5,45 @@ use provider::storage::timeline::Timeline;
 use super::*;
 
 #[tokio::test]
+async fn streamed_native_step_appears_once_after_prompt_completion() {
+    use provider::testing::{request, worker_at};
+
+    let (directory, client, spec) = fixture("");
+    let (worker, _) = worker_at(
+        directory.path(),
+        Path::new(&spec.cwd),
+        model::creation::Creations::default(),
+        Box::new(client),
+    );
+    let created = request(
+        &worker,
+        "agent.create.request",
+        json!({"config":{"provider":PROVIDER,"cwd":spec.cwd},"initialPrompt":"native-step"}),
+    )
+    .await;
+    let id = created["agentId"].as_str().unwrap();
+    let finished = request(&worker, "agent.finish.wait.request", json!({"agentId":id})).await;
+    assert_eq!(finished["status"], "idle");
+    assert_eq!(finished["lastMessage"], "all set");
+    let page = request(&worker, "agent.timeline.get.request", json!({"agentId":id})).await;
+    worker.shutdown().await.unwrap();
+
+    let replies: Vec<_> = page["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| &entry["item"])
+        .filter(|item| item["type"] == "assistant_message")
+        .collect();
+    assert_eq!(replies.len(), 1, "{replies:?}");
+    assert_eq!(replies[0]["text"], "all set");
+    assert_eq!(
+        replies[0]["messageId"],
+        "native:antigravity:11111111-2222-4333-8444-555555555555:step-9"
+    );
+}
+
+#[tokio::test]
 async fn accepted_large_input_keeps_complete_durable_history() {
     let (directory, client, spec) = fixture("large-input");
     let mut session = open(&client, &spec, None).await.unwrap();

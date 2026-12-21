@@ -1,6 +1,51 @@
 use super::*;
 
 #[tokio::test]
+async fn approval_request_and_denial_preserve_streamed_step_keys() {
+    let (_directory, client, spec) = fixture("");
+    let mut session = open(&client, &spec, None).await.unwrap();
+    session
+        .start_turn("approval-steps", &spec.config)
+        .await
+        .unwrap();
+    let mut events = Vec::new();
+    let request = loop {
+        let event = next(&mut session).await;
+        assert!(!turn::terminal(&event));
+        if let AgentTurnEvent::PermissionRequested(request) = event {
+            break request;
+        }
+        events.push(event);
+    };
+    // Wait for the second step to start while the request is pending.
+    assert!(
+        matches!(next(&mut session).await, AgentTurnEvent::Progress { entry, .. }
+        if entry.item["text"] == "awaiting approval")
+    );
+    session
+        .respond_permission(request["id"].as_str().unwrap(), &json!({"behavior":"deny"}))
+        .await
+        .unwrap();
+    events.extend(finish(&mut session).await);
+    session.close().await.unwrap();
+
+    let replies: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            AgentTurnEvent::Timeline(entry) if entry.item["type"] == "assistant_message" => {
+                Some(entry)
+            }
+            _ => None,
+        })
+        .collect();
+    let prefix = format!("native:antigravity:{}", session.id);
+    assert_eq!(replies.len(), 3);
+    assert_eq!(replies[0].key, format!("{prefix}:step-7"));
+    assert_eq!(replies[1].key, format!("{prefix}:step-8"));
+    assert_eq!(replies[2].item["text"], "permission denied");
+}
+
+#[tokio::test]
 async fn native_approval_choices_are_preserved_and_forwarded() {
     for (choice, behavior) in [
         ("yes", "allow"),

@@ -49,8 +49,11 @@ def reply(request, result):
 def update(value):
     emit({'method': 'session/update', 'params': {'sessionId': session, 'update': value}})
 
-def text(value):
-    update({'sessionUpdate': 'agent_message_chunk', 'content': {'type': 'text', 'text': value}})
+def text(value, message_id=None):
+    chunk = {'sessionUpdate': 'agent_message_chunk', 'content': {'type': 'text', 'text': value}}
+    if message_id is not None:
+        chunk['messageId'] = message_id
+    update(chunk)
 
 def shell(daemon):
     # AGY 1.5.30 leaves a daemon in progress when the correlated prompt ends.
@@ -224,7 +227,10 @@ for line in sys.stdin:
             continue
         if scenario == 'large-input':
             text('accepted')
-        elif content not in ['deny-empty', 'deny-auth']:
+        elif content == 'native-step':
+            text('all ', 'step-9')
+            text('set', 'step-9')
+        elif content not in ['deny-empty', 'deny-auth', 'approval-steps']:
             reply_text = (
                 'partial'
                 if content in ['disconnect', 'wait', 'race', 'deny', 'no-cancel']
@@ -257,7 +263,11 @@ for line in sys.stdin:
                             {'optionId': 'always', 'name': 'Always allow this tool', 'kind': 'allow_always'},
                             {'optionId': 'no', 'name': 'Refuse', 'kind': 'reject_once'},
                             {'optionId': 'never', 'name': 'Never allow this tool', 'kind': 'reject_always'}]}}
+            if content == 'approval-steps':
+                text('before approval', 'step-7')
             emit(callback)
+            if content == 'approval-steps':
+                text('awaiting approval', 'step-8')
             if content == 'approval-two':
                 update({'sessionUpdate': 'tool_call', 'toolCallId': 'file-two', 'name': 'write_file',
                         'title': 'Second file', 'kind': 'edit', 'status': 'in_progress'})
