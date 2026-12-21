@@ -1368,15 +1368,19 @@ export const AgentControls = memo(function AgentControls({
       await gate.run(async () => {
         try {
           const target = findModelByReference(models, modelId);
-          // AIT Agent omits thinkingOptions entirely for non-reasoning models.
+          // Reset an explicit effort when the target model does not offer it. Providers emit
+          // `thinkingOptions: []` or omit the field for models without selectable efforts.
           const resetEffort =
             supportsConfigApply &&
             agent?.thinkingOptionId &&
             target &&
-            (agentProvider === "ait-agent" ||
-              (agentProvider === "codex" && target.thinkingOptions)) &&
             !target.thinkingOptions?.some((option) => option.id === agent.thinkingOptionId);
-          const effort = resetEffort ? (target.defaultThinkingOptionId ?? null) : undefined;
+          const defaultEffort =
+            target?.defaultThinkingOptionId &&
+            target.thinkingOptions?.some((option) => option.id === target.defaultThinkingOptionId)
+              ? target.defaultThinkingOptionId
+              : null;
+          const effort = resetEffort ? defaultEffort : undefined;
           const notice =
             effort === undefined
               ? await client.setAgentModel(agentId, modelId)

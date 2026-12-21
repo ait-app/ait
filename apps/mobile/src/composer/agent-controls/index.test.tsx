@@ -466,6 +466,150 @@ describe("AgentControls for a live agent", () => {
     expect(client.setAgentModel).toHaveBeenCalledTimes(1);
   });
 
+  it("resets or clears an incompatible Antigravity effort and preserves compatible levels", async () => {
+    const provider = "antigravity";
+    useSessionStore.getState().updateSessionServerInfo(SERVER, {
+      serverId: SERVER,
+      hostname: "host",
+      version: "1.0.0",
+      features: { agentConfigApply: true },
+    } as never);
+    const low = { id: "low", label: "Low" };
+    const medium = { id: "medium", label: "Medium" };
+    const high = { id: "high", label: "High" };
+    const xhigh = { id: "xhigh", label: "XHigh" };
+    h.snapshot = snapshot({
+      entries: [
+        {
+          provider,
+          status: "ready",
+          enabled: true,
+          label: "Antigravity",
+          modes: [],
+          models: [
+            {
+              provider,
+              id: "claude-opus-5-5",
+              label: "Claude Opus 5.5",
+              thinkingOptions: [low, medium, high],
+              defaultThinkingOptionId: "low",
+            },
+            {
+              provider,
+              id: "gemini-4-neon",
+              label: "Gemini Neon",
+              thinkingOptions: [low, medium, high, xhigh],
+              defaultThinkingOptionId: "high",
+            },
+            {
+              provider,
+              id: "gemini-pro-orchestrator-neon",
+              label: "Orchestrator (Neon)",
+              thinkingOptions: [],
+            },
+          ],
+        },
+      ],
+    });
+
+    seedAgent({ provider, model: "claude-opus-5-5", thinkingOptionId: "medium" });
+    const view = mountLive();
+    await act(async () => modelSelector().onSelect(provider, "gemini-pro-orchestrator-neon"));
+    expect(client.applyAgentConfig).toHaveBeenLastCalledWith(AGENT, {
+      modelId: "gemini-pro-orchestrator-neon",
+      thinkingOptionId: null,
+    });
+    expect(client.setAgentModel).not.toHaveBeenCalled();
+
+    await act(async () => modelSelector().onSelect(provider, "gemini-4-neon"));
+    expect(client.setAgentModel).toHaveBeenLastCalledWith(AGENT, "gemini-4-neon");
+    expect(client.setAgentModel).toHaveBeenCalledTimes(1);
+
+    view.unmount();
+    seedAgent({ provider, model: "gemini-4-neon", thinkingOptionId: "xhigh" });
+    mountLive();
+    await act(async () => modelSelector().onSelect(provider, "claude-opus-5-5"));
+    expect(client.applyAgentConfig).toHaveBeenLastCalledWith(AGENT, {
+      modelId: "claude-opus-5-5",
+      thinkingOptionId: "low",
+    });
+    expect(appliedPreferences()).toEqual([
+      {
+        provider,
+        providerPreferences: { [provider]: { model: "gemini-pro-orchestrator-neon" } },
+      },
+      {
+        provider,
+        providerPreferences: { [provider]: { model: "gemini-4-neon" } },
+      },
+      {
+        provider,
+        providerPreferences: {
+          [provider]: { model: "claude-opus-5-5", thinkingByModel: { "claude-opus-5-5": "low" } },
+        },
+      },
+    ]);
+  });
+
+  it("clears thinkingOptionId when a target model's defaultThinkingOptionId is empty or unlisted", async () => {
+    const provider = "antigravity";
+    useSessionStore.getState().updateSessionServerInfo(SERVER, {
+      serverId: SERVER,
+      hostname: "host",
+      version: "1.0.0",
+      features: { agentConfigApply: true },
+    } as never);
+    h.snapshot = snapshot({
+      entries: [
+        {
+          provider,
+          status: "ready",
+          enabled: true,
+          label: "Antigravity",
+          modes: [],
+          models: [
+            {
+              provider,
+              id: "source",
+              label: "Source",
+              thinkingOptions: [{ id: "high", label: "High" }],
+              defaultThinkingOptionId: "high",
+            },
+            {
+              provider,
+              id: "empty-default",
+              label: "Empty Default",
+              thinkingOptions: [{ id: "low", label: "Low" }],
+              defaultThinkingOptionId: "",
+            },
+            {
+              provider,
+              id: "unlisted-default",
+              label: "Unlisted Default",
+              thinkingOptions: [{ id: "low", label: "Low" }],
+              defaultThinkingOptionId: "medium",
+            },
+          ],
+        },
+      ],
+    });
+    seedAgent({ provider, model: "source", thinkingOptionId: "high" });
+    mountLive();
+
+    await act(async () => modelSelector().onSelect(provider, "empty-default"));
+    expect(client.applyAgentConfig).toHaveBeenLastCalledWith(AGENT, {
+      modelId: "empty-default",
+      thinkingOptionId: null,
+    });
+
+    await act(async () => modelSelector().onSelect(provider, "unlisted-default"));
+    expect(client.applyAgentConfig).toHaveBeenLastCalledWith(AGENT, {
+      modelId: "unlisted-default",
+      thinkingOptionId: null,
+    });
+    expect(client.setAgentModel).not.toHaveBeenCalled();
+  });
+
   it("ignores a model picked for another provider, which a running agent cannot switch to", async () => {
     seedAgent();
     mountLive();
