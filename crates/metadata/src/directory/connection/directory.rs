@@ -26,7 +26,7 @@ pub(crate) async fn subscribe(
     let prepared = state
         .runtime
         .run_queued(
-            state.directory.clone(),
+            Some(state.directory.clone()),
             ErrorCode::RegistryIo,
             move |directory| {
                 // Subscribe before the snapshot so no committed change is missed in between.
@@ -63,7 +63,7 @@ pub(crate) async fn subscribe(
                     .map_err(Into::into)
             };
             runtime
-                .run_directory_read(directory, ErrorCode::RegistryIo, update)
+                .run_directory_read(Some(directory), ErrorCode::RegistryIo, update)
                 .await
         }
     };

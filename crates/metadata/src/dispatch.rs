@@ -11,41 +11,33 @@ mod requests;
 /// Services installed for this capability crate, sharing server-wide runtime resources.
 #[derive(Debug)]
 pub struct State {
-    /// Installed persistent push token leases.
-    pub push_tokens: Option<Arc<Mutex<crate::push::service::PushTokens>>>,
+    /// Persistent push token leases.
+    pub push_tokens: Arc<Mutex<crate::push::service::PushTokens>>,
     /// Shared Tokio admission, cancellation and task tracking.
     pub runtime: Arc<Runtime>,
-    /// Installed daemon service.
-    pub daemon: Option<Arc<crate::daemon::service::Daemon>>,
-    /// Installed directory service.
-    pub directory: Option<Arc<Mutex<crate::directory::service::directory::Directory>>>,
-    /// Installed workspace labels service.
-    pub workspace_labels: Option<Arc<Mutex<crate::labels::service::WorkspaceLabels>>>,
-    /// Installed workspace notepad service.
-    pub workspace_notepads: Option<Arc<Mutex<crate::notepad::service::WorkspaceNotepads>>>,
-    /// Installed workspace automation service.
-    pub workspace_automation: Option<Arc<Mutex<crate::automation::service::WorkspaceAutomation>>>,
-    /// Installed workspace state service.
-    pub workspace_state:
-        Option<Arc<Mutex<crate::directory::service::workspace_state::WorkspaceState>>>,
-    /// Installed managed worktree service, shared with directory creation.
-    pub worktrees: Option<Arc<Mutex<crate::worktrees::service::worktrees::Worktrees>>>,
-    /// Installed archived Workspace recovery service.
+    /// Daemon service.
+    pub daemon: Arc<crate::daemon::service::Daemon>,
+    /// Directory service.
+    pub directory: Arc<Mutex<crate::directory::service::directory::Directory>>,
+    /// Workspace labels service.
+    pub workspace_labels: Arc<Mutex<crate::labels::service::WorkspaceLabels>>,
+    /// Workspace notepad service.
+    pub workspace_notepads: Arc<Mutex<crate::notepad::service::WorkspaceNotepads>>,
+    /// Workspace automation service.
+    pub workspace_automation: Arc<Mutex<crate::automation::service::WorkspaceAutomation>>,
+    /// Workspace state service.
+    pub workspace_state: Arc<Mutex<crate::directory::service::workspace_state::WorkspaceState>>,
+    /// Managed worktree service, shared with directory creation.
+    pub worktrees: Arc<Mutex<crate::worktrees::service::worktrees::Worktrees>>,
+    /// Archived Workspace recovery service.
     pub workspace_recovery:
-        Option<Arc<Mutex<crate::worktrees::service::workspace_recovery::WorkspaceRecovery>>>,
-    /// Installed GitHub repository discovery and cloning service.
-    pub github_projects:
-        Option<Arc<Mutex<crate::directory::service::github_projects::GithubProjects>>>,
+        Arc<Mutex<crate::worktrees::service::workspace_recovery::WorkspaceRecovery>>,
+    /// GitHub repository discovery and cloning service.
+    pub github_projects: Arc<Mutex<crate::directory::service::github_projects::GithubProjects>>,
     /// Durable progress of Workspace and native Agent creation.
     pub creations: model::creation::Creations,
     /// Shared ephemeral session event hub.
     pub session_events: model::session::SessionEvents,
-    /// Whether Agent attention event production is installed.
-    pub has_agent_execution: bool,
-    /// Whether terminal hook attention events are installed.
-    pub has_terminals: bool,
-    /// Whether background Git observations and checkout state events are installed.
-    pub has_git_fetch: bool,
 }
 
 impl std::ops::Deref for State {
@@ -284,15 +276,19 @@ pub async fn daemon_snapshot(
     let capabilities = state.info.implemented_capabilities.clone();
     let lifecycle = state.info().lifecycle;
     state
-        .run_shared(state.daemon.clone(), ErrorCode::DaemonIo, move |daemon| {
-            crate::daemon::rpc::snapshot(
-                daemon,
-                &method,
-                params,
-                &providers,
-                (&capabilities, lifecycle),
-            )
-            .map_err(Into::into)
-        })
+        .run_shared(
+            Some(state.daemon.clone()),
+            ErrorCode::DaemonIo,
+            move |daemon| {
+                crate::daemon::rpc::snapshot(
+                    daemon,
+                    &method,
+                    params,
+                    &providers,
+                    (&capabilities, lifecycle),
+                )
+                .map_err(Into::into)
+            },
+        )
         .await
 }

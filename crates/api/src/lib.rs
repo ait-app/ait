@@ -393,22 +393,19 @@ impl Api {
         );
         let directory_changes = directory.changes();
         let metadata = Arc::new(metadata::dispatch::State {
-            push_tokens: Some(shared_service(services.push_tokens)),
+            push_tokens: shared_service(services.push_tokens),
             runtime: runtime.clone(),
-            daemon: Some(Arc::new(services.daemon)),
-            directory: Some(shared_service(directory)),
-            workspace_labels: Some(shared_service(services.workspace_labels)),
-            workspace_notepads: Some(shared_service(services.workspace_notepads)),
-            workspace_automation: Some(services.workspace_automation),
-            workspace_state: Some(shared_service(services.workspace_state)),
-            worktrees: Some(services.worktrees),
-            workspace_recovery: Some(shared_service(services.workspace_recovery)),
-            github_projects: Some(shared_service(services.github_projects)),
+            daemon: Arc::new(services.daemon),
+            directory: shared_service(directory),
+            workspace_labels: shared_service(services.workspace_labels),
+            workspace_notepads: shared_service(services.workspace_notepads),
+            workspace_automation: services.workspace_automation,
+            workspace_state: shared_service(services.workspace_state),
+            worktrees: services.worktrees,
+            workspace_recovery: shared_service(services.workspace_recovery),
+            github_projects: shared_service(services.github_projects),
             session_events,
             creations,
-            has_agent_execution: true,
-            has_terminals: true,
-            has_git_fetch: true,
         });
         let filesystem = Arc::new(filesystem::dispatch::State {
             summary_source: services.summary_source.clone(),

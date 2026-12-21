@@ -4,35 +4,22 @@ use model::{Context, Lifecycle, Limits, Payload, ServerInfo};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::Receiver;
 
-fn state() -> crate::dispatch::State {
+fn state(root: &std::path::Path) -> crate::dispatch::State {
+    let runtime = Arc::new(model::Runtime::new(ServerInfo {
+        server_id: "test".to_owned(),
+        version: None,
+        instance_id: "instance".to_owned(),
+        listen: "127.0.0.1:0".to_owned(),
+        lifecycle: Lifecycle::Ready,
+        protocol: model::VERSION,
+        capabilities: Vec::new(),
+        implemented_capabilities: Vec::new(),
+        features: Vec::new(),
+        limits: Limits::default(),
+    }));
     crate::dispatch::State {
-        runtime: Arc::new(model::Runtime::new(ServerInfo {
-            server_id: "test".to_owned(),
-            version: None,
-            instance_id: "instance".to_owned(),
-            listen: "127.0.0.1:0".to_owned(),
-            lifecycle: Lifecycle::Ready,
-            protocol: model::VERSION,
-            capabilities: Vec::new(),
-            implemented_capabilities: Vec::new(),
-            features: Vec::new(),
-            limits: Limits::default(),
-        })),
-        push_tokens: None,
-        daemon: None,
-        directory: None,
-        workspace_labels: None,
-        workspace_notepads: None,
-        workspace_automation: Some(Arc::new(Mutex::new(service().0))),
-        workspace_state: None,
-        worktrees: None,
-        workspace_recovery: None,
-        github_projects: None,
-        creations: model::creation::Creations::default(),
-        session_events: model::session::SessionEvents::default(),
-        has_agent_execution: false,
-        has_terminals: false,
-        has_git_fetch: false,
+        workspace_automation: Arc::new(Mutex::new(service().0)),
+        ..crate::test_support::state(root, runtime)
     }
 }
 
@@ -46,7 +33,8 @@ fn receive(receiver: &mut Receiver<Queued>) -> Value {
 
 #[tokio::test]
 async fn setup_observation_bootstraps_then_filters_and_releases_with_its_physical_connection() {
-    let state = state();
+    let root = tempfile::tempdir().unwrap();
+    let state = state(root.path());
     let mut connection = crate::connection::Connection::new(state.session_events.connect());
     let mut sibling = crate::connection::Connection::new(state.session_events.connect());
     let (outbound, mut receiver) = Outbound::new();
@@ -91,7 +79,8 @@ async fn setup_observation_bootstraps_then_filters_and_releases_with_its_physica
 
 #[tokio::test]
 async fn setup_observation_respects_the_shared_subscription_budget() {
-    let state = state();
+    let root = tempfile::tempdir().unwrap();
+    let state = state(root.path());
     let mut connection = crate::connection::Connection::new(state.session_events.connect());
     let (outbound, mut receiver) = Outbound::new();
     let context = Context {

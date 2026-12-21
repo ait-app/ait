@@ -602,7 +602,7 @@ async fn process_event(
                     .voice
                     .event(&method, params, &state.voice, outbound);
             }
-            ("push", ("register", "")) if state.metadata.push_tokens.is_some() => {
+            ("push", ("register", "")) => {
                 if let Err(code) = metadata::push::connection::register(
                     params,
                     &state.metadata,

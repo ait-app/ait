@@ -76,7 +76,7 @@ impl PushTransport for Transport {
     }
 }
 
-fn fixture() -> (Arc<State>, Arc<Transport>, Arc<Registry>) {
+fn fixture() -> (tempfile::TempDir, Arc<State>, Arc<Transport>, Arc<Registry>) {
     let transport = Arc::new(Transport::default());
     let registry = Arc::new(Registry::default());
     registry
@@ -95,41 +95,29 @@ fn fixture() -> (Arc<State>, Arc<Transport>, Arc<Registry>) {
     tokens
         .renew("device", chrono::Utc::now().timestamp_millis())
         .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let runtime = Arc::new(Runtime::new(ServerInfo {
+        server_id: "host".to_owned(),
+        version: None,
+        instance_id: "instance".to_owned(),
+        listen: "127.0.0.1:1".to_owned(),
+        lifecycle: Lifecycle::Ready,
+        protocol: model::VERSION,
+        capabilities: vec![],
+        implemented_capabilities: vec![],
+        features: vec![],
+        limits: Limits::default(),
+    }));
     let state = Arc::new(State {
-        runtime: Arc::new(Runtime::new(ServerInfo {
-            server_id: "host".to_owned(),
-            version: None,
-            instance_id: "instance".to_owned(),
-            listen: "127.0.0.1:1".to_owned(),
-            lifecycle: Lifecycle::Ready,
-            protocol: model::VERSION,
-            capabilities: vec![],
-            implemented_capabilities: vec![],
-            features: vec![],
-            limits: Limits::default(),
-        })),
-        push_tokens: Some(Arc::new(Mutex::new(tokens))),
-        daemon: None,
-        directory: None,
-        workspace_labels: None,
-        workspace_notepads: None,
-        workspace_automation: None,
-        workspace_state: None,
-        worktrees: None,
-        workspace_recovery: None,
-        github_projects: None,
-        creations: model::creation::Creations::default(),
-        session_events: model::session::SessionEvents::default(),
-        has_agent_execution: true,
-        has_terminals: true,
-        has_git_fetch: false,
+        push_tokens: Arc::new(Mutex::new(tokens)),
+        ..crate::test_support::state(root.path(), runtime)
     });
-    (state, transport, registry)
+    (root, state, transport, registry)
 }
 
 #[tokio::test]
 async fn committed_attention_pushes_after_disconnect_and_worker_drains_on_shutdown() {
-    let (state, transport, _) = fixture();
+    let (_root, state, transport, _) = fixture();
     let _worker = start(&state);
     assert!(start(&state).is_none()); // Installation is idempotent.
     let connection = state.session_events.connect();
@@ -156,19 +144,11 @@ async fn committed_attention_pushes_after_disconnect_and_worker_drains_on_shutdo
 
 #[tokio::test]
 async fn foreground_devices_are_local_only_and_unregistered_devices_are_removed() {
-    let (state, transport, _) = fixture();
+    let (_root, state, transport, _) = fixture();
     let connection = state.session_events.connect();
     connection.set_push_token(Some("device".to_owned()));
     connection.heartbeat(serde_json::from_value(json!({"deviceType":"mobile","focusedAgentId":null,"appVisible":true,"lastActivityAt":chrono::Utc::now().to_rfc3339()})).unwrap()).unwrap();
-    let dependencies = state
-        .push_tokens
-        .as_ref()
-        .unwrap()
-        .lock()
-        .unwrap()
-        .delivery
-        .take()
-        .unwrap();
+    let dependencies = state.push_tokens.lock().unwrap().delivery.take().unwrap();
     let payload = json!({"agentId":"agent","reason":"finished","timestamp":"now"});
     deliver(
         &state,
@@ -191,7 +171,7 @@ async fn foreground_devices_are_local_only_and_unregistered_devices_are_removed(
         payload,
     )
     .await;
-    let mut tokens = state.push_tokens.as_ref().unwrap().lock().unwrap();
+    let mut tokens = state.push_tokens.lock().unwrap();
     assert!(tokens.active(0).is_empty());
     tokens.renew("device", 0).unwrap();
     assert!(
@@ -204,7 +184,7 @@ async fn foreground_devices_are_local_only_and_unregistered_devices_are_removed(
 
 #[test]
 fn content_rejects_stale_deleted_archived_internal_and_unknown_attention() {
-    let (_, _, registry) = fixture();
+    let (_root, _, _, registry) = fixture();
     let payload = json!({"agentId":"agent","reason":"permission","timestamp":"now"});
     assert_eq!(
         prepare_notification(
@@ -219,7 +199,7 @@ fn content_rejects_stale_deleted_archived_internal_and_unknown_attention() {
         "Agent needs permission"
     );
     for field in ["internal", "archived", "stale", "cleared", "deleted"] {
-        let (_, _, registry) = fixture();
+        let (_root, _, _, registry) = fixture();
         {
             let mut stored = registry.0.lock().unwrap();
             match field {
@@ -244,7 +224,7 @@ fn content_rejects_stale_deleted_archived_internal_and_unknown_attention() {
     }
     // A muted attention prepares nothing; the mark of an earlier turn does not silence the
     // permission request that follows it.
-    let (_, _, registry) = fixture();
+    let (_root, _, _, registry) = fixture();
     registry.0.lock().unwrap().as_mut().unwrap().muted_attention = Some("now".to_owned());
     let prepared = |payload: &Value| {
         prepare_notification(
@@ -346,7 +326,7 @@ async fn long_provider_retry_after_gives_up_without_stalling_delivery() {
 
 #[tokio::test]
 async fn dropping_worker_cancels_without_requiring_server_shutdown() {
-    let (state, _, _) = fixture();
+    let (_root, state, _, _) = fixture();
     let worker = start(&state).unwrap();
     drop(worker);
     state.tasks.close();
@@ -357,7 +337,7 @@ async fn dropping_worker_cancels_without_requiring_server_shutdown() {
 
 #[tokio::test]
 async fn connection_registration_persists_before_ownership_and_invalidated_owners_cannot_renew() {
-    let (state, _, _) = fixture();
+    let (_root, state, _, _) = fixture();
     let mut connection = crate::connection::Connection::new(state.session_events.connect());
     crate::push::connection::register(
         json!({"token":"registered-device"}),
@@ -375,8 +355,6 @@ async fn connection_registration_persists_before_ownership_and_invalidated_owner
     );
     state
         .push_tokens
-        .as_ref()
-        .unwrap()
         .lock()
         .unwrap()
         .revoke("registered-device")
@@ -388,8 +366,6 @@ async fn connection_registration_persists_before_ownership_and_invalidated_owner
     assert!(
         !state
             .push_tokens
-            .as_ref()
-            .unwrap()
             .lock()
             .unwrap()
             .active(0)

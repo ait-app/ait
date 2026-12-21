@@ -25,7 +25,7 @@ pub(crate) async fn dispatch(
     });
     state
         .run_queued(
-            state.workspace_labels.clone(),
+            Some(state.workspace_labels.clone()),
             ErrorCode::RegistryIo,
             move |labels| {
                 crate::labels::rpc::execute(labels, &method, params, sink).map_err(Into::into)

@@ -119,7 +119,7 @@ fn permitted(schema: &Value, arguments: &Value) -> bool {
 /// Host stopped accepting. An unreadable configuration does not accept. `host_list` reports it.
 pub(super) async fn accepts(state: &Shared) -> bool {
     match daemon_config(state).await {
-        Ok(config) => config.is_some_and(|config| accepting(&config)),
+        Ok(config) => accepting(&config),
         Err(error) => {
             tracing::warn!(
                 ?error,

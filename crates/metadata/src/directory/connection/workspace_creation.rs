@@ -50,9 +50,7 @@ pub(crate) async fn create(mut context: Context, state: &State) -> Result<(), Qu
     if let Some(subscription) = &subscription {
         subscription.activate()?;
     }
-    let Some(directory) = state.directory.clone() else {
-        return context.respond(Err(ErrorCode::UnsupportedCapability));
-    };
+    let directory = state.directory.clone();
     let params = std::mem::take(&mut context.request.params);
     // Provisioning can run forge lookups and Git commands. The clone shares every internally
     // synchronized adapter, so the directory lock is held only while copying the handle.
@@ -73,7 +71,7 @@ pub(crate) async fn create(mut context: Context, state: &State) -> Result<(), Qu
     {
         let _ = state
             .run(
-                state.workspace_automation.clone(),
+                Some(state.workspace_automation.clone()),
                 ErrorCode::RegistryIo,
                 move |automation| {
                     automation

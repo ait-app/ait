@@ -27,7 +27,7 @@ impl PeerAcceptance {
     /// # Errors
     /// Returns `ServiceInitialization` if the observer cannot be registered.
     pub(crate) fn start(metadata: &metadata::dispatch::State) -> Result<Self, crate::ConfigError> {
-        let daemon = metadata.daemon.as_deref();
+        let daemon = &metadata.daemon;
         Self::follow(&metadata.session_events, || read(daemon))
             .map_err(|_| crate::ConfigError::ServiceInitialization)
     }
@@ -76,14 +76,14 @@ impl PeerAcceptance {
 
 /// Read the acceptance once at startup. Without the daemon service, or when its configuration
 /// cannot be read, this Host does not accept.
-fn read(daemon: Option<&metadata::daemon::service::Daemon>) -> bool {
-    daemon.is_some_and(|daemon| match daemon.get_config() {
+fn read(daemon: &metadata::daemon::service::Daemon) -> bool {
+    match daemon.get_config() {
         Ok(config) => accepting(&config),
         Err(error) => {
             tracing::warn!(%error, "Daemon configuration unreadable; not accepting peer calls");
             false
         }
-    })
+    }
 }
 
 /// Whether `config` lets sibling Hosts call this Host. An absent `mcp.enabled` means enabled,

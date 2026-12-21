@@ -340,13 +340,10 @@ async fn path(session: &Session, state: &Shared, params: &Value) -> Result<(), E
 /// Returns `RegistryIo` when the notepad service cannot be asked.
 async fn notepad_workspace(state: &Shared, cwd: &str) -> Result<Option<String>, ErrorCode> {
     let notepads = state.metadata.workspace_notepads.clone();
-    if notepads.is_none() {
-        return Ok(None);
-    }
     let directory = std::path::PathBuf::from(cwd);
     state
         .runtime
-        .run_queued(notepads, ErrorCode::RegistryIo, move |notepads| {
+        .run_queued(Some(notepads), ErrorCode::RegistryIo, move |notepads| {
             Ok(notepads.workspace_of(&directory))
         })
         .await

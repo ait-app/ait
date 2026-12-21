@@ -33,25 +33,26 @@ pub(crate) async fn dispatch(
         return Ok(request.value);
     }
     if method.split() == ("daemon", "host_stats") {
-        let daemon = state
-            .daemon
-            .as_ref()
-            .ok_or(ErrorCode::UnsupportedCapability)?;
+        let daemon = &state.daemon;
         rpc::validate_host_stats(&params)?;
         daemon.refresh_host_stats(&state.runtime);
         return Ok(rpc::execute(daemon, &method, params)?.value);
     }
     let events = state.session_events.clone();
     state
-        .run_shared(state.daemon.clone(), ErrorCode::DaemonIo, move |daemon| {
-            let executed = rpc::execute(daemon, &method, params)?;
-            if let Some(config) = executed.changed_config {
-                events.publish(
-                    domain::session::protocol::SessionEventKind::DaemonConfig,
-                    &serde_json::json!({"status":"daemon_config_changed","config":config}),
-                );
-            }
-            Ok(executed.value)
-        })
+        .run_shared(
+            Some(state.daemon.clone()),
+            ErrorCode::DaemonIo,
+            move |daemon| {
+                let executed = rpc::execute(daemon, &method, params)?;
+                if let Some(config) = executed.changed_config {
+                    events.publish(
+                        domain::session::protocol::SessionEventKind::DaemonConfig,
+                        &serde_json::json!({"status":"daemon_config_changed","config":config}),
+                    );
+                }
+                Ok(executed.value)
+            },
+        )
         .await
 }

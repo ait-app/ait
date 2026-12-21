@@ -37,7 +37,7 @@ async fn metadata(
     let (value, workspace_ids) = state
         .runtime
         .run_queued(
-            state.metadata.directory.clone(),
+            Some(state.metadata.directory.clone()),
             ErrorCode::RegistryIo,
             move |directory| prepare_metadata(directory, &method, params),
         )
@@ -53,22 +53,20 @@ async fn metadata(
         );
     }
     let mut plans = Vec::new();
-    if state.metadata.worktrees.is_some() {
-        for workspace_id in &workspace_ids {
-            let input = ArchiveWorktree {
-                workspace_id: Some(workspace_id.clone()),
-                scope: ArchiveScope::Workspace,
-                worktree_path: None,
-                repo_root: None,
-                worktree_slug: None,
-                branch_name: None,
-            };
-            plans.push(
-                begin(state, input)
-                    .await?
-                    .map_err(|_| ErrorCode::RegistryIo)?,
-            );
-        }
+    for workspace_id in &workspace_ids {
+        let input = ArchiveWorktree {
+            workspace_id: Some(workspace_id.clone()),
+            scope: ArchiveScope::Workspace,
+            worktree_path: None,
+            repo_root: None,
+            worktree_slug: None,
+            branch_name: None,
+        };
+        plans.push(
+            begin(state, input)
+                .await?
+                .map_err(|_| ErrorCode::RegistryIo)?,
+        );
     }
     retire(state, workspace_ids).await?;
     for plan in plans {
@@ -136,7 +134,7 @@ async fn begin(
     state
         .runtime
         .run_queued(
-            state.metadata.worktrees.clone(),
+            Some(state.metadata.worktrees.clone()),
             ErrorCode::RegistryIo,
             move |worktrees| Ok(worktrees.begin_archive(&input, &chrono::Utc::now().to_rfc3339())),
         )
@@ -150,7 +148,7 @@ async fn finish(
     state
         .runtime
         .run_queued(
-            state.metadata.worktrees.clone(),
+            Some(state.metadata.worktrees.clone()),
             ErrorCode::RegistryIo,
             move |worktrees| Ok(worktrees.finish_archive(plan).map(|_| ())),
         )
@@ -168,7 +166,7 @@ async fn teardown(state: &Shared, plan: PendingArchive) -> Result<PendingArchive
     let (target, plan) = state
         .runtime
         .run_queued(
-            state.metadata.worktrees.clone(),
+            Some(state.metadata.worktrees.clone()),
             ErrorCode::RegistryIo,
             move |worktrees| Ok((worktrees.teardown_workspace(&plan), plan)),
         )
@@ -181,14 +179,11 @@ async fn teardown(state: &Shared, plan: PendingArchive) -> Result<PendingArchive
             return Ok(plan);
         }
     };
-    if state.metadata.workspace_automation.is_none() {
-        return Ok(plan);
-    }
     let workspace_id = workspace.workspace_id.clone();
     let job = state
         .runtime
         .run_queued(
-            state.metadata.workspace_automation.clone(),
+            Some(state.metadata.workspace_automation.clone()),
             ErrorCode::RegistryIo,
             move |automation| Ok(automation.prepare_teardown(&workspace)),
         )
@@ -224,20 +219,18 @@ async fn retire(state: &Shared, workspace_ids: Vec<String>) -> Result<Vec<String
     let agents =
         provider::dispatch::retire_workspaces(&state.provider, workspace_ids.clone()).await?;
     terminal::dispatch::reconcile_workspaces(&state.terminal, workspace_ids.clone()).await?;
-    if state.metadata.workspace_automation.is_some() {
-        state
-            .runtime
-            .run_queued(
-                state.metadata.workspace_automation.clone(),
-                ErrorCode::RegistryIo,
-                move |automation| {
-                    automation
-                        .close_workspaces(&workspace_ids)
-                        .map_err(|_| ErrorCode::RegistryIo)
-                },
-            )
-            .await?;
-    }
+    state
+        .runtime
+        .run_queued(
+            Some(state.metadata.workspace_automation.clone()),
+            ErrorCode::RegistryIo,
+            move |automation| {
+                automation
+                    .close_workspaces(&workspace_ids)
+                    .map_err(|_| ErrorCode::RegistryIo)
+            },
+        )
+        .await?;
     Ok(agents)
 }
 

@@ -96,21 +96,19 @@ async fn follows_committed_configuration_events() {
 fn starts_from_the_value_read_at_startup() {
     let accepting = daemon(Some(json!({"mcp":{"enabled":true,"acceptPeers":true}})));
     let events = SessionEvents::default();
-    let acceptance = PeerAcceptance::follow(&events, || read(Some(&accepting))).expect("observer");
+    let acceptance = PeerAcceptance::follow(&events, || read(&accepting)).expect("observer");
     assert!(*acceptance.receiver().borrow());
 }
 
 #[test]
 fn startup_defaults_off_without_a_daemon_or_a_readable_configuration() {
-    assert!(!read(None), "no daemon service installed");
-    assert!(!read(Some(&daemon(None))), "get_config fails");
+    assert!(!read(&daemon(None)), "get_config fails");
     assert!(
-        !read(Some(&daemon(Some(json!({"mcp":{"enabled":true}}))))),
+        !read(&daemon(Some(json!({"mcp":{"enabled":true}})))),
         "a configuration without the key"
     );
     let events = SessionEvents::default();
-    let acceptance =
-        PeerAcceptance::follow(&events, || read(Some(&daemon(None)))).expect("observer");
+    let acceptance = PeerAcceptance::follow(&events, || read(&daemon(None))).expect("observer");
     assert!(!*acceptance.receiver().borrow());
 }
 

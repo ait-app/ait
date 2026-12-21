@@ -27,7 +27,7 @@ pub(super) async fn validate(params: &serde_json::Value, state: &Shared) -> Resu
         let exists = state
             .runtime
             .run(
-                state.metadata.directory.clone(),
+                Some(state.metadata.directory.clone()),
                 ErrorCode::RegistryIo,
                 move |directory| {
                     directory

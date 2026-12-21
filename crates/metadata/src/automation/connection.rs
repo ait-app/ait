@@ -30,10 +30,7 @@ pub(crate) fn wait(context: Context, state: &State) -> Result<(), QueueError> {
         if runtime.cancellation.is_cancelled() {
             return Err(ErrorCode::ServerDraining);
         }
-        let automation = state
-            .workspace_automation
-            .clone()
-            .ok_or(ErrorCode::UnsupportedCapability)?;
+        let automation = state.workspace_automation.clone();
         let request: WorkspaceScriptWaitRequest =
             serde_json::from_value(context.request.params.clone())
                 .map_err(|_| ErrorCode::InvalidMessage)?;
@@ -106,9 +103,6 @@ pub(crate) async fn subscribe(
         if state.cancellation.is_cancelled() {
             return Err(ErrorCode::ServerDraining);
         }
-        if state.workspace_automation.is_none() {
-            return Err(ErrorCode::UnsupportedCapability);
-        }
         let request: WorkspaceSetupRequest = serde_json::from_value(context.request.params.clone())
             .map_err(|_| ErrorCode::InvalidMessage)?;
         let sink = context.outbound.clone();
@@ -135,7 +129,7 @@ pub(crate) async fn subscribe(
     let params = std::mem::take(&mut context.request.params);
     let result = state
         .run_queued(
-            state.workspace_automation.clone(),
+            Some(state.workspace_automation.clone()),
             ErrorCode::RegistryIo,
             move |service| rpc::status(service, params).map_err(Into::into),
         )

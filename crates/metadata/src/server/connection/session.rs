@@ -39,12 +39,6 @@ pub(crate) fn subscribe(
     let params = request.params;
     let span = tracing::info_span!(
         "event_subscription",
-        agent_execution = state.has_agent_execution,
-        terminals = state.has_terminals,
-        git_fetch = state.has_git_fetch,
-        directory = state.directory.is_some(),
-        workspace_automation = state.workspace_automation.is_some(),
-        daemon_configuration = state.daemon.is_some(),
         event_count = params["events"].as_array().map_or(0, Vec::len),
         event_kinds = ?params["events"].as_array().map(|events| {
             events.iter().take(32).map(|event| {
@@ -61,26 +55,6 @@ pub(crate) fn subscribe(
         }
         if state.cancellation.is_cancelled() {
             return Err(ErrorCode::ServerDraining);
-        }
-        if request.events.iter().any(|event| {
-            (matches!(
-                event.as_str(),
-                "agent_attention_required"
-                    | "providers_snapshot_update"
-                    | "agent_permission_request"
-                    | "agent_permission_resolved"
-                    | "agent.provider_subagents.update"
-            ) && !state.has_agent_execution)
-                || (event == "status.daemon_config_changed" && state.daemon.is_none())
-                || (event == "terminal_attention_required" && !state.has_terminals)
-                || (event == "checkout_status_update" && !state.has_git_fetch)
-                || (event == "project.update" && state.directory.is_none())
-                || (matches!(
-                    event.as_str(),
-                    "script_status_update" | "workspace.setup.progress" | "workspace_setup_status"
-                ) && state.workspace_automation.is_none())
-        }) {
-            return Err(ErrorCode::UnsupportedCapability);
         }
         let sink = outbound.clone();
         subscriptions

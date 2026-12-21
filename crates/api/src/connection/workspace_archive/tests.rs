@@ -53,8 +53,6 @@ impl Fixture {
             .shared
             .metadata
             .directory
-            .as_ref()
-            .unwrap()
             .lock()
             .unwrap()
             .list_workspaces()

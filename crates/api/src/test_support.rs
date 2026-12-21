@@ -119,8 +119,6 @@ impl Workspaces {
             .shared
             .metadata
             .directory
-            .as_ref()
-            .unwrap()
             .lock()
             .unwrap()
             .archive_workspace(id, "2026-10-30T01:00:00Z")

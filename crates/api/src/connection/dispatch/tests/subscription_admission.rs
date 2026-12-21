@@ -15,9 +15,8 @@ async fn label_subscription_waits_for_busy_jobs_and_keeps_its_connection_owner()
     );
     let (_offline, mut api) = api();
     let metadata = Arc::get_mut(&mut Arc::get_mut(&mut api.shared).unwrap().metadata).unwrap();
-    metadata.workspace_labels = Some(Arc::new(Mutex::new(
-        WorkspaceLabels::new(Box::new(store)).unwrap(),
-    )));
+    metadata.workspace_labels =
+        Arc::new(Mutex::new(WorkspaceLabels::new(Box::new(store)).unwrap()));
     let held = api.shared.jobs.clone().acquire_many_owned(3).await.unwrap();
     let (outbound, mut receiver) = Outbound::new();
     let mut subscriptions = ConnectionSubscriptions::default();

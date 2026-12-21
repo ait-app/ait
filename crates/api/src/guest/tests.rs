@@ -79,7 +79,7 @@ async fn removed_projects_refuse_their_visitors() {
     let project = fixture
         .accept(ResourceKind::Project, &fixture.project)
         .await;
-    let directory = fixture.api.shared.metadata.directory.as_ref().unwrap();
+    let directory = &fixture.api.shared.metadata.directory;
     let removed = metadata::directory::rpc::directory::execute(
         &mut directory.lock().unwrap(),
         &"project.remove.request".into(),

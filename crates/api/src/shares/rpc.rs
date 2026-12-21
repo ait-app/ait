@@ -181,7 +181,7 @@ pub(crate) async fn all_workspaces(
     state
         .runtime
         .run_queued(
-            state.metadata.directory.clone(),
+            Some(state.metadata.directory.clone()),
             ErrorCode::RegistryIo,
             |directory| {
                 directory
@@ -204,7 +204,7 @@ pub(crate) async fn active_project(
     state
         .runtime
         .run_queued(
-            state.metadata.directory.clone(),
+            Some(state.metadata.directory.clone()),
             ErrorCode::RegistryIo,
             move |directory| {
                 let projects = directory

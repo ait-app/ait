@@ -158,7 +158,7 @@ async fn create(
     let mut created = composition
         .runtime
         .run_shared(
-            composition.metadata.directory.clone(),
+            Some(composition.metadata.directory.clone()),
             ErrorCode::RegistryIo,
             move |directory| {
                 let directory = directory.lock().map_err(|_| ErrorCode::RegistryIo)?.clone();
@@ -169,14 +169,12 @@ async fn create(
             },
         )
         .await?;
-    if let Some(workspace) = created.created_worktree_id.clone()
-        && composition.metadata.workspace_automation.is_some()
-    {
+    if let Some(workspace) = created.created_worktree_id.clone() {
         // Setup is a separate workspace resource; its failure does not erase a provisioned checkout.
         let _ = composition
             .runtime
             .run_queued(
-                composition.metadata.workspace_automation.clone(),
+                Some(composition.metadata.workspace_automation.clone()),
                 ErrorCode::RegistryIo,
                 move |automation| {
                     automation

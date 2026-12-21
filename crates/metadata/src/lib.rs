@@ -29,3 +29,6 @@ pub mod server;
 pub mod worktrees;
 
 pub mod support;
+
+#[cfg(test)]
+mod test_support;

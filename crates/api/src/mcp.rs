@@ -146,7 +146,7 @@ pub(super) fn router() -> Router<Arc<Shared>> {
         .layer(DefaultBodyLimit::max(model::server::MAX_MESSAGE_BYTES))
 }
 
-async fn enabled_config(state: &Shared, deadline: Instant) -> Result<Option<Value>, ApiError> {
+async fn enabled_config(state: &Shared, deadline: Instant) -> Result<Value, ApiError> {
     if state.cancellation.is_cancelled() {
         return Err(ApiError(StatusCode::SERVICE_UNAVAILABLE));
     }
@@ -154,29 +154,24 @@ async fn enabled_config(state: &Shared, deadline: Instant) -> Result<Option<Valu
         .await
         .map_err(|_| ApiError(StatusCode::REQUEST_TIMEOUT))?
         .map_err(|_| ApiError(StatusCode::SERVICE_UNAVAILABLE))?;
-    if config
-        .as_ref()
-        .is_some_and(|config| config["mcp"]["enabled"] == false)
-    {
+    if config["mcp"]["enabled"] == false {
         return Err(ApiError(StatusCode::NOT_FOUND));
     }
     Ok(config)
 }
 
-/// Read the current daemon configuration; `None` when the daemon service is not installed.
+/// Read the current daemon configuration.
 /// # Errors
 /// Returns `DaemonIo` when the configuration cannot be read.
-async fn daemon_config(state: &Shared) -> Result<Option<Value>, model::ErrorCode> {
-    let Some(daemon) = &state.metadata.daemon else {
-        return Ok(None);
-    };
+async fn daemon_config(state: &Shared) -> Result<Value, model::ErrorCode> {
     state
         .runtime
-        .run_shared_queued(Some(daemon.clone()), model::ErrorCode::DaemonIo, |daemon| {
-            daemon.get_config().map_err(|_| model::ErrorCode::DaemonIo)
-        })
+        .run_shared_queued(
+            Some(state.metadata.daemon.clone()),
+            model::ErrorCode::DaemonIo,
+            |daemon| daemon.get_config().map_err(|_| model::ErrorCode::DaemonIo),
+        )
         .await
-        .map(Some)
 }
 
 async fn method_not_allowed(State(state): State<Arc<Shared>>) -> Result<Response, ApiError> {
@@ -202,9 +197,8 @@ async fn handle(
         Ok(Err(rejection)) => return Ok(rejection.into_response()),
         Err(_) => return Ok(StatusCode::REQUEST_TIMEOUT.into_response()),
     };
-    let browser_enabled = enabled_config(&state, deadline)
-        .await?
-        .is_some_and(|config| config["browserTools"]["enabled"] == true);
+    let browser_enabled =
+        enabled_config(&state, deadline).await?["browserTools"]["enabled"] == true;
     validate_headers(&headers)?;
     let identity = identify(&state, principal);
     let mut message: Value = match serde_json::from_slice(&body) {
