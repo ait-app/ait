@@ -91,7 +91,7 @@ async fn hub_link_is_controlled_over_authenticated_local_http() {
 
 #[tokio::test]
 async fn managed_owner_rejects_external_hub_control() {
-    let fixture = Fixture::with_policy(Services::default(), Vec::new(), true).await;
+    let fixture = Fixture::offline(Vec::new(), true).await;
     let client = reqwest::Client::new();
     for method in [Method::PUT, Method::DELETE] {
         let result = client

@@ -31,10 +31,11 @@ async fn connect(fixture: &Fixture) -> Socket {
 
 #[tokio::test]
 async fn installed_bot_rpc_survives_ui_disconnect_and_returns_durable_history() {
+    let offline = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
     let fixture = Fixture::with_services(Services {
         bot: Some(bots(root.path())),
-        ..Services::default()
+        ..testing::services(offline.path())
     })
     .await;
     let mut socket = connect(&fixture).await;

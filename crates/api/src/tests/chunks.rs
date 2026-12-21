@@ -1,7 +1,6 @@
 use super::*;
 
 mod checkout_refresh;
-pub(in crate::tests) mod filesystem_service;
 mod startup_burst;
 
 #[tokio::test]
@@ -47,10 +46,11 @@ async fn chunks_dispatch_once_after_assembly_in_legacy_and_single_connections() 
 #[tokio::test]
 async fn acknowledged_upload_waits_for_contended_jobs_without_losing_the_file() {
     use filesystem::files::protocol::file_transfer::{self, FileBegin, FileFrame};
+    let offline = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
     let fixture = Fixture::with_services(Services {
-        filesystem: Some(filesystem_service::service(root.path())),
-        ..Services::default()
+        filesystem: Some(testing::filesystem(root.path())),
+        ..testing::services(offline.path())
     })
     .await;
     let mut socket = fixture.socket().await;

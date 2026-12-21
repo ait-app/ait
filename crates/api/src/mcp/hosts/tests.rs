@@ -76,12 +76,13 @@ fn answer() -> Value {
 }
 
 fn api(link: &Arc<Link>) -> crate::Api {
+    let offline = tempfile::tempdir().unwrap();
     crate::Api::new(
         "127.0.0.1:7316".parse().unwrap(),
         "stable".into(),
         "instance".into(),
         "offline-test-token-at-least-32-characters".into(),
-        crate::Services::default(),
+        crate::testing::services(offline.path()),
     )
     .unwrap()
     .with_peers(link.clone())

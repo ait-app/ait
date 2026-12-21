@@ -16,6 +16,7 @@ const AGREED: &str = "sec-websocket-extensions: permessage-deflate; server_no_co
 
 /// A fixture whose connections all appear to come from `peer`.
 async fn fixture(peer: &str) -> Fixture {
+    let offline = tempfile::tempdir().unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let api = Api::new(
@@ -23,7 +24,7 @@ async fn fixture(peer: &str) -> Fixture {
         "stable".to_owned(),
         "instance".to_owned(),
         TOKEN.into(),
-        Services::default(),
+        testing::services(offline.path()),
     )
     .unwrap()
     .with_browser_origins(vec![ORIGIN.to_owned()])
@@ -37,7 +38,12 @@ async fn fixture(peer: &str) -> Fixture {
             .await
             .unwrap();
     });
-    Fixture { api, address, task }
+    Fixture {
+        api,
+        address,
+        task,
+        root: Some(offline),
+    }
 }
 
 /// Requests the upgrade by hand; returns the socket and the lower-cased response head.

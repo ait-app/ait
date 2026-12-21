@@ -33,11 +33,21 @@ struct Fixture {
     api: Api,
     address: SocketAddr,
     task: JoinHandle<()>,
+    /// Where the offline services keep their files, when the fixture built them.
+    root: Option<tempfile::TempDir>,
 }
 
 impl Fixture {
     async fn start() -> Self {
-        Self::with_services(Services::default()).await
+        Self::offline(Vec::new(), false).await
+    }
+
+    /// Serve the offline services, stored in a directory the fixture owns.
+    async fn offline(origins: Vec<String>, managed: bool) -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let mut fixture = Self::with_policy(testing::services(root.path()), origins, managed).await;
+        fixture.root = Some(root);
+        fixture
     }
 
     async fn with_services(services: Services) -> Self {
@@ -81,7 +91,12 @@ impl Fixture {
                 .await
                 .unwrap();
         });
-        Self { api, address, task }
+        Self {
+            api,
+            address,
+            task,
+            root: None,
+        }
     }
 
     fn url(&self, path: &str) -> String {
@@ -149,8 +164,9 @@ async fn request(socket: &mut Socket, method: &str, params: Value) -> Value {
     receive(socket).await
 }
 
-#[test]
-fn rejects_bad_config_and_redacts_debug() {
+#[tokio::test]
+async fn rejects_bad_config_and_redacts_debug() {
+    let offline = tempfile::tempdir().unwrap();
     for address in ["0.0.0.0:0", "127.0.0.1:0"] {
         assert!(
             Api::new(
@@ -158,7 +174,7 @@ fn rejects_bad_config_and_redacts_debug() {
                 "s".to_owned(),
                 "i".to_owned(),
                 TOKEN.into(),
-                Services::default(),
+                testing::services(offline.path()),
             )
             .is_err()
         );
@@ -169,7 +185,7 @@ fn rejects_bad_config_and_redacts_debug() {
             "s".to_owned(),
             "i".to_owned(),
             "short".into(),
-            Services::default(),
+            testing::services(offline.path()),
         )
         .is_err()
     );
@@ -178,7 +194,7 @@ fn rejects_bad_config_and_redacts_debug() {
         "s".to_owned(),
         "i".to_owned(),
         TOKEN.into(),
-        Services::default(),
+        testing::services(offline.path()),
     )
     .unwrap();
     assert!(!format!("{api:?}").contains(TOKEN));
@@ -187,7 +203,7 @@ fn rejects_bad_config_and_redacts_debug() {
         "s".to_owned(),
         "i".to_owned(),
         TOKEN.into(),
-        Services::default(),
+        testing::services(offline.path()),
     )
     .unwrap();
     let mut headers = HeaderMap::new();

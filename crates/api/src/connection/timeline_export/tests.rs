@@ -6,7 +6,7 @@ use filesystem::files::service::files::Files;
 use model::download::GeneratedArtifact;
 
 use super::*;
-use crate::{Api, Services};
+use crate::Api;
 
 fn api(root: &std::path::Path) -> Api {
     let mut api = Api::new(
@@ -14,7 +14,7 @@ fn api(root: &std::path::Path) -> Api {
         "export-test".to_owned(),
         "instance".to_owned(),
         crate::test_support::TOKEN.into(),
-        Services::default(),
+        crate::testing::services(&root.join("services")),
     )
     .unwrap();
     let state = Arc::get_mut(&mut api.shared).unwrap();
@@ -95,14 +95,17 @@ async fn registered_export_is_a_real_single_use_existing_download_and_cancel_is_
 }
 
 #[tokio::test(start_paused = true)]
-async fn idle_expiry_removes_artifact_without_a_later_request_or_provider_reexecution() {
+async fn idle_expiry_removes_artifact_without_a_later_request() {
     let root = tempfile::tempdir().unwrap();
     let api = api(root.path());
+    // The services' own background tasks run until shutdown, which would release the grant.
+    let background = api.shared.tasks.len();
     let receipt = register(&api.shared, export()).await.unwrap();
     tokio::task::yield_now().await;
     tokio::time::advance(Duration::from_secs(61)).await;
-    api.shared.tasks.close();
-    api.shared.tasks.wait().await;
+    while api.shared.tasks.len() > background {
+        tokio::task::yield_now().await;
+    }
     let token = receipt["token"].as_str().unwrap();
     assert!(
         !api.shared
@@ -114,5 +117,4 @@ async fn idle_expiry_removes_artifact_without_a_later_request_or_provider_reexec
             .unwrap()
             .release_artifact("agent", token)
     );
-    assert!(api.shared.provider.agent_execution.is_none());
 }

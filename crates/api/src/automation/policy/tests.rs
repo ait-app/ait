@@ -48,14 +48,23 @@ async fn only_automation_and_turn_methods_pass() {
             "{method}"
         );
     }
-    // Without a Bot service no turn is in a Webhook channel.
+    // A turn the Workspace's Bot does not have is not in a Webhook channel.
     assert_eq!(
         decide(
             &fixture,
             "bot.turn.get.request",
-            json!({"workspaceId":"wks_0123456789abcdef","turnId":"x"})
+            json!({"workspaceId":fixture.shared,"turnId":BotTurnId::generate()})
         )
         .await,
         Err(ErrorCode::Forbidden)
+    );
+    assert_eq!(
+        decide(
+            &fixture,
+            "bot.turn.get.request",
+            json!({"workspaceId":fixture.shared,"turnId":"x"})
+        )
+        .await,
+        Err(ErrorCode::InvalidMessage)
     );
 }

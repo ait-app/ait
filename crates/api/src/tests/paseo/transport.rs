@@ -33,14 +33,14 @@ async fn binary_terminal_input_requires_its_own_negotiated_capability() {
 }
 
 #[tokio::test]
-async fn uninstalled_terminal_binary_input_returns_explicit_not_implemented() {
+async fn terminal_binary_input_for_an_unknown_slot_is_not_found() {
     let fixture = Fixture::start().await;
     let mut socket = connected(&fixture, json!(["connection.ping", "terminal.input"])).await;
     socket
         .send(Message::Binary(vec![2, 0, b'x'].into()))
         .await
         .unwrap();
-    assert_eq!(receive(&mut socket).await["code"], "not_implemented");
+    assert_eq!(receive(&mut socket).await["code"], "subscription_not_found");
     assert_quiet_before_ping(&mut socket).await;
     fixture.stop().await;
 }
@@ -216,7 +216,7 @@ async fn a_different_loopback_address_requires_explicit_browser_origin_permissio
         } else {
             Vec::new()
         };
-        let fixture = Fixture::with_origins(Services::default(), origins).await;
+        let fixture = Fixture::offline(origins, false).await;
         let mut upgrade = format!("ws://{}/v1/ws", fixture.address)
             .into_client_request()
             .unwrap();

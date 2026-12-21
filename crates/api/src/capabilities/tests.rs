@@ -18,10 +18,15 @@ const PROVIDER_PRESET_METHODS: [&str; 4] = [
     "provider.presets.delete.request",
 ];
 
-#[test]
-fn features_are_constant_without_runtime_dependent_markers_on_an_empty_host() {
-    let advertised = features(&Services::default());
-    assert_eq!(advertised.len(), FEATURES.len() + PLATFORM_FEATURES.len());
+#[tokio::test]
+async fn features_are_constant_and_add_only_the_installed_forges_and_terminal_host() {
+    let offline = tempfile::tempdir().unwrap();
+    let advertised = features(&crate::testing::services(offline.path()));
+    // The offline Forge installs both adapters; its terminals end with the daemon.
+    assert_eq!(
+        advertised.len(),
+        FEATURES.len() + PLATFORM_FEATURES.len() + 2
+    );
     for feature in [
         model::server::single::FEATURE,
         "client-message-chunks-v1",
@@ -29,14 +34,14 @@ fn features_are_constant_without_runtime_dependent_markers_on_an_empty_host() {
         "checkout-diff-all-v1",
         "creation-lifecycle-v1",
         "workspace-super-v1",
+        "forge-gitlab-v1",
+        "forge-cnb-v1",
     ] {
         assert!(advertised.iter().any(|name| name == feature), "{feature}");
     }
     let unique: BTreeSet<_> = advertised.iter().collect();
     assert_eq!(unique.len(), advertised.len());
-    for feature in ["forge-gitlab-v1", "forge-cnb-v1", "terminal-host-v1"] {
-        assert!(!advertised.iter().any(|name| name == feature), "{feature}");
-    }
+    assert!(!advertised.iter().any(|name| name == "terminal-host-v1"));
 }
 
 #[test]

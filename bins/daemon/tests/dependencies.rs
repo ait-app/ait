@@ -243,6 +243,15 @@ fn violations(packages: &[Value]) -> Vec<String> {
         let dev_only = dev_only_dependencies(name);
         for dependency in package["dependencies"].as_array().unwrap() {
             let target = dependency["name"].as_str().unwrap();
+            // A package's integration tests reach its own test-support through a dev edge.
+            if target == name {
+                if dependency["kind"].as_str() != Some("dev")
+                    || dependency["features"] != json!(["test-support"])
+                {
+                    violations.push(format!("{name} -> {target}"));
+                }
+                continue;
+            }
             if (workspace_names.contains(target) || dependency["path"].is_string())
                 && !allowed.contains(&target)
             {
@@ -251,7 +260,7 @@ fn violations(packages: &[Value]) -> Vec<String> {
             if allowed.contains(&target)
                 && dev_only.contains(&target)
                 && dependency["kind"].as_str() != Some("dev")
-                && !(name == "provider"
+                && !(matches!(name, "provider" | "api")
                     && target == "persistence"
                     && enabled_only_by_test_support(package, dependency))
             {
@@ -525,18 +534,23 @@ fn provider_family_keeps_adapters_and_runtime_apart() {
 }
 
 #[test]
-fn runtime_reaches_persistence_only_through_test_support() {
+fn runtime_and_api_reach_persistence_only_through_test_support() {
     let optional = json!({"name": "persistence", "path": "x", "kind": null, "optional": true});
-    for (feature, expected) in [
-        ("test-support", vec![]),
-        ("default", vec!["provider -> persistence outside tests"]),
-    ] {
-        let packages = [
-            json!({"id": "provider", "name": "provider", "dependencies": [optional.clone()],
-                "features": {feature: ["dep:persistence"]}}),
-            json!({"id": "persistence", "name": "persistence", "dependencies": []}),
-        ];
-        assert_eq!(violations(&packages), expected);
+    for name in ["provider", "api"] {
+        for (feature, expected) in [
+            ("test-support", vec![]),
+            (
+                "default",
+                vec![format!("{name} -> persistence outside tests")],
+            ),
+        ] {
+            let packages = [
+                json!({"id": name, "name": name, "dependencies": [optional.clone()],
+                    "features": {feature: ["dep:persistence"]}}),
+                json!({"id": "persistence", "name": "persistence", "dependencies": []}),
+            ];
+            assert_eq!(violations(&packages), expected);
+        }
     }
     for (extra, expected) in [
         (
@@ -551,6 +565,24 @@ fn runtime_reaches_persistence_only_through_test_support() {
             json!({"id": "persistence", "name": "persistence", "dependencies": []}),
         ];
         assert_eq!(violations(&packages), expected);
+    }
+}
+
+#[test]
+fn a_package_depends_on_itself_only_from_tests_for_its_test_support() {
+    for (kind, features, expected) in [
+        (json!("dev"), json!(["test-support"]), vec![]),
+        (
+            json!(null),
+            json!(["test-support"]),
+            vec!["api -> api test-support outside tests", "api -> api"],
+        ),
+        (json!("dev"), json!(["other"]), vec!["api -> api"]),
+    ] {
+        let packages = [json!({"id": "api", "name": "api", "dependencies": [
+            {"name": "api", "path": ".", "kind": kind, "features": features}
+        ], "features": {"test-support": []}})];
+        assert_eq!(violations(&packages), expected, "{kind} {features}");
     }
 }
 

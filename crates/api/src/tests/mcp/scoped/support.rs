@@ -6,34 +6,21 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use ::bot::mcp::Scopes;
-use ::bot::ports::{Credentials, Executor};
-use ::bot::service::{Bots, Dependencies};
+use ::bot::ports::Executor;
+use ::bot::service::Bots;
 use domain::ConversationId;
 use domain::bot::{AgentOwner, BOT_SCOPE_LABEL, BotState};
-use domain::schedule::{Schedule, Target};
-use filesystem::git::local::provisioning::LocalDirectorySource;
-use metadata::directory::service::directory::{Directory, DirectoryDependencies};
 use model::agent_wait::{Observed, WaitObserver};
 use model::bot::Store;
 use model::peer::Peers;
-use model::workspace::worktrees::WorktreeProvisioning;
-use persistence::storage::agent_runtime::FileBackedAgentRuntimeRegistry;
 use persistence::storage::bot::FileStore;
-use persistence::storage::project_config::LocalProjectConfigStore;
-use persistence::storage::project_icon::LocalProjectIconStore;
-use persistence::storage::registry::{FileBackedProjectRegistry, FileBackedWorkspaceRegistry};
 use provider::ports::mcp_scope::{McpAccess, McpScopes, McpSubject};
-use provider::service::agent_execution::ExecutionDependencies;
 use provider::service::agent_manager::AgentManager;
-use provider::service::agent_runtime::AgentRuntimeDirectory;
 use provider::service::bot_execution::Action;
-use provider::skills::local::LocalSkills;
-use provider::skills::service::Skills;
-use schedule::ports::{Outcome, Progress, Runner};
-use tokio_util::sync::CancellationToken;
 
 use super::*;
 use crate::connection::rpc;
+use crate::testing::{self, Pty, Registries};
 
 /// Hidden Agent identity the simulated Bot conversation was opened with.
 pub(super) const BOT_SESSION: &str = "bot-hidden-session";
@@ -57,10 +44,6 @@ impl WaitObserver for Reads {
             .push((waiter.to_owned(), target.to_owned(), seen));
     }
 }
-
-/// Schedules never run in these tests, and Bot conversations only once a test lets them.
-#[derive(Debug)]
-struct Idle;
 
 /// Bot native sessions: without [`Turns::run`] every turn fails to open; with it, turns stay
 /// running until [`Turns::release`] and then complete with a reply.
@@ -103,141 +86,6 @@ impl Executor for Turns {
     }
 }
 
-impl Credentials for Idle {
-    fn resolve(&self, _: &str) -> Result<SecretString, model::ErrorCode> {
-        Err(model::ErrorCode::BotIo)
-    }
-}
-
-impl WorktreeProvisioning for Idle {
-    fn prepare_directory(
-        &self,
-        _: &str,
-        _: &domain::workspace::worktrees::DirectoryGit,
-    ) -> Result<(), domain::workspace::worktrees::WorktreeCreationError> {
-        Err(worktree_unavailable())
-    }
-    fn archive(
-        &self,
-        _: &str,
-        _: &str,
-    ) -> Result<(), domain::workspace::worktrees::WorktreeCreationError> {
-        Err(worktree_unavailable())
-    }
-    fn create(
-        &self,
-        _: &domain::workspace::worktrees::WorktreeCreation,
-        _: &str,
-    ) -> Result<
-        domain::workspace::worktrees::CreatedWorktreeWorkspace,
-        domain::workspace::worktrees::WorktreeCreationError,
-    > {
-        Err(worktree_unavailable())
-    }
-}
-
-fn worktree_unavailable() -> domain::workspace::worktrees::WorktreeCreationError {
-    domain::workspace::worktrees::WorktreeCreationError {
-        code: "test_unavailable",
-        message: "Worktrees are unavailable in this fixture".to_owned(),
-    }
-}
-
-#[async_trait::async_trait]
-impl Runner for Idle {
-    async fn resolve(
-        &self,
-        _: String,
-        target: Target,
-    ) -> Result<Target, domain::storage::schedule::Error> {
-        Ok(target)
-    }
-
-    async fn run(&self, _: Schedule, _: String, _: Progress, _: CancellationToken) -> Outcome {
-        Outcome {
-            agent_id: None,
-            workspace_id: None,
-            output: None,
-            error: Some("idle".to_owned()),
-            target_gone: false,
-        }
-    }
-}
-
-#[derive(Debug)]
-struct Silent;
-
-#[async_trait::async_trait]
-impl model::summary::SummaryGenerator for Silent {
-    async fn generate(
-        &self,
-        _: domain::summary::SummaryRequest,
-    ) -> Result<Value, domain::summary::SummaryError> {
-        Err(domain::summary::SummaryError::Unavailable)
-    }
-
-    fn shutdown(&self) {}
-}
-
-/// Terminal processes with a test-controlled exit signal and no operating-system PTY.
-#[derive(Debug)]
-struct Pty(Arc<AtomicBool>);
-
-impl terminal::ports::Runtime for Pty {
-    fn directory(&self, path: &str) -> Result<String, terminal::Error> {
-        std::fs::canonicalize(path)
-            .map(|path| path.to_string_lossy().into_owned())
-            .map_err(|_| terminal::Error::Invalid)
-    }
-
-    fn spawn(
-        &self,
-        _: &terminal::ports::Launch,
-    ) -> Result<Box<dyn terminal::ports::Process>, terminal::Error> {
-        Ok(Box::new(Shell {
-            killed: false,
-            exited: self.0.clone(),
-        }))
-    }
-}
-
-#[derive(Debug)]
-struct Shell {
-    killed: bool,
-    exited: Arc<AtomicBool>,
-}
-
-impl terminal::ports::Process for Shell {
-    fn title(&self) -> Option<String> {
-        None
-    }
-
-    fn exited(&mut self) -> Result<bool, terminal::Error> {
-        Ok(self.killed || self.exited.load(Ordering::SeqCst))
-    }
-
-    fn send(&mut self, _: &terminal::protocol::Input) -> Result<(), terminal::Error> {
-        Ok(())
-    }
-
-    fn observe(
-        &mut self,
-        _: Option<u64>,
-        _: Option<&terminal::protocol::Restore>,
-    ) -> Result<terminal::ports::Observation, terminal::Error> {
-        Err(terminal::Error::NotFound)
-    }
-
-    fn capture(&self) -> Result<Vec<String>, terminal::Error> {
-        Ok(vec!["prompt".to_owned()])
-    }
-
-    fn kill(&mut self) -> Result<(), terminal::Error> {
-        self.killed = true;
-        Ok(())
-    }
-}
-
 /// A served API with Bot, schedule, terminal, metadata and offline Codex provider services.
 ///
 /// The Bot's root Workspace is a Git checkout in its own project; `other` is an unrelated
@@ -259,12 +107,6 @@ pub(super) struct Scoped {
     pub(super) other: String,
     pub(super) other_cwd: PathBuf,
     _root: tempfile::TempDir,
-}
-
-struct Registries {
-    projects: FileBackedProjectRegistry,
-    workspaces: FileBackedWorkspaceRegistry,
-    agents: FileBackedAgentRuntimeRegistry,
 }
 
 /// Initialize `directory` as a Git checkout with one commit, so worktrees can branch off it.
@@ -293,102 +135,6 @@ fn git_checkout(directory: &std::path::Path) {
     }
 }
 
-fn metadata(
-    data: &std::path::Path,
-    registries: &Registries,
-    directory: Directory,
-) -> metadata::Service {
-    use filesystem::forge::local::{forge::LocalForge, github_projects::LocalGithubProjects};
-    use filesystem::git::local::{checkout::LocalCheckout, worktrees::LocalManagedWorktrees};
-    use metadata::automation::local::LocalWorkspaceAutomation;
-    use metadata::automation::service::WorkspaceAutomation;
-    use metadata::daemon::service::{Daemon, DaemonRuntime};
-    use metadata::directory::service::github_projects::GithubProjects;
-    use metadata::directory::service::workspace_names::WorkspaceNames;
-    use metadata::directory::service::workspace_state::WorkspaceState;
-    use metadata::labels::service::WorkspaceLabels;
-    use metadata::worktrees::service::workspace_recovery::WorkspaceRecovery;
-    use metadata::worktrees::service::worktrees::Worktrees;
-    use persistence::storage::workspace_labels::FileWorkspaceLabelStore;
-    use provider::service::workspace_attention::AgentWorkspaceAttention;
-
-    let managed = data.join("worktrees");
-    let worktrees = || {
-        Box::new(LocalManagedWorktrees::new(
-            managed.clone(),
-            Arc::new(LocalForge::new()),
-        ))
-    };
-    metadata::Service::new(metadata::Dependencies {
-        push_tokens: metadata::push::service::PushTokens::open(
-            Box::new(persistence::storage::push::FileTokenStore::new(
-                data.join("push-tokens.json"),
-            )),
-            0,
-        )
-        .unwrap(),
-        daemon: Daemon::new(
-            DaemonRuntime {
-                server_id: "test-server".to_owned(),
-                version: None,
-                pid: std::process::id(),
-                executable: "ait-server".to_owned(),
-                started_at: None,
-                listen: "127.0.0.1:7316".to_owned(),
-            },
-            Box::new(
-                persistence::storage::daemon_config::FileDaemonConfigStore::with_defaults(
-                    data.join("config.json"),
-                ),
-            ),
-        ),
-        github_projects: GithubProjects::new(
-            directory.clone(),
-            Box::new(LocalGithubProjects::new()),
-        ),
-        directory,
-        workspace_labels: WorkspaceLabels::new(Box::new(FileWorkspaceLabelStore::new(
-            data,
-            registries.workspaces.clone(),
-        )))
-        .unwrap(),
-        workspace_notepads: metadata::notepad::service::WorkspaceNotepads::new(
-            Arc::new(persistence::storage::notepad::FileNotepadStore::new(
-                data.join("notepads"),
-            )),
-            Box::new(registries.workspaces.clone()),
-        ),
-        workspace_automation: Arc::new(Mutex::new(WorkspaceAutomation::new(
-            Box::new(registries.workspaces.clone()),
-            Box::new(LocalWorkspaceAutomation::new(Arc::new(
-                LocalProjectConfigStore,
-            ))),
-        ))),
-        workspace_state: WorkspaceState::new(
-            Box::new(AgentWorkspaceAttention::new(Box::new(
-                registries.agents.clone(),
-            ))),
-            Box::new(registries.workspaces.clone()),
-        ),
-        workspace_names: WorkspaceNames::new(
-            Arc::new(registries.workspaces.clone()),
-            summary_source(Arc::new(Silent)),
-            Arc::new(LocalCheckout::new(managed.clone())),
-        ),
-        worktrees: Arc::new(Mutex::new(Worktrees::new(
-            Box::new(registries.projects.clone()),
-            Box::new(registries.workspaces.clone()),
-            worktrees(),
-            "test-server".to_owned(),
-        ))),
-        workspace_recovery: WorkspaceRecovery::new(
-            Box::new(registries.workspaces.clone()),
-            Box::new(registries.projects.clone()),
-            worktrees(),
-        ),
-    })
-}
-
 fn session_mcp(
     data: &std::path::Path,
     listener: &TcpListener,
@@ -407,6 +153,7 @@ fn session_mcp(
     .with_scopes(scopes.clone())
 }
 
+/// Offline Codex Agents recorded in `registries`, with session injection through `mcp`.
 fn provider(
     base: &std::path::Path,
     registries: &Registries,
@@ -431,30 +178,7 @@ fn provider(
     })
     .register(&mut manager)
     .unwrap();
-    let execution = AgentExecution::spawn(ExecutionDependencies {
-        manager,
-        directory: AgentRuntimeDirectory::new(
-            Box::new(registries.agents.clone()),
-            Box::new(registries.workspaces.clone()),
-            Box::new(registries.projects.clone()),
-        ),
-        registry: Box::new(registries.agents.clone()),
-        workspaces: Box::new(registries.workspaces.clone()),
-        projects: Box::new(registries.projects.clone()),
-        import_directory: None,
-        workspace_automation: None,
-        lifetime: Arc::new(()),
-    })
-    .unwrap();
-    let skills = base.join("skills");
-    let targets = ["a", "b", "c"].map(|name| skills.join(name));
-    provider::Service::new(provider::Dependencies {
-        skills: Skills::new(Box::new(
-            LocalSkills::new(&skills.join("source"), &targets, &skills.join("state")).unwrap(),
-        )),
-        execution,
-        summary_generator: Arc::new(Silent),
-    })
+    testing::provider(base, registries, manager)
 }
 
 impl Scoped {
@@ -484,19 +208,8 @@ impl Scoped {
             std::fs::create_dir_all(directory).unwrap();
         }
         git_checkout(&cwd);
-        let registries = Registries {
-            projects: FileBackedProjectRegistry::new(data.join("projects.json")),
-            workspaces: FileBackedWorkspaceRegistry::new(data.join("workspaces.json")),
-            agents: FileBackedAgentRuntimeRegistry::new(data.join("agents.json")),
-        };
-        let directory = Directory::new(DirectoryDependencies {
-            projects: Box::new(registries.projects.clone()),
-            workspaces: Box::new(registries.workspaces.clone()),
-            source: Box::new(LocalDirectorySource),
-            config_store: Box::new(LocalProjectConfigStore),
-            icon_store: Box::new(LocalProjectIconStore::new(data.join("icons"), &data)),
-            server_id: "test-server".into(),
-        });
+        let registries = Registries::new(&data);
+        let directory = testing::directory(&data, &registries);
         let open = |path: &PathBuf| {
             directory
                 .open_workspace(path.to_str().unwrap(), "2026-11-06T00:00:00Z")
@@ -507,31 +220,10 @@ impl Scoped {
         let scopes = Scopes::new();
         let store = Arc::new(FileStore::new(data.join("bots")));
         let turns = Arc::new(Turns::default());
-        let bots = Bots::spawn(Dependencies {
-            store: store.clone(),
-            workspaces: Arc::new(registries.workspaces.clone()),
-            projects: Arc::new(registries.projects.clone()),
-            executor: turns.clone(),
-            credentials: Arc::new(Idle),
-            scopes: scopes.clone(),
-            image_directory: None,
-            worktrees: Arc::new(Idle),
-        })
-        .unwrap();
-        let schedules = Schedules::spawn(
-            Box::new(persistence::storage::schedule::FileStore::new(
-                data.join("schedules.json"),
-            )),
-            Arc::new(Idle),
-        )
-        .unwrap();
-        let terminal_exited = Arc::new(AtomicBool::new(false));
+        let bots = testing::bots(store.clone(), &registries, turns.clone(), scopes.clone());
+        let pty = Pty::default();
+        let terminal_exited = pty.exited.clone();
         let reads = Arc::new(Reads::default());
-        let terminals = Terminals::new(
-            Box::new(registries.workspaces.clone()),
-            Box::new(registries.projects.clone()),
-            Box::new(Pty(terminal_exited.clone())),
-        );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let tokens = AgentTokens::new();
         let mcp = inject.then(|| session_mcp(&data, &listener, &scopes, tokens.clone()));
@@ -543,13 +235,13 @@ impl Scoped {
             Services {
                 browser: Some(::browser::broker::Broker::default()),
                 bot: Some(bots.clone()),
-                filesystem: Some(chunks::filesystem_service::service(&data)),
-                metadata: Some(metadata(&data, &registries, directory)),
+                filesystem: Some(testing::filesystem(&data)),
+                metadata: Some(testing::metadata(&data, &registries, directory)),
                 provider: Some(provider(&base, &registries, mcp)),
-                schedule: Some(schedules),
-                terminal: Some(terminals),
+                schedule: Some(testing::schedules(&data)),
+                terminal: Some(testing::terminals(&registries, pty)),
+                voice: Some(::voice::service::Speech::new(None, None, None)),
                 wait_observer: Some(reads.clone()),
-                ..Services::default()
             },
         )
         .unwrap()

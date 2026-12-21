@@ -4,8 +4,8 @@ use model::share::{Accepted, Audience, Rejected, ResourceKind, VisitorGrant};
 use serde_json::json;
 
 use super::*;
+use crate::Api;
 use crate::test_support::{TOKEN, address};
-use crate::{Api, Services};
 
 #[derive(Debug, Default)]
 struct MemoryStore {
@@ -28,12 +28,13 @@ impl OutboxStore for MemoryStore {
 }
 
 fn shares(store: Option<Arc<MemoryStore>>) -> Arc<Shares> {
+    let offline = tempfile::tempdir().unwrap();
     let api = Api::new(
         address(),
         "server".into(),
         "instance".into(),
         TOKEN.into(),
-        Services::default(),
+        crate::testing::services(offline.path()),
     )
     .unwrap();
     let shares = Shares::new(&api.shared.terminal, &api.shared.provider);
@@ -163,8 +164,8 @@ async fn capacity_is_bounded() {
         .unwrap();
 }
 
-#[test]
-fn acceptance_is_persisted_and_republished_with_its_setting() {
+#[tokio::test]
+async fn acceptance_is_persisted_and_republished_with_its_setting() {
     let store = Arc::new(MemoryStore::default());
     let shares = shares(Some(store.clone()));
     let group = Uuid::new_v4();
@@ -189,8 +190,9 @@ fn acceptance_is_persisted_and_republished_with_its_setting() {
     assert_eq!(*reopened.changes().borrow(), 1);
 }
 
-#[test]
-fn malformed_store_is_refused() {
+#[tokio::test]
+async fn malformed_store_is_refused() {
+    let offline = tempfile::tempdir().unwrap();
     let store = Arc::new(MemoryStore::default());
     *lock(&store.document) = json!({"shares": "invalid"});
     let api = Api::new(
@@ -198,7 +200,7 @@ fn malformed_store_is_refused() {
         "server".into(),
         "instance".into(),
         TOKEN.into(),
-        Services::default(),
+        crate::testing::services(offline.path()),
     )
     .unwrap();
     let shares = Shares::new(&api.shared.terminal, &api.shared.provider);
@@ -206,8 +208,9 @@ fn malformed_store_is_refused() {
 }
 
 /// The daemon attaches the store after runtime services already hold the book.
-#[test]
-fn the_daemon_builder_attaches_a_store_once() {
+#[tokio::test]
+async fn the_daemon_builder_attaches_a_store_once() {
+    let offline = tempfile::tempdir().unwrap();
     let store = Arc::new(MemoryStore::default());
     *lock(&store.document) = json!({"revision": 7, "shares": [], "groups": []});
     let api = Api::new(
@@ -215,7 +218,7 @@ fn the_daemon_builder_attaches_a_store_once() {
         "server".into(),
         "instance".into(),
         TOKEN.into(),
-        Services::default(),
+        crate::testing::services(offline.path()),
     )
     .unwrap()
     .with_browser_origins(Vec::new())
@@ -398,13 +401,14 @@ async fn removal_ends_guests_immediately() {
 #[tokio::test]
 async fn revocation_cleanup_survives_a_dropped_request() {
     use futures_util::FutureExt;
+    let offline = tempfile::tempdir().unwrap();
 
     let api = Api::new(
         address(),
         "server".into(),
         "instance".into(),
         TOKEN.into(),
-        Services::default(),
+        crate::testing::services(offline.path()),
     )
     .unwrap();
     let shares = Arc::new(Shares::new(&api.shared.terminal, &api.shared.provider));
@@ -489,8 +493,8 @@ async fn shares_are_keyed_by_kind_and_projects_are_forgotten_separately() {
 }
 
 /// Documents written before shares named groups and resource kinds lose only those entries.
-#[test]
-fn unreadable_stored_entries_are_dropped() {
+#[tokio::test]
+async fn unreadable_stored_entries_are_dropped() {
     let store = Arc::new(MemoryStore::default());
     let group = Uuid::new_v4();
     *lock(&store.document) = json!({

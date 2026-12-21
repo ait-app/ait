@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Api, Services};
+use crate::Api;
 use axum::body::Body;
 
 #[test]
@@ -21,7 +21,7 @@ fn activity_urls_resolve_wildcard_binds_and_bracket_ipv6() {
 
 #[tokio::test]
 async fn route_rejects_remote_peers_before_body_or_token_validation() {
-    let api = api();
+    let (_offline, api) = api();
     for peer in [None, Some("192.168.1.5:60000"), Some("127.0.0.2:60000")] {
         let response = report(State(api.shared.clone()), request(peer, "not json")).await;
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
@@ -32,7 +32,7 @@ async fn route_rejects_remote_peers_before_body_or_token_validation() {
 
 #[tokio::test]
 async fn route_validates_the_paseo_report_shape_on_each_loopback_spelling() {
-    let api = api();
+    let (_offline, api) = api();
     for peer in ["127.0.0.1:60000", "[::1]:60000", "[::ffff:127.0.0.1]:60000"] {
         for body in [
             "null",
@@ -72,15 +72,18 @@ async fn route_validates_the_paseo_report_shape_on_each_loopback_spelling() {
     api.wait_closed().await;
 }
 
-fn api() -> Api {
-    Api::new(
+/// An in-process API over the offline services, and the directory that holds their files.
+fn api() -> (tempfile::TempDir, Api) {
+    let offline = tempfile::tempdir().unwrap();
+    let api = Api::new(
         "127.0.0.1:1234".parse().unwrap(),
         "server".into(),
         "instance".into(),
         "test-server-activity-token-32-characters".into(),
-        Services::default(),
+        crate::testing::services(offline.path()),
     )
-    .unwrap()
+    .unwrap();
+    (offline, api)
 }
 
 fn request(peer: Option<&str>, body: &str) -> Request {

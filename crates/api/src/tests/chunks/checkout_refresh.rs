@@ -2,6 +2,7 @@ use super::*;
 
 #[tokio::test]
 async fn checkout_refresh_survives_busy_catalog_jobs_and_keeps_the_socket_usable() {
+    let offline = tempfile::tempdir().unwrap();
     for single in [false, true] {
         let root = tempfile::tempdir().unwrap();
         let repository = root.path().join("repository");
@@ -16,8 +17,8 @@ async fn checkout_refresh_survives_busy_catalog_jobs_and_keeps_the_socket_usable
         );
         std::fs::write(repository.join("changed.txt"), "first\n").unwrap();
         let fixture = Fixture::with_services(Services {
-            filesystem: Some(filesystem_service::service(root.path())),
-            ..Services::default()
+            filesystem: Some(testing::filesystem(root.path())),
+            ..testing::services(offline.path())
         })
         .await;
         let mut socket = fixture.socket().await;

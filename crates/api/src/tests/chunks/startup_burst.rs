@@ -13,10 +13,11 @@ async fn single_connection_rejects_an_excessive_burst_without_blocking_ping() {
 }
 
 async fn read_burst(reads: usize, expect_exhaustion: bool) {
+    let offline = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
     let fixture = Fixture::with_services(Services {
-        filesystem: Some(filesystem_service::service(root.path())),
-        ..Services::default()
+        filesystem: Some(testing::filesystem(root.path())),
+        ..testing::services(offline.path())
     })
     .await;
     let mut socket = fixture.socket().await;

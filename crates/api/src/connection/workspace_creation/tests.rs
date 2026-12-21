@@ -1,17 +1,18 @@
 use std::time::Duration;
 
 use super::*;
+use crate::Api;
 use crate::test_support::{TOKEN, address};
-use crate::{Api, Services};
 
 #[tokio::test]
 async fn replays_wait_for_the_in_flight_creation_to_finish() {
+    let offline = tempfile::tempdir().unwrap();
     let api = Api::new(
         address(),
         "server".into(),
         "instance".into(),
         TOKEN.into(),
-        Services::default(),
+        crate::testing::services(offline.path()),
     )
     .unwrap();
     let creations = api.shared.metadata.creations.clone();

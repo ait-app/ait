@@ -14,10 +14,11 @@ async fn browser_socket(fixture: &Fixture) -> Socket {
 }
 #[tokio::test]
 async fn browser_callbacks_are_connection_owned_and_release_settles_pending_execution() {
+    let offline = tempfile::tempdir().unwrap();
     let broker = ::browser::broker::Broker::default();
     let fixture = Fixture::with_services(Services {
         browser: Some(broker.clone()),
-        ..Services::default()
+        ..testing::services(offline.path())
     })
     .await;
     let mut owner = browser_socket(&fixture).await;
@@ -84,10 +85,11 @@ async fn browser_callbacks_are_connection_owned_and_release_settles_pending_exec
 }
 #[tokio::test]
 async fn host_disconnect_settles_pending_and_registration_consumes_subscription_budget() {
+    let offline = tempfile::tempdir().unwrap();
     let broker = ::browser::broker::Broker::default();
     let fixture = Fixture::with_services(Services {
         browser: Some(broker.clone()),
-        ..Services::default()
+        ..testing::services(offline.path())
     })
     .await;
     let mut socket = browser_socket(&fixture).await;

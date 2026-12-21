@@ -303,7 +303,7 @@ async fn a_guest_opens_only_the_notepad_files_of_its_workspaces() {
     ];
     let open = |directory: &std::path::Path| json!({"cwd":directory,"path":"notepad.md"});
     let guest = Guest::new().await;
-    let notepads = guest.fixture.root.path().join("notepads");
+    let notepads = guest.fixture.notepads();
     let own = notepads.join(&guest.fixture.shared);
     let sibling = notepads.join(&guest.fixture.sibling);
     for method in EDITOR {
@@ -340,7 +340,7 @@ async fn a_guest_opens_only_the_notepad_files_of_its_workspaces() {
     }
 
     let project = Guest::with(ResourceKind::Project).await;
-    let notepads = project.fixture.root.path().join("notepads");
+    let notepads = project.fixture.notepads();
     for method in EDITOR {
         project
             .forwarded(method, open(&notepads.join(&project.fixture.sibling)))

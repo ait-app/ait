@@ -103,7 +103,7 @@ async fn status_relay_rejects_invalid_tickets_and_cleans_failed_snapshot_publica
         uuid::Uuid::new_v4().to_string(),
         uuid::Uuid::new_v4().to_string(),
         config(root.path()).token,
-        Services::default(),
+        api::testing::services(&root.path().join("services")),
     )
     .unwrap();
     let relay = crate::device::StatusRelay::new(

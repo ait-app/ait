@@ -119,7 +119,7 @@ impl std::ops::Deref for Shared {
 
 /// Complete functional services installed independently at crate granularity.
 /// Each present service supplies every method owned by its crate; API connection methods are built in.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Services {
     /// Workspace Bots, owned channels and private conversations.
     pub bot: Option<bot::service::Bots>,
@@ -861,8 +861,13 @@ async fn upgrade(
         }))
 }
 
+// The integration tests' dev edge to this package, for `test-support`, reaches unit tests too.
+#[cfg(test)]
+use api as _;
 #[cfg(test)]
 mod test_support;
+#[cfg(any(test, feature = "test-support"))]
+pub mod testing;
 #[cfg(test)]
 mod tests;
 

@@ -11,7 +11,7 @@ async fn cancelled_status_writes_keep_the_lease_and_cannot_overwrite_newer_repor
         instance.server_id.to_string(),
         instance.instance_id.to_string(),
         "status-test-local-token-at-least-32-characters".into(),
-        api::Services::default(),
+        api::testing::services(&root.path().join("services")),
     )
     .unwrap();
     let relay = StatusRelay::new(

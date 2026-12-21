@@ -23,7 +23,6 @@ use schedule as _;
 use secrecy as _;
 use serde as _;
 use subtle as _;
-use tempfile as _;
 use terminal as _;
 use thiserror as _;
 use tokio_util as _;
@@ -45,12 +44,13 @@ async fn fragmented_message_cannot_exceed_total_budget() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let token = "offline-fragment-test-token-with-32-characters";
+    let root = tempfile::tempdir().unwrap();
     let api = Api::new(
         address,
         "stable".to_owned(),
         "instance".to_owned(),
         token.into(),
-        api::Services::default(),
+        api::testing::services(root.path()),
     )
     .unwrap();
     let shutdown = api.clone();

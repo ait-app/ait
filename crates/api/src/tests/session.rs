@@ -1,7 +1,7 @@
 use super::*;
 
 #[tokio::test]
-async fn event_topics_require_installed_producers_and_shutdown_follows_the_subscription_response() {
+async fn event_topics_of_installed_producers_subscribe_and_shutdown_follows_the_response() {
     let fixture = Fixture::start().await;
     let mut socket = fixture.socket().await;
     let mut offer = hello();
@@ -24,8 +24,9 @@ async fn event_topics_require_installed_producers_and_shutdown_follows_the_subsc
                 "session.events.set_subscription.request",
                 json!({"events":[event]})
             )
-            .await["code"],
-            "unsupported_capability"
+            .await["type"],
+            "response",
+            "{event}"
         );
     }
     assert_eq!(

@@ -3,7 +3,7 @@ use super::*;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-use crate::{Api, ConfigError, Services};
+use crate::{Api, ConfigError};
 
 const TOKEN: &str = "test-server-listener-token-32-characters";
 
@@ -45,8 +45,8 @@ fn an_unknown_destination_admits_no_host() {
     assert_eq!(rejected.0, axum::http::StatusCode::FORBIDDEN);
 }
 
-#[test]
-fn accepts_network_addresses_but_requires_an_assigned_port() {
+#[tokio::test]
+async fn accepts_network_addresses_but_requires_an_assigned_port() {
     for address in ["0.0.0.0:7316", "[::]:7316", "192.168.1.2:7316"] {
         assert!(api(address.parse().unwrap()).is_ok());
     }
@@ -102,12 +102,13 @@ async fn wildcard_listeners_validate_destination_origin_and_credentials() {
 }
 
 fn api(address: SocketAddr) -> Result<Api, ConfigError> {
+    let offline = tempfile::tempdir().unwrap();
     Api::new(
         address,
         "test-server".to_owned(),
         "test-instance".to_owned(),
         TOKEN.into(),
-        Services::default(),
+        crate::testing::services(offline.path()),
     )
 }
 

@@ -43,10 +43,20 @@ uuid.workspace = true
 # Shared UTC timestamp for phased Workspace retirement.
 chrono.workspace = true
 
+# The file stores behind the offline `testing` services; only `test-support` enables them.
+persistence = { workspace = true, optional = true }
+
+[features]
+# Offline services for tests of the API and of hosts that serve it; never enabled by
+# production dependents.
+test-support = ["dep:persistence"]
+
 [lints]
 workspace = true
 
 [dev-dependencies]
+# Offline services for the integration tests.
+api = { workspace = true, features = ["test-support"] }
 persistence.workspace = true
 # The built-in adapter set, configured with offline native programs.
 provider-builtin.workspace = true

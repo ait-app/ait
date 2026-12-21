@@ -27,10 +27,11 @@ const LEGACY_BOT_METHODS: &[&str] = &[
 
 #[tokio::test]
 async fn legacy_bot_page_negotiates_without_allowing_a_per_chat_reset_of_shared_context() {
+    let offline = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
     let fixture = Fixture::with_services(Services {
         bot: Some(bots(root.path())),
-        ..Services::default()
+        ..testing::services(offline.path())
     })
     .await;
     let mut socket = fixture.socket().await;

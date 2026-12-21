@@ -13,7 +13,7 @@ async fn label_subscription_waits_for_busy_jobs_and_keeps_its_connection_owner()
         root.path(),
         FileBackedWorkspaceRegistry::new(root.path().join("workspaces.json")),
     );
-    let mut api = api();
+    let (_offline, mut api) = api();
     let metadata = Arc::get_mut(&mut Arc::get_mut(&mut api.shared).unwrap().metadata).unwrap();
     metadata.workspace_labels = Some(Arc::new(Mutex::new(
         WorkspaceLabels::new(Box::new(store)).unwrap(),

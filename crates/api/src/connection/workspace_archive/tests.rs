@@ -1,14 +1,8 @@
-use std::sync::Arc;
-
-use filesystem::git::local::provisioning::LocalDirectorySource;
-use metadata::directory::service::directory::{Directory, DirectoryDependencies};
 use model::{Payload, outbound::Outbound};
-use persistence::storage::project_config::LocalProjectConfigStore;
-use persistence::storage::project_icon::LocalProjectIconStore;
-use persistence::storage::registry::{FileBackedProjectRegistry, FileBackedWorkspaceRegistry};
 
 use super::*;
-use crate::{Api, Services};
+use crate::Api;
+use crate::testing::{self, Registries};
 
 struct Fixture {
     root: std::path::PathBuf,
@@ -20,31 +14,20 @@ impl Fixture {
     fn new() -> Self {
         let root = std::env::temp_dir().join(format!("ait-archive-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&root).unwrap();
-        let directory = Directory::new(DirectoryDependencies {
-            projects: Box::new(FileBackedProjectRegistry::new(root.join("projects.json"))),
-            workspaces: Box::new(FileBackedWorkspaceRegistry::new(
-                root.join("workspaces.json"),
-            )),
-            source: Box::new(LocalDirectorySource),
-            config_store: Box::new(LocalProjectConfigStore),
-            icon_store: Box::new(LocalProjectIconStore::new(root.join("icons"), &root)),
-            server_id: "test-server".into(),
-        });
+        let registries = Registries::new(&root);
+        let directory = testing::directory(&root, &registries);
         let workspace = directory
             .open_workspace(root.to_str().unwrap(), "2026-10-07T00:00:00Z")
             .unwrap()
             .workspace_id;
-        let mut api = Api::new(
+        let api = Api::new(
             "127.0.0.1:7316".parse().unwrap(),
             "test-server".into(),
             "instance".into(),
             "in-process-test-token-at-least-32-characters".into(),
-            Services::default(),
+            testing::services_with(&root.join("services"), &registries, directory),
         )
         .unwrap();
-        let shared = Arc::get_mut(&mut api.shared).unwrap();
-        Arc::get_mut(&mut shared.metadata).unwrap().directory =
-            Some(crate::shared_service(directory));
         Self {
             root,
             api,

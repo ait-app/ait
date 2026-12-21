@@ -103,7 +103,7 @@ fn installed_execution() -> (Api, AgentExecution, tempfile::TempDir) {
         workspace_automation: None,
     })
     .unwrap();
-    let mut api = api();
+    let (_offline, mut api) = api();
     let shared = Arc::get_mut(&mut api.shared).unwrap();
     let previous = &shared.provider;
     shared.provider = Arc::new(provider::dispatch::State {

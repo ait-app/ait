@@ -108,7 +108,7 @@ async fn retired_relay_control_stays_inert_behind_http_authentication() {
 
 #[tokio::test]
 async fn managed_owner_rejects_external_http_and_rpc_control_but_allows_status() {
-    let fixture = Fixture::with_policy(Services::default(), Vec::new(), true).await;
+    let fixture = Fixture::offline(Vec::new(), true).await;
     let client = reqwest::Client::new();
     for method in [Method::PUT, Method::DELETE] {
         let result = client.request(method, fixture.url("/api/relay/control")).bearer_auth(TOKEN)
@@ -146,12 +146,13 @@ async fn managed_owner_rejects_external_http_and_rpc_control_but_allows_status()
 #[tokio::test]
 async fn internal_claim_is_unique_and_reports_only_public_binding() {
     use host_link::ManagedRelay;
+    let offline = tempfile::tempdir().unwrap();
     let mut api = Api::new(
         "127.0.0.1:7316".parse().unwrap(),
         "stable".into(),
         "instance".into(),
         TOKEN.into(),
-        Services::default(),
+        testing::services(offline.path()),
     )
     .unwrap();
     let handle = api.claim_managed_relay().unwrap();
@@ -195,6 +196,7 @@ async fn internal_claim_is_unique_and_reports_only_public_binding() {
 async fn managed_hub_dials_the_gateway_that_issued_its_ticket() {
     use host_link::ManagedRelay;
     use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+    let offline = tempfile::tempdir().unwrap();
 
     let gateway = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mut api = Api::new(
@@ -202,7 +204,7 @@ async fn managed_hub_dials_the_gateway_that_issued_its_ticket() {
         "stable".to_owned(),
         "instance".to_owned(),
         TOKEN.into(),
-        Services::default(),
+        testing::services(offline.path()),
     )
     .unwrap();
     let handle = api.claim_managed_relay().unwrap();

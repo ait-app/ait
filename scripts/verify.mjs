@@ -33,7 +33,7 @@ const RUST_INPUTS = [
 ];
 // ADR-270: `--all-targets` enables these crates' `test-support` feature through dev-dependencies,
 // so their production configuration is linted again as a plain library.
-const LINTED_WITHOUT_TEST_SUPPORT = ["provider", "provider-codex"];
+const LINTED_WITHOUT_TEST_SUPPORT = ["api", "provider", "provider-codex"];
 
 const UI_WIDE = [
   /^package(?:-lock)?\.json$/,

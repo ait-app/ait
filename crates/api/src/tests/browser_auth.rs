@@ -10,7 +10,7 @@ const ORIGIN: &str = "http://localhost:8081";
 
 #[tokio::test]
 async fn browser_ticket_requires_explicit_origin_and_bearer() {
-    let fixture = Fixture::with_origins(Services::default(), vec![ORIGIN.to_owned()]).await;
+    let fixture = Fixture::offline(vec![ORIGIN.to_owned()], false).await;
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let endpoint = fixture.url(crate::browser_auth::TICKET_PATH);
     let preflight = client
@@ -71,7 +71,7 @@ async fn browser_ticket_requires_explicit_origin_and_bearer() {
 
 #[tokio::test]
 async fn browser_ticket_authenticates_real_upgrade_without_exposing_bearer() {
-    let fixture = Fixture::with_origins(Services::default(), vec![ORIGIN.to_owned()]).await;
+    let fixture = Fixture::offline(vec![ORIGIN.to_owned()], false).await;
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let endpoint = fixture.url(crate::browser_auth::TICKET_PATH);
     let response = client
@@ -128,7 +128,7 @@ async fn browser_ticket_authenticates_real_upgrade_without_exposing_bearer() {
 
 #[tokio::test]
 async fn browser_origins_must_be_configured_before_sharing_and_shutdown_rejects_tickets() {
-    let fixture = Fixture::with_origins(Services::default(), vec![ORIGIN.to_owned()]).await;
+    let fixture = Fixture::offline(vec![ORIGIN.to_owned()], false).await;
     assert!(matches!(
         fixture.api.clone().with_browser_origins(Vec::new()),
         Err(ConfigError::SharedConfiguration)
@@ -141,6 +141,7 @@ async fn browser_origins_must_be_configured_before_sharing_and_shutdown_rejects_
 
 #[tokio::test]
 async fn browser_artifact_download_preserves_origin_policy_and_single_use_grants() {
+    let offline = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mut api = Api::new(
@@ -148,7 +149,7 @@ async fn browser_artifact_download_preserves_origin_policy_and_single_use_grants
         "download".to_owned(),
         "instance".to_owned(),
         TOKEN.into(),
-        Services::default(),
+        testing::services(offline.path()),
     )
     .unwrap()
     .with_browser_origins(vec![ORIGIN.to_owned()])

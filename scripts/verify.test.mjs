@@ -85,7 +85,7 @@ test("a crate path with no known owner fails open to the whole workspace", () =>
   assert.match(find(result, "nextest"), /--workspace/);
 });
 
-test("the runtime and Codex are linted again without the test-support their tests enable", () => {
+test("crates whose tests enable their test-support are linted again without it", () => {
   const member = (name, directory, dependencies = []) =>
     crate(name, dependencies, true, `crates/provider/${directory}`);
   const family = [
@@ -101,7 +101,9 @@ test("the runtime and Codex are linted again without the test-support their test
     );
   const both = ["cargo clippy --locked -p provider -p provider-codex --lib -- -D warnings"];
   assert.deepEqual(production(["crates/provider/runtime/src/lib.rs"]), both);
-  assert.deepEqual(production(["Cargo.lock"]), both);
+  assert.deepEqual(production(["Cargo.lock"]), [
+    "cargo clippy --locked -p api -p provider -p provider-codex --lib -- -D warnings",
+  ]);
   assert.deepEqual(production(["crates/provider/pi/src/lib.rs"]), []);
   // Only the crates in the linted set are named.
   assert.deepEqual(production(["crates/provider/runtime/src/lib.rs"], graph), [

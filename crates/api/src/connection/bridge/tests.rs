@@ -173,9 +173,8 @@ async fn guest_sessions_are_confined_and_end_when_their_share_is_revoked() {
         json!({"cwd":fixture.shared_path(),"mode":"list"}),
     )
     .await;
-    // The guest reaches the shared path; this host composes no directory to answer it.
-    assert_ne!(inside["code"], "forbidden", "{inside}");
-    assert!(inside["code"].is_string(), "{inside}");
+    // The guest reaches the shared path and lists it.
+    assert_eq!(inside["result"]["mode"], "list", "{inside}");
     let ping = request(&mut guest, "connection.ping", json!({"nonce":"g"})).await;
     assert_eq!(ping["result"]["nonce"], "g");
 
@@ -293,7 +292,7 @@ async fn with_bot(online_center: bool) -> (tempfile::TempDir, crate::Api, ::bot:
         crate::test_support::TOKEN.into(),
         crate::Services {
             bot: Some(bots.clone()),
-            ..crate::Services::default()
+            ..crate::testing::services(&root.path().join("services"))
         },
     )
     .expect("api");

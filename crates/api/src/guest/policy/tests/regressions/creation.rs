@@ -108,6 +108,17 @@ async fn terminal_guest(gate: Arc<Gate>) -> Guest {
     }
 }
 
+/// Wait until `done` holds, failing after five seconds.
+async fn eventually(done: impl Fn() -> bool) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !done() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn terminal_creation_keeps_tracking_after_the_request_is_dropped() {
     for revoke_during_spawn in [false, true] {
@@ -143,10 +154,15 @@ async fn terminal_creation_keeps_tracking_after_the_request_is_dropped() {
                 .unwrap();
         }
         drop(release);
-        state.tasks.close();
-        tokio::time::timeout(Duration::from_secs(5), state.tasks.wait())
-            .await
-            .unwrap();
+        // The services' own background tasks share the tracker, so wait for the outcome.
+        eventually(|| {
+            if revoke_during_spawn {
+                gate.killed.load(Ordering::SeqCst)
+            } else {
+                state.shares.terminal_ids().len() == 1
+            }
+        })
+        .await;
         if !revoke_during_spawn {
             let ids = state.shares.terminal_ids();
             assert_eq!(ids.len(), 1);

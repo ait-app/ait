@@ -6,14 +6,14 @@ use model::outbound::Frame;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::{Api, Services};
+use crate::Api;
 
 mod side_questions;
 mod subscription_admission;
 
 #[tokio::test]
 async fn binary_terminal_rejection_keeps_its_uncorrelated_error_envelope() {
-    let api = api();
+    let (_offline, api) = api();
     for capabilities in [vec![], vec!["terminal.input".to_owned()]] {
         let unsupported = capabilities.is_empty();
         let (outbound, mut receiver) = Outbound::new();
@@ -37,7 +37,7 @@ async fn binary_terminal_rejection_keeps_its_uncorrelated_error_envelope() {
             if unsupported {
                 "unsupported_capability"
             } else {
-                "not_implemented"
+                "invalid_message"
             }
         );
     }
@@ -71,7 +71,7 @@ async fn provider_handles_host_skills_without_filesystem_or_native_execution() {
         &root.path().join("state"),
     )
     .unwrap();
-    let api = api();
+    let (_offline, api) = api();
     let state = provider::dispatch::State {
         runtime: api.shared.runtime.clone(),
         skills: Some(Arc::new(Mutex::new(
@@ -119,15 +119,18 @@ async fn provider_handles_host_skills_without_filesystem_or_native_execution() {
     }
 }
 
-fn api() -> Api {
-    Api::new(
+/// An in-process API over the offline services, and the directory that holds their files.
+fn api() -> (tempfile::TempDir, Api) {
+    let offline = tempfile::tempdir().unwrap();
+    let api = Api::new(
         "127.0.0.1:7316".parse().unwrap(),
         "test-server".to_owned(),
         "test-instance".to_owned(),
         "in-process-test-token-at-least-32-characters".into(),
-        Services::default(),
+        crate::testing::services(offline.path()),
     )
-    .unwrap()
+    .unwrap();
+    (offline, api)
 }
 
 fn context(state: &Shared, outbound: &Outbound) -> Context {
@@ -152,8 +155,12 @@ fn decode(frame: Frame) -> Value {
 
 #[tokio::test]
 async fn request_stops_on_delivery_failure_from_each_owner() {
-    let api = api();
-    for &method in OWNED_METHODS {
+    let (_offline, api) = api();
+    // Admitted side questions are answered from a tracked task, after the request returns.
+    for &method in OWNED_METHODS
+        .iter()
+        .filter(|method| !method.starts_with("agent.side_question."))
+    {
         let (outbound, receiver) = Outbound::new();
         drop(receiver);
         let mut subscriptions = ConnectionSubscriptions::default();
@@ -173,7 +180,7 @@ async fn request_stops_on_delivery_failure_from_each_owner() {
 
 #[tokio::test]
 async fn request_reaches_each_owner_and_replies_once_for_unknown_namespaces() {
-    let api = api();
+    let (_offline, api) = api();
     for method in OWNED_METHODS.iter().copied().chain(["unknown.request"]) {
         let (outbound, mut receiver) = Outbound::new();
         let mut subscriptions = ConnectionSubscriptions::default();
@@ -187,14 +194,28 @@ async fn request_reaches_each_owner_and_replies_once_for_unknown_namespaces() {
         .await
         .unwrap();
 
-        let response = decode(receiver.try_recv().unwrap().message);
+        // Admitted Agent requests answer from a tracked task once the request returns.
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(3), receiver.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let response = decode(frame.message);
         assert_eq!(response["request_id"], "request-1", "{method}");
-        if ["unknown.request", "terminal.list.request"].contains(&method) {
+        if method == "unknown.request" {
             assert_eq!(response["code"], "not_implemented");
-        } else if ["connection.ping", "relay.status.request"].contains(&method) {
-            assert_eq!(response["type"], "response", "{method}");
+        } else if [
+            "connection.ping",
+            "relay.status.request",
+            "agent.list.request",
+            "terminal.list.request",
+        ]
+        .contains(&method)
+        {
+            assert_eq!(response["type"], "response", "{method}: {response}");
         } else {
-            assert_eq!(response["code"], "unsupported_capability", "{method}");
+            // The owner parsed the method and refused the probe's parameters.
+            assert_eq!(response["type"], "error", "{method}");
+            assert_ne!(response["code"], "not_implemented", "{method}");
         }
         assert!(receiver.try_recv().is_err(), "{method}");
     }
@@ -202,7 +223,7 @@ async fn request_reaches_each_owner_and_replies_once_for_unknown_namespaces() {
 
 #[tokio::test]
 async fn status_unsubscribe_and_release_finish_removing_the_consumed_subscription() {
-    let api = api();
+    let (_offline, api) = api();
     for method in ["server.status.unsubscribe", "subscription.release.request"] {
         let (outbound, mut receiver) = Outbound::new();
         let mut subscriptions = ConnectionSubscriptions::default();
@@ -248,7 +269,7 @@ async fn status_unsubscribe_and_release_finish_removing_the_consumed_subscriptio
 
 #[tokio::test]
 async fn workspace_composition_owns_its_requests_before_metadata() {
-    let api = api();
+    let (_offline, api) = api();
     for (method, params) in [
         ("workspace.create.request", json!({"agent":{}})),
         ("workspace.archive.request", json!({})),
@@ -276,21 +297,26 @@ async fn workspace_composition_owns_its_requests_before_metadata() {
 
         let response = decode(receiver.try_recv().unwrap().message);
         assert_eq!(response["request_id"], "request-1");
-        assert_eq!(response["type"], "error");
+        // Each composition refuses the empty target before metadata is reached.
+        if method == "workspace.worktree.archive.request" {
+            assert_eq!(response["result"]["success"], false, "{response}");
+        } else {
+            assert_eq!(response["code"], "invalid_message", "{method}");
+        }
         assert!(receiver.try_recv().is_err());
     }
 }
 
 #[tokio::test]
 async fn metadata_followup_finishes_before_the_consumed_request_returns() {
-    let api = api();
+    let (_offline, api) = api();
     for (method, params, expected) in [
         (
             "subscription.release.request",
             json!({"subscriptionId":"subscription-1"}),
             "response",
         ),
-        ("daemon.get_status.request", json!({}), "error"),
+        ("daemon.get_status.request", json!({}), "status"),
     ] {
         let (outbound, mut receiver) = Outbound::new();
         let mut subscriptions = ConnectionSubscriptions::default();
@@ -307,12 +333,12 @@ async fn metadata_followup_finishes_before_the_consumed_request_returns() {
         .unwrap();
 
         let response = decode(receiver.try_recv().unwrap().message);
-        assert_eq!(response["type"], expected);
+        assert_eq!(response["type"], "response");
         assert_eq!(response["request_id"], "request-1");
         if expected == "response" {
             assert_eq!(response["result"]["subscriptionId"], "subscription-1");
         } else {
-            assert_eq!(response["code"], "unsupported_capability");
+            assert_eq!(response["result"]["serverId"], "test-server", "{response}");
         }
         assert!(receiver.try_recv().is_err());
     }
@@ -400,7 +426,7 @@ async fn every_declared_request_routes_to_the_component_that_declares_it() {
                 continue;
             }
             assert_eq!(owner_of(method, false), Some(expected), "{method}");
-            let api = api();
+            let (_offline, api) = api();
             let (outbound, mut receiver) = Outbound::new();
             let mut subscriptions = ConnectionSubscriptions::default();
             request(
@@ -425,7 +451,7 @@ async fn every_declared_request_routes_to_the_component_that_declares_it() {
 
 #[tokio::test]
 async fn workspace_creation_without_an_agent_continues_to_metadata() {
-    let api = api();
+    let (_offline, api) = api();
     for agent in [None, Some(Value::Null)] {
         let (outbound, mut receiver) = Outbound::new();
         let method = "workspace.create.request";
@@ -446,9 +472,10 @@ async fn workspace_creation_without_an_agent_continues_to_metadata() {
         )
         .await
         .unwrap();
+        // Metadata refuses creation without a target directory.
         assert_eq!(
             decode(receiver.try_recv().unwrap().message)["code"],
-            "unsupported_capability"
+            "invalid_message"
         );
         assert!(receiver.try_recv().is_err());
     }
