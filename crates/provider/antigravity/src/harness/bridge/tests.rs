@@ -59,22 +59,7 @@ async fn fixture() -> (Client, tokio::task::JoinHandle<()>) {
             "GetCascadeTrajectory",
         ] {
             let (mut socket, _) = listener.accept().await.unwrap();
-            let mut headers = Vec::new();
-            while !headers.ends_with(b"\r\n\r\n") {
-                headers.push(socket.read_u8().await.unwrap());
-            }
-            let headers = String::from_utf8(headers).unwrap();
-            assert!(headers.lines().next().unwrap().contains(expected));
-            let length: usize = headers
-                .lines()
-                .find_map(|line| {
-                    line.to_ascii_lowercase()
-                        .strip_prefix("content-length:")
-                        .map(|value| value.trim().parse().unwrap())
-                })
-                .unwrap();
-            let mut request = vec![0; length];
-            socket.read_exact(&mut request).await.unwrap();
+            read_request(&mut socket, expected).await;
             let (body, content_type) = response(expected);
             socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).as_bytes()).await.unwrap();
             socket.write_all(&body).await.unwrap();
@@ -91,13 +76,9 @@ async fn fixture() -> (Client, tokio::task::JoinHandle<()>) {
 
 fn response(method: &str) -> (Vec<u8>, &'static str) {
     if method == "StreamAgentStateUpdates" {
-        let body = serde_json::to_vec(
-            &json!({"update":{"fullyIdle":true,"mainTrajectoryUpdate":{"stepsUpdate":{}}}}),
-        )
-        .unwrap();
-        let mut frame = vec![0];
-        frame.extend_from_slice(&u32::try_from(body.len()).unwrap().to_be_bytes());
-        frame.extend(body);
+        let frame = connect_frame(&json!({
+            "update": {"fullyIdle": true, "mainTrajectoryUpdate": {"stepsUpdate": {}}}
+        }));
         return (frame, "application/connect+json");
     }
     let body = if method == "GetConversationMetadata" {
@@ -109,6 +90,33 @@ fn response(method: &str) -> (Vec<u8>, &'static str) {
         }]}})
     };
     (serde_json::to_vec(&body).unwrap(), "application/json")
+}
+
+async fn read_request(socket: &mut tokio::net::TcpStream, expected: &str) {
+    let mut headers = Vec::new();
+    while !headers.ends_with(b"\r\n\r\n") {
+        headers.push(socket.read_u8().await.unwrap());
+    }
+    let headers = String::from_utf8(headers).unwrap();
+    assert!(headers.lines().next().unwrap().contains(expected));
+    let length: usize = headers
+        .lines()
+        .find_map(|line| {
+            line.to_ascii_lowercase()
+                .strip_prefix("content-length:")
+                .map(|value| value.trim().parse().unwrap())
+        })
+        .unwrap();
+    let mut request = vec![0; length];
+    socket.read_exact(&mut request).await.unwrap();
+}
+
+fn connect_frame(payload: &Value) -> Vec<u8> {
+    let body = serde_json::to_vec(payload).unwrap();
+    let mut frame = vec![0];
+    frame.extend_from_slice(&u32::try_from(body.len()).unwrap().to_be_bytes());
+    frame.extend(body);
+    frame
 }
 
 #[test]
@@ -220,6 +228,50 @@ async fn disconnected_child_calls_are_not_attributed_to_the_child() {
 
 #[tokio::test]
 async fn root_stream_error_disables_bridge_and_marks_orchestration_unknown() {
+    let (client, release, server) = failing_root_stream_fixture().await;
+    let mut bridge = Bridge::open(
+        client,
+        "/workspace".into(),
+        runtime("gemini-pro-orchestrator-neon"),
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(bridge.connected());
+    let first = tokio::time::timeout(std::time::Duration::from_secs(5), bridge.events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let AgentTurnEvent::RuntimeInfo(info) = first else {
+        panic!("expected initial orchestration RuntimeInfo");
+    };
+    assert_eq!(
+        info.extra.as_ref().unwrap()["orchestration"]["execution"]["state"],
+        "current"
+    );
+    assert!(bridge.connected());
+
+    release.send(()).unwrap();
+    let second = tokio::time::timeout(std::time::Duration::from_secs(5), bridge.events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let AgentTurnEvent::RuntimeInfo(info) = second else {
+        panic!("expected unknown orchestration RuntimeInfo after stream error");
+    };
+    assert_eq!(
+        info.extra.as_ref().unwrap()["orchestration"]["execution"]["state"],
+        "unknown"
+    );
+    assert!(!bridge.connected());
+    server.await.unwrap();
+}
+
+async fn failing_root_stream_fixture() -> (
+    Client,
+    tokio::sync::oneshot::Sender<()>,
+    tokio::task::JoinHandle<()>,
+) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     let (release, wait_release) = tokio::sync::oneshot::channel::<()>();
@@ -228,26 +280,11 @@ async fn root_stream_error_disables_bridge_and_marks_orchestration_unknown() {
         let mut stream_task = None;
         for expected in ["StreamAgentStateUpdates", "GetCascadeTrajectory"] {
             let (mut socket, _) = listener.accept().await.unwrap();
-            let mut headers = Vec::new();
-            while !headers.ends_with(b"\r\n\r\n") {
-                headers.push(socket.read_u8().await.unwrap());
-            }
-            let headers = String::from_utf8(headers).unwrap();
-            assert!(headers.lines().next().unwrap().contains(expected));
-            let length: usize = headers
-                .lines()
-                .find_map(|line| {
-                    line.to_ascii_lowercase()
-                        .strip_prefix("content-length:")
-                        .map(|value| value.trim().parse().unwrap())
-                })
-                .unwrap();
-            let mut request = vec![0; length];
-            socket.read_exact(&mut request).await.unwrap();
+            read_request(&mut socket, expected).await;
             if expected == "StreamAgentStateUpdates" {
                 let wait = wait_release.take().unwrap();
                 stream_task = Some(tokio::spawn(async move {
-                    let body = serde_json::to_vec(&json!({
+                    let frame = connect_frame(&json!({
                         "update": {
                             "conversationId": ROOT,
                             "trajectoryId": ROOT,
@@ -261,11 +298,7 @@ async fn root_stream_error_disables_bridge_and_marks_orchestration_unknown() {
                                 }
                             }
                         }
-                    }))
-                    .unwrap();
-                    let mut frame = vec![0];
-                    frame.extend_from_slice(&u32::try_from(body.len()).unwrap().to_be_bytes());
-                    frame.extend(body);
+                    }));
                     socket
                         .write_all(
                             format!(
@@ -305,42 +338,7 @@ async fn root_stream_error_disables_bridge_and_marks_orchestration_unknown() {
         root: ROOT.into(),
         _log: Arc::new(tempfile::NamedTempFile::new().unwrap()),
     };
-    let mut bridge = Bridge::open(
-        client,
-        "/workspace".into(),
-        runtime("gemini-pro-orchestrator-neon"),
-        None,
-    )
-    .await
-    .unwrap();
-    assert!(bridge.connected());
-    let first = tokio::time::timeout(std::time::Duration::from_secs(5), bridge.events.recv())
-        .await
-        .unwrap()
-        .unwrap();
-    let AgentTurnEvent::RuntimeInfo(info) = first else {
-        panic!("expected initial orchestration RuntimeInfo");
-    };
-    assert_eq!(
-        info.extra.as_ref().unwrap()["orchestration"]["execution"]["state"],
-        "current"
-    );
-    assert!(bridge.connected());
-
-    release.send(()).unwrap();
-    let second = tokio::time::timeout(std::time::Duration::from_secs(5), bridge.events.recv())
-        .await
-        .unwrap()
-        .unwrap();
-    let AgentTurnEvent::RuntimeInfo(info) = second else {
-        panic!("expected unknown orchestration RuntimeInfo after stream error");
-    };
-    assert_eq!(
-        info.extra.as_ref().unwrap()["orchestration"]["execution"]["state"],
-        "unknown"
-    );
-    assert!(!bridge.connected());
-    server.await.unwrap();
+    (client, release, server)
 }
 
 fn runtime(model: &str) -> StoredAgentRuntimeInfo {
