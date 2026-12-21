@@ -195,9 +195,11 @@ test("an unmapped client fails open to the whole UI suite", () => {
 });
 
 test("package changes typecheck both clients and test the package", () => {
-  const steps = commands(plan(["packages/client/src/index.ts"]), "ui");
-  assert.ok(steps.includes("npm run typecheck --workspace=@ait/desktop --workspace=@ait/mobile"));
-  assert.ok(steps.includes("npm run test --workspace=@ait/client"));
+  for (const name of ["client", "expo-two-way-audio"]) {
+    const steps = commands(plan([`packages/${name}/src/index.ts`]), "ui");
+    assert.ok(steps.includes("npm run typecheck --workspace=@ait/desktop --workspace=@ait/mobile"));
+    assert.ok(steps.includes(`npm run test --workspace=@ait/${name}`));
+  }
 });
 
 test("a script change runs its sibling test", () => {

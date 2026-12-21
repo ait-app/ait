@@ -4,7 +4,7 @@ const { mkdtemp, rm } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
-const { evalConfig } = require("@expo/config/build/evalConfig");
+const readAppConfig = require("./read-app-config.cjs");
 const { AndroidConfig, compileModsAsync } = require("expo/config-plugins");
 const withFoldableConfig = require("./with-android-foldable-config");
 
@@ -22,7 +22,7 @@ test("app prebuild keeps the React activity alive across fold size changes", asy
   const before = await AndroidConfig.Manifest.readAndroidManifestAsync(manifestPath);
   const beforeActivity = AndroidConfig.Manifest.getMainActivityOrThrow(before);
   const originalChanges = beforeActivity.$["android:configChanges"].split("|");
-  const { config: app } = evalConfig(path.resolve(__dirname, "../app.config.js"), null);
+  const app = readAppConfig();
   assert(app.plugins.includes(withFoldableConfig), "App config must apply the foldable plugin");
 
   // Repeat prebuild to cover existing native folders and preserve every Expo flag.

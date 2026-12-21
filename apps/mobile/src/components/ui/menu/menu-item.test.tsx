@@ -61,7 +61,7 @@ describe("MenuItem highlighting", () => {
     const highlight = background(first);
     expect(background(second)).not.toBe(highlight);
 
-    fireEvent.mouseEnter(second);
+    fireEvent.pointerEnter(second, { pointerType: "mouse" });
 
     expect(document.activeElement).toBe(second);
     expect(background(second)).toBe(highlight);
@@ -71,7 +71,7 @@ describe("MenuItem highlighting", () => {
   it("shows only keyboard focus with a stationary pointer, then follows pointer movement", () => {
     const { first, second } = renderMenu();
     const highlight = background(first);
-    fireEvent.mouseEnter(second);
+    fireEvent.pointerEnter(second, { pointerType: "mouse" });
 
     // Menu keyboard navigation moves DOM focus without moving the pointer.
     act(() => first.focus());
@@ -87,7 +87,7 @@ describe("MenuItem highlighting", () => {
   it("does not move focus on coarse-pointer devices", () => {
     Object.assign(pointerQuery, { matches: false });
     const { first, second } = renderMenu();
-    fireEvent.mouseEnter(second);
+    fireEvent.pointerEnter(second, { pointerType: "mouse" });
     fireEvent.pointerMove(second);
     expect(document.activeElement).toBe(first);
   });
@@ -112,7 +112,7 @@ describe("MenuItem highlighting", () => {
 
   it("does not move focus to a disabled item", () => {
     const { first, disabled } = renderMenu();
-    fireEvent.mouseEnter(disabled);
+    fireEvent.pointerEnter(disabled, { pointerType: "mouse" });
     fireEvent.pointerMove(disabled);
     expect(document.activeElement).toBe(first);
     expect(background(disabled)).not.toBe(background(first));
@@ -241,7 +241,7 @@ describe("MenuItem tooltip", () => {
     expect(view.queryByText("Needs a connected host")).toBeNull();
 
     act(() => {
-      item.dispatchEvent(new MouseEvent("mouseenter"));
+      item.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
     });
     expect(view.queryByText("Needs a connected host")).toBeNull();
     act(() => {
@@ -250,7 +250,7 @@ describe("MenuItem tooltip", () => {
     expect(view.getByText("Needs a connected host")).toBeTruthy();
 
     act(() => {
-      item.dispatchEvent(new MouseEvent("mouseleave"));
+      item.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" }));
     });
     expect(view.queryByText("Needs a connected host")).toBeNull();
   });

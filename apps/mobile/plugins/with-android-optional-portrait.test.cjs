@@ -4,7 +4,7 @@ const { mkdtemp, rm } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
-const { evalConfig } = require("@expo/config/build/evalConfig");
+const readAppConfig = require("./read-app-config.cjs");
 const { AndroidConfig, compileModsAsync } = require("expo/config-plugins");
 const withOptionalPortrait = require("./with-android-optional-portrait");
 
@@ -19,7 +19,7 @@ test("app prebuild keeps the portrait lock from filtering devices on Google Play
   execFileSync("tar", ["-xzf", templateArchive, "-C", root]);
   const projectRoot = path.join(root, "package");
   const manifestPath = path.join(projectRoot, "android/app/src/main/AndroidManifest.xml");
-  const { config: app } = evalConfig(path.resolve(__dirname, "../app.config.js"), null);
+  const app = readAppConfig();
   assert.equal(app.orientation, "portrait", "The plugin exists because the app is portrait-locked");
   assert(app.plugins.includes(withOptionalPortrait), "App config must apply the portrait plugin");
 

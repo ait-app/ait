@@ -164,6 +164,7 @@ describe("ChatQuoteSurface on web", () => {
 
     rightClick(screen.getByTestId("code"));
     fireEvent.click(screen.getByTestId("chat-selection-quote"));
+    select(screen.getByTestId("code"));
     rightClick(screen.getByTestId("code"));
     fireEvent.click(screen.getByTestId("chat-selection-copy"));
 

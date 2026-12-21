@@ -210,7 +210,7 @@ it("uses the active theme's surface tokens without a card disclosure", async () 
   mount();
   const card = await screen.findByTestId("quota-resume-card");
   expect(card.style.backgroundColor).toBe("rgb(250, 250, 250)");
-  expect(card.style.borderTopColor).toBe("rgba(161,161,170,1.00)");
+  expect(card.style.borderTopColor).toBe("rgb(161, 161, 170)");
   expect(screen.queryByRole("button", { name: /Claude 已达上限/ })).toBeNull();
 });
 

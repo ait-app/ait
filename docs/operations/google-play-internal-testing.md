@@ -17,11 +17,12 @@ Play 服务账号 JSON 配置到 GitHub Secrets，并设置版本号基数。不
 来代替已经在 Play 登记的 key。iOS 已迁移到 Xcode Cloud；当前移动端 CI 不使用 EAS。
 历史 `EXPO_TOKEN` 或 EAS 项目凭据是否仍被手动流程使用，应在清理前核实。
 
-若原上传 keystore 只保存在 EAS，可在已登录 Expo 的终端一次性导出：
+若原上传 keystore 只保存在 EAS，可在已登录 Expo 的终端一次性导出。
+从仓库根目录执行以下命令，首次运行时 `npx` 会按需下载指定版本的 EAS CLI。
 
 ```bash
 cd apps/mobile
-npx --no-install eas credentials --platform android
+npx eas-cli@28.5.0 credentials --platform android
 ```
 
 选择 `dev.ait.mobile` 的现有 production / production-play 凭据，下载 keystore 并记录

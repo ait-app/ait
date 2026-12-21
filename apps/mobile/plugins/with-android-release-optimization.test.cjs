@@ -4,7 +4,7 @@ const { mkdtemp, readFile, rm } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
-const { evalConfig } = require("@expo/config/build/evalConfig");
+const readAppConfig = require("./read-app-config.cjs");
 const { compileModsAsync } = require("expo/config-plugins");
 const { withBuildProperties } = require("expo-build-properties");
 const withReleaseOptimization = require("./with-android-release-optimization");
@@ -46,7 +46,7 @@ test("the app's Expo options generate optimized release properties accepted by P
   t.after(() => rm(root, { recursive: true, force: true }));
   execFileSync("tar", ["-xzf", templateArchive, "-C", root]);
   const projectRoot = path.join(root, "package");
-  const { config: exp } = evalConfig(path.resolve(__dirname, "../app.config.js"), null);
+  const exp = readAppConfig();
   assert(exp.plugins.includes(withReleaseOptimization), "App config must apply the R8 plugin");
   const [, options] = exp.plugins.find((plugin) => plugin[0] === "expo-build-properties");
   const config = withReleaseOptimization(

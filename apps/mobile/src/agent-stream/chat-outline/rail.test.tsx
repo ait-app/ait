@@ -152,7 +152,7 @@ describe("ChatOutlineRail", () => {
     const { container } = mount();
 
     fireEvent.pointerEnter(rail(container)!, { clientX: 10, clientY: 100 });
-    fireEvent.pointerEnter(tick(container, 14).parentElement!);
+    fireEvent.pointerEnter(tick(container, 14).parentElement!, { clientX: 10, clientY: 100 });
     act(() => {
       vi.advanceTimersByTime(HOVER_DELAY_MS - 1); // virtual time
     });
@@ -184,7 +184,7 @@ describe("ChatOutlineRail", () => {
   it("restarts the wait when the pointer is still crossing the rail sideways", () => {
     const { container } = mount();
     fireEvent.pointerEnter(rail(container)!, { clientX: 10, clientY: 100 });
-    fireEvent.pointerEnter(tick(container, 14).parentElement!);
+    fireEvent.pointerEnter(tick(container, 14).parentElement!, { clientX: 10, clientY: 100 });
     act(() => {
       vi.advanceTimersByTime(HOVER_DELAY_MS - 10); // virtual time
     });
@@ -267,7 +267,7 @@ describe("ChatOutlineRail", () => {
   it("cancels a pending hover when the rail unmounts", () => {
     const { container, unmount } = mount();
     fireEvent.pointerEnter(rail(container)!, { clientX: 10, clientY: 100 });
-    fireEvent.pointerEnter(tick(container, 14).parentElement!);
+    fireEvent.pointerEnter(tick(container, 14).parentElement!, { clientX: 10, clientY: 100 });
 
     unmount();
 

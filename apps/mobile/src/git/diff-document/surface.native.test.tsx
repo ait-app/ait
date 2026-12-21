@@ -429,8 +429,8 @@ describe("native diff surface layout", () => {
 
     expect(screen.getByTestId("scroll-content").style.minHeight).toBe("648px");
     expect(
-      (screen.getByTestId("git-diff-scroll").parentElement as HTMLElement).style.background,
-    ).toContain("rgb(1, 2, 3)");
+      (screen.getByTestId("git-diff-scroll").parentElement as HTMLElement).style.backgroundColor,
+    ).toBe("rgb(1, 2, 3)");
   });
 
   it("leaves space for the keyboard under the content", () => {

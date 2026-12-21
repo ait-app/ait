@@ -23,7 +23,7 @@ const { theme } = vi.hoisted(() => ({
 
 vi.mock("react-native-reanimated", () => ({
   default: {
-    View: "div",
+    View: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
   },
   Easing: {
     ease: "ease",

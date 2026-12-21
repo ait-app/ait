@@ -81,13 +81,13 @@ describe("attachment pill", () => {
     const body = screen.getByTestId("pill");
     const remove = screen.getByLabelText("Remove notes.md");
     expect(removeIsVisible()).toBe(false);
-    fireEvent.mouseEnter(body);
+    fireEvent.pointerEnter(body, { pointerType: "mouse" });
     expect(removeIsVisible()).toBe(true);
     // Moving from the body onto the button keeps it visible.
-    fireEvent.mouseEnter(remove);
-    fireEvent.mouseLeave(body);
+    fireEvent.pointerEnter(remove, { pointerType: "mouse" });
+    fireEvent.pointerLeave(body, { pointerType: "mouse" });
     expect(removeIsVisible()).toBe(true);
-    fireEvent.mouseLeave(remove);
+    fireEvent.pointerLeave(remove, { pointerType: "mouse" });
     expect(removeIsVisible()).toBe(false);
   });
 

@@ -56,13 +56,13 @@ function place(node: HTMLElement, rect: Rect) {
 
 function hover(node: HTMLElement) {
   act(() => {
-    node.dispatchEvent(new MouseEvent("mouseenter"));
+    node.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
   });
 }
 
 function unhover(node: HTMLElement) {
   act(() => {
-    node.dispatchEvent(new MouseEvent("mouseleave"));
+    node.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" }));
   });
 }
 

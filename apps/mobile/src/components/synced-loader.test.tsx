@@ -188,6 +188,12 @@ describe.each(["native", "web"])("synced loader (%s)", (platform) => {
 });
 
 describe("web loader scheduling", () => {
+  function expectPendingWakeups(count: 0 | 1) {
+    // jsdom queues a rendering update for the next frame after DOM changes.
+    advance(Math.ceil(1000 / 60)); // virtual time
+    expect(vi.getTimerCount()).toBe(count);
+  }
+
   it("shares six step wakeups per cycle instead of polling every display frame", () => {
     const timeout = vi.spyOn(globalThis, "setTimeout");
     const frame = vi.spyOn(globalThis, "requestAnimationFrame");
@@ -200,7 +206,7 @@ describe("web loader scheduling", () => {
     expect(vi.getTimerCount()).toBe(1);
     first.unmount();
     second.unmount();
-    expect(vi.getTimerCount()).toBe(0);
+    expectPendingWakeups(0);
   });
 
   it("stops when the document is hidden and resynchronizes when visible", () => {
@@ -212,22 +218,22 @@ describe("web loader scheduling", () => {
     advance(STEP_MS + 20); // virtual time
     visibility = "hidden";
     act(() => document.dispatchEvent(new Event("visibilitychange")));
-    expect(vi.getTimerCount()).toBe(0);
+    expectPendingWakeups(0);
     advance(STEP_MS * 2); // virtual time
     expect(opacities(view.container)).toEqual(STEP_1);
     visibility = "visible";
     act(() => document.dispatchEvent(new Event("visibilitychange")));
     expect(opacities(view.container)).toEqual(STEP_3);
-    expect(vi.getTimerCount()).toBe(1);
+    expectPendingWakeups(1);
   });
 
   it("removes its visibility listener when the last hidden loader leaves", () => {
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     const remove = vi.spyOn(document, "removeEventListener");
     const view = render(<SyncedLoader color="#000" />);
-    expect(vi.getTimerCount()).toBe(0);
+    expectPendingWakeups(0);
     view.unmount();
     expect(remove).toHaveBeenCalledWith("visibilitychange", expect.any(Function));
-    expect(vi.getTimerCount()).toBe(0);
+    expectPendingWakeups(0);
   });
 });

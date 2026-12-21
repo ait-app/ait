@@ -275,12 +275,12 @@ describe("UsageSidebarItem", () => {
     const resting = trigger.style.backgroundColor;
 
     act(() => {
-      trigger.dispatchEvent(new MouseEvent("mouseenter"));
+      trigger.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
     });
     expect(trigger.style.backgroundColor).not.toBe(resting);
 
     act(() => {
-      trigger.dispatchEvent(new MouseEvent("mouseleave"));
+      trigger.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" }));
     });
     expect(trigger.style.backgroundColor).toBe(resting);
   });

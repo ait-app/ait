@@ -99,12 +99,12 @@ describe("DesktopWindowControls", () => {
     const muted = glyph("Close window").stroke;
     expect(muted).not.toBe("#ffffff");
 
-    fireEvent.mouseEnter(screen.getByLabelText("Close window"));
+    fireEvent.pointerEnter(screen.getByLabelText("Close window"), { pointerType: "mouse" });
     expect(glyph("Close window").stroke).toBe("#ffffff");
-    fireEvent.mouseLeave(screen.getByLabelText("Close window"));
+    fireEvent.pointerLeave(screen.getByLabelText("Close window"), { pointerType: "mouse" });
     expect(glyph("Close window").stroke).toBe(muted);
 
-    fireEvent.mouseEnter(screen.getByLabelText("Minimize window"));
+    fireEvent.pointerEnter(screen.getByLabelText("Minimize window"), { pointerType: "mouse" });
     expect(glyph("Minimize window").stroke).toBe(muted);
   });
 

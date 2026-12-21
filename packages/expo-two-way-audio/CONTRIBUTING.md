@@ -44,7 +44,7 @@ If you want a feature, you can open a discussion via the [issues](https://github
 
 ## Style Guide
 
-We use Biome for linting and formatting: https://www.npmjs.com/package/@biomejs/biome
+We use Oxlint for linting and Oxfmt for formatting.
 
 You can run linting and formatting using the scripts:
 

@@ -20,8 +20,7 @@ const { theme } = vi.hoisted(() => ({
 }));
 
 vi.mock("react-native", () => ({
-  View: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) =>
-    React.createElement("div", props, children),
+  View: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
   Text: ({ children, style }: React.PropsWithChildren<{ style?: Record<string, unknown>[] }>) => {
     const resolvedStyle = Object.assign({}, ...(style ?? []).filter(Boolean));
     return React.createElement(

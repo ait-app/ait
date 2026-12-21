@@ -774,8 +774,7 @@ describe("creating entries", () => {
     fireEvent.contextMenu(rowNamed("README.md"));
     expect(menu.dataset.open).toBe("false");
     const emptyArea = screen.getByTestId("files-empty-area");
-    // jsdom computes no page coordinates for a synthetic mouse event.
-    const rightClick = Object.assign(createEvent.contextMenu(emptyArea), { pageX: 40, pageY: 90 });
+    const rightClick = createEvent.contextMenu(emptyArea, { clientX: 40, clientY: 90 });
     fireEvent(emptyArea, rightClick);
     expect(rightClick.defaultPrevented).toBe(true);
     expect(menu.dataset.open).toBe("true");

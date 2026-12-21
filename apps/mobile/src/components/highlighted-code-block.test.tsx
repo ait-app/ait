@@ -213,9 +213,9 @@ describe("HighlightedCodeBlock", () => {
     const button = screen.getByRole("button", { name: "Copy code" });
     const color = () => container.querySelector("[data-icon]")?.getAttribute("data-color");
     const resting = color();
-    fireEvent.mouseEnter(button);
+    fireEvent.pointerEnter(button, { pointerType: "mouse" });
     expect(color()).not.toBe(resting);
-    fireEvent.mouseLeave(button);
+    fireEvent.pointerLeave(button, { pointerType: "mouse" });
     expect(color()).toBe(resting);
   });
 });

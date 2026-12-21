@@ -427,8 +427,8 @@ describe("shared permission card", () => {
       "Deny",
     ]);
     expect(buttons[0].style.backgroundColor).toBe("rgb(24, 24, 27)");
-    expect(buttons[1].style.borderTopColor).toBe("rgba(161,161,170,1.00)");
-    expect(buttons[2].style.borderTopColor).toBe("rgba(0,0,0,0.00)");
+    expect(buttons[1].style.borderTopColor).toBe("rgb(161, 161, 170)");
+    expect(buttons[2].style.borderTopColor).toBe("rgba(0, 0, 0, 0)");
     for (const button of buttons.slice(1)) {
       expect(button.style.backgroundColor).not.toBe("rgb(24, 24, 27)");
     }

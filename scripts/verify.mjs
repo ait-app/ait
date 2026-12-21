@@ -45,7 +45,7 @@ const UI_WIDE = [
 ];
 const UI_RELEASE =
   /^(?:\.github\/workflows\/|scripts\/(?:.*release|dev-build|source-version|verify-|prepare-desktop|edit-windows))/;
-const UI_TESTED_PACKAGES = ["protocol", "client", "highlight"];
+const UI_TESTED_PACKAGES = ["protocol", "client", "highlight", "expo-two-way-audio"];
 // CI runs the whole mobile unit project. A local owners-scope run takes these suites, which cover
 // the shared runtime, plus the tests that changed.
 const MOBILE_SUITES = [

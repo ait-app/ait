@@ -255,10 +255,10 @@ describe("pull request in the hover card", () => {
     expect(badge.textContent).toBe("42");
     expect(screen.getByTestId("pr-state-merged")).toBeTruthy();
 
-    fireEvent.mouseEnter(badge);
+    fireEvent.pointerEnter(badge, { pointerType: "mouse" });
     expect(screen.getByTestId("external-link-icon")).toBeTruthy();
     expect(screen.queryByTestId("pr-state-merged")).toBeNull();
-    fireEvent.mouseLeave(badge);
+    fireEvent.pointerLeave(badge, { pointerType: "mouse" });
     expect(screen.getByTestId("pr-state-merged")).toBeTruthy();
 
     fireEvent.click(badge);
@@ -292,7 +292,7 @@ describe("pull request in the hover card", () => {
     expect(label).toContain("Checks");
 
     expect(screen.getByTestId("forge-github")).toBeTruthy();
-    fireEvent.mouseEnter(row);
+    fireEvent.pointerEnter(row, { pointerType: "mouse" });
     expect(screen.queryByTestId("forge-github")).toBeNull();
     expect(row.querySelector('[data-testid="external-link-icon"]')).toBeTruthy();
 

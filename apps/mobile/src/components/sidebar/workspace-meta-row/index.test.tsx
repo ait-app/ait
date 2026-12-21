@@ -143,10 +143,10 @@ describe("WorkspaceMetaRow", () => {
     mount({ prHint: pr });
     const link = screen.getByLabelText("Pull request #42");
     expect(screen.getByTestId("pr-state-open")).toBeTruthy();
-    fireEvent.mouseEnter(link);
+    fireEvent.pointerEnter(link, { pointerType: "mouse" });
     expect(screen.getByTestId("external-link-icon")).toBeTruthy();
     expect(screen.queryByTestId("pr-state-open")).toBeNull();
-    fireEvent.mouseLeave(link);
+    fireEvent.pointerLeave(link, { pointerType: "mouse" });
     expect(screen.getByTestId("pr-state-open")).toBeTruthy();
   });
 

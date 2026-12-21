@@ -83,19 +83,19 @@ function button(label: string): HTMLElement {
   return screen.getByLabelText(label);
 }
 
-/** jsdom has no PointerEvent; React reads the pointer fields off whatever event arrives. */
 function pointer(
   type: "pointerdown" | "pointermove" | "pointerup" | "pointercancel",
   init: { id: number; x: number; y: number; kind?: "mouse" | "touch"; button?: number },
 ) {
-  const event = new MouseEvent(type, {
+  const event = new PointerEvent(type, {
+    pointerId: init.id,
+    pointerType: init.kind ?? "mouse",
     bubbles: true,
     cancelable: true,
     clientX: init.x,
     clientY: init.y,
     button: init.button ?? 0,
   });
-  Object.assign(event, { pointerId: init.id, pointerType: init.kind ?? "mouse" });
   act(() => {
     canvas().dispatchEvent(event);
   });
@@ -121,7 +121,7 @@ describe("web zoomable viewport", () => {
     resize(600, 400);
     expect(content().style.width).toBe("600px");
     expect(content().style.height).toBe("200px");
-    expect(content().style.transform).toBe("translate3d(0px, 0px, 0) scale(1)");
+    expect(content().style.transform).toBe("translate3d(0px, 0px, 0px) scale(1)");
     expect(canvas().getAttribute("role")).toBe("img");
     expect(canvas().getAttribute("aria-label")).toBe("Diagram");
   });
@@ -133,25 +133,25 @@ describe("web zoomable viewport", () => {
     expect(button("Reset view").getAttribute("aria-disabled")).toBe("true");
 
     fireEvent.click(button("Zoom in"));
-    expect(content().style.transform).toBe("translate3d(0px, 0px, 0) scale(1.25)");
+    expect(content().style.transform).toBe("translate3d(0px, 0px, 0px) scale(1.25)");
     expect(button("Zoom out").getAttribute("aria-disabled")).toBeNull();
     expect(button("Reset view").getAttribute("aria-disabled")).toBeNull();
 
     fireEvent.click(button("Zoom out"));
-    expect(content().style.transform).toBe("translate3d(0px, 0px, 0) scale(1)");
+    expect(content().style.transform).toBe("translate3d(0px, 0px, 0px) scale(1)");
 
     for (let step = 0; step < 12; step++) fireEvent.click(button("Zoom in"));
     expect(content().style.transform).toContain("scale(8)");
     expect(button("Zoom in").getAttribute("aria-disabled")).toBe("true");
 
     fireEvent.click(button("Reset view"));
-    expect(content().style.transform).toBe("translate3d(0px, 0px, 0) scale(1)");
+    expect(content().style.transform).toBe("translate3d(0px, 0px, 0px) scale(1)");
   });
 
   it("does nothing from the toolbar before the canvas has a size", () => {
     mount();
     fireEvent.click(button("Zoom in"));
-    expect(content().style.transform).toBe("translate3d(0px, 0px, 0) scale(1)");
+    expect(content().style.transform).toBe("translate3d(0px, 0px, 0px) scale(1)");
   });
 
   it("leaves a plain wheel to the page and zooms around the pointer with a modifier", () => {
@@ -160,15 +160,15 @@ describe("web zoomable viewport", () => {
 
     const scroll = wheel({ deltaY: -100, clientX: 0, clientY: 0 });
     expect(scroll.defaultPrevented).toBe(false);
-    expect(content().style.transform).toBe("translate3d(0px, 0px, 0) scale(1)");
+    expect(content().style.transform).toBe("translate3d(0px, 0px, 0px) scale(1)");
 
     const zoom = wheel({ deltaY: -100, clientX: 0, clientY: 0, ctrlKey: true });
     expect(zoom.defaultPrevented).toBe(true);
     // The point under the pointer stays put horizontally; vertically the content still fits.
-    expect(content().style.transform).toBe("translate3d(75px, 0px, 0) scale(1.25)");
+    expect(content().style.transform).toBe("translate3d(75px, 0px, 0px) scale(1.25)");
 
     wheel({ deltaY: 100, clientX: 300, clientY: 200, metaKey: true });
-    expect(content().style.transform).toBe("translate3d(0px, 0px, 0) scale(1)");
+    expect(content().style.transform).toBe("translate3d(0px, 0px, 0px) scale(1)");
   });
 
   it("zooms on every wheel when the viewport owns the whole surface", () => {
@@ -176,7 +176,7 @@ describe("web zoomable viewport", () => {
     resize(600, 400);
     const zoom = wheel({ deltaY: -100, clientX: 300, clientY: 200 });
     expect(zoom.defaultPrevented).toBe(true);
-    expect(content().style.transform).toBe("translate3d(0px, 0px, 0) scale(1.25)");
+    expect(content().style.transform).toBe("translate3d(0px, 0px, 0px) scale(1.25)");
   });
 
   it("drags zoomed content within its bounds and shows the grab cursor", () => {
@@ -190,13 +190,13 @@ describe("web zoomable viewport", () => {
     expect(canvas().style.cursor).toBe("grabbing");
     expect(captured.has(1)).toBe(true);
     pointer("pointermove", { id: 1, x: 150, y: 130 });
-    expect(content().style.transform).toBe("translate3d(50px, 0px, 0) scale(1.25)");
+    expect(content().style.transform).toBe("translate3d(50px, 0px, 0px) scale(1.25)");
     // The content is 750px wide in a 600px canvas: it can move 75px either way and no further.
     pointer("pointermove", { id: 1, x: 900, y: 100 });
-    expect(content().style.transform).toBe("translate3d(75px, 0px, 0) scale(1.25)");
+    expect(content().style.transform).toBe("translate3d(75px, 0px, 0px) scale(1.25)");
     // Another pointer's movement is not part of this drag.
     pointer("pointermove", { id: 9, x: 0, y: 0 });
-    expect(content().style.transform).toBe("translate3d(75px, 0px, 0) scale(1.25)");
+    expect(content().style.transform).toBe("translate3d(75px, 0px, 0px) scale(1.25)");
 
     pointer("pointerup", { id: 1, x: 900, y: 100 });
     expect(canvas().style.cursor).toBe("grab");
@@ -209,7 +209,7 @@ describe("web zoomable viewport", () => {
     fireEvent.click(button("Zoom in"));
     pointer("pointerdown", { id: 1, x: 100, y: 100, button: 2 });
     pointer("pointermove", { id: 1, x: 150, y: 100 });
-    expect(content().style.transform).toBe("translate3d(0px, 0px, 0) scale(1.25)");
+    expect(content().style.transform).toBe("translate3d(0px, 0px, 0px) scale(1.25)");
     expect(canvas().style.cursor).toBe("grab");
   });
 
@@ -219,11 +219,11 @@ describe("web zoomable viewport", () => {
     pointer("pointerdown", { id: 1, x: 200, y: 200, kind: "touch" });
     pointer("pointerdown", { id: 2, x: 400, y: 200, kind: "touch" });
     pointer("pointermove", { id: 2, x: 500, y: 200, kind: "touch" });
-    expect(content().style.transform).toBe("translate3d(-25px, 0px, 0) scale(1.5)");
+    expect(content().style.transform).toBe("translate3d(-25px, 0px, 0px) scale(1.5)");
 
     pointer("pointerup", { id: 2, x: 500, y: 200, kind: "touch" });
     pointer("pointermove", { id: 1, x: 260, y: 200, kind: "touch" });
-    expect(content().style.transform).toBe("translate3d(35px, 0px, 0) scale(1.5)");
+    expect(content().style.transform).toBe("translate3d(35px, 0px, 0px) scale(1.5)");
     pointer("pointercancel", { id: 1, x: 260, y: 200, kind: "touch" });
     expect(canvas().style.cursor).toBe("grab");
   });
@@ -233,7 +233,7 @@ describe("web zoomable viewport", () => {
     resize(600, 400);
     fireEvent.click(button("Zoom in"));
     fireEvent.doubleClick(canvas());
-    expect(content().style.transform).toBe("translate3d(0px, 0px, 0) scale(1)");
+    expect(content().style.transform).toBe("translate3d(0px, 0px, 0px) scale(1)");
 
     fireEvent.click(button("Zoom in"));
     view.rerender(
@@ -245,7 +245,7 @@ describe("web zoomable viewport", () => {
         <span>content</span>
       </ZoomableViewport>,
     );
-    expect(content().style.transform).toBe("translate3d(0px, 0px, 0) scale(1)");
+    expect(content().style.transform).toBe("translate3d(0px, 0px, 0px) scale(1)");
     expect(content().style.width).toBe("400px");
   });
 

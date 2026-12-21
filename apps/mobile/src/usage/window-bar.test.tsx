@@ -158,13 +158,13 @@ describe("UsageWindowBar", () => {
     expect(highlight(row).style.display).toBe("none");
 
     act(() => {
-      row.dispatchEvent(new MouseEvent("mouseenter"));
+      row.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
     });
     expect(highlight(row).style.display).not.toBe("none");
     expect(highlight(row).style.opacity).toBe("0.5");
 
     act(() => {
-      row.dispatchEvent(new MouseEvent("mouseleave"));
+      row.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" }));
     });
     expect(highlight(row).style.display).toBe("none");
   });
@@ -176,7 +176,7 @@ describe("UsageWindowBar", () => {
     expect(highlight(row).style.opacity).toBe("");
 
     act(() => {
-      row.dispatchEvent(new MouseEvent("mouseenter"));
+      row.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
     });
     expect(highlight(row).style.opacity).toBe("");
   });

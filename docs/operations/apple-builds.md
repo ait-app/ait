@@ -127,8 +127,15 @@ npm run build:ios:ipa
 放在 `app.config.js` 或 Expo config plugin 中。
 
 `eas.json` 仅保留历史手动配置，Ait 的 iOS CI 不再使用 EAS。如需自行使用 EAS，
-先设置自己的 `EXPO_OWNER`、`EAS_PROJECT_ID` 和 `IOS_BUNDLE_IDENTIFIER`，
-再从 `apps/mobile` 运行 `eas build --platform ios --profile simulator|preview|production`。
+先设置自己的 `EXPO_OWNER`、`EAS_PROJECT_ID` 和 `IOS_BUNDLE_IDENTIFIER`。
+从仓库根目录执行以下命令，首次运行时 `npx` 会按需下载指定版本的 EAS CLI。
+
+```sh
+cd apps/mobile
+npx eas-cli@28.5.0 build --platform ios --profile simulator
+```
+
+按需将 `simulator` 换成 `preview` 或 `production`。
 项目不再默认绑定上游 Expo project 或 App Store app。EAS 会使用账号服务及对应签名流程。
 
 ## Xcode Cloud 依赖安装

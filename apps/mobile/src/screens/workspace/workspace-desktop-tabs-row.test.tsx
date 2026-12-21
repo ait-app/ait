@@ -573,11 +573,11 @@ describe("WorkspaceDesktopTabsRow", () => {
     const closeButton = screen.getByTestId("workspace-terminal-close-term-1");
     expect(closeButton.getAttribute("aria-label")).toBe(t("workspace.tabs.menu.close"));
 
-    fireEvent.mouseEnter(closeButton);
-    fireEvent.mouseMove(closeButton);
+    fireEvent.pointerEnter(closeButton, { pointerType: "mouse" });
+    fireEvent.pointerMove(closeButton, { pointerType: "mouse" });
     expect(handlers.setHoveredCloseTabKey).toHaveBeenLastCalledWith(terminal.key);
 
-    fireEvent.mouseLeave(closeButton);
+    fireEvent.pointerLeave(closeButton, { pointerType: "mouse" });
     const clear = handlers.setHoveredCloseTabKey.mock.calls.at(-1)?.[0] as (
       current: string | null,
     ) => string | null;

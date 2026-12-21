@@ -568,10 +568,10 @@ describe("AssistantTurnFooter", () => {
     const visible = () => label.querySelector("[aria-hidden]")?.parentElement?.lastElementChild;
     expect(visible()?.textContent).toBe("Worked for 1m 5s");
 
-    fireEvent.mouseEnter(label);
+    fireEvent.pointerEnter(label, { pointerType: "mouse" });
     expect(visible()?.textContent).toBe(timestamp);
 
-    fireEvent.mouseLeave(label);
+    fireEvent.pointerLeave(label, { pointerType: "mouse" });
     expect(visible()?.textContent).toBe("Worked for 1m 5s");
 
     // On the web the swap follows the pointer; a click does not pin the end time.

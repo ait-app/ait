@@ -218,9 +218,22 @@ function touch(
   type: string,
   input: { touches?: TouchPoint[]; changedTouches?: TouchPoint[] } = {},
 ): Event {
-  const event = new Event(type, { bubbles: true, cancelable: true });
-  Object.defineProperty(event, "touches", { value: input.touches ?? [] });
-  Object.defineProperty(event, "changedTouches", { value: input.changedTouches ?? [] });
+  // xterm reads TouchList.item() and page coordinates alongside our client coordinates.
+  function touchList(points: TouchPoint[] = []) {
+    const list = points.map((point) => ({
+      ...point,
+      target,
+      pageX: point.clientX,
+      pageY: point.clientY,
+    }));
+    return Object.assign(list, { item: (index: number) => list[index] ?? null });
+  }
+  const touches = touchList(input.touches);
+  const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+    touches,
+    targetTouches: touches,
+    changedTouches: touchList(input.changedTouches ?? input.touches),
+  });
   target.dispatchEvent(event);
   return event;
 }
