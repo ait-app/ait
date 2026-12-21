@@ -131,8 +131,15 @@ function ForgeLinkHoverTrigger({ children }: { children: ReactNode }): ReactElem
 }
 // TooltipTrigger also supplies native Pressable handlers; forward only DOM events.
 // A View renders a div, which is invalid inside the library's prose paragraphs.
-const InlineLinkTrigger = forwardRef<HTMLSpanElement, ComponentProps<"span">>(
-  function InlineLinkTrigger({ children, onMouseEnter, onMouseLeave, onFocus, onBlur }, ref) {
+// Its press handler closes the tooltip: a click opens the file in another tab, which hides
+// this message without a mouseleave, so without it the tooltip would stay on screen.
+// It runs in the capture phase so the anchor's own click handling cannot keep it from closing.
+type InlineLinkTriggerProps = ComponentProps<"span"> & { onPress?: (event: unknown) => void };
+const InlineLinkTrigger = forwardRef<HTMLSpanElement, InlineLinkTriggerProps>(
+  function InlineLinkTrigger(
+    { children, onMouseEnter, onMouseLeave, onFocus, onBlur, onPress },
+    ref,
+  ) {
     return (
       <span
         ref={ref}
@@ -140,6 +147,7 @@ const InlineLinkTrigger = forwardRef<HTMLSpanElement, ComponentProps<"span">>(
         onMouseLeave={onMouseLeave}
         onFocus={onFocus}
         onBlur={onBlur}
+        onClickCapture={onPress}
       >
         {children}
       </span>

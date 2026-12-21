@@ -188,3 +188,22 @@ describe("a plain link", () => {
     expect(link.style.textDecoration).toBe("");
   });
 });
+
+describe("a file link", () => {
+  const TOOLTIP_DELAY_MS = 400;
+
+  it("puts its path away once clicked, as the file opens elsewhere and no pointer leaves it", () => {
+    vi.useFakeTimers();
+    const link = renderLink("/repo/docs/policy/documentation.md");
+    const anchor = link.closest("a")!;
+    // The click opens the file in another tab, so the anchor's own handler may end the event.
+    anchor.addEventListener("click", (event) => event.stopPropagation());
+
+    fireEvent.mouseEnter(anchor);
+    rest(TOOLTIP_DELAY_MS);
+    expect(screen.queryByText("docs/policy/documentation.md")).not.toBeNull();
+
+    fireEvent.click(anchor);
+    expect(screen.queryByText("docs/policy/documentation.md")).toBeNull();
+  });
+});
