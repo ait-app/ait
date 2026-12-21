@@ -1,5 +1,13 @@
 # Ait changelog
 
+## Unreleased
+
+- Links to a pull request or issue in the workspace's repository now show its state in front of
+  the link text: draft, ready, merged or closed for pull requests, open or closed for issues.
+  This works whatever the link's text says, so `[PR #12](…)` gets the icon and the hover card
+  just like a bare URL, and the card no longer waits for the Git panel to have been opened.
+  Update the Host daemon to tell drafts from ready pull requests.
+
 ## 0.3.25 - 2026-12-22
 
 - Hover over or click the context indicator in a chat or on the desktop status bar to see

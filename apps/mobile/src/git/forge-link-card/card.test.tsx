@@ -167,11 +167,14 @@ describe("ForgeLinkCard", () => {
 
   it.each([
     ["change_request", "closed"],
+    ["change_request", "draft"],
     ["issue", "open"],
     ["issue", "closed"],
   ] as const)("labels a %s that is %s", (kind, state) => {
+    const reported =
+      state === "draft" ? { state: "open", isDraft: true } : { state: state as string };
     harness.search = {
-      data: { items: [item({ kind, state, number: 9, author: "dev" })] },
+      data: { items: [item({ kind, ...reported, number: 9, author: "dev" })] },
       isFetching: false,
     };
     renderCard({ kind, number: 9 });

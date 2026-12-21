@@ -99,6 +99,7 @@ impl ForgeRuntime for FakeForge {
                     deletions: 3,
                     changed_files: 2,
                 }),
+                is_draft: Some(false),
             }],
             auth_state: ForgeAuthState::Authenticated,
         })
@@ -255,6 +256,7 @@ fn projects_neutral_and_github_search_shapes() {
     assert_eq!(neutral["items"][0]["additions"], 12);
     assert_eq!(neutral["items"][0]["deletions"], 3);
     assert_eq!(neutral["items"][0]["changedFiles"], 2);
+    assert_eq!(neutral["items"][0]["isDraft"], false);
     assert_eq!(neutral["authState"], "authenticated");
     assert_eq!(neutral["items"][0]["state"], "open");
     let any_state = execute(

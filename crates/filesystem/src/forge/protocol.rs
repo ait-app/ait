@@ -119,6 +119,9 @@ pub(crate) struct ForgeSearchItem {
     /// Changed files of a change request.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) changed_files: Option<u64>,
+    /// Whether a change request is a draft.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) is_draft: Option<bool>,
 }
 
 /// Neutral forge search response.

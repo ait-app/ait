@@ -3067,6 +3067,8 @@ export const GitHubSearchItemSchema = z.object({
   additions: z.number().optional(),
   deletions: z.number().optional(),
   changedFiles: z.number().optional(),
+  // Whether a change request is a draft, sent by daemons that list it.
+  isDraft: z.boolean().optional(),
 });
 
 export const ForgeSearchItemSchema = GitHubSearchItemSchema.extend({

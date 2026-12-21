@@ -328,6 +328,7 @@ fn search_item(
         author_avatar_url: author_field(value, "avatar_url"),
         // List responses carry no diff size, and one extra request per row is not worth it.
         diff_stat: None,
+        is_draft: value.get("draft").and_then(Value::as_bool),
     })
 }
 

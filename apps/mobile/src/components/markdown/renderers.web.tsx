@@ -19,8 +19,10 @@ import { HoverCard, HoverCardContent, useHoverCardTriggerProps } from "@/compone
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import {
   ForgeLinkCard,
+  ForgeLinkStateIcon,
   isForgeReferenceLink,
-  useResolveForgeLinkTarget,
+  useForgeLinkLookup,
+  useForgeLinkTarget,
   type ForgeLinkTarget,
 } from "@/git/forge-link-card";
 import { HighlightedCodeBlock } from "@/components/highlighted-code-block";
@@ -45,7 +47,23 @@ function WebCodeBlock({ code, language }: CodeBlockRendererProps) {
 // The library styles links inline, so a stylesheet :hover rule cannot underline them.
 const LINK_HOVER_STYLE = { textDecoration: "underline" } as const;
 
-function WebLink({ link, anchorProps, children }: LinkRendererProps) {
+function WebLink(props: LinkRendererProps) {
+  const { serverId, workspaceRoot } = useAssistantFileLinkEnvironment();
+  // Only links shaped like an issue or change request look anything up: each one watches the
+  // workspace's status and, once it resolves, asks the forge, which is not worth paying for on
+  // every link in a message.
+  if (serverId && workspaceRoot && isForgeReferenceLink(props.link.url)) {
+    return <ForgeReferenceLink {...props} serverId={serverId} cwd={workspaceRoot} />;
+  }
+  return <MarkdownLink {...props} />;
+}
+
+function MarkdownLink({
+  link,
+  anchorProps,
+  children,
+  leading,
+}: LinkRendererProps & { leading?: ReactNode }) {
   const { tooltipPath, onHoverIn } = useFileLink(markdownLinkSource(link.url, link.sourceType));
   const [hovered, setHovered] = useState(false);
   const handleMouseEnter = useCallback(() => setHovered(true), []);
@@ -58,20 +76,20 @@ function WebLink({ link, anchorProps, children }: LinkRendererProps) {
     }),
     [anchorProps.style, hovered],
   );
-  const anchor = (
-    <a
-      {...anchorProps}
-      style={anchorStyle}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
-    >
-      {children}
-    </a>
-  );
-  const tooltip = (
+  return (
     <Tooltip delayDuration={400}>
       <TooltipTrigger asChild onHoverIn={onHoverIn}>
-        <InlineLinkTrigger>{anchor}</InlineLinkTrigger>
+        <InlineLinkTrigger>
+          <a
+            {...anchorProps}
+            style={anchorStyle}
+            onMouseEnter={handleMouseEnter}
+            onMouseLeave={handleMouseLeave}
+          >
+            {leading}
+            {children}
+          </a>
+        </InlineLinkTrigger>
       </TooltipTrigger>
       {tooltipPath ? (
         <TooltipContent side="top" align="start" maxWidth={520}>
@@ -82,47 +100,63 @@ function WebLink({ link, anchorProps, children }: LinkRendererProps) {
       ) : null}
     </Tooltip>
   );
-  // Only links shaped like an issue or change request carry a card: each card listens for
-  // focus and scroll while mounted, which is not worth paying for on every link in a message.
-  return isForgeReferenceLink(link.url) ? (
-    <ForgeLinkHoverCard href={link.url}>{tooltip}</ForgeLinkHoverCard>
-  ) : (
-    tooltip
-  );
+}
+
+/**
+ * A link to an issue or change request. When it belongs to the workspace's repository, whatever
+ * its text says, it carries the item's state in front of its text and shows what it points at
+ * while the pointer rests on it. A link to another repository stays an ordinary link: forge
+ * search only reaches the workspace's own.
+ */
+function ForgeReferenceLink({
+  serverId,
+  cwd,
+  ...props
+}: LinkRendererProps & { serverId: string; cwd: string }): ReactElement {
+  const target = useForgeLinkTarget(props.link.url, { serverId, cwd });
+  return target ? <ResolvedForgeLink {...props} target={target} /> : <MarkdownLink {...props} />;
 }
 
 /** Long enough that a pointer crossing the text on its way elsewhere opens nothing. */
 const FORGE_LINK_CARD_DELAY_MS = 350;
+const FORGE_LINK_ICON_SIZE = 14;
 
-/**
- * Shows what an issue or change-request link points at while the pointer rests on it. The link
- * resolves when the pointer arrives, so one to another repository stays an ordinary link.
- */
-function ForgeLinkHoverCard({
-  href,
-  children,
-}: {
-  href: string;
-  children: ReactNode;
-}): ReactElement {
-  const environment = useAssistantFileLinkEnvironment();
-  const resolveTarget = useResolveForgeLinkTarget();
-  const [target, setTarget] = useState<ForgeLinkTarget | null>(null);
-  const { serverId, workspaceRoot } = environment;
-  const canOpen = useCallback(() => {
-    const next = resolveTarget(href, { serverId, cwd: workspaceRoot });
-    setTarget(next);
-    return next !== null;
-  }, [href, resolveTarget, serverId, workspaceRoot]);
+function ResolvedForgeLink({
+  target,
+  ...props
+}: LinkRendererProps & { target: ForgeLinkTarget }): ReactElement {
+  const { details } = useForgeLinkLookup(target);
+  const icon = (
+    <span
+      style={FORGE_LINK_ICON_STYLE}
+      data-testid="forge-link-state-icon"
+      data-state={details?.state ?? "unknown"}
+    >
+      <ForgeLinkStateIcon
+        kind={target.forgeRef.kind}
+        details={details}
+        size={FORGE_LINK_ICON_SIZE}
+      />
+    </span>
+  );
   return (
-    <HoverCard openDelayMs={FORGE_LINK_CARD_DELAY_MS} canOpen={canOpen}>
-      <ForgeLinkHoverTrigger>{children}</ForgeLinkHoverTrigger>
+    <HoverCard openDelayMs={FORGE_LINK_CARD_DELAY_MS}>
+      <ForgeLinkHoverTrigger>
+        <MarkdownLink {...props} leading={icon} />
+      </ForgeLinkHoverTrigger>
       <HoverCardContent placement="bottom" align="start" offset={6} testID="forge-link-hover-card">
-        {target ? <ForgeLinkCard {...target} /> : null}
+        <ForgeLinkCard {...target} />
       </HoverCardContent>
     </HoverCard>
   );
 }
+
+// Sits on the text's baseline like a glyph; its margin keeps the hover underline off the gap.
+const FORGE_LINK_ICON_STYLE = {
+  display: "inline-flex",
+  verticalAlign: "-2px",
+  marginRight: 3,
+} as const;
 
 // `HoverCardTrigger` renders a View, and a div is invalid inside the library's prose paragraphs.
 function ForgeLinkHoverTrigger({ children }: { children: ReactNode }): ReactElement {

@@ -3,7 +3,7 @@ import { getForgePresentation, normalizeForge } from "@/git/forge";
 import { parseForgeRef, type ForgeRef } from "@/git/forge-refs";
 import { CLIENT_FORGE_LOGIC_MODULES } from "@/git/forges";
 
-export type ForgeLinkState = "open" | "merged" | "closed";
+export type ForgeLinkState = "open" | "draft" | "merged" | "closed";
 
 export interface ForgeLinkDiffStat {
   additions: number;
@@ -70,7 +70,7 @@ export function describeForgeLinkItem(item: ForgeSearchItem): ForgeLinkDetails {
     kind: item.kind,
     title: item.title,
     reference: item.projectPath ? `${item.projectPath} ${number}` : number,
-    state: forgeLinkState(item.state),
+    state: forgeLinkState(item),
     author: item.author?.trim() || null,
     authorAvatarUrl: item.authorAvatarUrl?.trim() || null,
     updatedAt: parseTimestamp(item.updatedAt),
@@ -78,12 +78,13 @@ export function describeForgeLinkItem(item: ForgeSearchItem): ForgeLinkDetails {
   };
 }
 
-function forgeLinkState(state: string): ForgeLinkState {
-  const normalized = state.toLowerCase();
+function forgeLinkState(item: ForgeSearchItem): ForgeLinkState {
+  const normalized = item.state.toLowerCase();
   if (normalized === "merged") return "merged";
   // GitLab reports an open issue as "opened".
-  if (normalized === "open" || normalized === "opened") return "open";
-  return "closed";
+  if (normalized !== "open" && normalized !== "opened") return "closed";
+  // Daemons that predate the draft flag leave it out; their open change requests read as ready.
+  return item.kind === "change_request" && item.isDraft === true ? "draft" : "open";
 }
 
 function forgeLinkDiffStat(item: ForgeSearchItem): ForgeLinkDiffStat | null {

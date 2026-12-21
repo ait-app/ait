@@ -6,31 +6,17 @@ import { CircleCheck, CircleDot } from "lucide-react-native";
 import { DiffStat } from "@/components/diff-stat";
 import { mutedIconColorMapping, statusSuccessIconColorMapping } from "@/components/ui/icon-color";
 import { SkeletonPulse, useSkeletonPulse } from "@/components/ui/skeleton-pulse";
-import type { ForgeSearchKind } from "@ait/protocol/messages";
 import type { ForgeRef } from "@/git/forge-refs";
 import { deriveAvatarColor } from "@/git/pull-request-panel/data";
 import { PullRequestStateIcon } from "@/git/pull-request-state-icon";
-import { useForgeSearchQuery } from "@/git/use-forge-search-query";
-import { useHostRuntimeClient, useHostRuntimeIsConnected } from "@/runtime/host-runtime";
-import { useSessionStore } from "@/stores/session-store";
 import { displayInitial } from "@/utils/display-initial";
 import { formatTimeAgo } from "@/utils/time";
-import {
-  describeForgeLinkItem,
-  selectForgeLinkItem,
-  type ForgeLinkDetails,
-  type ForgeLinkState,
-} from "./model";
+import { useForgeLinkLookup } from "./lookup";
+import type { ForgeLinkDetails, ForgeLinkState } from "./model";
 
 export const FORGE_LINK_CARD_WIDTH = 340;
 const AVATAR_SIZE = 16;
 const STATE_ICON_SIZE = 14;
-
-// Stable arrays: the search hook builds its query key from them on every render.
-const FORGE_LINK_KINDS: Record<ForgeRef["kind"], ForgeSearchKind[]> = {
-  change_request: ["change_request"],
-  issue: ["issue"],
-};
 
 const ThemedCircleDot = withUnistyles(CircleDot);
 const ThemedCircleCheck = withUnistyles(CircleCheck);
@@ -42,34 +28,12 @@ interface ForgeLinkCardProps {
   forgeRef: ForgeRef;
 }
 
-/**
- * What a link to an issue or change request points at: title, repository, author, size, state.
- *
- * It is the composer's forge search, asked for one number in every state: most links in a
- * conversation point at work that has since merged or closed, which the open-only search the
- * composer's picker uses would not find.
- */
+/** What a link to an issue or change request points at: title, repository, author, size, state. */
 export function ForgeLinkCard({ serverId, cwd, forgeRef }: ForgeLinkCardProps): ReactElement {
-  const client = useHostRuntimeClient(serverId);
-  const isConnected = useHostRuntimeIsConnected(serverId);
-  const supportsForgeSearch = useSessionStore(
-    (state) => state.sessions[serverId]?.serverInfo?.features?.forgeSearch === true,
-  );
-  const query = useForgeSearchQuery({
-    client,
-    serverId,
-    cwd,
-    query: String(forgeRef.number),
-    kinds: FORGE_LINK_KINDS[forgeRef.kind],
-    state: "all",
-    enabled: isConnected,
-    supportsForgeSearch,
-  });
-  const item = query.data ? selectForgeLinkItem(query.data.items, forgeRef) : null;
-  const details = useMemo(() => (item ? describeForgeLinkItem(item) : null), [item]);
+  const { details, isFetching } = useForgeLinkLookup({ serverId, cwd, forgeRef });
 
   if (details) return <ForgeLinkDetailsView details={details} />;
-  if (query.isFetching) return <ForgeLinkCardSkeleton />;
+  if (isFetching) return <ForgeLinkCardSkeleton />;
   return <ForgeLinkCardUnavailable />;
 }
 
@@ -171,6 +135,7 @@ function AuthorAvatar({
 
 const STATE_LABEL_KEYS: Record<ForgeLinkState, string> = {
   open: "workspace.git.pr.states.open",
+  draft: "workspace.git.pr.states.draft",
   merged: "workspace.git.pr.states.merged",
   closed: "workspace.git.pr.states.closed",
 };
@@ -183,15 +148,17 @@ function StatePill({
   state: ForgeLinkState;
 }): ReactElement {
   const { t } = useTranslation();
-  // A closed change request was turned down; a closed issue is most often simply done.
-  const tone: PillTone = kind === "issue" && state === "closed" ? "neutral" : state;
+  // A closed change request was turned down; a closed issue is most often simply done. A draft
+  // is not ready for review yet, so it is not colored as open.
+  const tone: PillTone =
+    state === "draft" || (kind === "issue" && state === "closed") ? "neutral" : state;
   return (
     <View style={styles.pill} testID={`forge-link-card-state-${state}`}>
       {/* A layer of its own: on web a theme color is a CSS variable, so the pill cannot mix a
         translucent fill out of one and fades a solid layer instead. */}
       <View style={[styles.pillTint, pillTintStyle(tone)]} pointerEvents="none" />
       {kind === "issue" ? (
-        <IssueStateIcon open={state === "open"} />
+        <ForgeIssueStateIcon open={state === "open"} size={STATE_ICON_SIZE} />
       ) : (
         <PullRequestStateIcon state={state} size={STATE_ICON_SIZE} />
       )}
@@ -200,11 +167,11 @@ function StatePill({
   );
 }
 
-function IssueStateIcon({ open }: { open: boolean }): ReactElement {
+export function ForgeIssueStateIcon({ open, size }: { open: boolean; size: number }): ReactElement {
   return open ? (
-    <ThemedCircleDot size={STATE_ICON_SIZE} uniProps={statusSuccessIconColorMapping} />
+    <ThemedCircleDot size={size} uniProps={statusSuccessIconColorMapping} />
   ) : (
-    <ThemedCircleCheck size={STATE_ICON_SIZE} uniProps={mutedIconColorMapping} />
+    <ThemedCircleCheck size={size} uniProps={mutedIconColorMapping} />
   );
 }
 
@@ -357,7 +324,7 @@ const styles = StyleSheet.create((theme) => ({
   },
 }));
 
-type PillTone = ForgeLinkState | "neutral";
+type PillTone = Exclude<ForgeLinkState, "draft"> | "neutral";
 
 // Functions, not module-level maps: reading a Unistyles style at module scope materializes it
 // before the persisted theme loads.

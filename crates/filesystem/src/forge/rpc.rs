@@ -453,6 +453,7 @@ fn protocol_search_item(item: port::ForgeSearchItem, legacy: bool) -> protocol::
         additions: item.diff_stat.map(|stat| stat.additions),
         deletions: item.diff_stat.map(|stat| stat.deletions),
         changed_files: item.diff_stat.map(|stat| stat.changed_files),
+        is_draft: item.is_draft,
     }
 }
 

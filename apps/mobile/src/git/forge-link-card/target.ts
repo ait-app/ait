@@ -1,8 +1,6 @@
-import { useCallback } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import type { CheckoutStatusPayload } from "@/git/checkout-status-cache";
+import { useMemo } from "react";
 import type { ForgeRef } from "@/git/forge-refs";
-import { checkoutStatusQueryKey } from "@/git/query-keys";
+import { useCheckoutStatusQuery } from "@/git/use-status-query";
 import { resolveForgeLinkRef } from "./model";
 
 export interface ForgeLinkTarget {
@@ -11,35 +9,20 @@ export interface ForgeLinkTarget {
   forgeRef: ForgeRef;
 }
 
-interface ForgeLinkWorkspace {
-  serverId: string | undefined;
-  cwd: string | undefined;
-}
-
-export type ResolveForgeLinkTarget = (
-  href: string,
-  workspace: ForgeLinkWorkspace,
-) => ForgeLinkTarget | null;
-
 /**
- * Resolves a link against the checkout status the workspace already holds.
- *
- * It reads the cache rather than subscribing because a message can carry dozens of links and the
- * answer is only needed for the one being pointed at. A workspace whose status has not arrived
- * resolves nothing, which leaves the link an ordinary link.
+ * The issue or change request a link shown in a workspace points at, kept current with the
+ * workspace's checkout status. It asks for that status when no other view has, so a link resolves
+ * in a conversation whose Git panel was never opened. A link to another repository, or one in a
+ * workspace that is not a Git checkout, resolves to nothing and stays an ordinary link.
  */
-export function useResolveForgeLinkTarget(): ResolveForgeLinkTarget {
-  const queryClient = useQueryClient();
-  return useCallback(
-    (href, { serverId, cwd }) => {
-      if (!serverId || !cwd) return null;
-      const status = queryClient.getQueryData<CheckoutStatusPayload>(
-        checkoutStatusQueryKey(serverId, cwd),
-      );
-      const remoteUrl = status?.isGit ? status.remoteUrl : null;
-      const forgeRef = resolveForgeLinkRef(href, remoteUrl);
-      return forgeRef ? { serverId, cwd, forgeRef } : null;
-    },
-    [queryClient],
-  );
+export function useForgeLinkTarget(
+  href: string,
+  { serverId, cwd }: { serverId: string; cwd: string },
+): ForgeLinkTarget | null {
+  const { status } = useCheckoutStatusQuery({ serverId, cwd });
+  const remoteUrl = status?.isGit ? status.remoteUrl : null;
+  return useMemo(() => {
+    const forgeRef = resolveForgeLinkRef(href, remoteUrl);
+    return forgeRef ? { serverId, cwd, forgeRef } : null;
+  }, [cwd, href, remoteUrl, serverId]);
 }

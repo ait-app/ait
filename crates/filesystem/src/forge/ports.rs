@@ -132,6 +132,8 @@ pub(crate) struct ForgeSearchItem {
     pub(crate) author_avatar_url: Option<String>,
     /// Diff size for change requests whose forge lists it.
     pub(crate) diff_stat: Option<ChangeRequestDiffStat>,
+    /// Whether a change request is a draft, when its forge lists it. Always unset for issues.
+    pub(crate) is_draft: Option<bool>,
 }
 
 /// Size of a change request's diff as its forge reports it.

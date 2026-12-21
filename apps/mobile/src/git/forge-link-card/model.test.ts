@@ -123,4 +123,14 @@ describe("describeForgeLinkItem", () => {
     ).toMatchObject({ reference: "acme/app #795", state: "open" });
     expect(describeForgeLinkItem(item({ state: "CLOSED" })).state).toBe("closed");
   });
+
+  it("tells an open draft from a change request that is ready", () => {
+    expect(describeForgeLinkItem(item({ isDraft: true })).state).toBe("draft");
+    expect(describeForgeLinkItem(item({ isDraft: false })).state).toBe("open");
+    // A daemon that predates the flag leaves it out.
+    expect(describeForgeLinkItem(item()).state).toBe("open");
+    // Only an open change request can be a draft.
+    expect(describeForgeLinkItem(item({ isDraft: true, state: "merged" })).state).toBe("merged");
+    expect(describeForgeLinkItem(item({ kind: "issue", isDraft: true })).state).toBe("open");
+  });
 });

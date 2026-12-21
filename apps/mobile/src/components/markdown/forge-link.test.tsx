@@ -72,15 +72,22 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function renderLink(url: string): HTMLElement {
+const CHECKOUT_STATUS = { isGit: true, remoteUrl: "git@github.com:acme/app.git" };
+
+function renderLink(
+  url: string,
+  {
+    label = "the link",
+    items = [PULL_REQUEST],
+    statusCached = true,
+  }: { label?: string; items?: ForgeSearchItem[]; statusCached?: boolean } = {},
+): HTMLElement {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(checkoutStatusQueryKey(SERVER_ID, CWD), {
-    isGit: true,
-    remoteUrl: "git@github.com:acme/app.git",
-  });
+  lastClient = client;
+  if (statusCached) client.setQueryData(checkoutStatusQueryKey(SERVER_ID, CWD), CHECKOUT_STATUS);
   client.setQueryData(
     forgeSearchQueryKey(SERVER_ID, CWD, "795", ["change_request"], "github", "all"),
-    { items: [PULL_REQUEST], authState: "authenticated", error: null, requestId: "search" },
+    { items, authState: "authenticated", error: null, requestId: "search" },
   );
   const Link = WEB_RENDERERS.link!;
   render(
@@ -88,13 +95,19 @@ function renderLink(url: string): HTMLElement {
       <AssistantFileLinkResolverProvider serverId={SERVER_ID} workspaceRoot={CWD}>
         <p>
           <Link link={{ url }} anchorProps={{ href: url }}>
-            the link
+            {label}
           </Link>
         </p>
       </AssistantFileLinkResolverProvider>
     </QueryClientProvider>,
   );
-  return screen.getByText("the link");
+  return screen.getByText(label);
+}
+
+let lastClient: QueryClient | null = null;
+
+function stateIcon(): HTMLElement | null {
+  return screen.queryByTestId("forge-link-state-icon");
 }
 
 function movePointer(link: HTMLElement, type: "pointerover" | "pointerout") {
@@ -157,6 +170,58 @@ describe("a link to an issue or change request", () => {
       rest(1_000);
       expect(card()).toBeNull();
       expect(screen.queryByTestId("forge-link-hover-card")).toBeNull();
+    },
+  );
+});
+
+describe("the state in front of an issue or change-request link", () => {
+  it.each([
+    [{ state: "open", isDraft: true }, "draft"],
+    [{ state: "open", isDraft: false }, "open"],
+    [{ state: "open" }, "open"],
+    [{ state: "merged" }, "merged"],
+    [{ state: "closed" }, "closed"],
+  ] as const)("shows %o as %s, whatever the link's text says", (reported, state) => {
+    renderLink("https://github.com/acme/app/pull/795", {
+      label: "PR #795",
+      items: [{ ...PULL_REQUEST, ...reported }],
+    });
+
+    expect(stateIcon()!.dataset.state).toBe(state);
+    // The glyph is part of the link, so clicking it follows the link too.
+    expect(stateIcon()!.closest("a")!.getAttribute("href")).toBe(
+      "https://github.com/acme/app/pull/795",
+    );
+  });
+
+  it("holds a muted glyph while the state is unknown", () => {
+    renderLink("https://github.com/acme/app/pull/795", { label: "PR #795", items: [] });
+
+    expect(stateIcon()!.dataset.state).toBe("unknown");
+  });
+
+  it("resolves once the workspace's status arrives, and opens the card for a labeled link", () => {
+    vi.useFakeTimers();
+    renderLink("https://github.com/acme/app/pull/795", { label: "PR #795", statusCached: false });
+    expect(stateIcon()).toBeNull();
+
+    act(() => {
+      lastClient!.setQueryData(checkoutStatusQueryKey(SERVER_ID, CWD), CHECKOUT_STATUS);
+    });
+    // The query client hands updates to React on its next tick.
+    rest(0);
+    expect(stateIcon()!.dataset.state).toBe("merged");
+
+    movePointer(screen.getByText("PR #795"), "pointerover");
+    rest(OPEN_DELAY_MS);
+    expect(card()!.textContent).toContain(PULL_REQUEST.title);
+  });
+
+  it.each(["https://github.com/other/repo/pull/795", "https://example.com/docs"])(
+    "leaves %s without one",
+    (url) => {
+      renderLink(url);
+      expect(stateIcon()).toBeNull();
     },
   );
 });

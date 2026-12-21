@@ -42,7 +42,7 @@ const CHECK_ANNOTATION_LIMIT: usize = 20;
 const CHECK_JOB_LIMIT: usize = 100;
 const FAILED_JOB_LIMIT: usize = 5;
 const ISSUE_SEARCH_FIELDS: &str = "number,title,url,state,body,labels,updatedAt,author";
-const CHANGE_REQUEST_SEARCH_FIELDS: &str = "number,title,url,state,body,labels,baseRefName,headRefName,updatedAt,author,additions,deletions,changedFiles";
+const CHANGE_REQUEST_SEARCH_FIELDS: &str = "number,title,url,state,body,labels,baseRefName,headRefName,updatedAt,author,additions,deletions,changedFiles,isDraft";
 const STATUS_FIELDS: &str = concat!(
     "number,url,title,state,isDraft,baseRefName,headRefName,headRefOid,createdAt,mergedAt,",
     "reviewDecision,mergeable,mergeStateStatus,autoMergeRequest,statusCheckRollup"
@@ -1106,6 +1106,7 @@ fn parse_search_items(
                 author: author_field(item, "login"),
                 author_avatar_url: search_author_avatar_url(item, context),
                 diff_stat: search_diff_stat(item),
+                is_draft: item.get("isDraft").and_then(Value::as_bool),
             })
         })
         .collect()

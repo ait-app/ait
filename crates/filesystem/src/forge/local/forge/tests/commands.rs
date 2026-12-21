@@ -185,16 +185,16 @@ fn search_merges_kinds_by_recency_before_applying_the_shared_result_limit() {
 }
 
 #[test]
-fn search_reads_change_request_author_and_diff_size() {
+fn search_reads_change_request_author_diff_size_and_draft() {
     let fixture = Fixture::new("cat \"$root/$1.json\"");
     fixture.payload(
         "pr.json",
         &json!([
             {"number":7,"title":"sized","url":"https://example/7","state":"OPEN",
              "author":{"login":"octocat","is_bot":false},
-             "additions":963,"deletions":354,"changedFiles":15},
+             "additions":963,"deletions":354,"changedFiles":15,"isDraft":true},
             {"number":8,"title":"automated","url":"https://example/8","state":"OPEN",
-             "author":{"login":"app/dependabot","is_bot":true},"additions":1}
+             "author":{"login":"app/dependabot","is_bot":true},"additions":1,"isDraft":false}
         ]),
     );
     let result = fixture
@@ -210,7 +210,7 @@ fn search_reads_change_request_author_and_diff_size() {
     assert!(
         fixture
             .calls()
-            .contains("author,additions,deletions,changedFiles\n")
+            .contains("author,additions,deletions,changedFiles,isDraft\n")
     );
     let sized = &result.items[0];
     assert_eq!(sized.author.as_deref(), Some("octocat"));
@@ -226,7 +226,9 @@ fn search_reads_change_request_author_and_diff_size() {
             changed_files: 15,
         })
     );
+    assert_eq!(sized.is_draft, Some(true));
     let automated = &result.items[1];
+    assert_eq!(automated.is_draft, Some(false));
     assert_eq!(automated.author.as_deref(), Some("app/dependabot"));
     assert_eq!(automated.author_avatar_url, None);
     assert_eq!(automated.diff_stat, None);

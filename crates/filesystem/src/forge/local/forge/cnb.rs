@@ -562,6 +562,7 @@ fn search_item(
         // not worth it.
         author_avatar_url: None,
         diff_stat: None,
+        is_draft: value.get("is_wip").and_then(Value::as_bool),
     })
 }
 

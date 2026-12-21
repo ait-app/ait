@@ -1,3 +1,5 @@
 export { ForgeLinkCard } from "./card";
+export { useForgeLinkLookup } from "./lookup";
 export { isForgeReferenceLink } from "./model";
-export { useResolveForgeLinkTarget, type ForgeLinkTarget } from "./target";
+export { ForgeLinkStateIcon } from "./state-icon";
+export { useForgeLinkTarget, type ForgeLinkTarget } from "./target";
