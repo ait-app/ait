@@ -493,7 +493,8 @@ impl Replay {
         self.flush_user()?;
         if self.projection.is_none() {
             let turn = format!("replay-{}", self.turn_index);
-            let mut projection = Projection::new(&turn, self.images.clone());
+            let mut projection =
+                Projection::new(&turn, self.images.clone()).with_session(&self.session_id);
             projection.daemons = std::mem::take(&mut self.daemons);
             self.projection = Some(projection);
         }

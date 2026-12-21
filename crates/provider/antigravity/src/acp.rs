@@ -537,7 +537,44 @@ impl AgentSession for Session {
             .is_some_and(super::harness::bridge::Bridge::connected);
         settings["capabilities"]["supportsChildGuide"] = json!(connected);
         settings["capabilities"]["supportsChildStop"] = json!(connected);
+        settings["capabilities"]["supportsSteer"] = json!(connected);
         Some(settings)
+    }
+    async fn steer_turn(&mut self, turn_id: &str, text: &str) -> Result<(), AgentSessionError> {
+        self.steer_input(turn_id, &AgentPrompt::text(text)).await
+    }
+    async fn steer_input(
+        &mut self,
+        turn_id: &str,
+        prompt: &AgentPrompt,
+    ) -> Result<(), AgentSessionError> {
+        prompt.validate()?;
+        if self.active.as_deref() != Some(turn_id) || self.closed {
+            return Err(AgentSessionError::Busy);
+        }
+        if !prompt.images.is_empty() || !prompt.attachments.is_empty() {
+            return Err(AgentSessionError::Busy);
+        }
+        let Some(harness) = self.harness.as_ref().filter(|bridge| bridge.connected()) else {
+            return Err(AgentSessionError::Busy);
+        };
+        let Some(running) = &self.running else {
+            return Err(AgentSessionError::Busy);
+        };
+        running.push_pending_steer(prompt.client_message_id.clone(), &prompt.text);
+        match harness
+            .steer_root(&prompt.text, prompt.client_message_id.as_deref())
+            .await
+        {
+            Ok(()) => Ok(()),
+            Err(AgentSessionError::Busy | AgentSessionError::Rejected) => {
+                if let Some(running) = &self.running {
+                    running.remove_pending_steer(prompt.client_message_id.as_deref(), &prompt.text);
+                }
+                Err(AgentSessionError::Busy)
+            }
+            Err(error) => Err(error),
+        }
     }
     fn begin_child_guide(
         &mut self,

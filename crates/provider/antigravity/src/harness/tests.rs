@@ -198,3 +198,63 @@ async fn bind_fails_closed_on_missing_port_http_error_or_mismatched_root() {
     }
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn steer_root_posts_once_with_client_message_id_and_validates_text() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let captured = tokio::spawn(async move {
+        let mut requests = Vec::new();
+        for status in ["200 OK", "500 Internal Server Error"] {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buffer = Vec::new();
+            while !buffer.windows(4).any(|window| window == b"\r\n\r\n") {
+                buffer.push(stream.read_u8().await.unwrap());
+            }
+            let head = String::from_utf8_lossy(&buffer).into_owned();
+            let content_len = head
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse::<usize>().ok())?
+                })
+                .unwrap_or(0);
+            let mut body = vec![0; content_len];
+            stream.read_exact(&mut body).await.unwrap();
+            requests.push((head, serde_json::from_slice::<Value>(&body).unwrap()));
+            let reply = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+            );
+            stream.write_all(reply.as_bytes()).await.unwrap();
+        }
+        requests
+    });
+
+    let client = Client {
+        http: HttpClient::builder().no_proxy().build().unwrap(),
+        origin: format!("http://127.0.0.1:{port}"),
+        root: ROOT.to_owned(),
+        _log: Arc::new(NamedTempFile::new().unwrap()),
+    };
+    assert_eq!(
+        client.steer_root("   ", Some("msg-0")).await,
+        Err(AgentSessionError::Rejected)
+    );
+    client
+        .steer_root("adjust plan", Some("msg-1"))
+        .await
+        .unwrap();
+    assert_eq!(
+        client.steer_root("retry later", Some("msg-2")).await,
+        Err(AgentSessionError::Failed)
+    );
+
+    let requests = captured.await.unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(requests[0].0.starts_with("POST /SendUserCascadeMessage "));
+    assert_eq!(requests[0].1["cascadeId"], ROOT);
+    assert_eq!(requests[0].1["clientMessageId"], "msg-1");
+    assert_eq!(requests[0].1["items"], json!([{"text": "adjust plan"}]));
+    assert_eq!(requests[1].1["clientMessageId"], "msg-2");
+}

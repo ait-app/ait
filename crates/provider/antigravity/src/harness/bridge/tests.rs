@@ -210,6 +210,12 @@ async fn disconnected_child_calls_are_not_attributed_to_the_child() {
         ..State::default()
     }));
     let bridge = Bridge {
+        client: Client {
+            http: reqwest::Client::builder().no_proxy().build().unwrap(),
+            origin: "http://127.0.0.1:1".into(),
+            root: ROOT.into(),
+            _log: Arc::new(tempfile::NamedTempFile::new().unwrap()),
+        },
         state,
         controls,
         events: receiver,

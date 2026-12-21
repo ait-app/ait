@@ -21,7 +21,11 @@ use tokio::{
     task::JoinHandle,
 };
 
-use super::{daemons::Daemons, projection::Projection, questions, usage};
+use super::{
+    daemons::Daemons,
+    projection::{PendingSteer, PendingSteers, Projection},
+    questions, usage,
+};
 
 type Pending = Arc<Mutex<BTreeMap<String, acp_permissions::Pending>>>;
 
@@ -141,11 +145,32 @@ pub(super) struct Running {
     /// Request native cancellation once; the prompt response remains authoritative.
     pub(super) cancel: mpsc::Sender<()>,
     pending: Pending,
+    pending_steers: PendingSteers,
     answers: mpsc::Sender<Answer>,
     task: Option<JoinHandle<Option<(Transport, Daemons)>>>,
 }
 
 impl Running {
+    /// Register an in-flight mid-turn steering prompt before sending it to the harness.
+    pub(super) fn push_pending_steer(&self, client_message_id: Option<String>, text: &str) {
+        if let Ok(mut queue) = self.pending_steers.lock() {
+            queue.push_back(PendingSteer {
+                client_message_id,
+                text: text.to_owned(),
+            });
+        }
+    }
+
+    /// Remove a pending steer when the harness definitively refused to admit it.
+    pub(super) fn remove_pending_steer(&self, client_message_id: Option<&str>, text: &str) {
+        if let Ok(mut queue) = self.pending_steers.lock()
+            && let Some(pos) = queue.iter().position(|item| {
+                item.client_message_id.as_deref() == client_message_id && item.text == text
+            })
+        {
+            queue.remove(pos);
+        }
+    }
     /// Return live native approvals and questions, including their original choices, for
     /// client snapshots.
     pub(super) fn pending_permissions(&self) -> Vec<Value> {
@@ -241,6 +266,7 @@ pub(super) fn spawn(
     let (send, events) = mpsc::channel(128);
     let (cancel, receive_cancel) = mpsc::channel(1);
     let pending = Arc::new(Mutex::new(BTreeMap::new()));
+    let pending_steers = Arc::new(Mutex::new(std::collections::VecDeque::new()));
     let (answers, receive_answers) = mpsc::channel(128);
     let mut controls = Controls {
         pending: pending.clone(),
@@ -250,9 +276,12 @@ pub(super) fn spawn(
     let session = session.to_owned();
     let turn = turn.to_owned();
     let rpc = rpc.to_owned();
+    let steers = pending_steers.clone();
     let task = tokio::spawn(async move {
         let mut transport = transport;
-        let mut projection = Projection::new(&turn, images);
+        let mut projection = Projection::new(&turn, images)
+            .with_session(&session)
+            .with_pending_steers(steers);
         projection.completion_fixes = completion_fixes;
         projection.daemons = daemons;
         let result = receive(
@@ -287,6 +316,7 @@ pub(super) fn spawn(
         events,
         cancel,
         pending,
+        pending_steers,
         answers,
         task: Some(task),
     }

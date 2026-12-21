@@ -143,6 +143,30 @@ impl Client {
         Ok(())
     }
 
+    /// Ask the owning harness to steer the root conversation once; transport errors are never retried.
+    pub(crate) async fn steer_root(
+        &self,
+        message: &str,
+        client_message_id: Option<&str>,
+    ) -> Result<(), AgentSessionError> {
+        if message.trim().is_empty() || message.len() > 64 * 1024 {
+            return Err(AgentSessionError::Rejected);
+        }
+        let request_id = client_message_id
+            .filter(|id| !id.is_empty() && id.len() <= 128 && !id.chars().any(char::is_control))
+            .map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned);
+        self.request(
+            "SendUserCascadeMessage",
+            json!({
+                "cascadeId": self.root,
+                "items": [{"text": message}],
+                "clientMessageId": request_id,
+            }),
+        )
+        .await?;
+        Ok(())
+    }
+
     /// Ask the owning harness to deliver guidance once; transport errors are never retried.
     async fn guide(&self, id: &str, message: &str) -> Result<(), AgentSessionError> {
         self.verify(id).await?;

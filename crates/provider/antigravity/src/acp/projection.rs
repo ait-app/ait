@@ -1,6 +1,7 @@
 //! AGY tool semantics layered on the shared bounded ACP stream projection.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::{Arc, Mutex};
 
 use provider_core::{
     ports::agent_session::{AgentSessionError, AgentTurnEvent},
@@ -28,6 +29,15 @@ struct ActiveTool {
     daemon: Option<Daemon>,
 }
 
+/// Pending mid-turn steering prompt awaiting native `user_message_chunk` confirmation.
+#[derive(Debug, Clone)]
+pub(super) struct PendingSteer {
+    pub(super) client_message_id: Option<String>,
+    pub(super) text: String,
+}
+
+pub(super) type PendingSteers = Arc<Mutex<VecDeque<PendingSteer>>>;
+
 /// Shared streaming projection plus the still-running AGY tool cards to settle on failure.
 #[derive(Debug)]
 pub(super) struct Projection {
@@ -41,6 +51,11 @@ pub(super) struct Projection {
     /// Bounded card arguments of still-running tools, built from the full native `rawInput`.
     pub(super) inputs: BTreeMap<String, Value>,
     turn: String,
+    session_id: Option<String>,
+    pending_assistant_key: Option<String>,
+    pending_steers: PendingSteers,
+    steer_buffer: String,
+    steer_seq: usize,
     warned_background: bool,
 }
 
@@ -61,12 +76,33 @@ impl Projection {
             daemons: Daemons::default(),
             inputs: BTreeMap::new(),
             turn: turn.to_owned(),
+            session_id: None,
+            pending_assistant_key: None,
+            pending_steers: Arc::new(Mutex::new(VecDeque::new())),
+            steer_buffer: String::new(),
+            steer_seq: 0,
             warned_background: false,
         }
     }
 
+    /// Attach the native session ID so live and replayed items share canonical keys.
+    pub(super) fn with_session(mut self, session_id: &str) -> Self {
+        self.session_id = Some(session_id.to_owned());
+        self
+    }
+
+    /// Share the active turn's pending mid-turn steering queue for `user_message_chunk` matching.
+    pub(super) fn with_pending_steers(mut self, steers: PendingSteers) -> Self {
+        self.pending_steers = steers;
+        self
+    }
+
     /// Preserve native names and enrich file, shell and subagent events without inventing IDs.
     pub(super) fn update(&mut self, update: &Value) -> Result<(), AgentSessionError> {
+        if update["sessionUpdate"] == "user_message_chunk" {
+            self.handle_user_chunk(update);
+            return Ok(());
+        }
         if self.daemons.observe(update, &mut self.stream.events)? {
             return Ok(());
         }
@@ -82,6 +118,11 @@ impl Projection {
             self.warned_background = true;
         }
         let first = self.stream.events.len();
+        self.apply_stream_update(update)?;
+        self.postprocess_events(first, update)
+    }
+
+    fn apply_stream_update(&mut self, update: &Value) -> Result<(), AgentSessionError> {
         if matches!(
             update["sessionUpdate"].as_str(),
             Some("tool_call" | "tool_call_update")
@@ -104,40 +145,141 @@ impl Projection {
             if let (Some(id), Some(raw)) = (update["toolCallId"].as_str(), update.get("rawInput")) {
                 self.inputs.insert(id.to_owned(), bounded_input(raw));
             }
-            self.stream.update(&update)?;
+            self.stream.update(&update)
         } else {
-            self.stream.update(update)?;
+            self.stream.update(update)
         }
+    }
+
+    fn postprocess_events(
+        &mut self,
+        first: usize,
+        update: &Value,
+    ) -> Result<(), AgentSessionError> {
+        let incoming_msg_id = (update["sessionUpdate"] == "agent_message_chunk")
+            .then(|| update["messageId"].as_str())
+            .flatten()
+            .filter(|id| !id.is_empty());
         for event in self.stream.events.iter_mut().skip(first) {
-            let entry = match event {
+            match event {
+                AgentTurnEvent::Timeline(entry) if entry.item["type"] == "assistant_message" => {
+                    if let Some(key) = self.pending_assistant_key.take() {
+                        entry.key.clone_from(&key);
+                        entry.item["messageId"] = json!(key);
+                    }
+                }
+                AgentTurnEvent::Progress { entry, .. }
+                    if entry.item["type"] == "assistant_message" =>
+                {
+                    if let (Some(session_id), Some(msg_id)) = (&self.session_id, incoming_msg_id) {
+                        let key = format!("native:antigravity:{session_id}:{msg_id}");
+                        self.pending_assistant_key = Some(key.clone());
+                        entry.key.clone_from(&key);
+                        entry.item["messageId"] = json!(key);
+                    } else {
+                        self.pending_assistant_key = None;
+                    }
+                }
                 AgentTurnEvent::Timeline(entry) | AgentTurnEvent::Progress { entry, .. }
                     if entry.item["type"] == "tool_call" =>
                 {
-                    entry
+                    let id = entry.item["callId"]
+                        .as_str()
+                        .ok_or(AgentSessionError::Failed)?
+                        .to_owned();
+                    enrich(entry, self.inputs.get(&id));
+                    if entry.item["status"] == "running" {
+                        let previous = self.tools.get(&id).and_then(|tool| tool.daemon);
+                        let daemon = Daemon::track(previous, update);
+                        self.tools.insert(
+                            id,
+                            ActiveTool {
+                                entry: entry.clone(),
+                                daemon,
+                            },
+                        );
+                    } else {
+                        self.tools.remove(&id);
+                        self.inputs.remove(&id);
+                    }
                 }
-                _ => continue,
-            };
-            let id = entry.item["callId"]
-                .as_str()
-                .ok_or(AgentSessionError::Failed)?
-                .to_owned();
-            enrich(entry, self.inputs.get(&id));
-            if entry.item["status"] == "running" {
-                let previous = self.tools.get(&id).and_then(|tool| tool.daemon);
-                let daemon = Daemon::track(previous, update);
-                self.tools.insert(
-                    id,
-                    ActiveTool {
-                        entry: entry.clone(),
-                        daemon,
-                    },
-                );
-            } else {
-                self.tools.remove(&id);
-                self.inputs.remove(&id);
+                _ => {}
             }
         }
         Ok(())
+    }
+
+    fn handle_user_chunk(&mut self, update: &Value) {
+        let Some(text) = update["content"]["text"].as_str() else {
+            return;
+        };
+        if text.is_empty() {
+            return;
+        }
+        let has_pending = self
+            .pending_steers
+            .lock()
+            .is_ok_and(|queue| !queue.is_empty());
+        if !has_pending {
+            return;
+        }
+        self.steer_buffer.push_str(text);
+        let matched = self.pending_steers.lock().ok().and_then(|mut queue| {
+            let candidate = self.steer_buffer.trim();
+            let pos = queue
+                .iter()
+                .position(|steer| steer.text.trim() == candidate)?;
+            queue.remove(pos)
+        });
+        let Some(steer) = matched else {
+            return;
+        };
+        let body = std::mem::take(&mut self.steer_buffer);
+        self.flush_with_assistant_key();
+        self.steer_seq += 1;
+        let session = self.session_id.as_deref().unwrap_or(&self.turn);
+        let key = update["messageId"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .map_or_else(
+                || {
+                    format!(
+                        "native:antigravity:{session}:{}:steer:{}",
+                        self.turn, self.steer_seq
+                    )
+                },
+                |msg_id| format!("native:antigravity:{session}:user:{msg_id}"),
+            );
+        let mut item = json!({
+            "type": "user_message",
+            "messageId": key,
+            "text": body,
+        });
+        if let Some(id) = steer.client_message_id {
+            item["clientMessageId"] = json!(id);
+        }
+        self.stream
+            .events
+            .push_back(AgentTurnEvent::Timeline(NativeItem {
+                key,
+                turn_id: Some(self.turn.clone()),
+                timestamp: chrono::Utc::now().to_rfc3339(),
+                item,
+            }));
+    }
+
+    fn flush_with_assistant_key(&mut self) {
+        let first = self.stream.events.len();
+        self.stream.flush();
+        for event in self.stream.events.iter_mut().skip(first) {
+            if let AgentTurnEvent::Timeline(entry) = event
+                && entry.item["type"] == "assistant_message"
+                && let Some(key) = self.pending_assistant_key.take()
+            {
+                entry.key.clone_from(&key);
+                entry.item["messageId"] = json!(key);
+            }
+        }
     }
 
     /// Display a refused approval without changing the native prompt's outcome.
@@ -182,9 +324,10 @@ impl Projection {
 
     /// Flush partial output and settle every still-running tool before the single turn terminal.
     pub(super) fn finish(&mut self, cancelled: bool) {
-        self.stream.flush();
+        self.flush_with_assistant_key();
         self.stream.finish_compactions();
         self.inputs.clear();
+        self.steer_buffer.clear();
         for ActiveTool { mut entry, .. } in std::mem::take(&mut self.tools).into_values() {
             entry.item["status"] = json!(if cancelled { "canceled" } else { "failed" });
             entry.item["error"] = json!({"message":if cancelled {"AGY tool cancelled"} else {"AGY tool ended without a completion update"}});

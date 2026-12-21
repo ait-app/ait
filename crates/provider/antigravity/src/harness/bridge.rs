@@ -34,6 +34,7 @@ struct Control {
 /// Owned by the ACP session; dropping it aborts every observer and pending control.
 #[derive(Debug)]
 pub(crate) struct Bridge {
+    client: Client,
     state: Arc<Mutex<State>>,
     controls: mpsc::Sender<Control>,
     pub(crate) events: mpsc::Receiver<AgentTurnEvent>,
@@ -62,6 +63,7 @@ impl Bridge {
             connected: true,
             ..State::default()
         }));
+        let bridge_client = client.clone();
         let mut actor = Actor {
             client,
             cwd,
@@ -77,6 +79,7 @@ impl Bridge {
         actor.listen(actor.client.root.clone(), stream);
         let task = tokio::spawn(actor.run(incoming, commands));
         Ok(Self {
+            client: bridge_client,
             state,
             controls,
             events: receiver,
@@ -146,6 +149,19 @@ impl Bridge {
         } else {
             PermissionRequester::Unknown
         }
+    }
+
+    /// Deliver one text-only steering message to the root conversation via the owned harness.
+    /// Returns `Busy` when the harness is disconnected so the host can leave the message queued.
+    pub(crate) async fn steer_root(
+        &self,
+        message: &str,
+        client_message_id: Option<&str>,
+    ) -> Result<(), AgentSessionError> {
+        if !self.connected() {
+            return Err(AgentSessionError::Busy);
+        }
+        self.client.steer_root(message, client_message_id).await
     }
 
     /// Enqueue once; admission is separate from the eventual native receipt and termination.
