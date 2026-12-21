@@ -1,0 +1,12 @@
+interface:
+  display_name: "Ait Server"
+  short_description: "Delegate work across Ait agents through Ait Hub"
+  default_prompt: "Use $ait-server to split this task among my available Ait agents and report the verified results."
+
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "ait-server"
+      description: "Ait Hub MCP for managing workspaces and agents on your hosts"
+      transport: "streamable_http"
+      url: "https://hub.ait-app.com/mcp"

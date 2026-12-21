@@ -46,3 +46,14 @@ Skill 会在下次启动时更新，无需运行中的源码目录。
 
 Skill 文件分发不注册 MCP 工具，也不提供连接凭证。MCP 服务和 Provider 注入状态见
 [MCP 操作说明](mcp.md)，分发决策见 [ADR-199](../decisions/providers/adr-199-bundled-skill-distribution.md)。
+
+## 在线平台单独导入 ait-server
+
+[ait-server](../../skills/ait-server/SKILL.md) 供 Gemini Apps、ChatGPT 等在线助手通过 Ait Hub 分派任务。
+它独立于内置技能，Desktop 和独立 daemon 均不随包分发。支持 Skill 导入的平台可使用整个
+`skills/ait-server/` 目录，插件也可以单独打包该目录。只支持自定义指令的平台可使用 `SKILL.md` 正文。
+
+在平台中添加远程 MCP 服务 `https://hub.ait-app.com/mcp`，通过 OAuth 授予 `mcp:manage` 权限。
+目标主机需要用同一账号上线，并[允许同账号主机调用](mcp.md#跨主机调用)。这项设置会信任该账号下的所有主机。
+连接后可先说「列出可用主机和开发机上的工作区」，再说「让 Ait 在开发机的商城工作区修复登录失败的问题，
+同时安排另一个 Agent 只读检查受影响的调用方，最后汇总改动和测试结果」。
