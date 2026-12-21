@@ -79,7 +79,7 @@ pub(super) fn fixture() -> (Fixture, Value) {
 
 pub(super) fn reader(directory: &Path, root: &str) -> Reader {
     Reader {
-        directory: directory.to_owned(),
+        directory: directory.canonicalize().unwrap(),
         root: root.to_owned(),
         parents: BTreeMap::new(),
         models: Models::parse(&model_descriptor(&[

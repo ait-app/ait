@@ -295,11 +295,17 @@ pub fn bots(
 
 /// Schedules stored in `data/schedules.json` that never run.
 ///
+/// `data` is created if absent and canonicalized so platforms whose temporary directory sits
+/// behind a symlink (such as `/var` on macOS) satisfy the schedule store's symlink check on
+/// `schedules.json` without weakening it.
+///
 /// # Panics
 ///
-/// When the schedule worker cannot start.
+/// When `data` cannot be created or canonicalized, or the schedule worker cannot start.
 #[must_use]
 pub fn schedules(data: &Path) -> Schedules {
+    std::fs::create_dir_all(data).unwrap();
+    let data = data.canonicalize().unwrap();
     Schedules::spawn(
         Box::new(persistence::storage::schedule::FileStore::new(
             data.join("schedules.json"),
@@ -318,3 +324,6 @@ pub fn terminals(registries: &Registries, pty: Pty) -> Terminals {
         Box::new(pty),
     )
 }
+
+#[cfg(test)]
+mod tests;

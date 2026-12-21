@@ -19,7 +19,7 @@ impl Fixture {
         let directory = tempfile::tempdir().unwrap();
         let database = database(directory.path(), ROOT, None);
         let reader = Reader {
-            directory: directory.path().to_owned(),
+            directory: directory.path().canonicalize().unwrap(),
             root: ROOT.to_owned(),
             parents: BTreeMap::new(),
             models: Models::parse(&descriptor()).unwrap(),

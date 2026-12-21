@@ -260,6 +260,7 @@ fn a_named_conversation_cannot_escape_the_admitted_directory_through_a_symlink()
     )
     .unwrap();
     fixture.reader.parents.insert(CHILD.into(), ROOT.into());
+    assert!(fixture.reader.read(ROOT).is_ok());
     assert!(matches!(fixture.reader.read(CHILD), Err(Error::Rejected)));
 }
 
