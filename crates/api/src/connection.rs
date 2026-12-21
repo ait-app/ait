@@ -467,7 +467,9 @@ async fn process_message(
                 && capabilities.iter().any(|name| name == &method)
             {
                 if let Some(id) = request_id {
-                    subscriptions.browser.receive(&state.browser.broker, &id, params);
+                    subscriptions
+                        .browser
+                        .receive(&state.browser.broker, &id, params);
                 } else {
                     error(outbound, None, ErrorCode::InvalidMessage)?;
                 }

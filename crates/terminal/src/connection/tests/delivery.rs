@@ -165,13 +165,7 @@ async fn missing_terminal_exits_without_an_internal_error_or_sibling_list_loss()
             15,
         )
         .await;
-    fixture
-        .state
-        .terminals
-        .lock()
-        .unwrap()
-        .shutdown()
-        .unwrap();
+    fixture.state.terminals.lock().unwrap().shutdown().unwrap();
     fixture.poll().await;
     let exit = fixture.json();
     assert_eq!(exit["method"], "terminal.stream.exit");

@@ -358,7 +358,8 @@ pub(super) async fn adopt(
     state
         .bot
         .bots
-        .record_workspace(&scope.caller.root, workspace).await
+        .record_workspace(&scope.caller.root, workspace)
+        .await
 }
 
 /// Remove out-of-scope entries from list results that cannot be filtered at the source.

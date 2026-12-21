@@ -413,10 +413,7 @@ async fn automation_sessions_post_into_the_webhook_channel_and_poll_its_replies(
     use crate::test_support::bots::WORKSPACE;
     let (_root, api, bots) = with_bot(true).await;
     let (mut connection, channel, _bridge) = center(&api, &bots).await;
-    assert_eq!(
-        api.webhook_bots().borrow()[0].workspace_id,
-        WORKSPACE
-    );
+    assert_eq!(api.webhook_bots().borrow()[0].workspace_id, WORKSPACE);
     let accepted = request(
         &mut connection,
         "bot.webhook.message.send.request",
