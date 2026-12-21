@@ -12,6 +12,7 @@ paths:
 
 # ADR-113：filesystem 按能力组组织模块
 
+- 后续修订：[ADR-1190](adr-1190-workspace-runtime-through-ports.md) 让顶层 `workspace_runtime` 只经端口使用 Git 与 Forge，不再引用任何组的 `local` 层。
 - 后续修订：[ADR-136](adr-136-single-area-layer-flattening.md) 去掉只承载一个功能区的
   `<layer>::<area>` 中间段。
 - 后续修订：[ADR-129](../providers/adr-129-provider-owned-skills.md) 将 skills 整组迁到 provider，filesystem 保留其余四组。

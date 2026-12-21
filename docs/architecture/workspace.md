@@ -120,11 +120,13 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
   `LocalGithubProjects`、`LocalForge`），由 daemon 注入 metadata
   （[ADR-130](../decisions/workspace/adr-130-workspace-methods-owned-by-metadata.md)）。
 - 两个 crate 都按能力组组织（filesystem 为 `git`、`forge`、`files`），组之间只能引用对方的
-  `ports` 与 `protocol`，`support` 不依赖任何组；各自的 `tests/module_boundaries.rs` 强制执行
+  `ports` 与 `protocol`，`support` 不依赖任何组，filesystem 顶层的 `workspace_runtime` 不引用任何组的
+  `local` 层；各自的 `tests/module_boundaries.rs` 强制执行
   （[ADR-113](../decisions/workspace/adr-113-filesystem-capability-groups.md)、
   [ADR-131](../decisions/workspace/adr-131-metadata-capability-groups.md)、
   [ADR-136](../decisions/workspace/adr-136-single-area-layer-flattening.md)、
-  [ADR-283](../decisions/workspace/adr-283-shared-rpc-codecs.md)）。RPC JSON 编解码统一从
+  [ADR-283](../decisions/workspace/adr-283-shared-rpc-codecs.md)、
+  [ADR-1190](../decisions/workspace/adr-1190-workspace-runtime-through-ports.md)）。RPC JSON 编解码统一从
   `model::rpc` 导入。
 - 单连接调度中，只有归属 crate 已声明的 `workspace.worktree.`、`workspace.recovery.`、
   `workspace.github.`、`project.github.` 方法进入文件操作队列，长时间 clone/checkout 不阻塞目录读取
@@ -302,8 +304,10 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
 ## 运行时摘要与唤醒
 
 - 目录服务只从 `model::workspace::runtime::WorkspaceRuntimeSource` 读取缓存，不阻塞也不执行 Git。
-  daemon 在组合根安装一个共享的 `filesystem::workspace_runtime::LocalWorkspaceRuntime`
-  （[ADR-068](../decisions/workspace/adr-068-workspace-runtime-summaries.md)）。
+  daemon 在组合根安装一个共享的 `filesystem::workspace_runtime::WorkspaceRuntime`，并注入它使用的
+  `LocalCheckout` 与 `LocalForge`；缓存本身只依赖 Git 与 Forge 端口
+  （[ADR-068](../decisions/workspace/adr-068-workspace-runtime-summaries.md)、
+  [ADR-1190](../decisions/workspace/adr-1190-workspace-runtime-through-ports.md)）。
 - 当前 PR 的完整结果由运行时缓存持有。后台轮询和 `checkout.pr.status.request` 在同一处更新目录摘要与推送，
   主动查询在返回前写入。首次加载面板可以传 `preferCached: true`，按规范化目录、分支、HEAD 和远端匹配，
   复用未失效且不足 30 秒的成功结果或共用正在读取的结果。手动刷新、重连、操作后重新查询和未传该字段的

@@ -17,6 +17,9 @@ paths:
 `domain::workspace::runtime`），[ADR-113](adr-113-filesystem-capability-groups.md) 将 `filesystem::local::workspace_runtime` 改为
 `filesystem::workspace_runtime`；决策中的 metadata 端口与模块路径以此为准。
 
+后续修订：[ADR-1190](adr-1190-workspace-runtime-through-ports.md) 将实现改名为 `WorkspaceRuntime`，只经 Git 与 Forge 端口读取，
+`LocalCheckout` 和 `LocalForge` 由 daemon 组合根注入。
+
 修订说明（2026-12-07）：2026-11-07 修订条目中“未改变 Git 身份的 Forge 事件最多约 125 秒才出现”不再包括推送：
 当前分支在 `origin` 上的跟踪引用移动时，Forge 距上一次读取满 30 秒即再读并重新退避；只发生在网页上的事件
 （创建或合并 PR、评审）仍按原间隔轮询，除非远端分支随之移动或删除并被下一次后台 fetch 取回。现状见 [Workspace 规格](../../architecture/workspace.md)。
