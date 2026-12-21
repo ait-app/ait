@@ -482,8 +482,7 @@ fn spawn(
     provider_native::workspace::export(&mut command, spec.session.workspace_id.as_deref());
     #[cfg(unix)]
     command.process_group(0);
-    let mut child = command
-        .spawn()
+    let mut child = provider_native::sandbox::spawn(&mut command)
         .map_err(|_| AgentSessionError::Unavailable)?;
     let group = child.id();
     let marker = locator::path(&spec.directory, request_id);

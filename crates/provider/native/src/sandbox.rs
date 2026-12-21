@@ -1,7 +1,7 @@
 //! OS write confinement for native provider processes launched in a sandboxed Workspace.
 //!
-//! [`command`] is the single platform seam: it resolves the domain [`WritePolicy`] for one
-//! launch and hands it to the platform backend. macOS uses Seatbelt and Linux uses
+//! [`command`] resolves the domain [`WritePolicy`] for one launch and [`spawn`] starts the
+//! configured process with the required lifetime. macOS uses Seatbelt and Linux uses
 //! bubblewrap; other platforms fail closed.
 
 use std::ffi::OsStr;
@@ -11,7 +11,7 @@ use std::path::{Component, Path, PathBuf};
 use domain::workspace::sandbox::{
     DAEMON_USER_CONTENT, WorkspaceSandbox, WriteConfinement, WritePolicy,
 };
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 
 use provider_core::ports::agent_session::AgentSessionError;
 
@@ -171,6 +171,7 @@ pub const ANTIGRAVITY_STATE: &[StateLocation] = &[StateLocation::tree(
 /// # Returns
 ///
 /// A command whose later arguments, environment and working directory reach `program`.
+/// Start it with [`spawn`] so a sandbox can outlive the calling thread.
 ///
 /// # Errors
 ///
@@ -186,6 +187,20 @@ pub fn command(
         return Ok(Command::new(program));
     };
     confined(program, confinement, state, variable)
+}
+
+/// Start a configured provider `command` and return its owned child on the current Tokio runtime.
+/// Linux bubblewrap monitors must be created by a thread that lives as long as the daemon.
+///
+/// # Errors
+///
+/// Returns the launcher's or operating system's spawn error without retrying unconfined.
+pub fn spawn(command: &mut Command) -> io::Result<Child> {
+    #[cfg(target_os = "linux")]
+    if command.as_std().get_program() == linux::BWRAP {
+        return linux::LAUNCHER.spawn(command);
+    }
+    command.spawn()
 }
 
 fn confined(

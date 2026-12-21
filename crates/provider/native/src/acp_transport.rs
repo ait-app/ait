@@ -55,9 +55,8 @@ impl Transport {
             .kill_on_drop(true);
         #[cfg(unix)]
         command.process_group(0);
-        let mut child = command
-            .spawn()
-            .map_err(|error| diagnostics.spawn_error(&error))?;
+        let mut child =
+            crate::sandbox::spawn(&mut command).map_err(|error| diagnostics.spawn_error(&error))?;
         let input = child.stdin.take().ok_or(AgentSessionError::Failed)?;
         let output = child.stdout.take().ok_or(AgentSessionError::Failed)?;
         let stderr = child.stderr.take().ok_or(AgentSessionError::Failed)?;

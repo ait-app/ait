@@ -367,8 +367,11 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
   `supports_write_confinement` 时拒绝启动；目前声明支持的有 Claude Code、Codex、Pi、Oh My Pi、
   OpenCode、MiniMax Code、Antigravity（[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)、
   [ADR-311](../decisions/providers/adr-311-antigravity-worktree-sandbox.md)）。
-- `provider_native::sandbox::command` 是唯一平台接缝：macOS 用 `/usr/bin/sandbox-exec -p` 加内联
-  profile，Linux 用 `/usr/bin/bwrap`（需支持 `--disable-userns`），其他平台返回 `Unavailable`。
+- `provider_native::sandbox::command` 构造平台命令，适配器配置完命令后用 `sandbox::spawn` 启动。
+  macOS 用 `/usr/bin/sandbox-exec -p` 加内联 profile，Linux 用 `/usr/bin/bwrap`（需支持
+  `--disable-userns`），其他平台返回 `Unavailable`。Linux 的 `--die-with-parent` 绑定创建进程的
+  线程。daemon 用[常驻线程](../../crates/provider/native/src/sandbox/linux/launcher.rs)启动
+  bubblewrap，避免 Tokio 回收空闲线程时中断会话，同时保留 daemon 退出时的进程清理。
   任何失败都不退化为不受限运行（[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)、
   [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)）。
 - 沙箱化进程还禁止读取 daemon 数据目录，包括 `local-api.token`、Bot 与 Hub 凭据和 Timeline 数据库；

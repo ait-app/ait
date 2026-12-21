@@ -1,10 +1,85 @@
 use std::fs;
+use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
-use std::process::Command as StdCommand;
+use std::process::{Command as StdCommand, Stdio};
+use std::time::Duration;
+
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::process::Child;
 
 use super::*;
 
 mod attacks;
+
+// Wait for bubblewrap to arm its parent-death signal before the requesting thread exits.
+// Otherwise the test could pass simply because the thread exited before the monitor was ready.
+fn from_short_lived_thread(spawn: impl FnOnce(&mut Command) -> io::Result<Child> + Send) -> Child {
+    let runtime = tokio::runtime::Handle::current();
+    std::thread::scope(|scope| {
+        let request = scope.spawn(move || {
+            runtime.block_on(async {
+                let mut process = command(OsStr::new("/bin/sh"), &WritePolicy::default()).unwrap();
+                process
+                    .args(["-c", "printf ready; exec cat"])
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .kill_on_drop(true)
+                    .process_group(0);
+                let mut child = spawn(&mut process).expect("spawn probe");
+                let output = child.stdout.as_mut().unwrap();
+                let mut ready = [0; 5];
+                output.read_exact(&mut ready).await.expect("sandbox ready");
+                assert_eq!(&ready, b"ready");
+                child
+            })
+        });
+        request.join().expect("request thread exited")
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn linux_sandbox_outlives_the_request_thread_and_closes_on_eof() {
+    let mut child = from_short_lived_thread(crate::sandbox::spawn);
+    let input = child.stdin.as_mut().unwrap();
+    let output = child.stdout.as_mut().unwrap();
+    input.write_all(b"ping").await.unwrap();
+    let mut echo = [0; 4];
+    output.read_exact(&mut echo).await.unwrap();
+    assert_eq!(&echo, b"ping");
+    let status = child.wait().await.unwrap();
+    assert!(status.success(), "sandbox exited with {status}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn linux_sandbox_dies_with_the_launcher_while_stdin_is_still_open() {
+    let launcher = launcher::Launcher::new();
+    let mut child = from_short_lived_thread(|process| launcher.spawn(process));
+    // Child::wait closes any attached stdin. Keep it open to rule out a normal exit on EOF.
+    let _input = child.stdin.take().unwrap();
+    drop(launcher);
+    let status = tokio::time::timeout(Duration::from_secs(5), child.wait())
+        .await
+        .expect("parent-death signal")
+        .expect("reap child");
+    assert_eq!(status.signal(), Some(nix::libc::SIGKILL));
+}
+
+#[tokio::test]
+async fn launcher_preserves_the_command_and_recovers_from_exec_failure() {
+    let launcher = launcher::Launcher::new();
+    let mut missing = Command::new("/ait-missing-sandbox-program");
+    let error = launcher.spawn(&mut missing).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::NotFound);
+    assert_eq!(
+        missing.as_std().get_program(),
+        "/ait-missing-sandbox-program"
+    );
+    let mut command = Command::new("/bin/true");
+    for _ in 0..2 {
+        let mut child = launcher.spawn(&mut command).unwrap();
+        assert!(child.wait().await.unwrap().success());
+    }
+}
 
 fn scratch() -> tempfile::TempDir {
     tempfile::Builder::new()

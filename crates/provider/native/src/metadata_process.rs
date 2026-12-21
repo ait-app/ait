@@ -36,7 +36,7 @@ impl Process {
             .kill_on_drop(true);
         #[cfg(unix)]
         command.process_group(0);
-        let child = command.spawn()?;
+        let child = crate::sandbox::spawn(command)?;
         Ok(Self {
             group: child.id(),
             child,
