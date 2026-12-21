@@ -1,7 +1,7 @@
 import { retainAttachmentForGarbageCollection } from "@/attachments/gc-retention";
 import type { SelectedFile } from "@/attachments/selected-file";
-import type { ForgeSearchItem } from "@ait/protocol/messages";
-import type { ActiveTurnBehavior } from "@ait/protocol/messages";
+import type { AgentMessagePlacement } from "@ait/protocol/agent-types";
+import type { ActiveTurnBehavior, ForgeSearchItem } from "@ait/protocol/messages";
 import type {
   AttachmentMetadata,
   ComposerAttachment,
@@ -62,6 +62,16 @@ export interface ComposerSendClient {
       attachments: ReturnType<typeof splitComposerAttachmentsForSubmit>["attachments"];
     },
   ) => Promise<void>;
+  sendAgentMessageWithPlacement?: (
+    agentId: string,
+    text: string,
+    options: {
+      messageId: string;
+      activeTurnBehavior?: ActiveTurnBehavior;
+      images: Array<{ data: string; mimeType: string }>;
+      attachments: ReturnType<typeof splitComposerAttachmentsForSubmit>["attachments"];
+    },
+  ) => Promise<{ messageId: string; placement?: AgentMessagePlacement }>;
   uploadFile: (input: { fileName: string; mimeType: string; bytes: Uint8Array }) => Promise<{
     requestId: string;
     file: {
@@ -77,7 +87,7 @@ export interface ComposerSendClient {
 }
 
 export interface ComposerCancelClient {
-  cancelAgent: (agentId: string) => Promise<void> | void;
+  cancelAgent: (agentId: string, options?: { keepQueue?: boolean }) => Promise<void> | void;
 }
 
 export interface MessageSubmissionWriter {
@@ -209,6 +219,7 @@ export interface CancelComposerAgentInput {
   isAgentRunning: boolean;
   isCancellingAgent: boolean;
   isConnected: boolean;
+  keepQueue?: boolean;
   refreshAgentSnapshot: () => Promise<void>;
 }
 
@@ -217,9 +228,10 @@ export function cancelComposerAgent(input: CancelComposerAgentInput): Promise<vo
   if (!input.isConnected || !input.client) return null;
   try {
     // An idle host accepts cancellation without emitting another turn-completed event.
-    return Promise.resolve(input.client.cancelAgent(input.agentId)).then(
-      input.refreshAgentSnapshot,
-    );
+    const cancel = input.keepQueue
+      ? input.client.cancelAgent(input.agentId, { keepQueue: true })
+      : input.client.cancelAgent(input.agentId);
+    return Promise.resolve(cancel).then(input.refreshAgentSnapshot);
   } catch (error) {
     return Promise.reject(error);
   }
@@ -257,23 +269,40 @@ export async function dispatchComposerAgentMessage(
       ? { turnId: input.activeTurnId }
       : {}),
   });
-  input.submission.begin(input.agentId, userMessage);
+  const usePlacement = typeof input.client.sendAgentMessageWithPlacement === "function";
+  const skipOptimisticAppend = input.activeTurnBehavior === "queue" && usePlacement;
+  if (!skipOptimisticAppend) {
+    input.submission.begin(input.agentId, userMessage);
+  }
   try {
     const imagesData = await input.encodeImages(wirePayload.images, {
       text: input.text,
       attachments: wirePayload.attachments,
       clientMessageId,
     });
-    await input.client.sendAgentMessage(input.agentId, input.text, {
+    const sendOptions = {
       messageId: clientMessageId,
       ...(input.activeTurnBehavior ? { activeTurnBehavior: input.activeTurnBehavior } : {}),
       images: imagesData ?? [],
       attachments: wirePayload.attachments ?? [],
-    });
-    input.submission.accept(input.agentId, clientMessageId);
+    };
+    const outcome = usePlacement
+      ? await input.client.sendAgentMessageWithPlacement?.(input.agentId, input.text, sendOptions)
+      : (await input.client.sendAgentMessage(input.agentId, input.text, sendOptions), null);
+    if (!skipOptimisticAppend) {
+      if (outcome?.placement === "queued") {
+        // The host placed this message in the durable queue instead of the active turn, so
+        // remove the optimistic bubble rather than leaving it mid-turn until the next turn starts.
+        input.submission.reject(input.agentId, clientMessageId);
+      } else {
+        input.submission.accept(input.agentId, clientMessageId);
+      }
+    }
   } catch (error) {
-    if (input.submission.reject(input.agentId, clientMessageId) === "accepted") {
-      markDeliveredSendError(error);
+    if (!skipOptimisticAppend) {
+      if (input.submission.reject(input.agentId, clientMessageId) === "accepted") {
+        markDeliveredSendError(error);
+      }
     }
     throw error;
   }

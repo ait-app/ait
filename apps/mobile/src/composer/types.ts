@@ -1,3 +1,4 @@
+import type { ActiveTurnBehavior } from "@ait/protocol/messages";
 import type { AttachmentMetadata, ComposerAttachment } from "@/attachments/types";
 
 export type ImageAttachment = AttachmentMetadata;
@@ -7,6 +8,7 @@ export interface MessagePayload {
   attachments: ComposerAttachment[];
   cwd: string;
   forceSend?: boolean;
+  activeTurnBehavior?: ActiveTurnBehavior;
 }
 
 /**

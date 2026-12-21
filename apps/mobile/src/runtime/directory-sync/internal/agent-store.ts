@@ -155,6 +155,11 @@ export class AgentStoreProjection {
       clearArchiveAgentPending({ queryClient, serverId: this.serverId, agentId: accepted.id });
     }
     this.replacePendingPermissions(accepted);
+    if (accepted.inputQueue) {
+      useSessionStore
+        .getState()
+        .setAgentInputQueue(this.serverId, accepted.id, accepted.inputQueue);
+    }
     useSessionStore.getState().setAgentLastActivity(accepted.id, accepted.lastActivityAt);
     return {
       agentId: accepted.id,
@@ -193,6 +198,11 @@ export class AgentStoreProjection {
       new Map(Array.from(agents.values(), (agent) => [agent.id, agent.lastActivityAt])),
     );
     store.setPendingPermissions(this.serverId, new Map(pendingPermissions));
+    for (const agent of agents.values()) {
+      if (agent.inputQueue) {
+        store.setAgentInputQueue(this.serverId, agent.id, agent.inputQueue);
+      }
+    }
     store.setHasHydratedAgents(this.serverId, true);
     return agents;
   }
@@ -225,6 +235,7 @@ export class AgentStoreProjection {
     store.setAgents(this.serverId, removeKey);
     store.setAgentDetails(this.serverId, removeKey);
     store.setQueuedMessages(this.serverId, removeKey);
+    store.removeAgentInputQueue(this.serverId, agentId);
     store.setInitializingAgents(this.serverId, removeKey);
     store.setPendingPermissions(this.serverId, (current) => {
       const next = new Map(current);

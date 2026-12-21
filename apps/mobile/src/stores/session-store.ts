@@ -25,6 +25,7 @@ import type { PendingPermission } from "@/types/shared";
 import type { ComposerAttachment } from "@/attachments/types";
 import type { AgentLifecycleStatus } from "@ait/protocol/agent-lifecycle";
 import type {
+  AgentInputQueue,
   AgentPermissionRequest,
   AgentFeature,
   AgentProvider,
@@ -90,6 +91,8 @@ export interface Agent {
   runtimeInfo?: AgentRuntimeInfo;
   /** Provider capabilities project side conversations independently of the main turn. */
   providerUi?: ProviderUiState | null;
+  /** Host-owned input queue projection for managed agents. */
+  inputQueue?: AgentInputQueue;
   lastUsage?: AgentUsage;
   lastError?: string | null;
   title: string | null;
@@ -456,11 +459,13 @@ export interface SessionState {
   // File explorer
   fileExplorer: Map<string, AgentFileExplorerState>;
 
-  // Queued messages
+  // Queued messages (legacy local queue fallback)
   queuedMessages: Map<
     string,
     Array<{ id: string; text: string; attachments: ComposerAttachment[] }>
   >;
+  // Host-owned input queue projections (`agent.get.request` + `queue_updated`)
+  agentInputQueues: Map<string, AgentInputQueue>;
 }
 
 // Global store state
@@ -592,6 +597,8 @@ interface SessionStoreActions {
 
   // Queued messages
   setQueuedMessages: (serverId: string, value: SessionFieldUpdate<"queuedMessages">) => void;
+  setAgentInputQueue: (serverId: string, agentId: string, queue: AgentInputQueue) => void;
+  removeAgentInputQueue: (serverId: string, agentId: string) => void;
 
   // Hydration
   setHasHydratedAgents: (serverId: string, hydrated: boolean) => void;
@@ -641,6 +648,7 @@ function createInitialSessionState(
     pendingPermissions: new Map(),
     fileExplorer: new Map(),
     queuedMessages: new Map(),
+    agentInputQueues: new Map(),
   };
 }
 
@@ -1539,6 +1547,38 @@ export const useSessionStore = create<SessionStore>()(
       // Queued messages
       setQueuedMessages: (serverId, value) => {
         set((prev) => updateSessionField(prev, serverId, "queuedMessages", value));
+      },
+      setAgentInputQueue: (serverId, agentId, queue) => {
+        set((prev) => {
+          const session = prev.sessions[serverId];
+          if (!session) return prev;
+          const current = session.agentInputQueues.get(agentId);
+          if (current && equal(current, queue)) return prev;
+          const next = new Map(session.agentInputQueues);
+          next.set(agentId, queue);
+          return {
+            ...prev,
+            sessions: {
+              ...prev.sessions,
+              [serverId]: { ...session, agentInputQueues: next },
+            },
+          };
+        });
+      },
+      removeAgentInputQueue: (serverId, agentId) => {
+        set((prev) => {
+          const session = prev.sessions[serverId];
+          if (!session || !session.agentInputQueues.has(agentId)) return prev;
+          const next = new Map(session.agentInputQueues);
+          next.delete(agentId);
+          return {
+            ...prev,
+            sessions: {
+              ...prev.sessions,
+              [serverId]: { ...session, agentInputQueues: next },
+            },
+          };
+        });
       },
 
       // Hydration

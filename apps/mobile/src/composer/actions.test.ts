@@ -1325,3 +1325,120 @@ describe("file upload preparation", () => {
     },
   );
 });
+
+describe("host-owned input queue placement and keepQueue cancellation", () => {
+  it("skips optimistic append when queueing with placement support", async () => {
+    const begin = vi.fn();
+    const accept = vi.fn();
+    const reject = vi.fn(() => "rejected" as const);
+    const sendAgentMessageWithPlacement = vi.fn(async () => ({
+      messageId: "m-queued",
+      placement: "queued" as const,
+    }));
+
+    await dispatchComposerAgentMessage({
+      client: {
+        sendAgentMessage: vi.fn(),
+        sendAgentMessageWithPlacement,
+        uploadFile: vi.fn(),
+      },
+      agentId: "agent-1",
+      text: "later",
+      attachments: [],
+      encodeImages: async () => [],
+      submission: { begin, accept, reject },
+      activeTurnBehavior: "queue",
+    });
+
+    expect(sendAgentMessageWithPlacement).toHaveBeenCalledTimes(1);
+    expect(begin).not.toHaveBeenCalled();
+    expect(accept).not.toHaveBeenCalled();
+    expect(reject).not.toHaveBeenCalled();
+  });
+
+  it("removes optimistic bubble when host falls back a steer to queued", async () => {
+    const begin = vi.fn();
+    const accept = vi.fn();
+    const reject = vi.fn(() => "rejected" as const);
+    const sendAgentMessageWithPlacement = vi.fn(async () => ({
+      messageId: "m-fallback",
+      placement: "queued" as const,
+    }));
+
+    await dispatchComposerAgentMessage({
+      client: {
+        sendAgentMessage: vi.fn(),
+        sendAgentMessageWithPlacement,
+        uploadFile: vi.fn(),
+      },
+      agentId: "agent-1",
+      text: "try steer",
+      attachments: [],
+      encodeImages: async () => [],
+      submission: { begin, accept, reject },
+      activeTurnBehavior: "steer",
+    });
+
+    expect(begin).toHaveBeenCalledTimes(1);
+    expect(reject).toHaveBeenCalledTimes(1);
+    expect(accept).not.toHaveBeenCalled();
+  });
+
+  it("accepts submission when host places message as steering or started", async () => {
+    const begin = vi.fn();
+    const accept = vi.fn();
+    const reject = vi.fn(() => "rejected" as const);
+    const sendAgentMessageWithPlacement = vi.fn(async () => ({
+      messageId: "m-steer",
+      placement: "steering" as const,
+    }));
+
+    await dispatchComposerAgentMessage({
+      client: {
+        sendAgentMessage: vi.fn(),
+        sendAgentMessageWithPlacement,
+        uploadFile: vi.fn(),
+      },
+      agentId: "agent-1",
+      text: "mid-turn",
+      attachments: [],
+      encodeImages: async () => [],
+      submission: { begin, accept, reject },
+      activeTurnBehavior: "steer",
+    });
+
+    expect(begin).toHaveBeenCalledTimes(1);
+    expect(accept).toHaveBeenCalledTimes(1);
+    expect(reject).not.toHaveBeenCalled();
+  });
+
+  it("passes keepQueue when cancelling on host-owned queue daemons", async () => {
+    const cancelAgent = vi.fn(async () => {});
+    const refreshAgentSnapshot = vi.fn(async () => {});
+
+    await cancelComposerAgent({
+      client: { cancelAgent },
+      agentId: "agent-1",
+      isAgentRunning: true,
+      isCancellingAgent: false,
+      isConnected: true,
+      keepQueue: true,
+      refreshAgentSnapshot,
+    });
+
+    expect(cancelAgent).toHaveBeenCalledWith("agent-1", { keepQueue: true });
+    expect(refreshAgentSnapshot).toHaveBeenCalledTimes(1);
+
+    cancelAgent.mockClear();
+    await cancelComposerAgent({
+      client: { cancelAgent },
+      agentId: "agent-1",
+      isAgentRunning: true,
+      isCancellingAgent: false,
+      isConnected: true,
+      refreshAgentSnapshot,
+    });
+
+    expect(cancelAgent).toHaveBeenCalledWith("agent-1");
+  });
+});

@@ -595,4 +595,14 @@ describe("composer state edges", () => {
     ).rejects.toThrow("Cannot stop the running voice agent while the host is unavailable");
     expect(stopVoice).not.toHaveBeenCalled();
   });
+
+  it("falls back steer to queue when supportsSteer is false without overriding permission interrupt", () => {
+    expect(resolveActiveSendBehavior("steer", false, { supportsSteer: false })).toBe("queue");
+    expect(resolveActiveSendBehavior("steer", false, { supportsSteer: true })).toBe("steer");
+    expect(resolveActiveSendBehavior("steer", false)).toBe("steer");
+    expect(resolveActiveSendBehavior("queue", true, { supportsSteer: false })).toBe("interrupt");
+    expect(resolveActiveSendBehavior("interrupt", false, { supportsSteer: false })).toBe(
+      "interrupt",
+    );
+  });
 });

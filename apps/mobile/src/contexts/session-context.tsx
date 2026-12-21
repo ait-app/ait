@@ -372,6 +372,10 @@ export function SessionProvider({ children, serverId, client }: SessionProviderP
       if ((event as { type: string }).type === "commands_changed") {
         invalidateAgentCommands(queryClient, serverId, agentId);
       }
+      if (event.type === "queue_updated") {
+        useSessionStore.getState().setAgentInputQueue(serverId, agentId, event.queue);
+        return;
+      }
       const parsedTimestamp = new Date(timestamp);
       const streamEvent = event;
       if (

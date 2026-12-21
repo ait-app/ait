@@ -115,8 +115,11 @@ export type SendBehavior = ActiveTurnBehavior | "queue";
 export function resolveActiveSendBehavior(
   sendBehavior: SendBehavior,
   hasPendingPermission: boolean,
+  options?: { supportsSteer?: boolean },
 ): SendBehavior {
-  return sendBehavior === "queue" && hasPendingPermission ? "interrupt" : sendBehavior;
+  if (sendBehavior === "queue" && hasPendingPermission) return "interrupt";
+  if (sendBehavior === "steer" && options?.supportsSteer === false) return "queue";
+  return sendBehavior;
 }
 
 interface ComposerSurfaceState {

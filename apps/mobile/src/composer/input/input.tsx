@@ -1,3 +1,4 @@
+import type { ActiveTurnBehavior } from "@ait/protocol/messages";
 import {
   useComposerEditingSession,
   useComposerFullscreen,
@@ -211,6 +212,8 @@ export interface MessageInputProps {
   getPromptHistory?: () => string[];
   /** Replaces the submit icon with this label, still inside the composer's own toolbar row. */
   submitLabel?: string;
+  /** Called on alternate send (Ctrl/Cmd+Enter) while running with an empty input. */
+  onAlternateEmptySubmit?: () => void;
 }
 
 export interface MessageInputRef {
@@ -924,6 +927,7 @@ interface SendMessageContext {
   cwd: string;
   isAgentRunning: boolean;
   onSubmit: (payload: MessagePayload) => void;
+  activeTurnBehavior?: ActiveTurnBehavior;
   onMinimizeHeight: () => void;
   preserveHeightOnSubmit: boolean;
   exitFullscreen: () => void;
@@ -945,6 +949,7 @@ function sendMessageImpl(ctx: SendMessageContext): boolean {
     attachments: ctx.attachments,
     cwd: ctx.cwd,
     forceSend: ctx.isAgentRunning || undefined,
+    ...(ctx.activeTurnBehavior ? { activeTurnBehavior: ctx.activeTurnBehavior } : {}),
   });
   // When the host preserves and locks the composer (e.g. new-workspace creation),
   // the text stays put — collapsing the height would clip it. Keep it grown.
@@ -1090,6 +1095,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       textReplacement,
       getPromptHistory,
       submitLabel,
+      onAlternateEmptySubmit,
     } = props;
     const { isPaneFocused } = useComposerKeyboardScope();
     const mode = resolveComposerInputMode(inputMode);
@@ -1556,37 +1562,41 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       resetComposerHeight?.();
     }, [resetComposerHeight]);
 
-    const handleSendMessage = useCallback(() => {
-      const liveValue = textInputRef.current?.getText() ?? valueRef.current;
-      if (!preserveHeightOnSubmit) {
-        updateLiveTextPresence("");
-      }
-      const didSubmit = sendMessageImpl({
-        value: liveValue,
-        attachments,
-        hasExternalContent,
+    const handleSendMessage = useCallback(
+      (activeTurnBehavior?: ActiveTurnBehavior) => {
+        const liveValue = textInputRef.current?.getText() ?? valueRef.current;
+        if (!preserveHeightOnSubmit) {
+          updateLiveTextPresence("");
+        }
+        const didSubmit = sendMessageImpl({
+          value: liveValue,
+          attachments,
+          hasExternalContent,
+          allowEmptySubmit,
+          cwd,
+          isAgentRunning,
+          onSubmit,
+          activeTurnBehavior,
+          onMinimizeHeight: minimizeInputHeight,
+          preserveHeightOnSubmit,
+          exitFullscreen,
+        });
+        if (didSubmit) rememberSubmittedPrompt(liveValue);
+      },
+      [
         allowEmptySubmit,
+        attachments,
         cwd,
-        isAgentRunning,
         onSubmit,
-        onMinimizeHeight: minimizeInputHeight,
+        isAgentRunning,
+        hasExternalContent,
+        minimizeInputHeight,
         preserveHeightOnSubmit,
+        updateLiveTextPresence,
         exitFullscreen,
-      });
-      if (didSubmit) rememberSubmittedPrompt(liveValue);
-    }, [
-      allowEmptySubmit,
-      attachments,
-      cwd,
-      onSubmit,
-      isAgentRunning,
-      hasExternalContent,
-      minimizeInputHeight,
-      preserveHeightOnSubmit,
-      updateLiveTextPresence,
-      exitFullscreen,
-      rememberSubmittedPrompt,
-    ]);
+        rememberSubmittedPrompt,
+      ],
+    );
 
     const handleQueueMessage = useCallback(() => {
       const liveValue = textInputRef.current?.getText() ?? valueRef.current;
@@ -1606,20 +1616,36 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         defaultSendBehavior,
         isAgentRunning,
         onQueue,
-        handleSendMessage,
+        handleSendMessage: () => handleSendMessage(),
         handleQueueMessage,
       });
     }, [defaultSendBehavior, isAgentRunning, onQueue, handleQueueMessage, handleSendMessage]);
 
     const handleAlternateSendAction = useCallback(() => {
+      const liveValue = textInputRef.current?.getText() ?? valueRef.current;
+      const isEmpty = !liveValue.trim() && attachments.length === 0 && !hasExternalContent;
+      if (isEmpty && isAgentRunning && onAlternateEmptySubmit) {
+        onAlternateEmptySubmit();
+        return;
+      }
       runAlternateSendAction({
         defaultSendBehavior,
         isAgentRunning,
         onQueue,
-        handleSendMessage,
+        handleSendMessage: () =>
+          handleSendMessage(defaultSendBehavior === "queue" ? "steer" : undefined),
         handleQueueMessage,
       });
-    }, [defaultSendBehavior, isAgentRunning, handleSendMessage, handleQueueMessage, onQueue]);
+    }, [
+      attachments.length,
+      defaultSendBehavior,
+      hasExternalContent,
+      isAgentRunning,
+      handleSendMessage,
+      handleQueueMessage,
+      onAlternateEmptySubmit,
+      onQueue,
+    ]);
 
     usePasteImagesEffect({
       textarea: webTextArea,
