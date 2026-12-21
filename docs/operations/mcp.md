@@ -269,8 +269,8 @@ Bot 会话与其启动的 Agent 只能看到已授权的工具，见上文“Bot
 0.2.23 及更早版本的名字（`create_agent`、`list_schedules`、`report_progress` 等）不再出现在 `tools/list` 中，但 `tools/call` 仍然接受：
 daemon 在授权判定和 Schema 校验之前把旧名字解析为现在的工具，并把旧参数名（`update_agent.name`、定时任务与心跳的 `id`、`update_schedule.mode`）
 改写为现在的名字。`kill_agent` 解析为 `agent_archive`，结果为归档的形状（`agentId`、`archivedAt`）。旧名字不比它对应的工具多授予任何权限。
-每个旧名字的调用次数在首次及每次翻倍时写入日志（`retired MCP tool name called`），用来判断何时移除；移除不早于 2026-12-22，
-且以日志中不再出现调用为条件。用户在自己的客户端里按旧名字保存的允许清单（如 Claude 的 `mcp__ait__create_agent`）需要自行改为新名字。
+每个旧名字的调用次数在首次及每次翻倍时写入日志（`retired MCP tool name called`）。旧名字计划在 0.4.0 移除
+（[兼容性清理](../plans/README.md#兼容性清理)）。用户在自己的客户端里按旧名字保存的允许清单（如 Claude 的 `mcp__ait__create_agent`）需要自行改为新名字。
 对照表见 [ADR-295](../decisions/daemon/adr-295-mcp-tool-naming-and-aliases.md#对照表)。
 
 ## 跨主机调用

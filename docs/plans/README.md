@@ -59,7 +59,13 @@
   删除 `LEGACY_PROJECT_CONFIG_FILE_NAME`、读取回退、新 Worktree 的配置复制回退、访客写保护中的旧文件名及对应测试。
   同步操作手册，给 [ADR-062](../decisions/clients/adr-062-ait-runtime-paths.md) 等记录该回退的 ADR 加修订说明。
   CHANGELOG 写明迁移方式，可在项目设置中保存一次写入 `ait.json`，或直接重命名文件。
-- [旧 MCP 工具名](../operations/mcp.md#旧工具名)最早可在 2026-12-22 移除，前提是日志中不再出现调用。
+- 计划在 **0.4.0 移除[旧 MCP 工具名](../operations/mcp.md#旧工具名)**：删除
+  [`catalog.rs`](../../crates/api/src/mcp/catalog.rs) 中的别名、旧参数名改写和调用计数日志及对应测试，
+  给 [ADR-295](../decisions/daemon/adr-295-mcp-tool-naming-and-aliases.md) 加修订说明。
+- 计划在 **0.4.0 清理从 Paseo 照搬的协议文件**：[`workspace.rs`](../../crates/domain/src/workspace/protocol/workspace.rs)
+  与 [`records.rs`](../../crates/domain/src/workspace/records.rs) 去掉仍被接受的旧线上取值，
+  逐个变体的 `rename` 改为 `rename_all`，`is_paseo_owned_worktree` 等 Paseo 命名与兼容字段一并改名或删除，
+  并用协议测试固定新的线上格式。
 - [Agent 等待与通知](../operations/mcp.md#等待与通知)的[设计](../archive/plans/agent-wait-notifications.md)
   和[实施计划](../archive/plans/agent-wait-notifications-plan.md)已归档。客户端快照中的 `paseo.parent-agent-id`
   不早于 2027-03-01 且停止支持变更前的客户端后移除。

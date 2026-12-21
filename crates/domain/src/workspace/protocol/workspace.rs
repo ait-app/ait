@@ -1,5 +1,8 @@
 //! Paseo workspace wire schemas at 2c8e8a8, translated to Rust/Serde.
 //! Rust translation and modifications: see third-party/paseo/NOTICE and LICENSE.
+//!
+//! In 0.4.0, drop the accepted legacy wire variants and the Paseo naming here and in
+//! `records.rs` (docs/plans/README.md, compatibility cleanup).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Number;

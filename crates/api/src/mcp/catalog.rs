@@ -14,7 +14,8 @@ use crate::Shared;
 use super::Scope;
 
 /// A retired name a tool still answers to in `tools/call`, with the argument names it used
-/// (ADR-295). Aliases are not listed by `tools/list`.
+/// (ADR-295). Aliases are not listed by `tools/list`. Remove every alias, this type and the
+/// argument rewriting in 0.4.0 (docs/plans/README.md, compatibility cleanup).
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Alias {

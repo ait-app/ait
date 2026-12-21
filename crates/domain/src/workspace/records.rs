@@ -1,6 +1,9 @@
 //! Paseo registry records, translated from workspace-registry.ts at 2c8e8a8.
 //! These identities and timestamps intentionally remain strings, including legacy IDs.
 //! Rust translation and modifications: see third-party/paseo/NOTICE and LICENSE.
+//!
+//! In 0.4.0, drop the Paseo naming and compatibility fields such as `is_paseo_owned_worktree`
+//! (docs/plans/README.md, compatibility cleanup).
 
 use serde::{Deserialize, Serialize};
 
