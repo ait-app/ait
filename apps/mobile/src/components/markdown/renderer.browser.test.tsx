@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
+import { previewDocument, previewHeight } from "@/file-pane/html-preview-height";
 import { UserMessageBody } from "../user-message-body";
 import { MarkdownRenderer } from "./renderer";
 import { createAssistantSelectionClipboardContent } from "@/assistant-selection-copy/content.web";
@@ -129,6 +130,40 @@ it("keeps the Codex frame mounted through streaming, fullscreen and zoom", async
     undefined,
     1024 * 1024,
   );
+});
+
+it("stops viewport-driven height feedback but still measures a change of scene", async () => {
+  const frame = document.createElement("iframe");
+  frame.sandbox.add("allow-scripts");
+  frame.height = "240";
+  const heights: number[] = [];
+  function resize(event: MessageEvent) {
+    if (event.source !== frame.contentWindow) return;
+    const height = previewHeight(event.data);
+    if (height === null) return;
+    heights.push(height);
+    frame.height = String(height);
+  }
+  window.addEventListener("message", resize);
+  try {
+    frame.srcdoc = previewDocument(
+      `<body style="margin:0;padding:4px"><div style="height:100vh"></div>
+      <script>
+        addEventListener("resize", () => {
+          if (innerHeight !== 248) return;
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            document.querySelector("div").style.height = "180px";
+          }));
+        });
+      </script>`,
+      true,
+    );
+    document.body.appendChild(frame);
+    await expect.poll(() => frame.clientHeight).toBe(188);
+    expect(heights).toEqual([248, 188]);
+  } finally {
+    window.removeEventListener("message", resize);
+  }
 });
 
 it("typesets the real Tai display formula and inline follow-up using local MathML", async () => {

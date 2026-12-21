@@ -9,12 +9,22 @@ export interface FileHtmlPreviewProps {
 
 // Inline previews can grow or shrink. Observe the body, not the viewport, so a
 // previously tall preview can shrink when the user switches to a smaller scene.
+// A 100vh scene plus padding would grow the viewport by that padding on every
+// resize. Ignore the echoed delta when the host just applied our last height.
 const REPORT_HEIGHT = `<script>
-new ResizeObserver(() => {
-  const message = "ait-html-height:" + Math.ceil(document.body.getBoundingClientRect().height);
-  if (window.parent !== window) window.parent.postMessage(message, "*");
-  else window.ReactNativeWebView?.postMessage(message);
-}).observe(document.body);
+(() => {
+  let lastHeight, lastDelta;
+  new ResizeObserver(() => {
+    const height = Math.ceil(document.body.getBoundingClientRect().height);
+    const delta = height - window.innerHeight;
+    if (delta && lastHeight === window.innerHeight && delta === lastDelta) return;
+    lastHeight = height;
+    lastDelta = delta;
+    const message = "ait-html-height:" + height;
+    if (window.parent !== window) window.parent.postMessage(message, "*");
+    else window.ReactNativeWebView?.postMessage(message);
+  }).observe(document.body);
+})();
 </script>`;
 
 export function previewDocument(html: string, measure: boolean) {
