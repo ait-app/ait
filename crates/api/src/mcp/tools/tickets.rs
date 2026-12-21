@@ -93,9 +93,9 @@ pub(super) async fn execute(
         }
         "bot_ticket_update" => {
             originated(state, scope, &arguments["ticketId"]).await?;
-            update(bots(state)?, root, arguments).await
+            update(&state.bot.bots, root, arguments).await
         }
-        _ => report(bots(state)?, scope, &arguments, context).await,
+        _ => report(&state.bot.bots, scope, &arguments, context).await,
     }
 }
 
@@ -151,7 +151,7 @@ pub(super) async fn create_agent(
         .and_then(|result| result["agent"]["id"].as_str());
     let Some(agent) = agent else {
         if let Join::Opened(OpenedTicket { created: true, .. }) = joined {
-            abandon(bots(state)?, &scope.caller.root, ticket).await;
+            abandon(&state.bot.bots, &scope.caller.root, ticket).await;
         }
         return Ok(created?);
     };
@@ -161,7 +161,7 @@ pub(super) async fn create_agent(
         agent_id: agent.to_owned(),
         workspace_id: workspace.as_str().unwrap_or_default().to_owned(),
     };
-    if let Err(error) = bots(state)?.assign_ticket(assignment).await {
+    if let Err(error) = state.bot.bots.assign_ticket(assignment).await {
         tracing::warn!(?error, %ticket, "Agent was created without its ticket assignment");
     }
     let mut created = created?;
@@ -189,10 +189,6 @@ impl Join {
     }
 }
 
-fn bots(state: &Shared) -> Result<&Bots, ErrorCode> {
-    state.bot.bots.as_ref().ok_or(ErrorCode::BotNotFound)
-}
-
 /// Open the ticket of a Bot session's new Agent, titled and asked as the Agent is, keyed by the
 /// creation's idempotency key (written into `arguments` when absent).
 ///
@@ -215,7 +211,7 @@ async fn open(
         .as_str()
         .ok_or(ErrorCode::InvalidMessage)?
         .to_owned();
-    let bots = bots(state)?;
+    let bots = &state.bot.bots;
     let mut request = OpenTicket {
         root: scope.caller.root.clone(),
         draft: TicketDraft {
@@ -520,9 +516,10 @@ pub(super) async fn reopen_for_prompt(
     scope: &Scope,
     arguments: &Value,
 ) -> Option<String> {
-    let (CallerKind::Bot { .. }, Ok(bots)) = (&scope.caller.kind, bots(state)) else {
+    let CallerKind::Bot { .. } = &scope.caller.kind else {
         return None;
     };
+    let bots = &state.bot.bots;
     let agent = arguments["agentId"].as_str()?;
     let record = rpc::execute(state, "agent.get.request", json!({"agentId":agent})).await;
     let ticket = record.ok().and_then(|record| {

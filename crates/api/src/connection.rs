@@ -320,9 +320,7 @@ async fn read(
             },
             _ = terminal_poll.tick(), if !subscriptions.terminals.is_empty() || !subscriptions.voice.is_empty() => {
                 subscriptions.terminals.poll(&state.terminal, outbound).await?;
-                if let Some(speech) = &state.voice.speech {
-                    subscriptions.voice.poll(speech, &state.runtime, outbound)?;
-                }
+                subscriptions.voice.poll(&state.voice.speech, &state.runtime, outbound)?;
                 continue;
             },
             message = chunks::next(&mut stream, &mut assembly, outbound) => message,
@@ -376,9 +374,6 @@ async fn terminal_frame(
     guest: Option<&Guest>,
     terminals: &mut terminal::connection::TerminalConnection,
 ) -> Result<(), ErrorCode> {
-    if state.terminal.terminals.is_none() {
-        return Err(ErrorCode::NotImplemented);
-    }
     if let Some(guest) = guest {
         policy::terminals::owned(guest, terminals.binary_target(bytes)?).inspect_err(|_| {
             policy::record_denial(guest, state, "terminal.input");
@@ -470,10 +465,9 @@ async fn process_message(
                 error(outbound, request_id, ErrorCode::Forbidden)?;
             } else if method == "browser.automation.execute.response"
                 && capabilities.iter().any(|name| name == &method)
-                && let Some(broker) = &state.browser.broker
             {
                 if let Some(id) = request_id {
-                    subscriptions.browser.receive(broker, &id, params);
+                    subscriptions.browser.receive(&state.browser.broker, &id, params);
                 } else {
                     error(outbound, None, ErrorCode::InvalidMessage)?;
                 }
@@ -582,7 +576,7 @@ async fn process_event(
     if admitted {
         let (root, path) = method.split();
         match (root, split(path)) {
-            ("dictation" | "voice", _) if state.voice.speech.is_some() => {
+            ("dictation" | "voice", _) => {
                 return subscriptions
                     .voice
                     .event(&method, params, &state.voice, outbound);
@@ -602,7 +596,7 @@ async fn process_event(
             ("session", ("heartbeat", "")) => {
                 return heartbeat(params, state, outbound, &subscriptions.metadata).await;
             }
-            ("terminal", ("input", "")) if state.terminal.terminals.is_some() => {
+            ("terminal", ("input", "")) => {
                 if let Err(code) = subscriptions.terminals.event(params, &state.terminal).await {
                     error(outbound, None, code)?;
                 }

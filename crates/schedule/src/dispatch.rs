@@ -10,8 +10,8 @@ use crate::service::Schedules;
 /// Host-composed schedule service.
 #[derive(Debug)]
 pub struct State {
-    /// Persistent scheduler, absent in capability-limited hosts.
-    pub schedules: Option<Schedules>,
+    /// Persistent scheduler.
+    pub schedules: Schedules,
 }
 /// Execute a request routed to this crate by its `schedule` namespace; run-once waits do not
 /// block subsequent connection messages.
@@ -29,9 +29,7 @@ pub async fn dispatch(
     mut context: Context,
     state: &State,
 ) -> Result<(), QueueError> {
-    let Some(schedules) = &state.schedules else {
-        return context.respond(Err(ErrorCode::UnsupportedCapability));
-    };
+    let schedules = &state.schedules;
     let Some(operation) = Operation::parse(&method) else {
         return context.respond(Err(ErrorCode::MethodNotFound));
     };

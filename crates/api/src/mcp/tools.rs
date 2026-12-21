@@ -141,10 +141,10 @@ async fn observe(state: &Shared, scope: &Scope, tool: &str, result: &Value, star
     else {
         return;
     };
-    let (Some(bots), Some((agent, at))) = (&state.bot.bots, settled(tool, result)) else {
+    let Some((agent, at)) = settled(tool, result) else {
         return;
     };
-    if let Err(error) = bots.observe(conversation_id, agent, at, started).await {
+    if let Err(error) = state.bot.bots.observe(conversation_id, agent, at, started).await {
         tracing::debug!(?error, "Bot observation was not recorded");
     }
 }

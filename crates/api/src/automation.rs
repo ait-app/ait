@@ -47,8 +47,8 @@ impl Automation {
     ///
     /// # Errors
     /// Returns `Forbidden` without the Bot service or such a channel.
-    pub(crate) fn admit(self: &Arc<Self>, bots: Option<&Bots>) -> Result<Session, ErrorCode> {
-        let hub = bots.ok_or(ErrorCode::Forbidden)?.webhooks();
+    pub(crate) fn admit(self: &Arc<Self>, bots: &Bots) -> Result<Session, ErrorCode> {
+        let hub = bots.webhooks();
         // Hold the token lock so a concurrent closure cannot slip between the check and the clone.
         let admitted = lock(&self.admitted);
         if !reachable(&hub.borrow()) {

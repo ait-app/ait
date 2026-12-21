@@ -430,9 +430,6 @@ pub(crate) async fn run<R: Send + 'static>(
     state: &Shared,
     execute: impl FnOnce(&mut Terminals) -> Result<R, crate::Error> + Send + 'static,
 ) -> Result<R, ErrorCode> {
-    if state.terminals.is_none() {
-        return Err(ErrorCode::NotImplemented);
-    }
     if state.cancellation.is_cancelled() {
         return Err(ErrorCode::ServerDraining);
     }
@@ -457,9 +454,6 @@ pub(crate) async fn run_queued<R: Send + 'static>(
     state: &Shared,
     execute: impl FnOnce(&mut Terminals) -> Result<R, crate::Error> + Send + 'static,
 ) -> Result<R, ErrorCode> {
-    if state.terminals.is_none() {
-        return Err(ErrorCode::NotImplemented);
-    }
     let permit = tokio::select! {
         biased;
         () = state.cancellation.cancelled() => return Err(ErrorCode::ServerDraining),
@@ -475,7 +469,7 @@ async fn run_with_permit<R: Send + 'static>(
     execute: impl FnOnce(&mut Terminals) -> Result<R, crate::Error> + Send + 'static,
     permit: tokio::sync::OwnedSemaphorePermit,
 ) -> Result<R, ErrorCode> {
-    let service = state.terminals.clone().ok_or(ErrorCode::NotImplemented)?;
+    let service = state.terminals.clone();
     let admission = state.admission.lock().map_err(|_| ErrorCode::TerminalIo)?;
     if state.cancellation.is_cancelled() {
         return Err(ErrorCode::ServerDraining);
@@ -521,9 +515,6 @@ pub(crate) fn send_error(outbound: &Outbound, code: ErrorCode) -> Result<(), Que
 
 /// Reconcile archive/removal even when no WebSocket clients remain connected.
 pub fn maintain(state: &std::sync::Arc<Shared>) {
-    if state.terminals.is_none() {
-        return;
-    }
     let weak = std::sync::Arc::downgrade(state);
     let cancellation = state.cancellation.clone();
     state.tasks.spawn(async move {

@@ -7,10 +7,10 @@ use model::{Context, ErrorCode};
 use crate::service::Bots;
 
 /// Host-installed Bot service.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct State {
-    /// Complete application service, absent in capability-limited hosts.
-    pub bots: Option<Bots>,
+    /// Complete application service.
+    pub bots: Bots,
 }
 
 /// Execute a request routed to this crate by its `bot` namespace.
@@ -29,11 +29,9 @@ pub async fn dispatch(
 ) -> Result<(), QueueError> {
     let result = if context.runtime.cancellation.is_cancelled() {
         Err(ErrorCode::ServerDraining)
-    } else if let Some(bots) = &state.bots {
-        let params = std::mem::take(&mut context.request.params);
-        bots.execute(method, params).await
     } else {
-        Err(ErrorCode::UnsupportedCapability)
+        let params = std::mem::take(&mut context.request.params);
+        state.bots.execute(method, params).await
     };
     context.respond(result)
 }

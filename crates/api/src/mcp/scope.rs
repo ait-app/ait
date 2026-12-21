@@ -355,12 +355,10 @@ pub(super) async fn adopt(
     if project.is_none() || created.pointer("/workspace/projectId") != project {
         return Err(ErrorCode::Forbidden);
     }
-    let bots = state
+    state
         .bot
         .bots
-        .as_ref()
-        .ok_or(ErrorCode::UnsupportedCapability)?;
-    bots.record_workspace(&scope.caller.root, workspace).await
+        .record_workspace(&scope.caller.root, workspace).await
 }
 
 /// Remove out-of-scope entries from list results that cannot be filtered at the source.

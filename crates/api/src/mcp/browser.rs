@@ -16,9 +16,7 @@ pub(super) async fn execute(
     arguments: Value,
     caller: Option<&Value>,
 ) -> Value {
-    let Some(broker) = state.browser.broker.as_ref() else {
-        return tool_result(Err(model::ErrorCode::UnsupportedCapability.into()));
-    };
+    let broker = &state.browser.broker;
     let Some(agent) = caller.filter(|agent| {
         agent["workspaceId"]
             .as_str()

@@ -80,7 +80,7 @@ pub(super) async fn execute(
         ),
         _ => return Err(ErrorCode::Forbidden.into()),
     };
-    let bots = state.bot.bots.as_ref().ok_or(ErrorCode::BotNotFound)?;
+    let bots = &state.bot.bots;
     let resource = arguments["resource"]
         .as_str()
         .unwrap_or("ticket")
@@ -184,9 +184,7 @@ pub(in crate::mcp) async fn sight(
     scope: &Scope,
     context: Option<&Value>,
 ) -> Result<Option<Sight>, ErrorCode> {
-    let Some(bots) = &state.bot.bots else {
-        return Ok(None);
-    };
+    let bots = &state.bot.bots;
     let origin = match &scope.caller.kind {
         CallerKind::Bot {
             conversation_id, ..

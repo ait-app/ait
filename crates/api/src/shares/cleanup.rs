@@ -124,12 +124,9 @@ impl Owners {
         let Some(state) = self.terminal.upgrade() else {
             return Vec::new();
         };
-        let Some(terminals) = state.terminals.clone() else {
-            return Vec::new();
-        };
         match state
             .runtime
-            .run_queued(Some(terminals), model::ErrorCode::TerminalIo, |service| {
+            .run_queued(Some(state.terminals.clone()), model::ErrorCode::TerminalIo, |service| {
                 Ok(service.guest_terminals())
             })
             .await

@@ -170,15 +170,14 @@ pub(super) async fn start(
         shares::run(shares_center, book, shares_cancel).await;
         drop(shares_lifetime);
     });
-    if let Some(bots) = api.webhook_bots() {
-        let automation_center = application.center.clone();
-        let automation_cancel = cancel.clone();
-        let automation_lifetime = lifetime.clone();
-        tasks.spawn(async move {
-            automation::run(automation_center, bots, automation_cancel).await;
-            drop(automation_lifetime);
-        });
-    }
+    let bots = api.webhook_bots();
+    let automation_center = application.center.clone();
+    let automation_cancel = cancel.clone();
+    let automation_lifetime = lifetime.clone();
+    tasks.spawn(async move {
+        automation::run(automation_center, bots, automation_cancel).await;
+        drop(automation_lifetime);
+    });
     let peers_center = application.center.clone();
     let peers_accepting = api.peer_acceptance();
     let peers_cancel = cancel.clone();

@@ -180,13 +180,9 @@ impl Shared {
     }
 
     fn start_draining(&self) {
-        if let Some(bots) = &self.bot.bots {
-            bots.stop();
-        }
+        self.bot.bots.stop();
         self.relay.begin_shutdown();
-        if let Some(schedules) = &self.schedule.schedules {
-            schedules.stop();
-        }
+        self.schedule.schedules.stop();
         if let Some(generator) = &self.filesystem.summary_source {
             generator.shutdown();
         }
@@ -284,17 +280,10 @@ impl Api {
         Ok(self)
     }
 
-    /// Observe the Workspace Bots the Ait center may reach, for the daemon's publication;
-    /// `None` without the Bot service.
+    /// Observe the Workspace Bots the Ait center may reach, for the daemon's publication.
     #[must_use]
-    pub fn webhook_bots(
-        &self,
-    ) -> Option<tokio::sync::watch::Receiver<Vec<bot::service::WebhookBot>>> {
-        self.shared
-            .bot
-            .bots
-            .as_ref()
-            .map(bot::service::Bots::webhooks)
+    pub fn webhook_bots(&self) -> tokio::sync::watch::Receiver<Vec<bot::service::WebhookBot>> {
+        self.shared.bot.bots.webhooks()
     }
 
     /// Restore guest grants from the labels of Agents guests created before a restart.
@@ -452,18 +441,18 @@ impl Api {
                 publication_control: None,
                 managed_status: Arc::new(Mutex::new(serde_json::json!({"mode":"external"}))),
                 schedule: schedule::dispatch::State {
-                    schedules: Some(services.schedules),
+                    schedules: services.schedules,
                 },
                 bot: bot::dispatch::State {
-                    bots: Some(services.bots),
+                    bots: services.bots,
                 },
                 wait_observer: services.wait_observer,
                 browser: browser::dispatch::State {
-                    broker: Some(services.browser),
+                    broker: services.browser,
                 },
                 voice: Arc::new(voice::dispatch::State {
                     runtime: runtime.clone(),
-                    speech: Some(services.speech),
+                    speech: services.speech,
                 }),
                 workspace_names: Some(services.workspace_names),
                 shares: Arc::new(shares::Shares::new(&terminal, &provider)),
@@ -582,27 +571,22 @@ impl Api {
         if let Some(names) = &self.shared.workspace_names {
             names.wait_closed().await;
         }
-        if let Some(schedules) = &self.shared.schedule.schedules
-            && schedules.shutdown().await.is_err()
-        {
+        if self.shared.schedule.schedules.shutdown().await.is_err() {
             tracing::error!("schedule shutdown failed");
         }
-        if let Some(bots) = &self.shared.bot.bots
-            && bots.shutdown().await.is_err()
-        {
+        if self.shared.bot.bots.shutdown().await.is_err() {
             tracing::error!("Bot shutdown failed");
         }
-        if let Some(terminals) = self.shared.terminal.terminals.clone() {
-            let result = tokio::task::spawn_blocking(move || {
-                terminals
-                    .lock()
-                    .map_err(|_| terminal::Error::Io)?
-                    .shutdown()
-            })
-            .await;
-            if !matches!(result, Ok(Ok(()))) {
-                tracing::error!("terminal shutdown failed");
-            }
+        let terminals = self.shared.terminal.terminals.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            terminals
+                .lock()
+                .map_err(|_| terminal::Error::Io)?
+                .shutdown()
+        })
+        .await;
+        if !matches!(result, Ok(Ok(()))) {
+            tracing::error!("terminal shutdown failed");
         }
         if let Some(execution) = &self.shared.provider.agent_execution
             && execution.shutdown().await.is_err()

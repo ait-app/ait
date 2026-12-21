@@ -113,9 +113,7 @@ impl Connection {
         outbound: &Outbound,
     ) -> Result<(), QueueError> {
         let runtime = &state.runtime;
-        let Some(service) = &state.speech else {
-            return protocol_error(outbound, model::ErrorCode::UnsupportedCapability);
-        };
+        let service = &state.speech;
         if runtime.cancellation.is_cancelled() {
             return protocol_error(outbound, model::ErrorCode::ServerDraining);
         }

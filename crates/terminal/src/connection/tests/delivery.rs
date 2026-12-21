@@ -168,8 +168,6 @@ async fn missing_terminal_exits_without_an_internal_error_or_sibling_list_loss()
     fixture
         .state
         .terminals
-        .as_ref()
-        .unwrap()
         .lock()
         .unwrap()
         .shutdown()

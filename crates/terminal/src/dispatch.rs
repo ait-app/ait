@@ -12,7 +12,7 @@ pub struct State {
     /// Shared Tokio admission, cancellation and task tracking.
     pub runtime: Arc<Runtime>,
     /// Installed terminals service.
-    pub terminals: Option<Arc<Mutex<crate::service::Terminals>>>,
+    pub terminals: Arc<Mutex<crate::service::Terminals>>,
 }
 
 impl std::ops::Deref for State {
@@ -94,11 +94,8 @@ pub async fn close_many(state: &State, ids: Vec<String>) -> Result<serde_json::V
 /// Kill terminals whose creator lost authorization, waiting for terminal capacity.
 /// Unknown or already exited terminals are ignored.
 /// # Errors
-/// Returns shutdown or admission errors; absent terminal services are ignored.
+/// Returns shutdown or admission errors.
 pub async fn revoke(state: &State, ids: Vec<String>) -> Result<(), ErrorCode> {
-    if state.terminals.is_none() {
-        return Ok(());
-    }
     crate::connection::run_queued(state, move |terminals| {
         for id in &ids {
             // A terminal the guest already closed has nothing left to end.
@@ -127,11 +124,8 @@ pub async fn report_activity(
 
 /// Clear focused-terminal attention after the metadata owner validates a visible heartbeat.
 /// # Errors
-/// Returns shutdown or admission errors; absent terminal services are ignored.
+/// Returns shutdown or admission errors.
 pub async fn clear_attention(state: &State, terminal_id: String) -> Result<(), ErrorCode> {
-    if state.terminals.is_none() {
-        return Ok(());
-    }
     crate::connection::run(state, move |terminals| {
         terminals.clear_attention(&terminal_id);
         Ok(())
@@ -146,9 +140,6 @@ pub async fn reconcile_workspaces(
     state: &State,
     workspace_ids: Vec<String>,
 ) -> Result<(), ErrorCode> {
-    if state.terminals.is_none() {
-        return Ok(());
-    }
     crate::connection::run_queued(state, move |terminals| {
         terminals.close_workspaces(&workspace_ids)
     })

@@ -17,7 +17,12 @@ fn only_an_active_bot_is_reachable() {
 }
 
 #[tokio::test]
-async fn sessions_need_the_bot_service() {
+async fn sessions_need_a_reachable_bot() {
+    let root = tempfile::tempdir().expect("temporary root");
+    let services = crate::testing::services(root.path());
     let automation = Arc::new(Automation::default());
-    assert_eq!(automation.admit(None).err(), Some(ErrorCode::Forbidden));
+    assert_eq!(
+        automation.admit(&services.bot).err(),
+        Some(ErrorCode::Forbidden)
+    );
 }

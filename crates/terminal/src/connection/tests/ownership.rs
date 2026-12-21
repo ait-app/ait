@@ -197,8 +197,6 @@ async fn legacy_unsubscribe_releases_all_output_observers_for_the_target_only() 
     let other_terminal = fixture
         .state
         .terminals
-        .as_ref()
-        .unwrap()
         .lock()
         .unwrap()
         .create(&request())

@@ -21,7 +21,7 @@ pub(super) fn compose(
     terminals.set_session_events(events.clone(), runtime.info().server_id);
     Arc::new(terminal::dispatch::State {
         runtime: runtime.clone(),
-        terminals: Some(crate::shared_service(terminals)),
+        terminals: crate::shared_service(terminals),
     })
 }
 

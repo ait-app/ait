@@ -10,7 +10,7 @@ use crate::{ConfigError, Shared};
 #[derive(Debug)]
 struct ResourceCleanup {
     shares: Arc<crate::shares::Shares>,
-    terminals: Option<Arc<Mutex<terminal::service::Terminals>>>,
+    terminals: Arc<Mutex<terminal::service::Terminals>>,
     automation: Option<Arc<Mutex<metadata::automation::service::WorkspaceAutomation>>>,
 }
 
@@ -18,15 +18,11 @@ impl WorktreeArchiveCleanup for ResourceCleanup {
     fn close_workspaces(&self, workspace_ids: &[String]) -> Result<(), WorktreeError> {
         self.shares
             .forget(model::share::ResourceKind::Workspace, workspace_ids);
-        if let Some(terminals) = &self.terminals {
-            terminals
-                .lock()
-                .map_err(|_| WorktreeError::Io("Terminal cleanup unavailable".to_owned()))?
-                .close_workspaces(workspace_ids)
-                .map_err(|_| {
-                    WorktreeError::Io("Terminal cleanup failed; retry archive".to_owned())
-                })?;
-        }
+        self.terminals
+            .lock()
+            .map_err(|_| WorktreeError::Io("Terminal cleanup unavailable".to_owned()))?
+            .close_workspaces(workspace_ids)
+            .map_err(|_| WorktreeError::Io("Terminal cleanup failed; retry archive".to_owned()))?;
         if let Some(automation) = &self.automation {
             automation
                 .lock()

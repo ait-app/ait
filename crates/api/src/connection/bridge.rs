@@ -50,7 +50,7 @@ impl LocalApi for InProcess {
             Admission::Automation => Admitted::Automation(
                 state
                     .automation
-                    .admit(state.bot.bots.as_ref())
+                    .admit(&state.bot.bots)
                     .map_err(|_| Refused)?,
             ),
         };

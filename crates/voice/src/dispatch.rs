@@ -13,8 +13,8 @@ use crate::{connection::Connection, service::Speech};
 pub struct State {
     /// Common server task/admission resources.
     pub runtime: Arc<Runtime>,
-    /// Optional installed speech service; its backend configuration may independently be disabled.
-    pub speech: Option<Speech>,
+    /// Installed speech service; its backend configuration may independently be disabled.
+    pub speech: Speech,
 }
 
 /// Dispatch a request routed to this crate by its `voice` namespace.
@@ -40,13 +40,17 @@ pub async fn dispatch(
         _ => (false, false),
     };
     let native_stopped = abort && connection.has_native_voice();
-    let result = match &state.speech {
-        Some(speech) if !state.runtime.cancellation.is_cancelled() => connection
-            .request(&method, std::mem::take(&mut context.request.params), speech)
+    let result = if state.runtime.cancellation.is_cancelled() {
+        Err(ErrorCode::ServerDraining)
+    } else {
+        connection
+            .request(
+                &method,
+                std::mem::take(&mut context.request.params),
+                &state.speech,
+            )
             .await
-            .map_err(Into::into),
-        Some(_) => Err(ErrorCode::ServerDraining),
-        None => Err(ErrorCode::UnsupportedCapability),
+            .map_err(Into::into)
     };
     let notify = stopped && result.is_ok();
     context.outbound.respond(context.request.id, result)?;

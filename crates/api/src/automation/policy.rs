@@ -34,7 +34,7 @@ pub(crate) async fn request(state: &Shared, request: &Request) -> Result<(), Err
     if !TURN_METHODS.contains(&method) {
         return Err(ErrorCode::Forbidden);
     }
-    let bots = state.bot.bots.as_ref().ok_or(ErrorCode::Forbidden)?;
+    let bots = &state.bot.bots;
     let workspace = request.params["workspaceId"]
         .as_str()
         .ok_or(ErrorCode::InvalidMessage)?;

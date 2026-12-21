@@ -6,8 +6,8 @@ use model::{Context, ErrorCode};
 /// Host-composed automation broker.
 #[derive(Debug)]
 pub struct State {
-    /// Shared broker, absent in capability-limited hosts.
-    pub broker: Option<Broker>,
+    /// Shared broker.
+    pub broker: Broker,
 }
 /// Dispatch a request routed to this crate by its `browser` namespace: tunnel traffic goes to
 /// the connection's tunnels, host registration uses one connection subscription slot.
@@ -28,10 +28,7 @@ pub fn dispatch(
     connection: &mut Connection,
 ) -> Result<(), QueueError> {
     match method.split() {
-        ("tunnel", _) if state.broker.is_some() => {
-            return connection.tunnels.dispatch(&method.rest(), context);
-        }
-        ("tunnel", _) => return context.respond(Err(ErrorCode::UnsupportedCapability)),
+        ("tunnel", _) => return connection.tunnels.dispatch(&method.rest(), context),
         ("host", "register") => {}
         _ => return context.respond(Err(ErrorCode::MethodNotFound)),
     }
@@ -39,14 +36,12 @@ pub fn dispatch(
         Err(ErrorCode::ServerDraining)
     } else if context.available_subscriptions == 0 {
         Err(ErrorCode::ResourceExhausted)
-    } else if let Some(broker) = &state.broker {
+    } else {
         connection.register(
-            broker,
+            &state.broker,
             std::mem::take(&mut context.request.params),
             context.outbound.clone(),
         )
-    } else {
-        Err(ErrorCode::UnsupportedCapability)
     };
     context.respond(result)
 }

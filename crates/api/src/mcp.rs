@@ -81,8 +81,8 @@ pub(super) fn authenticate(state: &Shared, headers: &HeaderMap) -> Result<Princi
     state
         .bot
         .bots
-        .as_ref()
-        .and_then(|bots| bots.scopes().resolve(presented))
+        .scopes()
+        .resolve(presented)
         .map(Principal::Scoped)
         .ok_or(ApiError(StatusCode::UNAUTHORIZED))
 }
@@ -123,22 +123,15 @@ impl Identity {
 }
 
 /// Resolve `principal` once for the whole request, reading the current grant of a scoped one.
-/// # Errors
-/// Returns 401 when the Bot service that issued the credential is not installed.
-fn identify(state: &Shared, principal: Principal) -> Result<Identity, ApiError> {
-    Ok(match principal {
+fn identify(state: &Shared, principal: Principal) -> Identity {
+    match principal {
         Principal::Host => Identity::Host,
         Principal::Agent(agent) => Identity::Agent(agent),
         Principal::Scoped(caller) => {
-            let grant = state
-                .bot
-                .bots
-                .as_ref()
-                .map(|bots| bots.scopes().grant_for(&caller))
-                .ok_or(ApiError(StatusCode::UNAUTHORIZED))?;
+            let grant = state.bot.bots.scopes().grant_for(&caller);
             Identity::Scoped(Scope { caller, grant })
         }
-    })
+    }
 }
 
 /// Return stateless MCP routes; the parent API supplies shared state and authentication.
@@ -213,7 +206,7 @@ async fn handle(
         .await?
         .is_some_and(|config| config["browserTools"]["enabled"] == true);
     validate_headers(&headers)?;
-    let identity = identify(&state, principal)?;
+    let identity = identify(&state, principal);
     let mut message: Value = match serde_json::from_slice(&body) {
         Ok(message) => message,
         Err(_) => {

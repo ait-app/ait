@@ -96,7 +96,7 @@ async fn terminal_guest(gate: Arc<Gate>) -> Guest {
     let state = Arc::get_mut(&mut fixture.api.shared).unwrap();
     state.terminal = Arc::new(terminal::dispatch::State {
         runtime: state.runtime.clone(),
-        terminals: Some(crate::shared_service(terminals)),
+        terminals: crate::shared_service(terminals),
     });
     state.shares = Arc::new(crate::shares::Shares::new(&state.terminal, &state.provider));
     let visitor = fixture.accept_share().await;

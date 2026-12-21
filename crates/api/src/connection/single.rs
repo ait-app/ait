@@ -109,9 +109,7 @@ async fn worker(
             work = cleanup.recv() => match work { Some(work) => work, None => return Ok(()) },
             _ = poll.tick(), if !subscriptions.terminals.is_empty() || !subscriptions.voice.is_empty() => {
                 subscriptions.terminals.poll(&context.state.terminal, context.outbound).await?;
-                if let Some(speech) = &context.state.voice.speech {
-                    subscriptions.voice.poll(speech, &context.state.runtime, context.outbound)?;
-                }
+                subscriptions.voice.poll(&context.state.voice.speech, &context.state.runtime, context.outbound)?;
                 continue;
             },
             work = receiver.recv() => match work { Some(work) => work, None => return Ok(()) },
