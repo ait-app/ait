@@ -97,6 +97,13 @@ paths:
 
 ## 文档变更检查
 
+创建或更新 PR 时，对照完整差异，分别判断是否需要更新现行文档、ADR 和 CHANGELOG。
+相关更新随同一 PR 提交，按 [PR 模板](../../.github/pull_request_template.md) 逐项附上链接或说明无需更新的原因。
+落实已有决策时引用对应 ADR。
+
+用户可见的新功能、行为变化和修复写入 [CHANGELOG](../../CHANGELOG.md) 的 `## Unreleased` 一节，
+说明用户会看到什么变化、需要采取哪些操作。若该节不存在，在最新版本之前新建。
+
 移动文档时修正入站链接、文档自身的相对路径和相关附件引用；更新所属分类索引。
 运行 `npm run check:docs` 检查本地链接与 ADR 元数据，并对改动文件运行适用的格式检查与 `git diff --check`。
 `npm run check:docs` 还拒绝 `docs/README.md` 链接单篇 ADR（改链规格、操作文档或 `decisions/README.md`）以及 `docs/reports/` 中 README 以外的文件（证据写进 PR 描述）。
