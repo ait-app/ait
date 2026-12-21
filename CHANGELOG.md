@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.25 - 2026-12-22
 
 - Hover over or click the context indicator in a chat or on the desktop status bar to see
   token usage and cache reads and writes for the current session, plus generation speed

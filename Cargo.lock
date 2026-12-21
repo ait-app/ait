@@ -126,7 +126,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "api"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "async-trait",
  "authz",
@@ -314,7 +314,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "authz"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "cedar-policy",
  "model",
@@ -472,7 +472,7 @@ dependencies = [
 
 [[package]]
 name = "bot"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "async-trait",
  "axum",
@@ -506,7 +506,7 @@ dependencies = [
 
 [[package]]
 name = "browser"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -1040,7 +1040,7 @@ dependencies = [
 
 [[package]]
 name = "daemon"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "anyhow",
  "api",
@@ -1211,7 +1211,7 @@ dependencies = [
 
 [[package]]
 name = "domain"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "chrono",
  "getrandom 0.4.3",
@@ -1370,7 +1370,7 @@ dependencies = [
 
 [[package]]
 name = "filesystem"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1688,7 +1688,7 @@ dependencies = [
 
 [[package]]
 name = "host-link"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "async-trait",
  "chrono",
@@ -2503,7 +2503,7 @@ dependencies = [
 
 [[package]]
 name = "metadata"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2594,7 +2594,7 @@ dependencies = [
 
 [[package]]
 name = "model"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2944,7 +2944,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "persistence"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "chrono",
  "domain",
@@ -3208,7 +3208,7 @@ dependencies = [
 
 [[package]]
 name = "provider"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3237,7 +3237,7 @@ dependencies = [
 
 [[package]]
 name = "provider-ait"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3265,7 +3265,7 @@ dependencies = [
 
 [[package]]
 name = "provider-antigravity"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "async-trait",
  "chrono",
@@ -3288,7 +3288,7 @@ dependencies = [
 
 [[package]]
 name = "provider-builtin"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "domain",
  "model",
@@ -3310,7 +3310,7 @@ dependencies = [
 
 [[package]]
 name = "provider-claude"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "async-trait",
  "chrono",
@@ -3335,7 +3335,7 @@ dependencies = [
 
 [[package]]
 name = "provider-codex"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "async-trait",
  "axum",
@@ -3367,7 +3367,7 @@ dependencies = [
 
 [[package]]
 name = "provider-core"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3384,7 +3384,7 @@ dependencies = [
 
 [[package]]
 name = "provider-deepseek-harness"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "async-trait",
  "axum",
@@ -3412,7 +3412,7 @@ dependencies = [
 
 [[package]]
 name = "provider-minimax"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "async-trait",
  "chrono",
@@ -3431,7 +3431,7 @@ dependencies = [
 
 [[package]]
 name = "provider-native"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3453,7 +3453,7 @@ dependencies = [
 
 [[package]]
 name = "provider-omp"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "async-trait",
  "axum",
@@ -3479,7 +3479,7 @@ dependencies = [
 
 [[package]]
 name = "provider-opencode"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "async-trait",
  "axum",
@@ -3506,7 +3506,7 @@ dependencies = [
 
 [[package]]
 name = "provider-pi"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "async-trait",
  "axum",
@@ -3809,7 +3809,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "relay"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "async-trait",
  "flate2",
@@ -4340,7 +4340,7 @@ checksum = "c62751faa8bc286982334a082fe125184a29fc89d17775766e4f891b7d726980"
 
 [[package]]
 name = "schedule"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4891,7 +4891,7 @@ dependencies = [
 
 [[package]]
 name = "terminal"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "chrono",
  "domain",
@@ -5470,7 +5470,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "voice"
-version = "0.3.24"
+version = "0.3.25"
 dependencies = [
  "async-trait",
  "axum",
