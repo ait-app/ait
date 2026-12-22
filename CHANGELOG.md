@@ -10,6 +10,7 @@
   such as Fable 5.2 and Opus 5.5, and **Off** is listed as a thinking level only where Claude
   Code accepts it. Update the Host daemon to use it.
 
+- Preserve concurrent GitHub edits, request reviews from collaborators and reconnect PR event streams.
 - Keep GitHub reviews in place on resize, distinguish pending data from empty results and reuse completed Actions logs.
 - Interleave GitHub activity and grouped changes with PR discussions and reviews.
 - Browse PR commits by date with per-commit checks, copyable SHAs and cursor pagination.

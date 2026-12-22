@@ -764,6 +764,10 @@ it("requires both check RPC and independent part support", () => {
     parseServerInfoStatusPayload(
       object(object(serverInfo({ server_id: "ait", features }, new Set(methods))).payload),
     )?.features;
+  const edit = ["checkout.github.change.request"];
+  expect(read([], edit)?.githubEditDeltas).toBe(false);
+  expect(read(["github-edit-deltas-v1"], [])?.githubEditDeltas).toBe(false);
+  expect(read(["github-edit-deltas-v1"], edit)?.githubEditDeltas).toBe(true);
   const rpc = ["checkout.forge.get_check_details.request"];
   expect(read([], rpc)?.githubCheckParts).toBe(false);
   expect(read(["github-check-parts-v1"], [])?.githubCheckParts).toBe(false);

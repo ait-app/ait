@@ -54,7 +54,7 @@ function CommentMenu({
         <Ellipsis size={16} color={colors.foregroundMuted} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" width={190}>
-        {description && writer ? (
+        {description && writer?.metadata ? (
           <DropdownMenuItem onSelect={() => writer.edit("description")}>
             {tr("Edit description", "编辑描述")}
           </DropdownMenuItem>

@@ -177,6 +177,10 @@ pub(super) fn key(scope: &str, kind: &str, params: &Value) -> String {
     ];
     if let Some(values) = fields.as_array_mut() {
         values.extend(names.iter().map(|name| params[*name].clone()));
+        // Do not restore reviewer choices collected from mentionableUsers by older hosts.
+        if params["action"] == "choices" && params["field"] == "reviewers" {
+            values.push(json!("collaborators"));
+        }
     }
     fields.to_string()
 }

@@ -346,6 +346,9 @@ describe("GitHub work dashboard", () => {
     layout(1200);
     fireEvent.click(screen.getByTestId("github-toggle-table"));
     expect(screen.getByTestId("github-table-header")).toBeTruthy();
+    expect(
+      screen.getByTestId("github-row-48").contains(screen.getByTestId("github-checks-48")),
+    ).toBe(false);
     expect(screen.getByTestId("github-checks-48").getAttribute("aria-label")).toContain("2 failed");
     expect(screen.getByTestId("github-checks-48").textContent).toBe("");
     expect(screen.getByTestId("github-checks-47").textContent).toBe("");

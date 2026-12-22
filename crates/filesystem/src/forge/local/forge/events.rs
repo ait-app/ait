@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -21,7 +22,7 @@ const HOLD: Duration = Duration::from_secs(30);
 const RENEW: Duration = Duration::from_hours(24);
 
 #[derive(Clone, Default)]
-pub(super) struct Streams(Arc<Mutex<BTreeMap<String, Stream>>>);
+pub(super) struct Streams(Arc<Mutex<BTreeMap<String, Stream>>>, Arc<AtomicBool>);
 impl std::fmt::Debug for Streams {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Streams")
@@ -39,6 +40,9 @@ impl Drop for Stream {
 }
 
 impl Streams {
+    pub(super) fn unsupported(&self) -> bool {
+        self.1.load(Ordering::Relaxed)
+    }
     pub(super) fn watch(
         &self,
         executable: &Path,
@@ -49,14 +53,7 @@ impl Streams {
         let Ok(mut entries) = self.0.lock() else {
             return false;
         };
-        entries
-            .retain(|_, stream| !stream.worker.is_finished() || lease(&stream.clients).is_some());
-        if entries
-            .get(url)
-            .is_some_and(|entry| entry.worker.is_finished())
-        {
-            return false;
-        }
+        entries.retain(|_, stream| !stream.worker.is_finished());
 
         if !entries.contains_key(url) && entries.len() >= 3 {
             return false;
@@ -72,6 +69,7 @@ impl Streams {
                 executable.to_owned(),
                 url.to_owned(),
                 clients.clone(),
+                self.1.clone(),
             ));
             entries.insert(url.to_owned(), Stream { clients, worker });
             return true;
@@ -152,50 +150,86 @@ fn lease(clients: &Clients) -> Option<Instant> {
     clients.values().map(|(expires, _)| *expires).min()
 }
 
-async fn listen(executable: PathBuf, url: String, clients: Clients) {
-    loop {
-        let Ok(mut child) = Command::new(&executable)
-            .env("GH_PROMPT_DISABLED", "1")
-            .env("GH_HOST", "github.com")
-            .env_remove("GH_REPO")
-            .args([
-                "event",
-                "listen",
-                "--follow",
-                "--resource",
-                &url,
-                "--event",
-                EVENTS,
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-        else {
+async fn listen(executable: PathBuf, url: String, clients: Clients, unsupported: Arc<AtomicBool>) {
+    let mut retry = Duration::from_secs(2);
+    let mut batch = Batch::default();
+    while lease(&clients).is_some() && !unsupported.load(Ordering::Relaxed) {
+        let started = Instant::now();
+        session(&executable, &url, &clients, &unsupported, &mut batch).await;
+        if unsupported.load(Ordering::Relaxed) {
             return;
-        };
-        let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
-            return;
-        };
-        let mut events = BufReader::new(stdout).lines();
-        let mut status = BufReader::new(stderr).lines();
-        let mut batch = Batch::default();
-        let renew = Instant::now() + RENEW;
-        loop {
+        }
+        if batch.dirty != 0 {
+            batch.emit(&clients);
+        }
+        if started.elapsed() >= HOLD {
+            retry = Duration::from_secs(2);
+        }
+        let resume = Instant::now() + retry;
+        while Instant::now() < resume {
             let Some(expiry) = lease(&clients) else {
                 return;
             };
-            tokio::select! {
-            ()=sleep_until(expiry)=>{},
-            ()=sleep_until(renew)=>break,
-            ()=sleep_until(batch.deliver.unwrap_or(renew)),if batch.deliver.is_some()=>batch.emit(&clients),
-            line=status.next_line()=>match line { Ok(Some(text))=>batch.status(&text),_=>return },
-            line=events.next_line()=>match line {Ok(Some(text))=>batch.event(&text),_=>return }
-            }
+            sleep_until(resume.min(expiry)).await;
         }
-        let _ = child.kill().await;
+        retry = (retry * 2).min(Duration::from_secs(12));
     }
+}
+
+async fn session(
+    executable: &Path,
+    url: &str,
+    clients: &Clients,
+    unsupported: &AtomicBool,
+    batch: &mut Batch,
+) {
+    let Ok(mut child) = Command::new(executable)
+        .env("GH_PROMPT_DISABLED", "1")
+        .env("GH_HOST", "github.com")
+        .env_remove("GH_REPO")
+        .args([
+            "event",
+            "listen",
+            "--follow",
+            "--resource",
+            url,
+            "--event",
+            EVENTS,
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+    else {
+        return;
+    };
+    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+        return;
+    };
+    let mut events = BufReader::new(stdout).lines();
+    let mut status = BufReader::new(stderr).lines();
+    let renew = Instant::now() + RENEW;
+    loop {
+        let Some(expiry) = lease(clients) else {
+            return;
+        };
+        tokio::select! {
+        biased;
+        ()=sleep_until(expiry)=>{},
+        ()=sleep_until(renew)=>break,
+        ()=sleep_until(batch.deliver.unwrap_or(renew)),if batch.deliver.is_some()=>batch.emit(clients),
+        line=status.next_line()=>match line { Ok(Some(text))=>{
+            if text.contains(r#"unknown command "event""#) || text.contains(r#"unknown command "listen""#) || text.contains("unknown flag: --follow") {
+                unsupported.store(true,Ordering::Relaxed);
+                return;
+            }
+            batch.status(&text);
+        },_=>break },
+        line=events.next_line()=>match line {Ok(Some(text))=>batch.event(&text),_=>break }
+        }
+    }
+    let _ = child.kill().await;
 }
 
 #[cfg(all(test, unix))]

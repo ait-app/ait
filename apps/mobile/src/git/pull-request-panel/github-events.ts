@@ -29,7 +29,9 @@ export function subscribePull(client: Client, target: Target, refresh: (mask: nu
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
   let active = true;
+  let retry = 2000;
   async function renew() {
+    let watching = false;
     try {
       const result = await client.checkoutGithubBrowse({
         ...target,
@@ -37,11 +39,15 @@ export function subscribePull(client: Client, target: Target, refresh: (mask: nu
         watcher,
         kind: "pr",
       });
-      if (active && (result.data as { watching?: boolean })?.watching)
-        timer = setTimeout(() => void renew(), 12000);
+      const lease = result.data as { watching?: boolean; unsupported?: boolean } | null;
+      if (lease?.unsupported) return;
+      watching = !!lease?.watching;
     } catch {
       /* Optional preview. The independent visibility timer stays active. */
     }
+    if (!active) return;
+    timer = setTimeout(() => void renew(), watching ? 12000 : retry);
+    retry = watching ? 2000 : Math.min(12000, retry * 2);
   }
   void renew();
   return () => {

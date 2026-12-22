@@ -3,6 +3,7 @@
 mod events;
 mod follow;
 mod jobs;
+
 mod worktree_checkout;
 
 use std::collections::BTreeMap;
@@ -313,14 +314,34 @@ impl LocalForge {
     }
 }
 
+fn encode_segment(value: &str) -> String {
+    let mut result = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            result.push(char::from(byte));
+        } else {
+            use std::fmt::Write;
+            write!(result, "%{byte:02X}").expect("writing to a String cannot fail");
+        }
+    }
+    result
+}
+
 impl ForgeRuntime for LocalForge {
     fn watch_github(
         &self,
         url: &str,
         key: &str,
         notify: crate::forge::ports::GithubNotify,
-    ) -> bool {
-        self.streams.watch(&self.executable, url, key, notify)
+    ) -> crate::forge::ports::GithubWatch {
+        use crate::forge::ports::GithubWatch;
+        if self.streams.unsupported() {
+            GithubWatch::Unsupported
+        } else if self.streams.watch(&self.executable, url, key, notify) {
+            GithubWatch::Watching
+        } else {
+            GithubWatch::Busy
+        }
     }
     fn reader(&self) -> Option<Box<dyn ForgeRuntime>> {
         Some(Box::new(self.clone()))

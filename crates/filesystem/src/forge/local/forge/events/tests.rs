@@ -105,3 +105,66 @@ exec cat "$0.fifo"
         );
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn lost_connection_restarts_during_the_same_lease() {
+    let dir = tempfile::tempdir().unwrap();
+    let gh = dir.path().join("gh");
+    std::fs::write(
+        &gh,
+        r#"#!/bin/sh
+if [ ! -e "$0.once" ]; then
+    touch "$0.once"
+    exit 1
+fi
+echo 'Connected' >&2
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let streams = Streams::default();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    assert!(streams.watch(
+        &gh,
+        "https://github.com/a/b/pull/3",
+        "one",
+        Box::new(move |b| {
+            let _ = tx.send(b);
+        })
+    ));
+    let start = Instant::now();
+    while rx.try_recv() != Ok(3) {
+        tokio::task::yield_now().await;
+        advance(Duration::from_millis(1)).await; // virtual time
+        assert!(start.elapsed() < HOLD);
+    }
+    assert!(start.elapsed() >= Duration::from_secs(2));
+}
+
+#[tokio::test(start_paused = true)]
+async fn old_cli_stops_reconnecting() {
+    let dir = tempfile::tempdir().unwrap();
+    let gh = dir.path().join("gh");
+    std::fs::write(
+        &gh,
+        r#"#!/bin/sh
+echo 'unknown command "event" for "gh"' >&2
+exit 1
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let streams = Streams::default();
+    assert!(streams.watch(
+        &gh,
+        "https://github.com/a/b/pull/3",
+        "one",
+        Box::new(|_| {})
+    ));
+    let start = Instant::now();
+    while !streams.unsupported() {
+        tokio::task::yield_now().await;
+        advance(Duration::from_millis(1)).await; // virtual time
+        assert!(start.elapsed() < HOLD);
+    }
+}

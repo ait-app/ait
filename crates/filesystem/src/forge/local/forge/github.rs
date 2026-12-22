@@ -383,7 +383,11 @@ impl Github<'_> {
             self.cwd,
             self.context,
             review_number(input)?,
-            "id,number,url,headRefOid,baseRefOid,state,reviewRequests",
+            if input["action"] == "description" {
+                "id,number,url,headRefOid,baseRefOid,state,body"
+            } else {
+                "id,number,url,headRefOid,baseRefOid,state"
+            },
         )?;
         if pr["url"] != field(input, "expectedUrl")?
             || pr["headRefOid"] != field(input, "headSha")?
@@ -414,13 +418,22 @@ impl Github<'_> {
                     .as_str()
                     .filter(|s| s.len() <= 65536)
                     .ok_or_else(invalid)?;
+                if !input["originalBody"].is_string() || input["originalBody"] != pr["body"] {
+                    return Err(forge_error(
+                        ForgeFailureKind::Invalid,
+                        "The PR description changed. Refresh and compare before saving.",
+                    ));
+                }
                 self.api("PATCH", &pulls, &json!({"body":body}))?;
             }
-            "assignees" | "labels" => {
-                let values = names(input)?;
-                self.api("PATCH", &issues, &json!({(action):values}))?;
+            "assignees" | "labels" | "reviewers" => {
+                let endpoint = if action == "reviewers" {
+                    format!("{pulls}/requested_reviewers")
+                } else {
+                    format!("{issues}/{action}")
+                };
+                self.apply_names(&endpoint, action, input)?;
             }
-            "reviewers" => self.reviewers(&pr, &pulls, &names(input)?)?,
             "reply" | "resolve" | "unresolve" | "react" => self.discussion(&pr, action, input)?,
             "viewed" | "unviewed" => {
                 let mutation = if action == "viewed" {
@@ -439,46 +452,48 @@ impl Github<'_> {
         Ok(())
     }
 
-    fn reviewers(&self, pr: &Value, pulls: &str, values: &[&str]) -> Result<()> {
-        let current = pr["reviewRequests"].as_array().ok_or_else(invalid)?;
-        let endpoint = format!("{pulls}/requested_reviewers");
-        let mut added = json!({});
-        let mut removed = json!({});
-        for (property, key) in [("login", "reviewers"), ("slug", "team_reviewers")] {
-            let previous = current
-                .iter()
-                .filter_map(|entry| entry[property].as_str())
-                .collect::<Vec<_>>();
-            let desired = values
-                .iter()
-                .filter_map(|&name| {
-                    if key == "team_reviewers" {
-                        name.strip_prefix("team/").filter(|team| !team.is_empty())
+    // The client sends only explicit toggles relative to the editor's opening snapshot.
+    fn apply_names(&self, endpoint: &str, action: &str, input: &Value) -> Result<()> {
+        let add = names(&input["addNames"])?;
+        let remove = names(&input["removeNames"])?;
+        if input.get("names").is_some()
+            || add.iter().any(|name| remove.contains(name))
+            || (action == "labels" && remove.iter().any(|v| matches!(*v, "." | "..")))
+        {
+            return Err(invalid());
+        }
+        for (method, values) in [("POST", add), ("DELETE", remove)] {
+            if values.is_empty() {
+                continue;
+            }
+            if action == "labels" && method == "DELETE" {
+                for value in values {
+                    let path = format!("{endpoint}/{}", super::encode_segment(value));
+                    self.api(method, &path, &json!({}))?;
+                }
+                continue;
+            }
+            let mut payload = json!({});
+            if action == "reviewers" {
+                let mut teams = Vec::new();
+                let mut users = Vec::new();
+                for value in values {
+                    if let Some(team) = value.strip_prefix("team/") {
+                        teams.push(team);
                     } else {
-                        (!name.starts_with("team/")).then_some(name)
+                        users.push(value);
                     }
-                })
-                .collect::<Vec<_>>();
-            let add = desired
-                .iter()
-                .filter(|name| !previous.contains(name))
-                .collect::<Vec<_>>();
-            let remove = previous
-                .iter()
-                .filter(|name| !desired.contains(name))
-                .collect::<Vec<_>>();
-            if !add.is_empty() {
-                added[key] = json!(add);
+                }
+                if !users.is_empty() {
+                    payload["reviewers"] = json!(users);
+                }
+                if !teams.is_empty() {
+                    payload["team_reviewers"] = json!(teams);
+                }
+            } else {
+                payload[action] = json!(values);
             }
-            if !remove.is_empty() {
-                removed[key] = json!(remove);
-            }
-        }
-        if added != json!({}) {
-            self.api("POST", &endpoint, &added)?;
-        }
-        if removed != json!({}) {
-            self.api("DELETE", &endpoint, &removed)?;
+            self.api(method, endpoint, &payload)?;
         }
         Ok(())
     }
@@ -603,7 +618,7 @@ impl Github<'_> {
 }
 
 fn names(input: &Value) -> Result<Vec<&str>> {
-    let names = input["names"]
+    let names = input
         .as_array()
         .filter(|items| items.len() <= 100)
         .ok_or_else(invalid)?;

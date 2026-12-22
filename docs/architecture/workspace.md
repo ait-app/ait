@@ -284,9 +284,10 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
   所有者的远端浏览、时间线和文件比较读取在通过权限检查后交给宿主跟踪的任务。最多接收 8 个，至多 2 个并发使用共享短任务预算。
   账号核验及本地快照读取不排在这些网络调用之后。写入与工作区状态观察仍按原顺序执行。
 - GitHub 列表空闲时准备前三个 PR，悬停 150 毫秒后提高对应 PR 的优先级，当前 PR 准备文件。队列最多两个任务，前台不排队。跳过一分钟内的快照。配额未知、低于 20% 或可能使用移动网络时停止。
-- `github-events-v1` 在 `checkout.github.browse` 续租，要求同一账号的详情记录和 URL、编号吻合。多个窗口共用监听，12 秒续租，30 秒无续租时停止。gh 负责断线重连，24 小时重建，退出时终止进程。首次连接、重连及六类事件按秒合并，`checkout.github.changed` 通知可见页面更新。评论只刷新会话，其他事件还刷新详情和列表。无支持或无名额时只轮询。页面可见时每 60 秒刷新，检查运行时为 20 秒。
+- `github-events-v1` 在 `checkout.github.browse` 续租，要求同一账号的详情记录和 URL、编号吻合。多个窗口共用监听，12 秒续租，30 秒无续租时停止。gh 负责断线重连，24 小时重建，退出时终止进程。首次连接、重连及六类事件按秒合并，`checkout.github.changed` 通知可见页面更新。评论只刷新会话，其他事件还刷新详情和列表。宿主子进程退出且租约仍有效时重新启动。续租失败或名额不足时继续轮询，重试间隔从 2 秒递增到 12 秒。明确不支持时停止重试。页面可见时每 60 秒刷新，检查运行时为 20 秒。
 - PR 的 `createdAt`、`commitCount`、`headOwner`、`baseOwner`、`authorAssociation` 及 `associations` 均为可选字段。缺少时间时不显示更新时间作为创建时间。
-- `checkout.github.browse` 的 `choices` 用仓库、编号和 URL 约束目标，按 field、query 和 cursor 隔离缓存。旧宿主仍使用原有输入框。
+- `checkout.github.browse` 的 `choices` 用仓库、编号和 URL 约束目标，按 field、query 和 cursor 隔离缓存。评审人查询仓库协作者。
+- `github-edit-deltas-v1` 使用 `addNames` 和 `removeNames` 表示选择器打开后明确增删的名称。描述使用 `originalBody` 核对保存前重读的原文。旧宿主不开放这两类编辑，新宿主拒绝无基准的整组替换。
 - `checkout.github.browse` 的 `commits` 按 GitHub 游标读取提交标题、作者、日期、地址和检查状态。响应与当前 head 不一致时拒绝，旧宿主隐藏提交标签。
 - `summary.events` 将推送、强推、请求评审、标签、指派、改标题、草稿状态、Issue 关联和 PR 生命周期事件按时间混排。相邻同类且同一操作人的事件合并展示，`earlierEvents` 提示历史截断。
 - 主机设置 `github.prFollow` 默认关闭，所有者可用 `workspace.pr_follow.set.request` 单独覆盖。

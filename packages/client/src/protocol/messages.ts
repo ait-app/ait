@@ -196,6 +196,8 @@ export function serverInfo(
       !scopedGuest &&
       has("checkout.github.browse.request") &&
       serverFeatures.has("github-events-v1"),
+    githubEditDeltas:
+      has("checkout.github.change.request") && serverFeatures.has("github-edit-deltas-v1"),
     githubCheckParts:
       has("checkout.forge.get_check_details.request") &&
       serverFeatures.has("github-check-parts-v1"),

@@ -33,8 +33,9 @@ type Change = Omit<
 type Inline = NonNullable<Change["comments"]>[number];
 type Editor = "description" | "labels" | "assignees" | "reviewers" | "review";
 type Anchor = { right: number; top: number };
-type Edit = { head: string; anchor?: Anchor; action: Editor; body: string };
+type Edit = { originalBody?: string; head: string; anchor?: Anchor; action: Editor; body: string };
 type Writer = {
+  metadata: boolean;
   scope: string;
   busy: boolean;
   send: (change: Change) => Promise<boolean>;
@@ -146,7 +147,10 @@ export function GithubWriter({
   const toast = useToast();
   const tr = useGithubText();
   const labels = useLabels();
-  const choices = useSessionStore((s) => s.sessions[serverId]?.serverInfo?.features?.githubChoices);
+  const metadata = useSessionStore((s) => {
+    const features = s.sessions[serverId]?.serverInfo?.features;
+    return !!(features?.githubEditDeltas && features.githubChoices);
+  });
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [draft, setDraft] = useState<Edit>();
@@ -183,40 +187,25 @@ export function GithubWriter({
     }
   };
   const edit = (action: Editor, anchor?: Anchor) => {
-    const values = {
-      description: summary.body ?? "",
-      assignees: summary.assignees.join(", "),
-      labels: summary.labels.map((l) => l.name).join(", "),
-      reviewers: Object.entries(summary.reviewers)
-        .filter(([, v]) => v === "PENDING")
-        .map(([login]) => login)
-        .join(", "),
-      review: current.body,
-    };
-
+    if (action !== "review" && !metadata) return;
+    const originalBody = action === "description" ? (summary.body ?? "") : undefined;
     setEvent("COMMENT");
-    setDraft({ head: summary.headSha, action, anchor, body: values[action] });
+    setDraft({
+      head: summary.headSha,
+      action,
+      anchor,
+      originalBody,
+      body: originalBody ?? current.body,
+    });
   };
   const list = draft && ["labels", "assignees", "reviewers"].includes(draft.action);
   const review = draft?.action === "review";
   const submit = async () => {
     if (stale || draft?.head !== summary.headSha) return;
     if (!draft) return;
-    const change: Change = list
-      ? {
-          action: draft.action,
-          names: [
-            ...new Set(
-              draft.body
-                .split(",")
-                .map((s) => s.trim())
-                .filter(Boolean),
-            ),
-          ],
-        }
-      : review
-        ? { ...draft, event, comments: queue }
-        : draft;
+    const change: Change = review
+      ? { action: "review", body: draft.body, event, comments: queue }
+      : { action: "description", body: draft.body, originalBody: draft.originalBody };
     if (await send(change)) {
       if (review)
         update((value) => ({
@@ -233,6 +222,7 @@ export function GithubWriter({
     <Context.Provider
       value={{
         scope,
+        metadata,
         busy: busy || !!stale,
         send,
         edit,
@@ -297,7 +287,7 @@ export function GithubWriter({
         </GithubDialog>
       ) : null}
       {children}
-      {draft && list && choices ? (
+      {draft && list ? (
         <GithubDialog
           compact
           title={labels[draft.action]}
@@ -311,8 +301,8 @@ export function GithubWriter({
             field={draft.action as OptionField}
             summary={summary}
             disabled={busy || !!stale || draft.head !== summary.headSha}
-            save={async (names) => {
-              if (await send({ action: draft.action, names })) setDraft(undefined);
+            save={async (delta) => {
+              if (await send({ action: draft.action, ...delta })) setDraft(undefined);
             }}
           />
         </GithubDialog>
@@ -363,34 +353,16 @@ export function GithubWriter({
                 </View>
               ))
             : null}
-          {list ? (
-            <>
-              <Text style={ui.muted}>
-                {tr(
-                  "Separate names with commas. Clear to remove all.",
-                  "用英文逗号分隔名称，留空将全部移除。",
-                )}
-              </Text>
-              <TextInput
-                testID="pr-write-body"
-                style={ui.input}
-                value={draft.body}
-                editable={!busy}
-                onChangeText={(body) => setDraft({ ...draft, body })}
-              />
-            </>
-          ) : (
-            <MarkdownEditor
-              id="pr-write"
-              inputId="pr-write-body"
-              draft={draft.body}
-              busy={busy}
-              setDraft={(body) => {
-                if (review) update((value) => ({ ...value, body }));
-                setDraft({ ...draft, body });
-              }}
-            />
-          )}
+          <MarkdownEditor
+            id="pr-write"
+            inputId="pr-write-body"
+            draft={draft.body}
+            busy={busy}
+            setDraft={(body) => {
+              if (review) update((value) => ({ ...value, body }));
+              setDraft({ ...draft, body });
+            }}
+          />
           {review ? (
             <View style={ui.column}>
               {(["COMMENT", "APPROVE", "REQUEST_CHANGES"] as const).map((value, index) => (
@@ -467,7 +439,7 @@ export function ReviewField({
   return (
     <View style={ui.row}>
       <Text style={[ui.fill, ui.muted, { fontWeight: "600", fontSize: 12 }]}>{title}</Text>
-      {writer ? (
+      {writer?.metadata ? (
         <View ref={ref} collapsable={false}>
           <Button
             testID={"gh-edit-" + field}

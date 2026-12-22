@@ -521,11 +521,21 @@ pub enum ReviewContent {
 
 /// Opaque invalidation sink, never a raw GitHub event.
 pub(crate) type GithubNotify = Box<dyn Fn(u8) + Send + Sync>;
+/// Lease admission for an optional GitHub events stream.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GithubWatch {
+    /// Renewed an active lease.
+    Watching,
+    /// Retry while the pull remains visible.
+    Busy,
+    /// The installed CLI lacks this command.
+    Unsupported,
+}
 /// Blocking forge runtime.
 pub trait ForgeRuntime: std::fmt::Debug + Send {
     /// Refresh the lease of a connection viewing an authorized pull.
-    fn watch_github(&self, _url: &str, _key: &str, _notify: GithubNotify) -> bool {
-        false
+    fn watch_github(&self, _url: &str, _key: &str, _notify: GithubNotify) -> GithubWatch {
+        GithubWatch::Unsupported
     }
     /// Clone the adapter for parallel reads when its runtime permits it.
     fn reader(&self) -> Option<Box<dyn ForgeRuntime>> {

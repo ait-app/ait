@@ -8,6 +8,7 @@ use tracing::Instrument;
 
 use super::State;
 use crate::connection::Connection;
+use crate::forge::ports::GithubWatch;
 use crate::forge::service::Forge;
 
 /// Execute a routed forge request and send its response.
@@ -81,8 +82,11 @@ pub(super) async fn forge(
                         params: serde_json::json!({"url":url,"changes":changes}),
                     });
                 });
-                let watching = owner && forge.watch(&params, notify) == Some(true);
-                Ok(serde_json::json!({"data":{"watching":watching},"error":null}))
+                let state = owner.then(|| forge.watch(&params, notify)).flatten();
+                Ok(serde_json::json!({"data":{
+                    "watching":state==Some(GithubWatch::Watching),
+                    "unsupported":state==Some(GithubWatch::Unsupported)
+                },"error":null}))
             })
             .await;
         return context.respond(response);

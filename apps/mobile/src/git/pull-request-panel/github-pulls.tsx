@@ -187,7 +187,6 @@ function Title({
                   ) : null}
                   {row.isDraft ? <Text style={styles.meta}>{tr("Draft", "草稿")}</Text> : null}
                   {review ? <Text style={styles.meta}>{review}</Text> : null}
-                  {!issue ? <Checks compact row={row} select={select} /> : null}
                 </>
               ) : null}
               {table && linked ? (
@@ -225,6 +224,11 @@ export function CompactRow(props: RowProps & { issue: boolean; commentCount?: nu
       style={[styles.row, hover && work.hover, active && work.selected]}
     >
       <Title {...props} table={false} />
+      {!props.issue && props.row.checkStatuses?.length ? (
+        <View style={{ marginTop: 27 }}>
+          <Checks compact row={props.row} select={props.select} />
+        </View>
+      ) : null}
       {props.row.assignees?.slice(0, 2).map(({ login }) => (
         <Avatar key={login} login={login} size={21} />
       ))}

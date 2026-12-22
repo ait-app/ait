@@ -30,7 +30,7 @@ impl Github<'_> {
                 "labels(first:50,after:$cursor,query:$q){nodes{name color} pageInfo{endCursor hasNextPage}}"
             }
             "reviewers" => {
-                "mentionableUsers(first:50,after:$cursor,query:$q){nodes{name:login} pageInfo{endCursor hasNextPage}}"
+                "collaborators(first:50,after:$cursor,query:$q){nodes{name:login} pageInfo{endCursor hasNextPage}}"
             }
             "assignees" => {
                 "assignableUsers(first:50,after:$cursor,query:$q){nodes{name:login} pageInfo{endCursor hasNextPage}}"

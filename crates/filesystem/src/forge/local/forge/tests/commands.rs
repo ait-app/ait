@@ -1431,7 +1431,7 @@ fn github_choices_use_bounded_cursor_variables_and_correct_connections() {
     fixture.payload("choices",&json!({"data":{"repository":{"page":{"nodes":[{"name":"one"}],"pageInfo":{"hasNextPage":true,"endCursor":"two"}}}}}));
     for (field, connection) in [
         ("assignees", "assignableUsers"),
-        ("reviewers", "mentionableUsers"),
+        ("reviewers", "collaborators"),
         ("labels", "labels"),
     ] {
         let request = json!({"action":"choices","url":"https://github.com/acme/app/pull/2","number":2,"field":field,"query":"a,b","cursor":"one"});
@@ -1500,4 +1500,38 @@ esac"#,
     assert_eq!(fixture.calls().matches("/jobs/9/logs").count(), 2);
     assert_eq!(fixture.calls().matches("/runs/42/jobs").count(), 2);
     assert_eq!(run("log", 11)["success"], false);
+}
+
+#[test]
+fn concurrent_github_edits_only_touch_explicit_names_and_check_original_body() {
+    let fixture = Fixture::new(
+        r#"
+if [ "$2" = view ]; then cat "$root/pr"; else
+cat >> "$root/edits"
+echo '{}'
+fi"#,
+    );
+    let url = "https://github.com/acme/app/pull/7";
+    fixture.payload("pr",&json!({"id":"PR_A","url":url,"number":7,"state":"OPEN","headRefOid":"abc","body":"changed","reviewRequests":[{"login":"someone-else"}]}));
+    let apply = |mut input: Value| {
+        input["expectedUrl"] = json!(url);
+        input["headSha"] = json!("abc");
+        fixture.forge.github_operation(fixture.cwd(), &input, true)
+    };
+    assert!(apply(json!({"action":"labels","names":["overwrite"]})).is_err());
+    assert!(apply(json!({"action":"description","originalBody":"old","body":"mine"})).is_err());
+    assert!(!fixture.calls().contains("PATCH"));
+    apply(json!({"action":"description","originalBody":"changed","body":"mine"})).unwrap();
+    for action in ["labels", "reviewers", "assignees"] {
+        let removed = if action == "labels" { "ui /ux#" } else { "old" };
+        apply(json!({"action":action,"addNames":["new"],"removeNames":[removed]})).unwrap();
+    }
+    let calls = fixture.calls();
+    assert!(calls.contains("issues/7/labels/ui%20%2Fux%23"));
+    assert!(calls.contains("issues/7/assignees"));
+    assert!(calls.contains("pulls/7/requested_reviewers"));
+    let edits = fs::read_to_string(fixture.root.path().join("edits")).unwrap();
+    assert!(edits.contains(r#"{"reviewers":["old"]}"#));
+    assert!(edits.contains(r#"{"labels":["new"]}"#));
+    assert!(!edits.contains("someone-else"));
 }

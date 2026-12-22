@@ -53,7 +53,7 @@ impl Forge {
         &self,
         params: &serde_json::Value,
         notify: super::ports::GithubNotify,
-    ) -> Option<bool> {
+    ) -> Option<super::ports::GithubWatch> {
         let cwd = params["cwd"].as_str()?;
         let scope = self.github_scope(cwd)?;
         let number = params["number"].as_u64()?;

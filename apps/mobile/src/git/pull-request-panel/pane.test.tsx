@@ -1142,6 +1142,7 @@ describe("GitHub review snapshot", () => {
       checkoutGithubChange: writing,
       githubMerge: !!merge,
       githubChoices: pages,
+      githubEditDeltas: pages,
       githubCommits: pages,
       githubCheckParts,
     });
@@ -1291,9 +1292,35 @@ describe("GitHub review snapshot", () => {
     fireEvent.click(screen.getByTestId("gh-choices-save"));
     await waitFor(() =>
       expect(checkoutGithubChange).toHaveBeenCalledWith(
-        expect.objectContaining({ action: "labels", names: ["bug,urgent"] }),
+        expect.objectContaining({ action: "labels", addNames: ["bug,urgent"], removeNames: [] }),
       ),
     );
+  });
+  it("keeps a rejected description and sends its original text", async () => {
+    const { checkoutGithubChange } = renderReview(
+      2,
+      true,
+      "success",
+      true,
+      undefined,
+      "open",
+      true,
+    );
+    checkoutGithubChange.mockRejectedValueOnce(new Error("description changed"));
+    fireEvent.click(screen.getByText("Edit description"));
+    const input = screen.getByTestId("pr-write-body") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "still editing" } });
+    fireEvent.click(screen.getByTestId("pr-write-submit"));
+    await waitFor(() =>
+      expect(checkoutGithubChange).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "description",
+          body: "still editing",
+          originalBody: "Review description",
+        }),
+      ),
+    );
+    expect(input.value).toBe("still editing");
   });
   it("loads commits on demand and sends a cursor with the pinned head", async () => {
     const { checkoutGithubBrowse } = renderReview(

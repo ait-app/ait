@@ -21,19 +21,20 @@ export function ReviewOptions({
   field: OptionField;
   summary: Summary;
   disabled: boolean;
-  save: (names: string[]) => void;
+  save: (change: { addNames: string[]; removeNames: string[] }) => void;
 }) {
   const tr = useGithubText();
   const {
     theme: { colors },
   } = useUnistyles();
-  const [selected, setSelected] = useState(() =>
+  const [initial] = useState(() =>
     field === "labels"
       ? summary.labels.map((l) => l.name)
       : field === "assignees"
         ? summary.assignees
         : Object.keys(summary.reviewers).filter((name) => summary.reviewers[name] === "PENDING"),
   );
+  const [selected, setSelected] = useState(initial);
   const [term, setTerm] = useState("");
   const [query, setQuery] = useState("");
   const [pages, setPages] = useState<string[]>([]);
@@ -129,7 +130,12 @@ export function ReviewOptions({
           testID="gh-choices-save"
           size="sm"
           disabled={disabled}
-          onPress={() => save(selected)}
+          onPress={() =>
+            save({
+              addNames: selected.filter((name) => !initial.includes(name)),
+              removeNames: initial.filter((name) => !selected.includes(name)),
+            })
+          }
         >
           {tr("Apply", "应用")}
         </Button>

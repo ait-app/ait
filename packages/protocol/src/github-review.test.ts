@@ -44,7 +44,14 @@ it("preserves the pinned head and method for a GitHub merge", () => {
     headline: "title",
     body: "description",
   };
-  expect(CheckoutGithubChangeRequestSchema.parse(request)).toEqual(request);
+  for (const update of [
+    {},
+    { action: "description", originalBody: "before" },
+    { action: "labels", addNames: ["a,b"], removeNames: ["c"] },
+  ]) {
+    const input = { ...request, ...update };
+    expect(CheckoutGithubChangeRequestSchema.parse(input)).toEqual(input);
+  }
 });
 
 it("roundtrips independent job reads and legacy check requests", () => {
