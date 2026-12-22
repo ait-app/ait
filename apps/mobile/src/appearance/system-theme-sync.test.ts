@@ -77,6 +77,30 @@ describe("system theme synchronization", () => {
     expect(runtime.updateTheme).toHaveBeenCalledWith("dark", expect.any(Function));
   });
 
+  it("publishes a palette change that a hidden page is never notified about", () => {
+    vi.useFakeTimers();
+    try {
+      const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      document.dispatchEvent(new Event("visibilitychange"));
+      vi.advanceTimersByTime(5000);
+      expect(runtime.updateTheme).not.toHaveBeenCalled();
+
+      runtime.themeName = "dark";
+      vi.advanceTimersByTime(5000);
+      expect(runtime.updateTheme).toHaveBeenCalledTimes(1);
+      expect(runtime.updateTheme).toHaveBeenCalledWith("dark", expect.any(Function));
+
+      visibility.mockReturnValue("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+      runtime.updateTheme.mockClear();
+      runtime.themeName = "light";
+      vi.advanceTimersByTime(5000);
+      expect(runtime.updateTheme).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("recovers a hidden round trip whose final name matches the last visible palette", () => {
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     // Unistyles consumers can see this intermediate theme even though our sync defers it.

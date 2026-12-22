@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { identityForeground, type IdentityColorName } from "@/styles/identity-colors";
+import { IDENTITY_FOREGROUND, type IdentityColorName } from "@/styles/identity-colors";
 import { openSettings } from "./app";
 import { buildSeededHost } from "./daemon-registry";
 import { clickSettingsBackToWorkspace, openHostSection, selectSettingsHost } from "./settings";
@@ -233,7 +233,7 @@ export async function expectHostBadgeTinted(
   await expect(badge).toHaveText(target.hostName);
   await expect(badge.locator("svg")).toHaveAttribute(
     "stroke",
-    identityForeground(target.color, "light"),
+    IDENTITY_FOREGROUND.light[target.color],
   );
 }
 
@@ -247,7 +247,7 @@ export async function expectHostAppearancePreview(
   await expect(badge).toHaveText(input.hostName);
   await expect(badge.locator("svg")).toHaveAttribute(
     "stroke",
-    identityForeground(input.color, "light"),
+    IDENTITY_FOREGROUND.light[input.color],
   );
 }
 

@@ -66,6 +66,10 @@ export class FileEditorModel {
   private snapshot: FileEditorSnapshot;
   private autosave: ReturnType<typeof setTimeout> | null = null;
   private inFlightWrite: Promise<void> | null = null;
+  private autosaveSuspended = false;
+  private autosaveDeferred = false;
+  private writingContent: string | null = null;
+  private contentAfterDispose: string | null = null;
   private saveSequence = 0;
   private disposed = false;
   private observedWhileSaving: FileEditorObservation | null = null;
@@ -202,6 +206,7 @@ export class FileEditorModel {
   }
 
   dispose(): void {
+    this.flushPendingAutosave();
     this.disposed = true;
     this.reloadRequested = false;
     this.saveSequence += 1;
@@ -214,12 +219,30 @@ export class FileEditorModel {
   suspendAutosave(): () => void {
     const wasScheduled = this.autosave !== null;
     this.clearAutosave();
+    this.autosaveSuspended = true;
+    this.autosaveDeferred = wasScheduled;
     let resumed = false;
     return () => {
       if (resumed || this.disposed) return;
       resumed = true;
-      if (wasScheduled && this.snapshot.status === "dirty") this.scheduleAutosave();
+      this.autosaveSuspended = false;
+      if (this.autosaveDeferred && this.snapshot.status === "dirty") this.scheduleAutosave();
     };
+  }
+
+  /**
+   * The view can go away inside the autosave delay without the user giving up the edit. A
+   * confirmed discard has suspended autosave and a conflict has cancelled it, so neither writes.
+   */
+  private flushPendingAutosave(): void {
+    if (this.disposed || this.autosaveSuspended) return;
+    const { status, content, observedVersion } = this.snapshot;
+    if (status === "dirty" && this.autosave && observedVersion.status === "ready") {
+      void this.performWrite(observedVersion);
+      return;
+    }
+    // Newer edits must expect the version the in-flight write produces.
+    if (status === "saving" && content !== this.writingContent) this.contentAfterDispose = content;
   }
 
   private performWrite(expectedVersion: Extract<FileVersion, { status: "ready" }>): Promise<void> {
@@ -228,6 +251,7 @@ export class FileEditorModel {
     const content = this.snapshot.content;
     const hasBom = this.hasBom;
     this.observedWhileSaving = null;
+    this.writingContent = content;
     this.setSnapshot({ ...this.snapshot, status: "saving", error: null });
     const write = this.completeWrite({ sequence, content, hasBom, expectedVersion }).finally(() => {
       if (this.inFlightWrite === write) this.inFlightWrite = null;
@@ -260,7 +284,11 @@ export class FileEditorModel {
       this.failWrite(toErrorMessage(error));
       return;
     }
-    if (this.disposed || sequence !== this.saveSequence) return;
+    if (this.disposed) {
+      await this.writeEditsLeftAtDispose(result, hasBom);
+      return;
+    }
+    if (sequence !== this.saveSequence) return;
     if (result.status === "error") {
       this.failWrite(result.error);
       return;
@@ -306,6 +334,20 @@ export class FileEditorModel {
       error: null,
     });
     if (modified) this.scheduleAutosave();
+  }
+
+  private async writeEditsLeftAtDispose(result: FileWriteResult, hasBom: boolean): Promise<void> {
+    const content = this.contentAfterDispose;
+    this.contentAfterDispose = null;
+    if (content === null || result.status !== "written") return;
+    // Nobody is left to show a failure to.
+    await this.session
+      .write({
+        content: hasBom ? `\uFEFF${content}` : content,
+        expectedModifiedAt: result.modifiedAt,
+        expectedRevision: result.revision,
+      })
+      .catch(() => undefined);
   }
 
   private failWrite(error: string): void {
@@ -378,6 +420,10 @@ export class FileEditorModel {
 
   private scheduleAutosave(): void {
     this.clearAutosave();
+    if (this.autosaveSuspended) {
+      this.autosaveDeferred = true;
+      return;
+    }
     this.autosave = this.clock.setTimeout(() => {
       this.autosave = null;
       void this.save();

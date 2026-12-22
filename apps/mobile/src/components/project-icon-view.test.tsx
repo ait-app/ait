@@ -12,7 +12,7 @@ vi.mock("react-native", () => ({
 vi.mock("react-native-unistyles", () => ({
   StyleSheet: {
     create: (factory: (theme: unknown) => Record<string, unknown>) =>
-      factory({ fontWeight: { semibold: "600" }, colorScheme: "light" }),
+      factory({ fontWeight: { semibold: "600" }, colors: { identity: {} } }),
   },
 }));
 vi.mock("@/components/project-icon-image", () => ({

@@ -85,9 +85,15 @@ const IDENTITY_FOREGROUND_DARK: Record<IdentityColorName, string> = {
   blue: "#7ba1d5",
 };
 
-export function identityForeground(name: IdentityColorName, colorScheme: "light" | "dark"): string {
-  return colorScheme === "light" ? IDENTITY_FOREGROUND_LIGHT[name] : IDENTITY_FOREGROUND_DARK[name];
-}
+/**
+ * Published as `theme.colors.identity`; components read the token, not this table. On web a
+ * stylesheet sees CSS variables in place of theme strings, so branching on `theme.colorScheme`
+ * inside `StyleSheet.create` never matches "light".
+ */
+export const IDENTITY_FOREGROUND = {
+  light: IDENTITY_FOREGROUND_LIGHT,
+  dark: IDENTITY_FOREGROUND_DARK,
+};
 
 /** The same hue at 10% alpha, for fills that sit behind text of the full-strength color. */
 export function identityTint(name: IdentityColorName): string {
@@ -97,7 +103,7 @@ export function identityTint(name: IdentityColorName): string {
 /**
  * The same hue at about 14% alpha, for a small tile that must still read as a tile. At 10% the
  * fill moves a dark sidebar surface (#131316 to #3f3f46) by only a few levels, which vanishes
- * on a 12-16px icon; 14% is visible there while the letter on top (identityForeground) keeps
+ * on a 12-16px icon; 14% is visible there while the letter on top (IDENTITY_FOREGROUND) keeps
  * its contrast on the light surfaces, where the same fill darkens the tile a little more.
  */
 export function identityTileTint(name: IdentityColorName): string {

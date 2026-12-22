@@ -175,6 +175,18 @@ function withOverviewRulerBorderHidden(theme: ITheme): ITheme {
   };
 }
 
+// Programs that assume a dark terminal print white or pale text, which vanishes on a light
+// background. Dark palettes keep their exact colors.
+const LIGHT_BACKGROUND_CONTRAST_RATIO = 4.5;
+
+function minimumContrastRatio(theme: ITheme): number {
+  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(theme.background ?? "");
+  if (!hex) return 1;
+  const [red, green, blue] = hex.slice(1).map((channel) => Number.parseInt(channel, 16));
+  const brightness = (red * 299 + green * 587 + blue * 114) / 1000;
+  return brightness > 128 ? LIGHT_BACKGROUND_CONTRAST_RATIO : 1;
+}
+
 export class TerminalEmulatorRuntime {
   constructor(private readonly options: FindShortcutPlatform = { isMac: isMacUserAgent() }) {}
 
@@ -475,7 +487,7 @@ export class TerminalEmulatorRuntime {
       linkHandler: { activate: openExternalLink },
       lineHeight: 1.0,
       macOptionIsMeta: true,
-      minimumContrastRatio: 1,
+      minimumContrastRatio: minimumContrastRatio(input.theme),
       rescaleOverlappingGlyphs: true,
       scrollbar: {
         width: 8,
@@ -836,6 +848,7 @@ export class TerminalEmulatorRuntime {
 
     try {
       terminal.options.theme = withOverviewRulerBorderHidden(input.theme);
+      terminal.options.minimumContrastRatio = minimumContrastRatio(input.theme);
     } catch {
       // ignore
       return;

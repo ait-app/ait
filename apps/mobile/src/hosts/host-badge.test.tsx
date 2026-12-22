@@ -3,7 +3,7 @@ import React from "react";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HOST_COLORS, type HostBadgeModel } from "@/hosts/appearance";
-import { identityForeground } from "@/styles/identity-colors";
+import { IDENTITY_FOREGROUND } from "@/styles/identity-colors";
 import { HostBadge, HOST_BADGE_ICON_SIZE } from "./host-badge";
 
 vi.mock("lucide-react-native", async (importOriginal) => ({
@@ -56,7 +56,7 @@ describe("HostBadge", () => {
     (color) => {
       const { getByTestId, getByText } = render(<HostBadge badge={badge({ color })} />);
       // The fixture theme is light.
-      const expected = cssColor(identityForeground(color as never, "light"));
+      const expected = cssColor(IDENTITY_FOREGROUND.light[color as never]);
 
       expect(cssColor(getByTestId("glyph").dataset.color!)).toBe(expected);
       expect(getByText("Build box").style.color).toBe(expected);

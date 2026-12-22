@@ -688,14 +688,57 @@ describe("FileEditorModel", () => {
     ]);
   });
 
-  test("dispose cancels pending autosave", () => {
+  test("dispose saves an edit still waiting for autosave, once", async () => {
     const { model, session, clock } = makeModel();
     model.edit("local");
 
     model.dispose();
+    model.dispose();
     clock.fire();
+    await Promise.resolve();
 
-    expect(session.writes).toEqual([]);
+    expect(session.writes.map((write) => write.content)).toEqual(["local"]);
+  });
+
+  test("dispose saves edits newer than an in-flight write against its version", async () => {
+    const { model, session } = makeModel();
+    model.edit("first");
+    session.holdNextWrite();
+    const pending = model.save();
+    model.edit("second");
+    model.dispose();
+    session.finishHeldWrite({
+      status: "written",
+      modifiedAt: "2026-07-18T00:00:01.000Z",
+      revision: "after-first",
+      size: 5,
+    } as FileWriteResult);
+    await pending;
+
+    expect(session.writes).toHaveLength(2);
+    expect(session.writes[1]).toMatchObject({
+      content: "second",
+      expectedRevision: "after-first",
+    });
+  });
+
+  test("a discard confirmed while a write is in flight does not save newer edits", async () => {
+    const { model, session, clock } = makeModel();
+    model.edit("first");
+    session.holdNextWrite();
+    const pending = model.save();
+    model.edit("discarded");
+    model.suspendAutosave();
+    session.finishHeldWrite({
+      status: "written",
+      modifiedAt: "2026-07-18T00:00:01.000Z",
+      size: 5,
+    } as FileWriteResult);
+    await pending;
+    clock.fire();
+    model.dispose();
+
+    expect(session.writes.map((write) => write.content)).toEqual(["first"]);
   });
 
   test("suspends a pending autosave while close confirmation is active", async () => {

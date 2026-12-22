@@ -3,7 +3,7 @@ import React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WORKSPACE_LABEL_COLORS } from "@ait/protocol/workspace-labels";
-import { identityForeground, identityTint } from "@/styles/identity-colors";
+import { IDENTITY_FOREGROUND, identityTint } from "@/styles/identity-colors";
 import { WorkspaceLabelChip } from "./chip";
 import { getLabelCommandCenterIcon } from "./command-center-icon";
 import { WorkspaceLabelDot } from "./swatch";
@@ -39,7 +39,7 @@ describe("WorkspaceLabelChip", () => {
       const ground = channels(chip.style.backgroundColor);
       expect(ground.rgb).toEqual(channels(cssColor(identityTint(color))).rgb);
       expect(ground.alpha).toBeCloseTo(0.1, 2);
-      expect(name.style.color).toBe(cssColor(identityForeground(color, "light")));
+      expect(name.style.color).toBe(cssColor(IDENTITY_FOREGROUND.light[color]));
     },
   );
 });
@@ -54,7 +54,7 @@ describe("getLabelCommandCenterIcon", () => {
     const dot = render(<WorkspaceLabelDot color="red" />);
     const iconDot = icon.container.firstElementChild as HTMLElement;
     const plainDot = dot.container.firstElementChild as HTMLElement;
-    expect(iconDot.style.backgroundColor).toBe(cssColor(identityForeground("red", "light")));
+    expect(iconDot.style.backgroundColor).toBe(cssColor(IDENTITY_FOREGROUND.light["red"]));
     expect(iconDot.getAttribute("style")).toBe(plainDot.getAttribute("style"));
   });
 });

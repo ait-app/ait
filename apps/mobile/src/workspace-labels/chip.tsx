@@ -6,7 +6,7 @@ import {
   type WorkspaceLabelColor,
   type WorkspaceLabelDefinition,
 } from "@ait/protocol/workspace-labels";
-import { identityForeground, identityTint } from "@/styles/identity-colors";
+import { identityTint } from "@/styles/identity-colors";
 import { SPACING } from "@/styles/theme";
 
 /**
@@ -70,16 +70,16 @@ const styles = StyleSheet.create((theme) => ({
   },
   // Text has no `color` prop to hand a mapping to, so the name's color has to come from a
   // registered style — one per color, picked at render time.
-  nameViolet: { color: identityForeground("violet", theme.colorScheme) },
-  nameSky: { color: identityForeground("sky", theme.colorScheme) },
-  nameEmerald: { color: identityForeground("emerald", theme.colorScheme) },
-  nameOrange: { color: identityForeground("orange", theme.colorScheme) },
-  namePink: { color: identityForeground("pink", theme.colorScheme) },
-  nameIndigo: { color: identityForeground("indigo", theme.colorScheme) },
-  nameTeal: { color: identityForeground("teal", theme.colorScheme) },
-  nameRed: { color: identityForeground("red", theme.colorScheme) },
-  nameAmber: { color: identityForeground("amber", theme.colorScheme) },
-  nameBlue: { color: identityForeground("blue", theme.colorScheme) },
+  nameViolet: { color: theme.colors.identity.violet },
+  nameSky: { color: theme.colors.identity.sky },
+  nameEmerald: { color: theme.colors.identity.emerald },
+  nameOrange: { color: theme.colors.identity.orange },
+  namePink: { color: theme.colors.identity.pink },
+  nameIndigo: { color: theme.colors.identity.indigo },
+  nameTeal: { color: theme.colors.identity.teal },
+  nameRed: { color: theme.colors.identity.red },
+  nameAmber: { color: theme.colors.identity.amber },
+  nameBlue: { color: theme.colors.identity.blue },
 }));
 
 function nameColorStyle(color: WorkspaceLabelColor) {

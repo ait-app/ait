@@ -12,7 +12,6 @@ import {
 } from "@/components/ui/control-geometry";
 import { Field } from "@/components/ui/form-field";
 import { mutedIconColorMapping } from "@/components/ui/icon-color";
-import { identityForeground } from "@/styles/identity-colors";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { AgentProfileGlyph } from "../internal/agent-profile-glyph";
 import {
@@ -357,16 +356,16 @@ const styles = StyleSheet.create((theme) => {
     swatchNone: {
       backgroundColor: theme.colors.surface2,
     },
-    swatchViolet: { backgroundColor: identityForeground("violet", theme.colorScheme) },
-    swatchSky: { backgroundColor: identityForeground("sky", theme.colorScheme) },
-    swatchEmerald: { backgroundColor: identityForeground("emerald", theme.colorScheme) },
-    swatchOrange: { backgroundColor: identityForeground("orange", theme.colorScheme) },
-    swatchPink: { backgroundColor: identityForeground("pink", theme.colorScheme) },
-    swatchIndigo: { backgroundColor: identityForeground("indigo", theme.colorScheme) },
-    swatchTeal: { backgroundColor: identityForeground("teal", theme.colorScheme) },
-    swatchRed: { backgroundColor: identityForeground("red", theme.colorScheme) },
-    swatchAmber: { backgroundColor: identityForeground("amber", theme.colorScheme) },
-    swatchBlue: { backgroundColor: identityForeground("blue", theme.colorScheme) },
+    swatchViolet: { backgroundColor: theme.colors.identity.violet },
+    swatchSky: { backgroundColor: theme.colors.identity.sky },
+    swatchEmerald: { backgroundColor: theme.colors.identity.emerald },
+    swatchOrange: { backgroundColor: theme.colors.identity.orange },
+    swatchPink: { backgroundColor: theme.colors.identity.pink },
+    swatchIndigo: { backgroundColor: theme.colors.identity.indigo },
+    swatchTeal: { backgroundColor: theme.colors.identity.teal },
+    swatchRed: { backgroundColor: theme.colors.identity.red },
+    swatchAmber: { backgroundColor: theme.colors.identity.amber },
+    swatchBlue: { backgroundColor: theme.colors.identity.blue },
   };
 });
 

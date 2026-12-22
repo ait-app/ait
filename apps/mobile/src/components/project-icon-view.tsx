@@ -5,7 +5,6 @@ import { ProjectIconImage } from "@/components/project-icon-image";
 import {
   deriveIdentityColorName,
   type IdentityColorName,
-  identityForeground,
   identityTileTint,
 } from "@/styles/identity-colors";
 
@@ -96,6 +95,6 @@ const styles = StyleSheet.create((theme) => ({
     fontWeight: theme.fontWeight.semibold,
   },
   fallbackColor: (colorName: IdentityColorName) => ({
-    color: identityForeground(colorName, theme.colorScheme),
+    color: theme.colors.identity[colorName],
   }),
 }));

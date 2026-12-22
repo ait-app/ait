@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import { darkHighlightColors, lightHighlightColors } from "@ait/highlight";
+import { IDENTITY_FOREGROUND } from "./identity-colors";
 
 const baseColors = {
   // Base colors
@@ -680,6 +681,33 @@ const commonTheme: CommonTheme = {
   opacity: OPACITY,
 };
 
+interface Shadow {
+  shadowColor: string;
+  shadowOffset: { width: number; height: number };
+  shadowRadius: number;
+  elevation: number;
+}
+type ShadowScale = Record<"sm" | "md" | "lg", Shadow>;
+
+/**
+ * Light and dark shadows differ in geometry as well as color. On web only string tokens become
+ * CSS variables, which follow a theme change on mounted elements; a number is baked into the
+ * generated class. The lengths are therefore strings there, typed as the numbers native needs.
+ */
+function themeShadow(scale: ShadowScale): ShadowScale {
+  if (Platform.OS !== "web") return scale;
+  const px = (length: number) => `${length}px` as unknown as number;
+  const convert = (shadow: Shadow): Shadow => ({
+    ...shadow,
+    shadowOffset: {
+      width: px(shadow.shadowOffset.width),
+      height: px(shadow.shadowOffset.height),
+    },
+    shadowRadius: px(shadow.shadowRadius),
+  });
+  return { sm: convert(scale.sm), md: convert(scale.md), lg: convert(scale.lg) };
+}
+
 const darkShadow = {
   sm: {
     shadowColor: "rgba(0, 0, 0, 0.25)",
@@ -708,8 +736,9 @@ function buildDarkTheme(semanticColors: ReturnType<typeof buildDarkSemanticColor
       ...semanticColors,
       palette: baseColors,
       syntax: darkHighlightColors,
+      identity: IDENTITY_FOREGROUND.dark,
     },
-    shadow: darkShadow,
+    shadow: themeShadow(darkShadow),
     ...commonTheme,
   } as const;
 }
@@ -770,8 +799,9 @@ function buildLightTheme(semanticColors: ReturnType<typeof buildLightSemanticCol
       ...semanticColors,
       palette: baseColors,
       syntax: lightHighlightColors,
+      identity: IDENTITY_FOREGROUND.light,
     },
-    shadow: lightShadow,
+    shadow: themeShadow(lightShadow),
     ...commonTheme,
   } as const;
 }

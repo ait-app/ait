@@ -8,6 +8,10 @@ paths:
 
 # ADR-117：终端配色查询与外观更新生命周期
 
+修订说明（2026-12-22）：Web 与桌面端的外观边界不再因颜色变化重新挂载面板，只响应字体与字号；颜色由 CSS 变量和
+主题订阅原地更新，见 [`appearance-style-boundary.tsx`](../../../apps/mobile/src/components/appearance-style-boundary.tsx)。
+移动端行为不变。
+
 ## 背景
 
 桌面与 Web 终端的背景能随主题切换，但 OpenCode 等 TUI 通过终端协议识别深浅色。

@@ -3,7 +3,7 @@ import { createElement, forwardRef, useState, type ComponentType } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppearanceStyleBoundary } from "@/components/appearance-style-boundary";
-import { darkTheme, type Theme } from "@/styles/theme";
+import { darkTheme, lightTheme, type Theme } from "@/styles/theme";
 
 const current = vi.hoisted(() => ({ theme: null as unknown }));
 
@@ -44,6 +44,14 @@ describe("appearance style boundary", () => {
     expect(screen.getByRole("button").textContent).toBe("count 1");
   });
 
+  it("keeps web children mounted when the system switches between dark and light", () => {
+    const view = render(boundary());
+    fireEvent.click(screen.getByRole("button"));
+    current.theme = lightTheme;
+    view.rerender(boundary());
+    expect(screen.getByRole("button").textContent).toBe("count 1");
+  });
+
   it.each<[string, Theme]>([
     [
       "the content font size",
@@ -53,10 +61,6 @@ describe("appearance style boundary", () => {
       },
     ],
     ["the UI font", { ...darkTheme, fontFamily: { ...darkTheme.fontFamily, ui: "Serif" } }],
-    [
-      "the foreground colour",
-      { ...darkTheme, colors: { ...darkTheme.colors, foreground: "#010203" } },
-    ],
   ])("remounts its children when %s changes", (_name, changedTheme) => {
     const view = render(boundary());
     fireEvent.click(screen.getByRole("button"));

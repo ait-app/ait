@@ -2,14 +2,13 @@ import { useCallback, useMemo, type ReactElement } from "react";
 import { Pressable, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { WORKSPACE_LABEL_COLORS, type WorkspaceLabelColor } from "@ait/protocol/workspace-labels";
-import { identityForeground } from "@/styles/identity-colors";
 import { i18n } from "@/i18n/i18next";
 
 /**
  * A label's color as ink: the dot in front of its name, and the swatches you pick it from.
  *
  * The ten names are the identity table's ten (`@/styles/identity-colors`) — the protocol happens
- * to spell them out again as `WorkspaceLabelColor`, and every `identityForeground` call below is
+ * to spell them out again as `WorkspaceLabelColor`, and every `theme.colors.identity` read below is
  * the compile-time proof that the two lists still agree. Nothing here picks a hex: a label sits
  * on the same sidebar row as a host badge and a CI check, and the identity table is the one place
  * that holds all three to a single contrast band.
@@ -119,18 +118,18 @@ const styles = StyleSheet.create((theme) => ({
     borderColor: theme.colors.foreground,
   },
   // The one place a label color becomes a fill. Scheme-dependent, so it has to be a registered
-  // style rather than a computed value: `identityForeground` needs the active scheme, and a
+  // style rather than a computed value: the identity token follows the active scheme, and a
   // module-scope read would freeze on whichever theme happened to be up first.
-  fillViolet: { backgroundColor: identityForeground("violet", theme.colorScheme) },
-  fillSky: { backgroundColor: identityForeground("sky", theme.colorScheme) },
-  fillEmerald: { backgroundColor: identityForeground("emerald", theme.colorScheme) },
-  fillOrange: { backgroundColor: identityForeground("orange", theme.colorScheme) },
-  fillPink: { backgroundColor: identityForeground("pink", theme.colorScheme) },
-  fillIndigo: { backgroundColor: identityForeground("indigo", theme.colorScheme) },
-  fillTeal: { backgroundColor: identityForeground("teal", theme.colorScheme) },
-  fillRed: { backgroundColor: identityForeground("red", theme.colorScheme) },
-  fillAmber: { backgroundColor: identityForeground("amber", theme.colorScheme) },
-  fillBlue: { backgroundColor: identityForeground("blue", theme.colorScheme) },
+  fillViolet: { backgroundColor: theme.colors.identity.violet },
+  fillSky: { backgroundColor: theme.colors.identity.sky },
+  fillEmerald: { backgroundColor: theme.colors.identity.emerald },
+  fillOrange: { backgroundColor: theme.colors.identity.orange },
+  fillPink: { backgroundColor: theme.colors.identity.pink },
+  fillIndigo: { backgroundColor: theme.colors.identity.indigo },
+  fillTeal: { backgroundColor: theme.colors.identity.teal },
+  fillRed: { backgroundColor: theme.colors.identity.red },
+  fillAmber: { backgroundColor: theme.colors.identity.amber },
+  fillBlue: { backgroundColor: theme.colors.identity.blue },
 }));
 
 // Read inside render, never into a module-scope table.
