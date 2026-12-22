@@ -42,6 +42,19 @@ fn github_path(forge: &LocalForge, url: &str) -> Option<String> {
     supported.then_some(location.project_path)
 }
 
+/// Resolve a shorthand origin after Git has applied URL rewrites. Only use the
+/// ranked base as the checkout identity when origin is absent.
+pub(in super::super) fn checkout(forge: &LocalForge, cwd: &Path) -> Option<String> {
+    let remotes = git_required(cwd, &["remote", "-v"], READ_TIMEOUT).ok()?;
+    if let Some(url) = remotes
+        .lines()
+        .find_map(|line| line.strip_prefix("origin\t")?.strip_suffix(" (fetch)"))
+    {
+        return validated(&github_path(forge, url)?);
+    }
+    repository(forge, cwd)
+}
+
 /// A configured default can name a repository that isn't itself a remote.
 pub(in super::super) fn repository(forge: &LocalForge, cwd: &Path) -> Option<String> {
     let mut command = git_command(

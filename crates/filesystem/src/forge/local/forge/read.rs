@@ -115,22 +115,15 @@ fn changed() -> ForgeRuntimeError {
 }
 
 impl LocalForge {
-    /// Git expands insteadOf in fetch URLs. Preserve origin for forge dispatch, write
-    /// preflights and guest authorization. GitHub reads can also use a checkout without origin.
+    /// Keep the configured origin as the forge identity even when Git fetches from
+    /// a local mirror. A checkout without origin, or with only a URL shorthand, can
+    /// still identify a GitHub base from Git's expanded URLs. Preserve other errors.
     pub(super) fn read_context(&self, cwd: &Path) -> Result<ForgeContext> {
-        let remotes = git_required(cwd, &["remote", "-v"], READ_TIMEOUT)?;
-        if let Some(url) = remotes
-            .lines()
-            .find_map(|line| line.strip_prefix("origin\t")?.strip_suffix(" (fetch)"))
-        {
-            return super::resolver::from_remote(self, cwd, url);
-        }
-        let project_path = queries::repository(self, cwd).ok_or_else(|| {
-            forge_error(
-                ForgeFailureKind::NoRemote,
-                "No supported remote is configured",
-            )
-        })?;
+        let error = match self.forge_context(cwd) {
+            Err(error) if error.kind == ForgeFailureKind::NoRemote => error,
+            result => return result,
+        };
+        let project_path = queries::checkout(self, cwd).ok_or(error)?;
         Ok(ForgeContext {
             kind: super::ForgeKind::Github,
             host: "github.com".into(),

@@ -215,3 +215,21 @@ fn conflicting_defaults_and_malformed_github_paths_do_not_pick_a_different_remot
     );
     assert!(selected(&dir).is_none());
 }
+
+#[test]
+fn a_local_git_mirror_does_not_replace_the_configured_forge_identity() {
+    let origin = "https://github.com/org/app.git";
+    let dir = checkout(&[("origin", origin)]);
+    git(
+        dir.path(),
+        &[
+            "config",
+            "url.file:///tmp/local-mirror.git.insteadOf",
+            origin,
+        ],
+    );
+    let context = LocalForge::new().read_context(dir.path()).unwrap();
+    assert_eq!(context.host, "github.com");
+    assert_eq!(context.project_path, "org/app");
+    assert!(selected(&dir).is_none());
+}

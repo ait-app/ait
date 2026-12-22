@@ -81,7 +81,7 @@ fn malformed() -> Failure {
     refused(ForgeFailureKind::Unknown)
 }
 
-pub(super) use remotes::repository;
+pub(super) use remotes::{checkout, repository};
 
 /// Build a projection for the resolved base. Return None for selectors that require gh.
 pub(super) fn prepare(
