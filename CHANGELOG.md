@@ -1,5 +1,11 @@
 # Ait changelog
 
+## Unreleased
+
+- **Run now** on a schedule no longer shows a timeout error when the agent works for more than a
+  minute. It returns as soon as the run starts, and the schedule's details show the progress and
+  result. Update the Host daemon to use it.
+
 ## 0.3.26 - 2026-12-23
 
 - An automatic switch between the dark and light system themes no longer rebuilds open panels on

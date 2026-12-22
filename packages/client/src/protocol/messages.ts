@@ -301,6 +301,7 @@ export function serverInfo(
       has(`agent.side_question.${operation}.request`),
     ),
     agentInputQueue: has("agent.queue.update.request"),
+    scheduleRunStart: has("schedule.run_once.start.request"),
   };
   return session("status", {
     status: "server_info",

@@ -81,6 +81,13 @@ export const ScheduleRunOnceRequestSchema = z.object({
   scheduleId: z.string(),
 });
 
+/** Runs once like `schedule.run_once.request`, answered when the run starts, not when it ends. */
+export const ScheduleRunOnceStartRequestSchema = z.object({
+  type: z.literal("schedule.run_once.start.request"),
+  requestId: z.string(),
+  scheduleId: z.string(),
+});
+
 const ScheduleUpdateNewAgentConfigSchema = z.object({
   provider: z.string().trim().min(1).optional(),
   model: z.string().trim().min(1).nullable().optional(),
@@ -176,6 +183,11 @@ export const ScheduleRunOnceResponseSchema = z.object({
     schedule: StoredScheduleSchema.nullable(),
     error: z.string().nullable(),
   }),
+});
+
+export const ScheduleRunOnceStartResponseSchema = z.object({
+  type: z.literal("schedule.run_once.start.response"),
+  payload: ScheduleRunOnceResponseSchema.shape.payload,
 });
 
 export const ScheduleUpdateResponseSchema = z.object({

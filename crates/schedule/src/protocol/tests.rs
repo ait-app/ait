@@ -18,6 +18,10 @@ fn every_declared_method_decodes_to_a_distinct_operation() {
         assert!(!operations[..index].contains(operation), "{operation:?}");
     }
     assert_eq!(parse("schedule.run_once.request"), Some(Operation::RunOnce));
+    assert_eq!(
+        parse("schedule.run_once.start.request"),
+        Some(Operation::StartRun)
+    );
 }
 
 #[test]

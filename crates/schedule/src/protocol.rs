@@ -27,6 +27,8 @@ pub enum Operation {
     Delete,
     /// `schedule.run_once`, which waits for the occurrence to settle.
     RunOnce,
+    /// `schedule.run_once.start`, which answers once the occurrence is recorded as running.
+    StartRun,
 }
 
 impl Operation {
@@ -49,6 +51,7 @@ impl Operation {
             ("resume", "") => Self::Resume,
             ("delete", "") => Self::Delete,
             ("run_once", "") => Self::RunOnce,
+            ("run_once", "start") => Self::StartRun,
             _ => return None,
         })
     }

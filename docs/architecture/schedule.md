@@ -55,6 +55,9 @@ Schedule 是属于一个 [Workspace](workspace.md) 的定时任务：按某个�
 - **遇到审批即失败，遇到提问则等待。** 轮次里出现 `tool`、`plan` 或 `mode` 等需要批准的请求时，daemon 取消该轮，
   Run 记为失败，原因是 Agent 在等待授权；只有提问时一直等用户在 Agent 上回答。这里不像 Bot 那样拒绝后继续，
   原因见[轮次与输入](turn.md#权限请求)。
+- **界面的手动运行在启动后就应答。** 运行可以持续任意久，客户端请求却有超时，所以界面用
+  `schedule.run_once.start.request`，再从运行历史读取结果；`schedule.run_once.request` 等到结算才应答，
+  供需要结果的 MCP `schedule_run` 使用。
 - **手动运行不推进节奏。** 只有自动触发在结算后计算下一次 `nextRunAt`。
 - **目标变更要过宿主校验。** 修改任务时由 `Runner::resolve` 核对 Workspace 归属和目标是否属于该 Workspace；
   新建 Agent 的位置被固定为该 Workspace 当前的实际目录。

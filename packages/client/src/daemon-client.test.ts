@@ -8587,6 +8587,34 @@ test("approval confirmation can take more than fifteen seconds without a second 
   await expect(duplicate).resolves.toMatchObject({ resolution: response });
 });
 
+test.each([
+  [true, "schedule.run_once.start"],
+  [false, "schedule.run_once"],
+] as const)(
+  "starts a schedule run with the method the daemon supports (start=%s)",
+  async (scheduleRunStart, method) => {
+    const mock = createMockTransport();
+    const client = new DaemonClient({
+      url: "ws://test",
+      clientId: "schedule-run",
+      logger: createMockLogger(),
+      reconnect: { enabled: false },
+      transportFactory: () => mock.transport,
+    });
+    clients.push(client);
+    const connected = client.connect();
+    mock.triggerOpen({ features: { scheduleRunStart } });
+    await connected;
+
+    const pending = client.scheduleStartRun({ id: "schedule-1" });
+    const request = parseSentFrame(mock.sent[0]);
+    expect(request).toMatchObject({ type: `${method}.request`, scheduleId: "schedule-1" });
+    const payload = { requestId: request.requestId, schedule: null, error: null };
+    mock.triggerMessage(wrapSessionMessage({ type: `${method}.response`, payload }));
+    await expect(pending).resolves.toEqual(payload);
+  },
+);
+
 test("prefers command ownership v2 and preserves separate owners", async () => {
   const mock = createMockTransport();
   const client = new DaemonClient({

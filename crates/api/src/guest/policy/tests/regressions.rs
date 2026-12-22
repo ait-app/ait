@@ -10,6 +10,7 @@ async fn node_guests_can_read_but_cannot_start_persistent_automation() {
         "schedule.update.request",
         "schedule.resume.request",
         "schedule.run_once.request",
+        "schedule.run_once.start.request",
         "bot.setup.request",
         "bot.update.request",
         "bot.permissions.update.request",

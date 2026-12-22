@@ -11,6 +11,7 @@ pub(crate) const METHODS: &[MethodSpec] = &[
     MethodSpec::request("schedule.resume.request"),
     MethodSpec::request("schedule.delete.request"),
     MethodSpec::request("schedule.run_once.request"),
+    MethodSpec::request("schedule.run_once.start.request"),
 ];
 
 use std::{
@@ -94,7 +95,8 @@ impl Schedules {
     }
     /// Execute one schedule request without holding the scheduler lane during a run.
     ///
-    /// [`Operation::RunOnce`] resolves once the occurrence has settled.
+    /// [`Operation::RunOnce`] resolves once the occurrence has settled, [`Operation::StartRun`] once
+    /// it is recorded as running.
     ///
     /// # Arguments
     /// * `operation` - The decoded request.
@@ -139,23 +141,47 @@ struct Finished {
     outcome: Outcome,
     reply: Option<Reply>,
 }
+/// Who asked for an occurrence, and when to answer them.
+enum Trigger {
+    /// The cadence; nobody waits for an answer.
+    Automatic,
+    /// A manual run answered once the occurrence is recorded as running.
+    Start(Reply),
+    /// A manual run answered once the occurrence has settled.
+    Settle(Reply),
+}
+impl Trigger {
+    /// Answer a manual run that was not admitted.
+    fn refuse(self, error: Error) {
+        if let Self::Start(reply) | Self::Settle(reply) = self {
+            let _ = reply.send(Err(error));
+        }
+    }
+}
 fn launch(
     engine: &mut Engine,
     jobs: &mut JoinSet<Finished>,
     runner: &Arc<dyn Runner>,
     cancel: &CancellationToken,
     progress: &mpsc::Sender<Checkpoint>,
-    input: (String, bool, Option<Reply>),
+    input: (String, Trigger),
 ) {
-    let (id, manual, reply) = input;
+    let (id, trigger) = input;
     if jobs.len() >= 16 {
-        if let Some(reply) = reply {
-            let _ = reply.send(Err(Error::Conflict));
-        }
+        trigger.refuse(Error::Conflict);
         return;
     }
+    let manual = !matches!(trigger, Trigger::Automatic);
     match engine.begin(&id, manual, Utc::now()) {
         Ok((schedule, run_id)) => {
+            let reply = match trigger {
+                Trigger::Automatic => None,
+                Trigger::Start(reply) => {
+                    let _ = reply.send(Ok(json!({"schedule":schedule,"error":null})));
+                    None
+                }
+                Trigger::Settle(reply) => Some(reply),
+            };
             let runner = runner.clone();
             let cancel = cancel.child_token();
             let progress = Progress {
@@ -185,11 +211,7 @@ fn launch(
                 }
             });
         }
-        Err(error) => {
-            if let Some(reply) = reply {
-                let _ = reply.send(Err(error));
-            }
-        }
+        Err(error) => trigger.refuse(error),
     }
 }
 /// Hand saved occurrence `run_id` of schedule `id` to the runner's settlement observer.
@@ -261,7 +283,8 @@ fn prepare_binding(
         | Operation::Pause
         | Operation::Resume
         | Operation::Delete
-        | Operation::RunOnce => Ok(None),
+        | Operation::RunOnce
+        | Operation::StartRun => Ok(None),
     }
 }
 async fn resolve_params(
@@ -360,10 +383,10 @@ async fn serve(
             ()=cancel.cancelled()=>break,
             Some(update)=updates.recv()=>{let result=engine.checkpoint(&update);let _=update.reply.send(result);},
             command=receiver.recv()=>match command {
-                Some(Command::Request(Operation::RunOnce,params,reply))=>{
+                Some(Command::Request(operation @ (Operation::RunOnce | Operation::StartRun),params,reply))=>{
                     match scheduled(&params).map(str::to_owned) {
                         Ok(id) if pending.iter().any(|finished: &Finished| finished.id == id) => { let _ = reply.send(Err(Error::Storage)); },
-                        Ok(id)=>launch(&mut engine,&mut jobs,&runner,&cancel,&progress,(id,true,Some(reply))),
+                        Ok(id)=>launch(&mut engine,&mut jobs,&runner,&cancel,&progress,(id,if operation == Operation::StartRun { Trigger::Start(reply) } else { Trigger::Settle(reply) })),
                         Err(error)=>{let _=reply.send(Err(error));}
                     }
                 },
@@ -380,7 +403,7 @@ async fn serve(
                 // and `begin` already refuse a schedule with a running occurrence.
                 let now = Utc::now();
                 let _ = engine.retire_resumes(now, |agent, failure| runner.awaits_quota_resume(agent, failure));
-                if let Ok(due)=engine.due(now){for id in due {launch(&mut engine,&mut jobs,&runner,&cancel,&progress,(id,false,None));}}
+                if let Ok(due)=engine.due(now){for id in due {launch(&mut engine,&mut jobs,&runner,&cancel,&progress,(id,Trigger::Automatic));}}
             }
         }
     }

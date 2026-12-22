@@ -725,6 +725,11 @@ it("turns a storage result into the response the client validates", () => {
   expect(validateWSOutboundMessage({ type: "session", message }).success).toBe(true);
 });
 
+it("advertises answering a schedule run on start only when the daemon declares its method", () => {
+  expect(info(["schedule.run_once.request"])?.features?.scheduleRunStart).toBe(false);
+  expect(info(["schedule.run_once.start.request"])?.features?.scheduleRunStart).toBe(true);
+});
+
 it("advertises host monitoring only when the daemon declares its method", () => {
   expect(info([])?.features?.hostStats).toBe(false);
   expect(info(["daemon.host_stats.request"])?.features?.hostStats).toBe(true);

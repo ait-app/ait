@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   useMutation,
   useQueryClient,
@@ -17,6 +17,7 @@ import type {
   FetchAggregatedSchedulesState,
 } from "@/schedules/aggregated-schedules";
 import { schedulesQueryBaseKey } from "@/schedules/aggregated-schedules";
+import { useScheduleDetail } from "@/schedules/use-workspace-schedules";
 import { useSessionStore } from "@/stores/session-store";
 
 export type CreateScheduleInput = Omit<CreateScheduleOptions, "requestId">;
@@ -122,6 +123,18 @@ export function useScheduleMutations({
     void queryClient.invalidateQueries({ queryKey: ["schedule-detail"] });
   }, [queryClient]);
 
+  // The daemon answers "run now" when the run starts, so follow the run here and refresh the
+  // lists once it ends: the last run time and an ended schedule only change then.
+  const [startedId, setStartedId] = useState<string>();
+  const started = useScheduleDetail(serverId, startedId, startedId !== undefined);
+  const startedRunEnded =
+    started.isError || started.data?.runs.every((run) => run.status !== "running") === true;
+  useEffect(() => {
+    if (startedId === undefined || !startedRunEnded) return;
+    setStartedId(undefined);
+    invalidate();
+  }, [startedId, startedRunEnded, invalidate]);
+
   const getClient = () => requireClient(serverId, t("common.errors.daemonClientUnavailable"));
 
   const applyOptimisticUpdate = async (
@@ -189,7 +202,14 @@ export function useScheduleMutations({
 
   const runNowMutation = useMutation({
     mutationFn: async (id: string): Promise<void> => {
-      throwIfError(await getClient().scheduleRunOnce({ id }));
+      const payload = await getClient().scheduleStartRun({ id });
+      throwIfError(payload);
+      if (!payload.schedule) return;
+      // A detail read from before the run started must not replace the running state.
+      const detailKey = ["schedule-detail", serverId, id];
+      await queryClient.cancelQueries({ queryKey: detailKey });
+      queryClient.setQueryData(detailKey, payload.schedule);
+      setStartedId(id);
     },
     onSettled: invalidate,
   });

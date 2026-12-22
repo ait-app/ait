@@ -6701,6 +6701,24 @@ export class DaemonClient {
     });
   }
 
+  /**
+   * Run a schedule once and return when the run has started; its outcome lands in the schedule's
+   * run history. An older daemon answers only when the run ends, so a long run times out there.
+   */
+  async scheduleStartRun(options: InspectScheduleOptions): Promise<ScheduleRunOncePayload> {
+    if (this.lastServerInfoMessage?.features?.scheduleRunStart !== true) {
+      return this.scheduleRunOnce(options);
+    }
+    return this.sendCorrelatedSessionRequest({
+      requestId: options.requestId,
+      message: {
+        type: "schedule.run_once.start.request",
+        scheduleId: options.id,
+      },
+      responseType: "schedule.run_once.start.response",
+    });
+  }
+
   async scheduleUpdate(options: UpdateScheduleOptions): Promise<ScheduleUpdatePayload> {
     return this.sendCorrelatedSessionRequest({
       requestId: options.requestId,
