@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { prepareRenderer } from "./prepare-renderer.mjs";
 
 const desktop = fileURLToPath(new URL("..", import.meta.url));
 const root = path.resolve(desktop, "../..");
@@ -29,7 +30,7 @@ function run(command, args, cwd = desktop) {
   execFileSync(command, args, { cwd, stdio: "inherit" });
 }
 run(process.execPath, ["scripts/verify-release-version.mjs"], root);
-run("npm", ["run", "build:desktop-assets"], root);
+prepareRenderer((script) => run("npm", ["run", script], root));
 run(process.execPath, ["scripts/prepare-daemon.mjs"]);
 run("npm", ["run", "build:main"]);
 run("npm", [

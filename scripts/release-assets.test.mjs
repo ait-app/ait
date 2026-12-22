@@ -747,45 +747,33 @@ test("release workflow builds only the daemon and packages the resolved desktop 
   const workflow = parse(
     await readFile(new URL("../.github/workflows/release.yml", import.meta.url), "utf8"),
   );
-  assert.deepEqual(
-    workflow.jobs.build.strategy.matrix.include.map((entry) => entry.platform).sort(),
-    ["linux", "mac"],
-  );
-  const build = workflow.jobs.build.steps.find((step) => step.name === "Build release daemon only");
-  assert.equal(build.if, "matrix.platform == 'mac'");
+  const find = (job, name) => workflow.jobs[job].steps.find((step) => step.name === name);
+  const build = find("macos", "Build release daemon only");
   assert.match(build.run, /--locked --release -p "\$\{\{ steps.layout.outputs.package \}\}"/);
   assert.match(build.run, /--bin "\$\{\{ steps.layout.outputs.binary \}\}" --target/);
-  const linux = workflow.jobs.build.steps.find(
-    (step) => step.name === "Build release daemon only (glibc 2.28 baseline)",
-  );
-  assert.equal(linux.if, "matrix.platform == 'linux'");
+  const linux = find("linux", "Build release daemon only");
   assert.match(linux.run, /\.tmp\/release-tools\/scripts\/build-linux-daemon\.sh/);
   // The Linux container must use the same pinned toolchain as the macOS runner.
-  const toolchain = workflow.jobs.build.steps.find((step) =>
+  const toolchain = workflow.jobs.macos.steps.find((step) =>
     step.uses?.startsWith("dtolnay/rust-toolchain@"),
   );
   assert(linux.run.endsWith(` ${toolchain.uses.split("@")[1]}`));
   const script = await readFile(new URL("./build-linux-daemon.sh", import.meta.url), "utf8");
   assert.match(script, /--locked --release -p "\$PACKAGE" --bin "\$BINARY" --target "\$TARGET"/);
   assert.match(script, /^max_glibc=2\.28$/m);
-  const collect = workflow.jobs.build.steps.find(
-    (step) => step.name === "Collect installers and updater assets",
-  );
-  assert.match(collect.run, /steps.layout.outputs.desktop/);
-  const names = workflow.jobs.build.steps.map((step) => step.name);
-  const sign = workflow.jobs.build.steps.find(
-    (step) => step.name === "Sign and notarize standalone macOS daemon",
-  );
-  assert.equal(sign.if, "matrix.platform == 'mac'");
+  const sign = find("macos", "Sign and notarize standalone macOS daemon");
   assert.match(sign.run, /codesign --force --timestamp --options runtime/);
   assert.match(sign.run, /notarytool submit/);
-  const pack = workflow.jobs.build.steps.find((step) => step.name === "Package standalone daemon");
-  assert.match(pack.run, /release-assets\.mjs daemon/);
-  assert(names.indexOf(sign.name) < names.indexOf(pack.name));
-  const upload = workflow.jobs.build.steps.findIndex((step) =>
-    step.uses?.startsWith("actions/upload-artifact@"),
-  );
-  assert(names.indexOf(pack.name) < upload);
+  for (const job of ["linux", "macos"]) {
+    const { steps } = workflow.jobs[job];
+    const collect = find(job, "Collect installers and updater assets");
+    assert.match(collect.run, /steps.layout.outputs.desktop/);
+    const pack = find(job, "Package standalone daemon");
+    assert.match(pack.run, /release-assets\.mjs daemon/);
+    if (job === "macos") assert(steps.indexOf(sign) < steps.indexOf(pack));
+    const upload = steps.findIndex((step) => step.uses?.startsWith("actions/upload-artifact@"));
+    assert(steps.indexOf(pack) < upload, job);
+  }
   const verify = workflow.jobs.release.steps.find(
     (step) => step.name === "Verify assets and write checksums",
   );

@@ -321,11 +321,13 @@ git push origin "$AIT_RELEASE_TAG"
 ```
 
 `.github/workflows/release.yml` 构建 Linux x86_64、macOS arm64 和 Windows x64 桌面；
-Windows 使用独立工作流，不构建 daemon。Linux/macOS 流程为：
+Windows 不构建 daemon。流程为：
 
-1. 校验标签和全部活跃版本，安装根 npm workspace，验证发布脚本。
-2. 用锁定依赖只构建 `daemon` 的 `daemon`；Linux 在 `manylinux_2_28` 容器中编译并检查 glibc 基线。
-3. 导出界面、编译 Electron 主进程，验证 daemon 版本并暂存单个可执行文件。
+1. `desktop-ui` 导出一次界面供三个平台共用，Windows 等它完成后才启动。
+2. `linux`、`macos` 同时启动，各用一台 runner 完成编译和打包：校验标签和全部活跃版本，安装根 npm workspace，
+   验证发布脚本，再用锁定依赖只编译 Rust daemon；Linux 在 `manylinux_2_28` 容器中编译并检查 glibc 基线。
+3. 取用 `desktop-ui` 的界面（经 `AIT_DESKTOP_UI_DIST` 传入），编译 Electron 主进程，验证 daemon 版本并暂存
+   单个可执行文件。编译结束时界面仍未就绪，或旧标签不认识该变量时，在本平台自行导出。
 4. 检查打包内容；macOS 签名、公证；隔离启动成品应用并验证真实 daemon 生命周期。
 5. 收集桌面安装包和自动更新资产，核对更新摘要。
 6. 将同一 daemon 打包为独立归档并核对其 `--version`；macOS 先单独签名、公证。

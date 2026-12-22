@@ -14,7 +14,15 @@ const cosWorkflow = readWorkflow("cos-upload.yml");
 test("every release job builds the requested source with validated rebuild input", () => {
   assert.equal(workflow.env.SOURCE_REF, "${{ inputs.source_commit || inputs.tag || github.ref }}");
   assert.equal(workflow.env.RELEASE_TAG, "${{ inputs.tag || github.ref_name }}");
-  for (const name of ["windows", "web-client", "android-play", "build", "release"]) {
+  for (const name of [
+    "windows",
+    "desktop-ui",
+    "linux",
+    "macos",
+    "web-client",
+    "android-play",
+    "release",
+  ]) {
     const steps = workflow.jobs[name].steps;
     const checkout = steps.find((step) => step.name === "Check out release source");
     assert.equal(checkout.with.ref, "${{ env.SOURCE_REF }}", name);
@@ -41,7 +49,9 @@ test("release builds check translations before building or publishing artifacts"
   for (const [name, buildStep] of [
     ["windows", "Build Windows desktop without daemon"],
     ["web-client", "Build and check web client image"],
-    ["build", "Build release daemon only"],
+    ["desktop-ui", "Export desktop UI"],
+    ["linux", "Package Linux desktop"],
+    ["macos", "Package, sign, and notarize macOS desktop"],
     ["android-play", "Build shared UI dependencies"],
   ]) {
     const steps = workflow.jobs[name].steps;
@@ -74,9 +84,50 @@ test("workflow and job env only read contexts available before a runner is assig
   }
 });
 
-test("release publication waits for the Windows build and requires its assets", () => {
-  assert.deepEqual(workflow.jobs.release.needs, ["build", "windows"]);
-  assert.match(workflow.jobs.release.if, /needs\.windows\.result == 'success'/);
+test("desktop packages share one exported UI", () => {
+  const { jobs } = workflow;
+  const exporters = Object.keys(jobs).filter((name) =>
+    jobs[name].steps.some((step) => step.run?.includes("build:desktop-assets")),
+  );
+  assert.deepEqual(exporters, ["desktop-ui"]);
+  const upload = jobs["desktop-ui"].steps.find((step) =>
+    step.uses?.startsWith("actions/upload-artifact@"),
+  );
+  // The release job publishes every ait-* artifact.
+  assert.equal(upload.with.name, "desktop-ui");
+  const consume = (job, packageStep) => {
+    const { steps } = jobs[job];
+    const download = steps.findIndex((step) => step.uses?.startsWith("actions/download-artifact@"));
+    const pack = steps.findIndex((step) => step.name === packageStep);
+    assert(download >= 0 && download < pack, job);
+    assert.deepEqual(steps[download].with, { name: "desktop-ui", path: ".tmp/desktop-ui" }, job);
+    return { steps, download, dist: steps[pack].env.AIT_DESKTOP_UI_DIST };
+  };
+  assert.equal(jobs.windows.needs, "desktop-ui");
+  const windows = consume("windows", "Build Windows desktop without daemon");
+  assert.equal(windows.steps[windows.download]["continue-on-error"], undefined);
+  assert.equal(windows.dist, "${{ github.workspace }}/.tmp/desktop-ui");
+  for (const [job, packageStep] of [
+    ["linux", "Package Linux desktop"],
+    ["macos", "Package, sign, and notarize macOS desktop"],
+  ]) {
+    // One runner compiles and packages without waiting; a missing UI falls back to a local export.
+    assert.equal(jobs[job].needs, undefined, job);
+    const { steps, download, dist } = consume(job, packageStep);
+    const compile = steps.findIndex((step) => step.name === "Build release daemon only");
+    assert(compile >= 0 && compile < download, job);
+    assert.equal(steps[download]["continue-on-error"], true, job);
+    assert(dist.includes(`steps.${steps[download].id}.outcome == 'success' &&`), job);
+    assert(dist.endsWith("|| '' }}"), job);
+  }
+  const macRunners = Object.values(jobs).filter((job) => job["runs-on"].startsWith("macos"));
+  assert.equal(macRunners.length, 1);
+});
+
+test("release publication waits for every desktop build and requires Windows assets", () => {
+  assert.deepEqual(workflow.jobs.release.needs, ["linux", "macos", "windows"]);
+  for (const name of workflow.jobs.release.needs)
+    assert(workflow.jobs.release.if.includes(`needs.${name}.result == 'success'`), name);
   const verify = workflow.jobs.release.steps.find(
     (step) => step.name === "Verify assets and write checksums",
   );
