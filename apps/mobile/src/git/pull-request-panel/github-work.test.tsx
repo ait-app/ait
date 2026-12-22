@@ -257,11 +257,15 @@ describe("GitHub work dashboard", () => {
     const pointer = (type: string, x: number) => {
       const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x });
       Object.defineProperty(event, "pointerId", { value: 10 });
-      fireEvent(type === "pointerdown" ? divider : window, event);
+      if (type === "pointerdown") fireEvent(divider, event);
+      else
+        act(() => {
+          window.dispatchEvent(event);
+        });
     };
     pointer("pointerdown", 300);
     pointer("pointermove", 450);
-    expect(width()).toBe("450px");
+    await waitFor(() => expect(width()).toBe("450px"));
     pointer("pointerup", 450);
     fireEvent.click(screen.getByTestId("github-toggle-list"));
     expect(screen.queryByTestId("github-list-resize")).toBeNull();

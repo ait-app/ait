@@ -392,12 +392,9 @@ fn compose_services(
     let skills = compose_skills(&config.data_dir)?;
     let server_id = instance.server_id.to_string();
     let providers = compose_providers(&config.data_dir, usage_ledger);
-    let MetadataServices {
-        config: config_store,
-        generator: summary_generator,
-        names: workspace_names,
-        presets: provider_presets,
-    } = compose_metadata(&config.data_dir, &storage.workspaces, &providers);
+    let metadata = compose_metadata(&config.data_dir, &storage.workspaces, &providers);
+    let config_store = metadata.config;
+    let workspace_names = metadata.names;
     let WorkspaceServices {
         automation: workspace_automation,
         state: workspace_state,
@@ -440,10 +437,10 @@ fn compose_services(
         providers,
         (
             directory.clone(),
-            summary_generator.clone(),
+            metadata.generator.clone(),
             workspace_names.clone(),
             workspace_automation.clone(),
-            provider_presets,
+            metadata.presets,
         ),
     )?;
     let (schedules, bots, wait_observer) = compose_background(
@@ -454,6 +451,7 @@ fn compose_services(
     )?;
     let follow = (&agent_execution, timeline, &worktrees);
     let filesystem = compose_filesystem(config, &storage, runtime, config_store, follow);
+    let summary_generator = metadata.generator;
     let metadata = metadata::Service::new(metadata::Dependencies {
         workspace_names,
         push_tokens: compose_push(&config.data_dir, Arc::new(storage.agents.clone()))?,
