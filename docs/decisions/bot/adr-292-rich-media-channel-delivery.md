@@ -16,6 +16,9 @@ paths:
 修订说明（2026-11-29）：daemon 下载的远程图片只连接公网地址，响应体按 10 MiB 边读边限制；
 现状见 [Bot 规格](../../architecture/bot.md)与 `crates/bot/src/channels/media.rs`。
 
+后续修订：[ADR-1194](adr-1194-bot-input-pictures.md) 让 Telegram、飞书、Lark 与 QQ 的入站图片随消息接纳，
+“入站图片消息仍按现有文本入站模型处理”不再成立。
+
 ## 背景
 
 Provider 已经通过 Markdown 图片产生可显示的图片路径或 URL。Bot 的外部 Channel 只把回复当作文本发送，导致支持原生图片接口的平台仍收到路径文字。

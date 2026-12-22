@@ -178,6 +178,10 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   （[ADR-089](../decisions/providers/adr-089-provider-owned-composition.md)、
   [ADR-270](../decisions/providers/adr-270-provider-crate-family.md)、
   [daemon 手册](../operations/daemon.md#provider-与扩展能力)）。
+- 会话是否接受内联图片由 `AgentSession::accepts_images` 回答，默认否；各 adapter 的回答与自身 `start_input` 对图片的判断共用同一条件。
+  运行时投递 Bot 的输入前据此决定是否保留内联图片。`provider-native` 的图片库渲染内联图片时，先引用 Bot 输入目录
+  （`provider_core::protocol::prompt::BOT_INPUT_IMAGES`）中内容相同的文件，没有时才另存一份
+  （[ADR-1194](../decisions/bot/adr-1194-bot-input-pictures.md)）。
 - 原生 adapter 共享的进程、沙箱、ACP、图片、诊断与用量工具在 `crates/provider/native`，生产依赖只有
   `provider-core` 与 `domain`，只公开 adapter 用到的项；`provider` 不依赖它
   （[ADR-270](../decisions/providers/adr-270-provider-crate-family.md)）。它的 `test-support` feature
