@@ -508,7 +508,7 @@ export function ReviewFiles(props: FilesProps) {
           >
             {tr("File discussions", "文件讨论")} {threads.length}
           </Button>
-        ) : null}{" "}
+        ) : null}
         <DropdownMenu>
           <DropdownMenuTrigger
             accessibilityRole="button"
