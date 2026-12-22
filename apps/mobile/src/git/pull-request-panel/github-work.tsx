@@ -1,3 +1,8 @@
+import { GithubLinks } from "./review-markdown";
+import { useGithubTarget } from "./github-target";
+import { itemNumber, repositoryUrl } from "./github-references";
+import { useStableEvent } from "@/hooks/use-stable-event";
+import { useRef } from "react";
 import { useGithubLocation } from "./github-navigation";
 import { useGithubRefresh, useGithubVisible } from "./github-events";
 import { useGithubPrefetch } from "./github-prefetch";
@@ -38,6 +43,7 @@ import { issueBranch, issueContext, type GithubItem, type GithubKind } from "./g
 import { useUnistyles } from "react-native-unistyles";
 import {
   CircleDot,
+  ExternalLink,
   Table2,
   ChevronDown,
   Search,
@@ -99,6 +105,10 @@ function Picker({
 export function GithubWork({ hosts, initial }: { hosts: Host[]; initial?: string }) {
   const tr = useGithubText();
   const [id, setId] = useGithubLocation("github-host", initial);
+  const requested = useGithubTarget((s) => s.target?.serverId);
+  useEffect(() => {
+    if (requested && requested !== id) setId(requested);
+  }, [requested, id, setId]);
   const host = hosts.find((h) => h.serverId === id) ?? hosts[0];
   const picker =
     hosts.length > 1 && host ? (
@@ -137,6 +147,12 @@ function HostWork({ host, picker }: { host: Host; picker: ReactNode }) {
   const serverId = host.serverId;
   const tr = useGithubText();
   const [chosen, select] = useGithubLocation("github-project:" + serverId, "");
+  const requested = useGithubTarget((s) =>
+    s.target?.serverId === serverId ? s.target.projectId : undefined,
+  );
+  useEffect(() => {
+    if (requested && requested !== chosen) select(requested);
+  }, [requested, chosen, select]);
   const projects = useSessionStore((s) => s.sessions[serverId]?.projects);
   const workspaces = useSessionStore((s) => s.sessions[serverId]?.workspaces);
   const supported = useSessionStore(
@@ -266,7 +282,9 @@ function RepositoryView(props: RepositoryProps) {
     location + ":item",
     undefined,
   );
+  const request = useRef(0);
   const choose = (item?: GithubItem) => {
+    request.current++;
     setSelected(item);
     remember(item?.url);
   };
@@ -295,13 +313,21 @@ function RepositoryView(props: RepositoryProps) {
       (!label || item.labels?.some((tag) => tag.name === label)) &&
       (item.title + " #" + item.number).toLowerCase().includes(search.trim().toLowerCase()),
   );
+  const cache = useQueryClient();
+  const restored = remembered
+    ? cache.getQueryData<{ value: GithubItem }>(githubKey(props, kind, "detail", remembered))?.value
+    : undefined;
   const active =
     list.data?.items.find((item) => item.url === (selected?.url ?? remembered)) ??
     selected ??
+    restored ??
     (!narrow ? list.data?.items[0] : undefined);
   // Keep the automatically opened discussion when a refresh reorders the list.
   useEffect(() => {
-    if (!selected && active && width >= 730) setSelected(active);
+    if (!selected && active && width >= 730) {
+      setSelected(active);
+      remember(active.url);
+    }
   }, [active, selected, width]);
   function beginFilter() {
     choose(active);
@@ -314,7 +340,61 @@ function RepositoryView(props: RepositoryProps) {
     setMatching(false);
     if (!listExpanded && !narrow) clearFilters();
   }
-  const cache = useQueryClient();
+  useEffect(
+    () => () => {
+      request.current++;
+    },
+    [],
+  );
+  const openReference = useStableEvent(async (url: string, number: number) => {
+    const ticket = ++request.current;
+    const repo = repositoryUrl(url);
+    if (!repo || !client) return followLink(url);
+    const matches = (item: GithubItem) =>
+      item.number === number && repositoryUrl(item.url) === repo;
+    let row = pulls.data?.items.find(matches) ?? issues.data?.items.find(matches);
+    if (!row) {
+      // gh issue view also resolves closed and merged PRs to their canonical pull URL.
+      try {
+        const result = await client.checkoutGithubBrowse({
+          cwd,
+          kind: "issue",
+          action: "detail",
+          number,
+        });
+        const item = result.data as GithubItem | undefined;
+        if (
+          item &&
+          matches(item) &&
+          typeof item.title === "string" &&
+          typeof item.state === "string"
+        )
+          row = item;
+      } catch {
+        /* The external URL remains usable on an unavailable host. */
+      }
+    }
+    if (ticket !== request.current) return;
+    if (!row) return followLink(url);
+    const next = row.url.startsWith(repo + "/pull/") ? "pr" : "issue";
+    if (next === "issue" && row.body !== undefined) {
+      cache.setQueryData(githubKey(props, next, "detail", row.url), {
+        value: row,
+        time: Date.now(),
+      });
+    }
+    setKind(next);
+    clearFilters();
+    selectRow(row, "conversation");
+  });
+  const target = useGithubTarget((s) => s.target);
+  useEffect(() => {
+    if (!target || target.serverId !== serverId || target.projectId !== projectId) return;
+    useGithubTarget.setState({ target: undefined });
+    const repo = repositoryUrl(target.url);
+    const number = repo && itemNumber(repo, target.url);
+    if (number) void openReference(target.url, number);
+  }, [target, serverId, projectId, openReference]);
   const detail = useGithubRead(
     githubKey(props, kind, "detail", active?.url),
     !!client && !!active,
@@ -677,107 +757,111 @@ function RepositoryView(props: RepositoryProps) {
           </WorkList>
         ) : null}
         {active ? (
-          <View key={active.url} testID="github-detail" style={[ui.fill, fullTable && work.hidden]}>
-            {narrow ? (
-              <View style={ui.row}>
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  leftIcon={ArrowLeft}
-                  onPress={() => choose(undefined)}
-                >
-                  {tr("Back", "返回")}
-                </Button>
-              </View>
-            ) : null}
-            {readError ? (
-              <View style={ui.bar}>
-                <Text style={[ui.warning, ui.fill]}>{readError.message}</Text>
-                <Button size="xs" variant="outline" onPress={refresh}>
-                  {tr("Retry", "重试")}
-                </Button>
-              </View>
-            ) : null}
-            {review ? (
-              <PullRequestPane
-                serverId={serverId}
-                cwd={cwd}
-                workspaceId={links.get(active.url)}
-                data={review}
-                activityLoading={false}
-                repositoryReview={{
-                  scope: props.scope,
-                  pending: timeline.data?.summary
-                    ? undefined
-                    : {
-                        activity: timeline.error ? "failed" : "loading",
-                        description:
-                          item && item.body !== undefined
-                            ? "ready"
-                            : detail.error && timeline.error
-                              ? "failed"
-                              : "loading",
-                        checks: !!item?.prStatus || !!active.checkStatuses,
-                      },
-                  stale,
-                  createdAt: item?.createdAt ?? active.createdAt,
-                  navigation: {
-                    tab: reviewPage?.url === active.url ? reviewPage.tab : "conversation",
-                    select: (tab) => setReviewPage({ url: active.url, tab }),
-                  },
-                  refresh,
-                  refreshing: fetching,
-                  actions: (
+          <GithubLinks key={active.url} url={active.url} open={openReference}>
+            <View testID="github-detail" style={[ui.fill, fullTable && work.hidden]}>
+              {narrow ? (
+                <View style={ui.row}>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    leftIcon={ArrowLeft}
+                    onPress={() => choose(undefined)}
+                  >
+                    {tr("Back", "返回")}
+                  </Button>
+                </View>
+              ) : null}
+              {readError ? (
+                <View style={ui.bar}>
+                  <Text style={[ui.warning, ui.fill]}>{readError.message}</Text>
+                  <Button size="xs" variant="outline" onPress={refresh}>
+                    {tr("Retry", "重试")}
+                  </Button>
+                </View>
+              ) : null}
+              {review ? (
+                <PullRequestPane
+                  serverId={serverId}
+                  cwd={cwd}
+                  workspaceId={links.get(active.url)}
+                  data={review}
+                  activityLoading={false}
+                  repositoryReview={{
+                    scope: props.scope,
+                    pending: timeline.data?.summary
+                      ? undefined
+                      : {
+                          activity: timeline.error ? "failed" : "loading",
+                          description:
+                            item && item.body !== undefined
+                              ? "ready"
+                              : detail.error && timeline.error
+                                ? "failed"
+                                : "loading",
+                          checks: !!item?.prStatus || !!active.checkStatuses,
+                        },
+                    stale,
+                    createdAt: item?.createdAt ?? active.createdAt,
+                    navigation: {
+                      tab: reviewPage?.url === active.url ? reviewPage.tab : "conversation",
+                      select: (tab) => setReviewPage({ url: active.url, tab }),
+                    },
+                    refresh,
+                    refreshing: fetching,
+                    actions: (
+                      <WorkActions
+                        {...props}
+                        item={item ?? active}
+                        kind={kind}
+                        linked={links.has(active.url)}
+                        open={() => open(active)}
+                        loaded={!!item && !stale}
+                        embedded
+                      />
+                    ),
+                  }}
+                />
+              ) : kind === "pr" ? (
+                <View style={ui.pad}>
+                  <Text style={work.heading}>
+                    {active.title} <Text style={work.number}>#{active.number}</Text>
+                  </Text>
+                  {detail.isFetching ? (
+                    <LoadingSpinner color={theme.colors.foregroundMuted} />
+                  ) : null}
+                  {detail.error ? (
+                    <WorkActions
+                      {...props}
+                      item={active}
+                      kind={kind}
+                      linked={links.has(active.url)}
+                      open={() => open(active)}
+                      loaded={false}
+                    />
+                  ) : null}
+                </View>
+              ) : (
+                <IssueConversation
+                  serverId={serverId}
+                  cwd={cwd}
+                  item={item ?? active}
+                  stale={stale}
+                  loaded={!!item}
+                  refresh={refresh}
+                  actions={
                     <WorkActions
                       {...props}
                       item={item ?? active}
                       kind={kind}
                       linked={links.has(active.url)}
                       open={() => open(active)}
-                      loaded={!!item && !stale}
-                      embedded
+                      loaded={!!item}
                     />
-                  ),
-                }}
-              />
-            ) : kind === "pr" ? (
-              <View style={ui.pad}>
-                <Text style={work.heading}>
-                  {active.title} <Text style={work.number}>#{active.number}</Text>
-                </Text>
-                {detail.isFetching ? <LoadingSpinner color={theme.colors.foregroundMuted} /> : null}
-                {detail.error ? (
-                  <WorkActions
-                    {...props}
-                    item={active}
-                    kind={kind}
-                    linked={links.has(active.url)}
-                    open={() => open(active)}
-                    loaded={false}
-                  />
-                ) : null}
-              </View>
-            ) : (
-              <IssueConversation
-                serverId={serverId}
-                cwd={cwd}
-                item={item ?? active}
-                stale={stale}
-                loaded={!!item}
-                refresh={refresh}
-                actions={
-                  <WorkActions
-                    {...props}
-                    item={item ?? active}
-                    kind={kind}
-                    linked={links.has(active.url)}
-                    open={() => open(active)}
-                    loaded={!!item}
-                  />
-                }
-              />
-            )}
-          </View>
+                  }
+                />
+              )}
+            </View>
+          </GithubLinks>
         ) : null}
       </View>
     </View>
@@ -912,9 +996,14 @@ function WorkActions({
           </Button>
         ) : null}
         {!embedded ? (
-          <Pressable accessibilityRole="link" onPress={() => followLink(item.url)}>
-            <Text style={work.accent}>{tr("Open on GitHub", "在 GitHub 打开")}</Text>
-          </Pressable>
+          <Button
+            variant="outline"
+            size="xs"
+            leftIcon={ExternalLink}
+            onPress={() => followLink(item.url)}
+          >
+            {tr("Open on GitHub", "在 GitHub 上打开")}
+          </Button>
         ) : null}
       </View>
       {attach ? (

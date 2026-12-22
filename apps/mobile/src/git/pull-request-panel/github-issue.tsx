@@ -99,7 +99,7 @@ export function IssueConversation({
                 />
               ))}
               {!comments.length ? (
-                <Text style={[ui.muted, timeline.indent]}>{tr("No comments yet", "暂无评论")}</Text>
+                <Text style={[ui.muted, timeline.nested]}>{tr("No comments yet", "暂无评论")}</Text>
               ) : null}
               {writable && client && item.state === "OPEN" ? (
                 <View style={timeline.event}>

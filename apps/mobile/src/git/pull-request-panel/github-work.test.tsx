@@ -82,7 +82,20 @@ vi.mock("@/stores/session-store", () => ({
 vi.mock("@/stores/draft-store", () => ({ useDraftStore: {} }));
 vi.mock("@/contexts/toast-context", () => ({ useToast: () => mock }));
 vi.mock("@/components/markdown/renderer", () => ({
-  MarkdownRenderer: ({ text }: { text: string }) => <span>{text}</span>,
+  MarkdownRenderer: ({
+    text,
+    onLinkPress,
+  }: {
+    text: string;
+    onLinkPress?: (url: string) => void;
+  }) => {
+    const link = text.match(/\]\((https:\/\/github\.com\/[^)]+)\)/);
+    return link ? (
+      <button onClick={() => onLinkPress?.(link[1])}>{text}</button>
+    ) : (
+      <span>{text}</span>
+    );
+  },
 }));
 vi.mock("@/utils/open-external-url", () => ({ openExternalUrl: vi.fn() }));
 vi.mock("@react-native-async-storage/async-storage", () => ({
@@ -105,7 +118,7 @@ function layout(width: number) {
   act(() => handler({ nativeEvent: { layout: { width } } }));
 }
 
-async function renderPulls(client = new QueryClient()) {
+async function renderPulls(client = new QueryClient(), reference?: string) {
   const pulls = [47, 48].map((number) => ({
     number,
     title: "Pull " + number,
@@ -124,7 +137,7 @@ async function renderPulls(client = new QueryClient()) {
         id: "one",
         kind: "comment",
         author: "sam",
-        body: "First comment",
+        body: reference ?? "First comment",
         url: "https://github.com/upstream/repo/pull/" + prNumber + "#issuecomment-1",
         createdAt: 1,
       },
@@ -340,6 +353,32 @@ describe("GitHub work dashboard", () => {
     layout(1001);
     expect(width()).toBe("450px");
     expect(mock.pullRequestTimeline).toHaveBeenCalledTimes(1);
+  });
+  it("opens a referenced PR in place and keeps the compact checks action outside the row button", async () => {
+    await renderPulls(new QueryClient(), "See #48");
+    layout(1200);
+    fireEvent.click(await screen.findByText(/See .*issues\/48/));
+    await screen.findByText("Body for 48");
+    fireEvent.click(screen.getByTestId("github-toggle-list"));
+    expect(
+      screen.getByTestId("github-row-48").contains(screen.getByTestId("github-checks-48")),
+    ).toBe(false);
+    fireEvent.click(screen.getByTestId("github-checks-48"));
+    expect(screen.getByTestId("pr-tab-checks").getAttribute("aria-selected")).toBe("true");
+  });
+  it("resolves references absent from the open list before navigating", async () => {
+    await renderPulls(new QueryClient(), "See #1101");
+    const data = {
+      title: "Resolved issue",
+      number: 1101,
+      url: "https://github.com/upstream/repo/issues/1101",
+      state: "CLOSED",
+      body: "Archived discussion",
+    };
+    mock.checkoutGithubBrowse.mockResolvedValueOnce({ data });
+    fireEvent.click(await screen.findByText(/See .*issues\/1101/));
+    expect(await screen.findByText("Archived discussion")).toBeTruthy();
+    expect(mock.checkoutGithubChange).not.toHaveBeenCalled();
   });
   it("shows a full table and opens checks on the correct PR without starting a workspace", async () => {
     await renderPulls();

@@ -18,6 +18,7 @@ import {
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { SidebarMenuToggle } from "@/components/headers/menu-header";
 import { ScreenHeader } from "@/components/headers/screen-header";
+import { useGithubTarget } from "@/git/pull-request-panel/github-target";
 import { GithubWork } from "@/git/pull-request-panel/github-work";
 import { isSharedResourceHost } from "@/runtime/host-runtime";
 import { HeaderToggleButton } from "@/components/headers/header-toggle-button";
@@ -90,6 +91,13 @@ let lastTaskTab: "board" | "github" = "board";
 export function TasksScreen() {
   const focused = useIsFocused();
   const [tab, setTab] = useState<"board" | "github">(lastTaskTab);
+  const target = useGithubTarget((s) => s.target);
+  useEffect(() => {
+    if (target && focused) {
+      lastTaskTab = "github";
+      setTab("github");
+    }
+  }, [target, focused]);
   const { t } = useTranslation();
   if (!focused) return <View style={styles.container} />;
   return (

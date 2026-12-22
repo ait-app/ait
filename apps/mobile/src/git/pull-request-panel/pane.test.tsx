@@ -125,6 +125,7 @@ vi.mock("@/components/ui/dropdown-menu", async () => {
       children: ReactNode;
       onOpenChange?: (open: boolean) => void;
     }) => <MenuContext.Provider value={onOpenChange}>{children}</MenuContext.Provider>,
+    DropdownMenuSeparator: () => <hr />,
     DropdownMenuContent: ({ children }: { children: ReactNode }) => (
       <div data-testid="menu">{children}</div>
     ),

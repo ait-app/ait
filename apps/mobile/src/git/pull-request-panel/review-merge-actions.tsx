@@ -69,9 +69,9 @@ export function MergeActions({
   const head = data.summary?.headSha;
   const disabled = pending || target.disabled || !head || !client;
   const names = {
-    SQUASH: tr("Squash and merge", "压缩并合并"),
+    SQUASH: tr("Squash and merge", "Squash 并合并"),
     MERGE: tr("Create a merge commit", "创建合并提交"),
-    REBASE: tr("Rebase and merge", "变基并合并"),
+    REBASE: tr("Rebase and merge", "Rebase 并合并"),
   };
   const descriptions = {
     SQUASH: tr(
@@ -86,11 +86,11 @@ export function MergeActions({
   };
   const rebaseWarning = tr(
     "Rebasing rewrites the history of the source branch.",
-    "变基会改写来源分支的提交历史。",
+    "Rebase 会改写来源分支的提交历史。",
   );
   const updateName = (m: Method) =>
     m === "REBASE"
-      ? tr("Update with rebase", "用 rebase 更新")
+      ? tr("Update with rebase", "用 Rebase 更新")
       : tr("Update with merge commit", "用合并提交更新");
   const start = (action: Action, m?: Method) => {
     if (disabled || !head) return;
@@ -145,9 +145,9 @@ export function MergeActions({
   const actionName = {
     merge:
       form?.method === "REBASE"
-        ? tr("Confirm rebase and merge", "确认 rebase 合并")
+        ? tr("Confirm rebase and merge", "确认 Rebase 并合并")
         : form?.method === "SQUASH"
-          ? tr("Confirm squash and merge", "确认 squash 合并")
+          ? tr("Confirm squash and merge", "确认 Squash 并合并")
           : tr("Confirm merge", "确认合并"),
     ready: tr("Ready for review", "转为可评审"),
     autoMerge: tr("Enable auto-merge", "启用自动合并"),
@@ -336,6 +336,8 @@ export function MergeActions({
               <TextInput
                 multiline
                 accessibilityLabel={tr("Commit message", "提交说明")}
+                placeholder={tr("Commit message (optional)", "提交说明（可选）")}
+                placeholderTextColor={theme.colors.foregroundMuted}
                 editable={!pending}
                 value={form.body}
                 style={[ui.input, { minHeight: 96, textAlignVertical: "top" }]}

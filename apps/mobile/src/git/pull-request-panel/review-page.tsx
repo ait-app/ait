@@ -1,3 +1,4 @@
+import { GithubLinks, useGithubLink } from "./review-markdown";
 import { activityRows, ActivityEvent } from "./review-events";
 import { ReviewCommits } from "./review-commits";
 import { useSessionStore } from "@/stores/session-store";
@@ -116,6 +117,9 @@ const labels = "workspace.git.pr.reviewPage";
 export function ReviewPage(props: PageProps) {
   const { t } = useTranslation();
   const { data, summary, serverId, cwd, onRefresh, workspaceId, pending } = props;
+  const projectId = useSessionStore((s) =>
+    workspaceId ? s.sessions[serverId]?.workspaces?.get(workspaceId)?.projectId : undefined,
+  );
   const commits = useSessionStore(
     (s) => s.sessions[serverId]?.serverInfo?.features?.githubCommits === true,
   );
@@ -210,335 +214,341 @@ export function ReviewPage(props: PageProps) {
     />
   ) : null;
   return (
-    <GithubWriter
-      accountScope={props.scope}
-      prNumber={props.prNumber}
-      stale={props.stale}
-      serverId={serverId}
-      cwd={cwd}
-      summary={summary}
-      open={data.state === "open" || data.state === "draft"}
-      refresh={onRefresh}
-    >
-      <View
-        testID="pr-pane"
-        style={[ui.fill, styles.root]}
-        onLayout={({ nativeEvent: { layout } }) => {
-          setWidth(layout.width);
-          setShort(layout.height > 0 && layout.height < 460);
-        }}
+    <GithubLinks url={data.url} workspace={projectId ? { serverId, projectId } : undefined}>
+      <GithubWriter
+        accountScope={props.scope}
+        prNumber={props.prNumber}
+        stale={props.stale}
+        serverId={serverId}
+        cwd={cwd}
+        summary={summary}
+        open={data.state === "open" || data.state === "draft"}
+        refresh={onRefresh}
       >
-        <View style={[styles.header, !wide && styles.tight]}>
-          <View style={ui.row}>
-            <ReviewTitle title={data.title} number={data.number} wide={wide} short={short} />
-            {showActions ? workspaceAction : null}
-            <Button
-              size="xs"
-              variant="outline"
-              leftIcon={ExternalLink}
-              testID="pr-pane-view-pr"
-              accessibilityLabel={t("workspace.git.pr.actions.openOn", { brand: "GitHub" })}
-              onPress={() => followLink(data.url)}
-            >
-              {wide ? t("workspace.git.pr.actions.openOn", { brand: "GitHub" }) : null}
-            </Button>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ expanded: more }}
-              accessibilityLabel={t("workspace.git.actions.moreActions")}
-              testID="pr-more"
-              onPress={() => setMore(!more)}
-              style={({ hovered }) => [styles.more, (hovered || more) && ui.active]}
-            >
-              <Ellipsis size={15} color={theme.colors.foregroundMuted} />
-            </Pressable>
-          </View>
-          {more ? (
-            <View style={ui.wrap}>
-              {!showActions ? workspaceAction : null}
-              {refresh}
-              {workspaceId ? <FollowOptions serverId={serverId} workspaceId={workspaceId} /> : null}
-              {!pending && tab !== "files" ? <SubmitReview /> : null}
-              {items.length ? (
-                <Button
-                  testID="pr-bulk"
-                  size="xs"
-                  variant="ghost"
-                  onPress={() => {
-                    setSelecting(!selecting);
-                    setMore(false);
-                    setTab("conversation");
-                  }}
-                >
-                  {selecting
-                    ? tr("Exit selection", "退出选择")
-                    : tr("Select comments", "批量选择评论")}
-                </Button>
-              ) : null}
-              {props.extraActions}
-            </View>
-          ) : null}
-          {!short || more ? (
-            <View style={[ui.wrap, styles.meta]}>
-              <StateBadge state={data.state} label={t(`workspace.git.pr.states.${data.state}`)} />
-              <Text style={[ui.muted, ui.prose]}>
-                <Text style={[ui.strong, ui.prose]}>{summary.author}</Text>{" "}
-                {!base
-                  ? null
-                  : data.state === "merged"
-                    ? tr("merged into", "已合并到")
-                    : data.state === "closed"
-                      ? tr("proposed merging into", "曾提议合并到")
-                      : count == null
-                        ? tr("wants to merge into", "想合并到")
-                        : tr(
-                            "wants to merge " +
-                              count +
-                              (count === 1 ? " commit" : " commits") +
-                              " into",
-                            "想将 " + count + " 个提交合并到",
-                          )}
-              </Text>
-              {base ? (
-                <CopyValue
-                  label={tr("Copy base branch", "复制目标分支")}
-                  branch={owners ? summary.baseOwner + ":" + base : base}
-                  value={base}
-                />
-              ) : null}
-              {head ? (
-                <>
-                  <Text style={[ui.muted, ui.prose]}>{tr("from", "来自")}</Text>
-                  <CopyValue
-                    label={tr("Copy head branch", "复制源分支")}
-                    value={head}
-                    branch={owners ? summary.headOwner + ":" + head : head}
-                  />
-                </>
-              ) : null}
-            </View>
-          ) : null}
-          <View style={ui.row}>
-            {(["conversation", "commits", "checks", "files"] as const)
-              .filter((name) => name !== "commits" || commits)
-              .map((name) => {
-                const Icon = tabIcons[name];
-                return (
-                  <Pressable
-                    key={name}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: tab === name }}
-                    aria-selected={tab === name}
-                    testID={"pr-tab-" + name}
-                    onPress={() => {
-                      setFocus(undefined);
-                      if (name === "conversation" && tab === "conversation")
-                        conversation.current?.scrollTo({ y: discussionY.current });
-                      if (name === "checks" && selected) model.prepare(selected);
-                      setTab(name);
-                      if (name === "files") setLoadedFiles(true);
-                    }}
-                    style={[styles.tab, !wide && styles.smallTab, tab === name && styles.current]}
-                  >
-                    <Icon
-                      size={15}
-                      color={tab === name ? theme.colors.foreground : theme.colors.foregroundMuted}
-                    />
-                    <Text style={tab === name ? ui.strong : ui.muted}>
-                      {name === "commits"
-                        ? tr("Commits", "提交")
-                        : name === "files"
-                          ? tr("Files changed", "文件变更")
-                          : name === "checks"
-                            ? t("workspace.git.pr.sections.checks")
-                            : t(`${labels}.${name}`)}
-                    </Text>
-                    {(
-                      pending
-                        ? name === "checks" && pending.checks
-                        : name === "commits"
-                          ? count != null
-                          : name !== "conversation" || items.length > 0
-                    ) ? (
-                      <Text style={[ui.text, styles.counter]}>
-                        {name === "commits"
-                          ? count
-                          : name === "files"
-                            ? summary.changedFiles
-                            : name === "checks"
-                              ? model.checks.length
-                              : items.length}
-                      </Text>
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-            {!wide && tab === "conversation" ? (
+        <View
+          testID="pr-pane"
+          style={[ui.fill, styles.root]}
+          onLayout={({ nativeEvent: { layout } }) => {
+            setWidth(layout.width);
+            setShort(layout.height > 0 && layout.height < 460);
+          }}
+        >
+          <View style={[styles.header, !wide && styles.tight]}>
+            <View style={ui.row}>
+              <ReviewTitle title={data.title} number={data.number} wide={wide} short={short} />
+              {showActions ? workspaceAction : null}
+              <Button
+                size="xs"
+                variant="outline"
+                leftIcon={ExternalLink}
+                testID="pr-pane-view-pr"
+                accessibilityLabel={t("workspace.git.pr.actions.openOn", { brand: "GitHub" })}
+                onPress={() => followLink(data.url)}
+              >
+                {wide ? t("workspace.git.pr.actions.openOn", { brand: "GitHub" }) : null}
+              </Button>
               <Pressable
                 accessibilityRole="button"
-                accessibilityState={{ expanded: info }}
-                onPress={() => setInfo(!info)}
+                accessibilityState={{ expanded: more }}
+                accessibilityLabel={t("workspace.git.actions.moreActions")}
+                testID="pr-more"
+                onPress={() => setMore(!more)}
+                style={({ hovered }) => [styles.more, (hovered || more) && ui.active]}
               >
-                <Text style={ui.muted}>{tr("Details", "详情")}</Text>
+                <Ellipsis size={15} color={theme.colors.foregroundMuted} />
               </Pressable>
-            ) : null}
-            {!pending && width >= (commits ? 690 : 520) ? (
-              <>
-                <View style={ui.fill} />
-                <DiffStat added={summary.additions} removed={summary.deletions} />
-              </>
-            ) : null}
-          </View>
-        </View>
-        <ScrollView
-          testID="gh-conversation"
-          ref={conversation}
-          style={[ui.fill, tab !== "conversation" && styles.hidden]}
-          contentContainerStyle={[ui.pad, wide && styles.content, wide && styles.columns]}
-        >
-          <View style={[ui.column, wide && ui.fill]}>
-            <View pointerEvents="none" style={timelineStyles.track} />
-            {pending && pending.description !== "ready" ? (
-              <PendingSection id="description" state={pending.description} />
-            ) : (
-              <Description createdAt={summary.createdAt ?? props.createdAt} summary={summary} />
-            )}
-            <View
-              style={ui.column}
-              onLayout={(e) => {
-                discussionY.current = e.nativeEvent.layout.y;
-              }}
-            >
-              {pending ? (
-                <>
-                  <PendingSection id="timeline" state={pending.activity} />
-                  <PendingSection id="merge" state={pending.activity} />
-                </>
-              ) : (
-                <>
-                  <Comments
-                    events={summary.events}
-                    earlier={summary.earlierEvents}
-                    selecting={selecting}
-                    items={items}
-                    author={summary.author}
-                    attach={props.attach}
-                    dispatch={dispatch}
-                    openFile={openFile}
-                    addAll={props.addAll}
-                  />
-                  <MergeBox
-                    target={
-                      mergeEnabled
-                        ? {
-                            serverId,
-                            cwd,
-                            refresh: onRefresh,
-                            disabled: props.stale,
-                            local: !!workspaceId,
-                            workspace: workspaceAction,
-                          }
-                        : undefined
-                    }
-                    data={data}
-                    model={model}
-                    choose={choose}
-                    actions={props.navigation ? null : props.actions}
-                  />
-                  <ReviewActions serverId={serverId} />
-                </>
-              )}
             </View>
-
-            {data.truncated ? <Text style={ui.muted}>{t(`${labels}.truncated`)}</Text> : null}
-          </View>
-          {wide ? (
-            <View style={styles.aside}>
-              <ReviewInfo summary={summary} partial={!!pending} />
-            </View>
-          ) : null}
-        </ScrollView>
-        {pending &&
-        (tab === "files" ||
-          tab === "commits" ||
-          (tab === "checks" && !data.checks.some((check) => check.detailRef))) ? (
-          <PendingSection id={tab} state={pending.activity} />
-        ) : null}
-        {tab === "commits" && commits && summary.headSha ? (
-          <ReviewCommits
-            key={summary.headSha}
-            source={{ serverId, cwd, scope: props.scope }}
-            summary={summary}
-          />
-        ) : null}
-        {tab === "checks" && (!pending || data.checks.some((check) => check.detailRef)) ? (
-          selected ? (
-            <View style={[ui.fill, wide && styles.checkColumns]}>
-              {wide ? (
-                <View style={styles.checkNav}>
-                  <CheckList model={model} choose={choose} selected={selected} />
-                </View>
+            {more ? (
+              <View style={ui.wrap}>
+                {!showActions ? workspaceAction : null}
+                {refresh}
+                {workspaceId ? (
+                  <FollowOptions serverId={serverId} workspaceId={workspaceId} />
+                ) : null}
+                {!pending && tab !== "files" ? <SubmitReview /> : null}
+                {items.length ? (
+                  <Button
+                    testID="pr-bulk"
+                    size="xs"
+                    variant="ghost"
+                    onPress={() => {
+                      setSelecting(!selecting);
+                      setMore(false);
+                      setTab("conversation");
+                    }}
+                  >
+                    {selecting
+                      ? tr("Exit selection", "退出选择")
+                      : tr("Select comments", "批量选择评论")}
+                  </Button>
+                ) : null}
+                {props.extraActions}
+              </View>
+            ) : null}
+            {!short || more ? (
+              <View style={[ui.wrap, styles.meta]}>
+                <StateBadge state={data.state} label={t(`workspace.git.pr.states.${data.state}`)} />
+                <Text style={[ui.muted, ui.prose]}>
+                  <Text style={[ui.strong, ui.prose]}>{summary.author}</Text>{" "}
+                  {!base
+                    ? null
+                    : data.state === "merged"
+                      ? tr("merged into", "已合并到")
+                      : data.state === "closed"
+                        ? tr("proposed merging into", "曾提议合并到")
+                        : count == null
+                          ? tr("wants to merge into", "想合并到")
+                          : tr(
+                              "wants to merge " +
+                                count +
+                                (count === 1 ? " commit" : " commits") +
+                                " into",
+                              "想将 " + count + " 个提交合并到",
+                            )}
+                </Text>
+                {base ? (
+                  <CopyValue
+                    label={tr("Copy base branch", "复制目标分支")}
+                    branch={owners ? summary.baseOwner + ":" + base : base}
+                    value={base}
+                  />
+                ) : null}
+                {head ? (
+                  <>
+                    <Text style={[ui.muted, ui.prose]}>{tr("from", "来自")}</Text>
+                    <CopyValue
+                      label={tr("Copy head branch", "复制源分支")}
+                      value={head}
+                      branch={owners ? summary.headOwner + ":" + head : head}
+                    />
+                  </>
+                ) : null}
+              </View>
+            ) : null}
+            <View style={ui.row}>
+              {(["conversation", "commits", "checks", "files"] as const)
+                .filter((name) => name !== "commits" || commits)
+                .map((name) => {
+                  const Icon = tabIcons[name];
+                  return (
+                    <Pressable
+                      key={name}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: tab === name }}
+                      aria-selected={tab === name}
+                      testID={"pr-tab-" + name}
+                      onPress={() => {
+                        setFocus(undefined);
+                        if (name === "conversation" && tab === "conversation")
+                          conversation.current?.scrollTo({ y: discussionY.current });
+                        if (name === "checks" && selected) model.prepare(selected);
+                        setTab(name);
+                        if (name === "files") setLoadedFiles(true);
+                      }}
+                      style={[styles.tab, !wide && styles.smallTab, tab === name && styles.current]}
+                    >
+                      <Icon
+                        size={15}
+                        color={
+                          tab === name ? theme.colors.foreground : theme.colors.foregroundMuted
+                        }
+                      />
+                      <Text style={tab === name ? ui.strong : ui.muted}>
+                        {name === "commits"
+                          ? tr("Commits", "提交")
+                          : name === "files"
+                            ? tr("Files changed", "文件变更")
+                            : name === "checks"
+                              ? t("workspace.git.pr.sections.checks")
+                              : t(`${labels}.${name}`)}
+                      </Text>
+                      {(
+                        pending
+                          ? name === "checks" && pending.checks
+                          : name === "commits"
+                            ? count != null
+                            : name !== "conversation" || items.length > 0
+                      ) ? (
+                        <Text style={[ui.text, styles.counter]}>
+                          {name === "commits"
+                            ? count
+                            : name === "files"
+                              ? summary.changedFiles
+                              : name === "checks"
+                                ? model.checks.length
+                                : items.length}
+                        </Text>
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+              {!wide && tab === "conversation" ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: info }}
+                  onPress={() => setInfo(!info)}
+                >
+                  <Text style={ui.muted}>{tr("Details", "详情")}</Text>
+                </Pressable>
               ) : null}
-              <CheckDetails
-                key={jobKey}
-                reading={reading}
+              {!pending && width >= (commits ? 690 : 520) ? (
+                <>
+                  <View style={ui.fill} />
+                  <DiffStat added={summary.additions} removed={summary.deletions} />
+                </>
+              ) : null}
+            </View>
+          </View>
+          <ScrollView
+            testID="gh-conversation"
+            ref={conversation}
+            style={[ui.fill, tab !== "conversation" && styles.hidden]}
+            contentContainerStyle={[ui.pad, wide && styles.content, wide && styles.columns]}
+          >
+            <View style={[ui.column, wide && ui.fill]}>
+              <View pointerEvents="none" style={timelineStyles.track} />
+              {pending && pending.description !== "ready" ? (
+                <PendingSection id="description" state={pending.description} />
+              ) : (
+                <Description createdAt={summary.createdAt ?? props.createdAt} summary={summary} />
+              )}
+              <View
+                style={ui.column}
+                onLayout={(e) => {
+                  discussionY.current = e.nativeEvent.layout.y;
+                }}
+              >
+                {pending ? (
+                  <>
+                    <PendingSection id="timeline" state={pending.activity} />
+                    <PendingSection id="merge" state={pending.activity} />
+                  </>
+                ) : (
+                  <>
+                    <Comments
+                      events={summary.events}
+                      earlier={summary.earlierEvents}
+                      selecting={selecting}
+                      items={items}
+                      author={summary.author}
+                      attach={props.attach}
+                      dispatch={dispatch}
+                      openFile={openFile}
+                      addAll={props.addAll}
+                    />
+                    <MergeBox
+                      target={
+                        mergeEnabled
+                          ? {
+                              serverId,
+                              cwd,
+                              refresh: onRefresh,
+                              disabled: props.stale,
+                              local: !!workspaceId,
+                              workspace: workspaceAction,
+                            }
+                          : undefined
+                      }
+                      data={data}
+                      model={model}
+                      choose={choose}
+                      actions={props.navigation ? null : props.actions}
+                    />
+                    <ReviewActions serverId={serverId} />
+                  </>
+                )}
+              </View>
+
+              {data.truncated ? <Text style={ui.muted}>{t(`${labels}.truncated`)}</Text> : null}
+            </View>
+            {wide ? (
+              <View style={styles.aside}>
+                <ReviewInfo summary={summary} partial={!!pending} />
+              </View>
+            ) : null}
+          </ScrollView>
+          {pending &&
+          (tab === "files" ||
+            tab === "commits" ||
+            (tab === "checks" && !data.checks.some((check) => check.detailRef))) ? (
+            <PendingSection id={tab} state={pending.activity} />
+          ) : null}
+          {tab === "commits" && commits && summary.headSha ? (
+            <ReviewCommits
+              key={summary.headSha}
+              source={{ serverId, cwd, scope: props.scope }}
+              summary={summary}
+            />
+          ) : null}
+          {tab === "checks" && (!pending || data.checks.some((check) => check.detailRef)) ? (
+            selected ? (
+              <View style={[ui.fill, wide && styles.checkColumns]}>
+                {wide ? (
+                  <View style={styles.checkNav}>
+                    <CheckList model={model} choose={choose} selected={selected} />
+                  </View>
+                ) : null}
+                <CheckDetails
+                  key={jobKey}
+                  reading={reading}
+                  wide={wide}
+                  choose={choose}
+                  model={model}
+                  check={selected}
+                  openFile={openFile}
+                  addCheck={props.addCheck}
+                />
+              </View>
+            ) : (
+              <View style={[ui.fill, styles.empty]} testID="pr-empty-checks">
+                <CircleCheck size={36} color={theme.colors.foregroundMuted} />
+                <Text style={[ui.strong, { fontSize: 16 }]}>{tr("No checks", "暂无检查")}</Text>
+                <Text style={ui.muted}>
+                  {tr(
+                    "No checks have been reported for this pull request.",
+                    "此拉取请求还没有检查记录。",
+                  )}
+                </Text>
+              </View>
+            )
+          ) : null}
+          {summary.baseSha && (loadedFiles || tab === "files") ? (
+            <View style={[ui.fill, tab !== "files" && styles.hidden]}>
+              <ReviewFiles
+                key={summary.baseSha + summary.headSha}
+                scope={props.scope}
+                prNumber={props.prNumber}
+                serverId={serverId}
+                cwd={cwd}
+                summary={summary}
                 wide={wide}
+                items={items}
+                renderEntry={renderEntry}
+                focus={focus}
+                checks={model}
                 choose={choose}
-                model={model}
-                check={selected}
-                openFile={openFile}
-                addCheck={props.addCheck}
+                dispatch={dispatch}
               />
             </View>
-          ) : (
-            <View style={[ui.fill, styles.empty]} testID="pr-empty-checks">
-              <CircleCheck size={36} color={theme.colors.foregroundMuted} />
-              <Text style={[ui.strong, { fontSize: 16 }]}>{tr("No checks", "暂无检查")}</Text>
-              <Text style={ui.muted}>
-                {tr(
-                  "No checks have been reported for this pull request.",
-                  "此拉取请求还没有检查记录。",
-                )}
-              </Text>
-            </View>
-          )
-        ) : null}
-        {summary.baseSha && (loadedFiles || tab === "files") ? (
-          <View style={[ui.fill, tab !== "files" && styles.hidden]}>
-            <ReviewFiles
-              key={summary.baseSha + summary.headSha}
-              scope={props.scope}
-              prNumber={props.prNumber}
+          ) : null}
+          {!wide && info ? (
+            <GithubDialog title={tr("Details", "详情")} close={() => setInfo(false)}>
+              <ReviewInfo summary={summary} partial={!!pending} />
+            </GithubDialog>
+          ) : null}
+          {request ? (
+            <DispatchPreview
               serverId={serverId}
               cwd={cwd}
+              workspaceId={workspaceId}
               summary={summary}
-              wide={wide}
-              items={items}
-              renderEntry={renderEntry}
-              focus={focus}
-              checks={model}
-              choose={choose}
-              dispatch={dispatch}
+              request={request}
+              close={() => dispatch(undefined)}
             />
-          </View>
-        ) : null}
-        {!wide && info ? (
-          <GithubDialog title={tr("Details", "详情")} close={() => setInfo(false)}>
-            <ReviewInfo summary={summary} partial={!!pending} />
-          </GithubDialog>
-        ) : null}
-        {request ? (
-          <DispatchPreview
-            serverId={serverId}
-            cwd={cwd}
-            workspaceId={workspaceId}
-            summary={summary}
-            request={request}
-            close={() => dispatch(undefined)}
-          />
-        ) : null}
-      </View>
-    </GithubWriter>
+          ) : null}
+        </View>
+      </GithubWriter>
+    </GithubLinks>
   );
 }
 
@@ -546,6 +556,7 @@ function ReviewInfo({ summary, partial }: { summary: Summary; partial?: boolean 
   const { t } = useTranslation();
   const { theme } = useUnistyles();
   const tr = useGithubText();
+  const openLink = useGithubLink();
   const reviewers = Object.entries(summary.reviewers);
   const { colors } = theme;
   return (
@@ -586,11 +597,13 @@ function ReviewInfo({ summary, partial }: { summary: Summary; partial?: boolean 
             summary.issues.map((issue) => (
               <Pressable
                 key={issue.url}
-                style={ui.row}
+                style={[ui.row, { alignItems: "flex-start" }]}
                 accessibilityRole="link"
-                onPress={() => followLink(issue.url)}
+                onPress={() => openLink(issue.url)}
               >
-                <CircleDot size={14} color={colors.statusSuccess} />
+                <View style={{ flexShrink: 0, marginTop: 2 }}>
+                  <CircleDot size={14} color={colors.statusSuccess} />
+                </View>
                 <Text style={ui.text}>
                   #{issue.number} {issue.title}
                 </Text>
@@ -700,12 +713,14 @@ function Comments({
         </View>
       ) : null}
       {showEvents && earlier ? (
-        <Text style={[ui.muted, timelineStyles.indent]}>
+        <Text style={[ui.muted, timelineStyles.nested]}>
           {tr("Showing the latest 100 events", "仅显示最近 100 个事件")}
         </Text>
       ) : null}
       {!rows.length ? (
-        <Text style={[ui.muted, { marginLeft: 56 }]}>{t("workspace.git.pr.empty.noActivity")}</Text>
+        <Text style={[ui.muted, timelineStyles.nested]}>
+          {t("workspace.git.pr.empty.noActivity")}
+        </Text>
       ) : null}
       {rows.map((row) => {
         if ("events" in row) return <ActivityEvent key={row.events[0].id} events={row.events} />;

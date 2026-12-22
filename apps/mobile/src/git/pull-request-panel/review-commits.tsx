@@ -142,6 +142,7 @@ export function ReviewCommits({ summary, source }: { summary: Summary; source: S
 const styles = StyleSheet.create((theme) => ({
   line: { gap: 10, padding: 13, borderBottomWidth: 1, borderBottomColor: theme.colors.border },
   sha: {
+    fontFamily: theme.fontFamily.mono,
     color: theme.colors.link,
     padding: 5,
     borderWidth: 1,

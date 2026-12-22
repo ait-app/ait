@@ -33,6 +33,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ReviewTree, FilePath } from "./review-tree";
@@ -520,10 +521,16 @@ export function ReviewFiles(props: FilesProps) {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" width={240}>
             {(["unified", "split"] as const).map((layout) => (
-              <DropdownMenuItem key={layout} onSelect={() => void updatePreferences({ layout })}>
-                {(preferences.layout === layout ? "✓  " : "　 ") + t(`${labels}.${layout}`)}
+              <DropdownMenuItem
+                key={layout}
+                showSelectedCheck
+                selected={preferences.layout === layout}
+                onSelect={() => void updatePreferences({ layout })}
+              >
+                {t(`${labels}.${layout}`)}
               </DropdownMenuItem>
             ))}
+            <DropdownMenuSeparator />
             {[
               t("workspace.git.diff.showWhitespace"),
               t("workspace.git.diff.hideWhitespace"),
@@ -531,14 +538,17 @@ export function ReviewFiles(props: FilesProps) {
             ].map((text, i) => (
               <DropdownMenuItem
                 key={text}
+                showSelectedCheck
+                selected={(localHide ? 2 : hideWhitespace ? 1 : 0) === i}
                 onSelect={() => {
                   setLocalHide(i === 2);
                   if (i !== 2) void updatePreferences({ hideWhitespace: i === 1 });
                 }}
               >
-                {((localHide ? 2 : hideWhitespace ? 1 : 0) === i ? "✓  " : "　 ") + text}
+                {text}
               </DropdownMenuItem>
             ))}
+            <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={open}>
               {tr("Open on GitHub", "在 GitHub 上打开")}
             </DropdownMenuItem>

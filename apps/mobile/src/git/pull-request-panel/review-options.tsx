@@ -25,7 +25,7 @@ export function ReviewOptions({
 }) {
   const tr = useGithubText();
   const {
-    theme: { colors },
+    theme: { colors, fontFamily },
   } = useUnistyles();
   const [initial] = useState(() =>
     field === "labels"
@@ -108,7 +108,7 @@ export function ReviewOptions({
             ) : (
               <>
                 <Avatar size={23} login={name} />
-                <Text style={ui.strong}>{name}</Text>
+                <Text style={[ui.strong, { fontFamily: fontFamily.ui }]}>{name}</Text>
               </>
             )}
           </Pressable>
