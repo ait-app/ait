@@ -14,6 +14,11 @@ const mock = vi.hoisted(() => ({
   checkoutGithubChange: vi.fn(),
   error: vi.fn(),
 }));
+// Pin the pointer input branch independently of jsdom's window.matchMedia.
+vi.mock("@/hooks/use-fine-pointer", () => ({
+  useHasFinePointer: () => true,
+  hasFinePointer: () => true,
+}));
 vi.mock("expo-router", () => ({ router: { push: mock.push } }));
 vi.mock("@/runtime/host-runtime", () => ({
   useHostRuntimeClient: () => mock,
@@ -243,11 +248,6 @@ describe("GitHub work dashboard", () => {
     expect(mock.checkoutGithubChange).not.toHaveBeenCalled();
   });
   it("previews, clamps and retains the split width without reloading the review", async () => {
-    vi.stubGlobal("matchMedia", () => ({
-      matches: true,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }));
     await renderPulls();
     layout(1001);
     fireEvent.click(screen.getByTestId("github-toggle-list"));
@@ -264,6 +264,7 @@ describe("GitHub work dashboard", () => {
         });
     };
     pointer("pointerdown", 300);
+    expect(document.body.style.cursor).toBe("col-resize");
     pointer("pointermove", 450);
     await waitFor(() => expect(width()).toBe("450px"));
     pointer("pointerup", 450);
