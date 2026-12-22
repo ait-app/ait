@@ -2,6 +2,8 @@ export const onlineService = {
   title: "Serviço online",
   connectionDescription: "Entre e conecte-se aos seus hosts online.",
   loginDescription: "Entre para acessar os computadores conectados ao seu serviço online.",
+  credentialPersistenceUnavailable:
+    "Nenhum chaveiro do sistema está disponível. Você precisará entrar novamente depois de fechar o aplicativo. No Linux, verifique o chaveiro do sistema ou inicie com --password-store=gnome-libsecret.",
   accountTitle: "Conta",
   accountInfo: "Informações da conta",
   accountInfoHint:

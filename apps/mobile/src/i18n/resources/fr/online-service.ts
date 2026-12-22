@@ -2,6 +2,8 @@ export const onlineService = {
   title: "Service en ligne",
   connectionDescription: "Connectez-vous et reliez vos hôtes en ligne.",
   loginDescription: "Connectez-vous pour accéder aux ordinateurs reliés à votre service en ligne.",
+  credentialPersistenceUnavailable:
+    "Aucun trousseau système n’est disponible. Vous devrez vous reconnecter après avoir fermé l’application. Sous Linux, vérifiez le trousseau système ou lancez avec --password-store=gnome-libsecret.",
   accountTitle: "Compte",
   accountInfo: "Informations du compte",
   accountInfoHint:

@@ -35,6 +35,8 @@ export interface AccountState {
   synchronizedHosts?: string[];
   /** Desktop-owned preference, retained when the built-in daemon is manually taken offline. */
   syncBuiltInDaemon?: boolean;
+  /** Desktop reports that login credentials cannot be persisted to the system keyring. */
+  credentialPersistenceUnavailable?: boolean;
   accountExpiresAt?: string | null;
   loginPending?: boolean;
   entry?: AccountEntry;

@@ -2,6 +2,8 @@ export const onlineService = {
   title: "Online Service",
   connectionDescription: "Sign in and connect to your online hosts.",
   loginDescription: "Sign in to access computers connected to your online service.",
+  credentialPersistenceUnavailable:
+    "No system keyring is available. You will need to sign in again after closing the app. On Linux, check your system keyring or launch with --password-store=gnome-libsecret.",
   accountTitle: "Account",
   accountInfo: "Account information",
   accountInfoHint: "Account details refresh every 15 seconds while this page is visible.",
