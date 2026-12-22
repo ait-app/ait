@@ -6,6 +6,10 @@
   minute. It returns as soon as the run starts, and the schedule's details show the progress and
   result. Update the Host daemon to use it.
 
+- With Antigravity CLI 1.6, a message sent while the agent works reaches the running turn again
+  instead of waiting for it to end. `/btw`, Orchestrator phases and controls for Antigravity
+  subagents work again too. Update the Host daemon and reopen the session to use it.
+
 ## 0.3.26 - 2026-12-23
 
 - An automatic switch between the dark and light system themes no longer rebuilds open panels on

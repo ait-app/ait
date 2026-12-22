@@ -204,6 +204,8 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   ACP 缺失原生子代理关联信息时，仅经自己启动进程的私有日志定位同进程 harness；不再做版本号或二进制
   schema 预检，扩展能力默认开启，仅在运行期连接、身份校验、流读取、`/btw` 或子项控制捕获错误时记录告警并
   关闭受影响扩展，主会话保持可用，不自动切换传输重发（[ADR-1165](../decisions/providers/adr-1165-agy-harness-runtime-gating.md)）。
+  AGY 1.6 起 harness 拒绝不带 CSRF token 的请求：每次启动生成一个随机 token，只经该进程的环境变量交付，
+  不读取 AGY 写在用户目录中的 token；token 失配时插话、`/btw` 与子项控制一并失效，插话改为排队。
   原生创建结果与父子元数据共同确认子项
   身份和递归关系，子项保持只读 observed，不因打开历史创建 writer。Orchestrator 使用原始角色模型对、
   execution ID、step indices 和实际生成模型建立事实，迟到元数据不倒退当前阶段，运行事实不反写配置
