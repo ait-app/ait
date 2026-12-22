@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- An automatic switch between the dark and light system themes no longer rebuilds open panels on
+  desktop and web: chats and files keep their scroll position, and the command palette keeps what
+  you typed. A switch that happens while the window is hidden no longer leaves dark blocks and
+  white text on the light interface.
+
+- A file edit is saved when its editor closes before autosave has run, instead of being lost.
+
+- In the light theme, project icon letters, host names and workspace labels use their light
+  colors, and terminal text printed in white or pale colors is readable.
+
 - On desktop and tablets, choosing a different model that offers several thinking levels no
   longer closes the model picker. The model is applied at once, the **Thinking** row switches
   to that model's levels, and the picker closes when you choose a level or click the one already

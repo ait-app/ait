@@ -650,6 +650,25 @@ describe("terminal-emulator-runtime", () => {
     expect(refresh).toHaveBeenCalledWith(0, 11);
   });
 
+  it.each([
+    ["#ffffff", 4.5],
+    ["#181b1a", 1],
+    ["rgb(9, 9, 9)", 1],
+  ])("on a %s background keeps text at a contrast of at least %d", (background, ratio) => {
+    const runtime = new TerminalEmulatorRuntime();
+    const terminal = {
+      refresh: vi.fn(),
+      options: { theme: {}, minimumContrastRatio: 0 },
+      rows: 12,
+      cols: 40,
+    };
+    (runtime as unknown as { terminal: typeof terminal }).terminal = terminal;
+
+    runtime.setTheme({ theme: { background } });
+
+    expect(terminal.options.minimumContrastRatio).toBe(ratio);
+  });
+
   it("updates terminal scrollback without remounting", () => {
     const runtime = new TerminalEmulatorRuntime();
     const refresh = vi.fn();

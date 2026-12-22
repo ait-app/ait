@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import { withUnistyles } from "react-native-unistyles";
+import { isWeb } from "@/constants/platform";
 import type { Theme } from "@/styles/theme";
 
 interface AppearanceStyleBoundaryProps {
@@ -10,6 +11,8 @@ interface AppearanceStyleBoundaryProps {
 // Remounts its children when an appearance token changes. Memoized and parsed content bakes
 // tokens in, and on web numeric tokens (font sizes, line heights) are baked into generated
 // classes that only a re-render refreshes. Native tracked styles update in place.
+// Web colors are CSS variables or `useUnistyles`/`withUnistyles` subscriptions, so a system
+// light/dark switch must not remount: that would drop scroll positions and typed input.
 // Keep native gesture hosts outside these keys too: shared gesture refs can outlive detached
 // dependent views until passive cleanup. It must sit below every native navigator: remounting
 // a navigator while settings hydrate
@@ -20,20 +23,8 @@ function AppearanceStyleBoundaryBase({ appearanceKey, children }: AppearanceStyl
   return <Fragment key={appearanceKey}>{children}</Fragment>;
 }
 
-export function appearanceStyleBoundaryKey(theme: Theme): string {
+function colorKeys(theme: Theme): string[] {
   return [
-    theme.fontFamily.ui,
-    theme.fontFamily.mono,
-    theme.fontSize.sm,
-    theme.fontSize.base,
-    theme.fontSize.lg,
-    theme.fontSize.xl,
-    theme.fontSize["2xl"],
-    theme.fontSize["3xl"],
-    theme.fontSize["4xl"],
-    theme.fontSize.content,
-    theme.fontSize.code,
-    theme.lineHeight.diff,
     theme.colors.foreground,
     theme.colors.foregroundMuted,
     theme.colors.mutedForeground,
@@ -61,6 +52,24 @@ export function appearanceStyleBoundaryKey(theme: Theme): string {
     theme.colors.syntax.meta,
     theme.colors.syntax.heading,
     theme.colors.syntax.link,
+  ];
+}
+
+export function appearanceStyleBoundaryKey(theme: Theme): string {
+  return [
+    theme.fontFamily.ui,
+    theme.fontFamily.mono,
+    theme.fontSize.sm,
+    theme.fontSize.base,
+    theme.fontSize.lg,
+    theme.fontSize.xl,
+    theme.fontSize["2xl"],
+    theme.fontSize["3xl"],
+    theme.fontSize["4xl"],
+    theme.fontSize.content,
+    theme.fontSize.code,
+    theme.lineHeight.diff,
+    ...(isWeb ? [] : colorKeys(theme)),
   ].join("\u0000");
 }
 

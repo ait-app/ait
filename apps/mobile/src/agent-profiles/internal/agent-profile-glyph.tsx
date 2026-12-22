@@ -31,7 +31,6 @@ import {
   TestTube,
   Wrench,
 } from "lucide-react-native";
-import { identityForeground } from "@/styles/identity-colors";
 import { mutedIconColorMapping } from "@/components/ui/icon-color";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import {
@@ -96,7 +95,7 @@ const COLOR_MAPPINGS: Record<AgentProfileColor, (theme: Theme) => { color: strin
     byColor[color] =
       color === "none"
         ? mutedIconColorMapping
-        : (theme: Theme) => ({ color: identityForeground(color, theme.colorScheme) });
+        : (theme: Theme) => ({ color: theme.colors.identity[color] });
   }
   return byColor;
 })();

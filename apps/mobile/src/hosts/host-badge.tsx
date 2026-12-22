@@ -2,7 +2,6 @@ import { Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { Server } from "lucide-react-native";
 import { HOST_COLORS, type HostBadgeModel, type HostColor } from "@/hosts/appearance";
-import { identityForeground } from "@/styles/identity-colors";
 import { mutedIconColorMapping } from "@/components/ui/icon-color";
 import type { Theme } from "@/styles/theme";
 
@@ -26,7 +25,7 @@ const HOST_ICON_MAPPINGS: Record<HostColor, (theme: Theme) => { color: string }>
     byColor[color] =
       color === "none"
         ? mutedIconColorMapping
-        : (theme: Theme) => ({ color: identityForeground(color, theme.colorScheme) });
+        : (theme: Theme) => ({ color: theme.colors.identity[color] });
   }
   return byColor;
 })();
@@ -112,14 +111,14 @@ const styles = StyleSheet.create((theme) => ({
     flexShrink: 1,
     minWidth: 0,
   },
-  labelViolet: { color: identityForeground("violet", theme.colorScheme) },
-  labelSky: { color: identityForeground("sky", theme.colorScheme) },
-  labelEmerald: { color: identityForeground("emerald", theme.colorScheme) },
-  labelOrange: { color: identityForeground("orange", theme.colorScheme) },
-  labelPink: { color: identityForeground("pink", theme.colorScheme) },
-  labelIndigo: { color: identityForeground("indigo", theme.colorScheme) },
-  labelTeal: { color: identityForeground("teal", theme.colorScheme) },
-  labelRed: { color: identityForeground("red", theme.colorScheme) },
-  labelAmber: { color: identityForeground("amber", theme.colorScheme) },
-  labelBlue: { color: identityForeground("blue", theme.colorScheme) },
+  labelViolet: { color: theme.colors.identity.violet },
+  labelSky: { color: theme.colors.identity.sky },
+  labelEmerald: { color: theme.colors.identity.emerald },
+  labelOrange: { color: theme.colors.identity.orange },
+  labelPink: { color: theme.colors.identity.pink },
+  labelIndigo: { color: theme.colors.identity.indigo },
+  labelTeal: { color: theme.colors.identity.teal },
+  labelRed: { color: theme.colors.identity.red },
+  labelAmber: { color: theme.colors.identity.amber },
+  labelBlue: { color: theme.colors.identity.blue },
 }));

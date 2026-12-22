@@ -10,7 +10,7 @@ import {
   type WorkspaceLabelHostSnapshot,
 } from "./index";
 // A label's color is no longer a table of its own: `swatch.tsx` hands every surface the
-// identity color of the same name, and `identityForeground` typechecking against
+// identity color of the same name, and `theme.colors.identity` typechecking against
 // `WorkspaceLabelColor` is what keeps the protocol's ten names and the identity table's ten in
 // step. There is nothing left here to assert that the compiler does not.
 

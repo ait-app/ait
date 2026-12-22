@@ -4,7 +4,7 @@ import { mutedIconColorMapping } from "@/components/ui/icon-color";
 import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { DaemonClient } from "@ait/client/internal/daemon-client";
 import { ScrollView as RNScrollView, Text, View } from "react-native";
-import { StyleSheet, UnistylesRuntime, withUnistyles } from "react-native-unistyles";
+import { StyleSheet, useUnistyles, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import { useSessionStore, type ExplorerFile } from "@/stores/session-store";
 import { filePreviewRenderKind } from "@/components/file-pane-render-mode";
@@ -64,7 +64,7 @@ function formatFileSize({ size }: { size: number }): string {
 }
 
 function useFileVisualTheme() {
-  const theme = UnistylesRuntime.getTheme();
+  const { theme } = useUnistyles();
   return useMemo(
     () => ({
       colorScheme: theme.colorScheme,
