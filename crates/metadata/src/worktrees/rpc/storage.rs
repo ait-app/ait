@@ -10,8 +10,8 @@ use crate::worktrees::service::storage::{StorageError, WorkspaceStorage};
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("workspace.storage.get.request").read(GuestTarget::Legacy),
-    MethodSpec::request("workspace.storage.scan.request").write(GuestTarget::Legacy),
+    MethodSpec::request("workspace.storage.get.request").read(GuestTarget::HostOperator),
+    MethodSpec::request("workspace.storage.scan.request").write(GuestTarget::HostOperator),
 ];
 
 /// Read or start the Workspace storage scan; neither waits for a measurement.

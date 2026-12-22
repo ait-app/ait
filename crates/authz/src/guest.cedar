@@ -56,12 +56,12 @@ when {
     )
 };
 permit(principal, action == Action::"admin", resource)
-when { context.target == "Legacy" };
+when { context.target == "HostOperator" };
 
 forbid(principal, action, resource)
 when { context.target == "Owner" };
 forbid(principal, action, resource)
-when { context.target == "Legacy" && !(context.scope == "node" && context.role == "operate") };
+when { context.target == "HostOperator" && !(context.scope == "node" && context.role == "operate") };
 forbid(principal, action, resource)
 when { context.target == "Node" && context.scope != "node" };
 forbid(principal, action, resource)

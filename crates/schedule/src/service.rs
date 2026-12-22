@@ -3,9 +3,9 @@
 /// Client methods implemented by this component; consumed by capability discovery.
 pub(crate) const METHODS: &[MethodSpec] = &[
     MethodSpec::request("schedule.create.request"),
-    MethodSpec::request("schedule.list.request").read(GuestTarget::Legacy),
-    MethodSpec::request("schedule.inspect.request").read(GuestTarget::Legacy),
-    MethodSpec::request("schedule.logs.request").read(GuestTarget::Legacy),
+    MethodSpec::request("schedule.list.request").read(GuestTarget::HostOperator),
+    MethodSpec::request("schedule.inspect.request").read(GuestTarget::HostOperator),
+    MethodSpec::request("schedule.logs.request").read(GuestTarget::HostOperator),
     MethodSpec::request("schedule.update.request"),
     MethodSpec::request("schedule.pause.request"),
     MethodSpec::request("schedule.resume.request"),

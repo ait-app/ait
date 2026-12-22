@@ -14,7 +14,7 @@ pub const METHODS: &[MethodSpec] = &[
     MethodSpec::request("fs.entry.duplicate.request").write(GuestTarget::Edit),
     MethodSpec::request("fs.entry.delete.request").write(GuestTarget::Edit),
     MethodSpec::request("fs.file.download_token.request").read(GuestTarget::Download),
-    MethodSpec::request("file.upload.request").write(GuestTarget::Legacy),
+    MethodSpec::request("file.upload.request").write(GuestTarget::HostOperator),
 ];
 
 use crate::files::ports as port;

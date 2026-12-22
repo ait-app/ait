@@ -6,7 +6,7 @@ use super::*;
 fn only_daemon_lifecycle_methods_are_exempt_from_whole_host_read_write_rules() {
     let admin: BTreeSet<_> = implemented_methods()
         .filter(|spec| {
-            spec.target == GuestTarget::Legacy && spec.action == model::methods::Action::Admin
+            spec.target == GuestTarget::HostOperator && spec.action == model::methods::Action::Admin
         })
         .map(|spec| spec.name)
         .collect();

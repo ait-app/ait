@@ -2,14 +2,14 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("voice.mode.set.request").write(GuestTarget::Legacy),
-    MethodSpec::request("voice.abort.request").write(GuestTarget::Legacy),
-    MethodSpec::event("dictation.stream.start").write(GuestTarget::Legacy),
-    MethodSpec::event("dictation.stream.finish").write(GuestTarget::Legacy),
-    MethodSpec::event("dictation.stream.cancel").write(GuestTarget::Legacy),
-    MethodSpec::event("voice.audio.chunk").write(GuestTarget::Legacy),
-    MethodSpec::event("voice.audio.played").write(GuestTarget::Legacy),
-    MethodSpec::event("dictation.stream.chunk").write(GuestTarget::Legacy),
+    MethodSpec::request("voice.mode.set.request").write(GuestTarget::HostOperator),
+    MethodSpec::request("voice.abort.request").write(GuestTarget::HostOperator),
+    MethodSpec::event("dictation.stream.start").write(GuestTarget::HostOperator),
+    MethodSpec::event("dictation.stream.finish").write(GuestTarget::HostOperator),
+    MethodSpec::event("dictation.stream.cancel").write(GuestTarget::HostOperator),
+    MethodSpec::event("voice.audio.chunk").write(GuestTarget::HostOperator),
+    MethodSpec::event("voice.audio.played").write(GuestTarget::HostOperator),
+    MethodSpec::event("dictation.stream.chunk").write(GuestTarget::HostOperator),
 ];
 
 mod dictation;

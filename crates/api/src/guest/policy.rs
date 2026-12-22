@@ -183,7 +183,7 @@ async fn confine(
     let rule = spec.target;
     match rule {
         Rule::Open | Rule::Node | Rule::Handshake => {}
-        Rule::Owner | Rule::Legacy | Rule::Inbox => return Err(ErrorCode::Forbidden),
+        Rule::Owner | Rule::HostOperator | Rule::Inbox => return Err(ErrorCode::Forbidden),
         Rule::Catalog => optional_path(session, state, &params).await?,
         Rule::WorkspaceInfo | Rule::Workspace | Rule::WorkspaceManage | Rule::Notepad => {
             workspaces(session, state, &params["workspaceId"]).await?;

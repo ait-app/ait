@@ -127,7 +127,7 @@ async fn methods_are_classified_by_default_deny() {
         ("subscription.release.request", Rule::Open),
         ("checkout.diff.unsubscribe.request", Rule::Open),
         ("provider.models.list.request", Rule::Catalog),
-        ("provider.snapshot.refresh.request", Rule::Legacy),
+        ("provider.snapshot.refresh.request", Rule::HostOperator),
         ("provider.usage.get.request", Rule::Owner),
         ("workspace.mark_unread.request", Rule::Workspace),
         ("workspace.script.run.get.request", Rule::Workspace),
@@ -209,20 +209,20 @@ async fn workspace_management_rules_obey_share_scope() {
         ("workspace.open.request", Rule::WorkspaceOpen),
         ("project.list.request", Rule::ProjectList),
         ("project.icon.get.request", Rule::Project),
-        ("project.add.request", Rule::Legacy),
-        ("project.rename.request", Rule::Legacy),
-        ("workspace.label.list.request", Rule::Legacy),
-        ("workspace.recovery.inspect.request", Rule::Legacy),
-        ("workspace.setup.run.request", Rule::Legacy),
-        ("workspace.storage.get.request", Rule::Legacy),
-        ("workspace.storage.scan.request", Rule::Legacy),
+        ("project.add.request", Rule::HostOperator),
+        ("project.rename.request", Rule::HostOperator),
+        ("workspace.label.list.request", Rule::HostOperator),
+        ("workspace.recovery.inspect.request", Rule::HostOperator),
+        ("workspace.setup.run.request", Rule::HostOperator),
+        ("workspace.storage.get.request", Rule::HostOperator),
+        ("workspace.storage.scan.request", Rule::HostOperator),
     ] {
         assert_eq!(classify(method), rule, "{method}");
         assert!(!advertises(&workspace.session, method), "{method}");
         assert!(advertises(&node.session, method), "{method}");
         assert_eq!(
             advertises(&project.session, method),
-            rule != Rule::Legacy,
+            rule != Rule::HostOperator,
             "{method}"
         );
     }

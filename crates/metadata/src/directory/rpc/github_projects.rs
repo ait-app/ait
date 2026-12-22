@@ -2,8 +2,9 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("workspace.github.search_repositories.request").read(GuestTarget::Legacy),
-    MethodSpec::request("project.github.clone.request").write(GuestTarget::Legacy),
+    MethodSpec::request("workspace.github.search_repositories.request")
+        .read(GuestTarget::HostOperator),
+    MethodSpec::request("project.github.clone.request").write(GuestTarget::HostOperator),
 ];
 
 /// Connection event emitted for each requested GitHub clone progress observation.

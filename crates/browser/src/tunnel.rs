@@ -22,9 +22,9 @@ const MAX_CHUNK_BYTES: usize = 64 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("browser.tunnel.open.request").write(GuestTarget::Legacy),
-    MethodSpec::request("browser.tunnel.read.request").read(GuestTarget::Legacy),
-    MethodSpec::request("browser.tunnel.write.request").write(GuestTarget::Legacy),
+    MethodSpec::request("browser.tunnel.open.request").write(GuestTarget::HostOperator),
+    MethodSpec::request("browser.tunnel.read.request").read(GuestTarget::HostOperator),
+    MethodSpec::request("browser.tunnel.write.request").write(GuestTarget::HostOperator),
 ];
 
 #[derive(Debug, Default)]

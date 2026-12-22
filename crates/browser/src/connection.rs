@@ -2,8 +2,8 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("browser.host.register.request").write(GuestTarget::Legacy),
-    MethodSpec::response("browser.automation.execute.response").write(GuestTarget::Legacy),
+    MethodSpec::request("browser.host.register.request").write(GuestTarget::HostOperator),
+    MethodSpec::response("browser.automation.execute.response").write(GuestTarget::HostOperator),
 ];
 
 use crate::broker::{Broker, Registration};

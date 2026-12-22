@@ -258,7 +258,7 @@ impl Policies {
         self.decide(
             visitor,
             visitor.permission,
-            ("admin", GuestTarget::Legacy),
+            ("admin", GuestTarget::HostOperator),
             Time::default(),
             Facts::default(),
         )

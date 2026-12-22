@@ -2,14 +2,14 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("provider.usage.list.request").read(GuestTarget::Legacy),
+    MethodSpec::request("provider.usage.list.request").read(GuestTarget::HostOperator),
     MethodSpec::request("provider.usage.get.request"),
     MethodSpec::request("provider.available.list.request").read(GuestTarget::Catalog),
     MethodSpec::request("provider.models.list.request").read(GuestTarget::Catalog),
     MethodSpec::request("provider.modes.list.request").read(GuestTarget::Catalog),
     MethodSpec::request("provider.features.list.request").read(GuestTarget::Catalog),
     MethodSpec::request("provider.snapshot.get.request").read(GuestTarget::Catalog),
-    MethodSpec::request("provider.snapshot.refresh.request").read(GuestTarget::Legacy),
+    MethodSpec::request("provider.snapshot.refresh.request").read(GuestTarget::HostOperator),
 ];
 
 use model::Context;
