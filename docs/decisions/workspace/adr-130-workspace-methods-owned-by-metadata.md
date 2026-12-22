@@ -18,6 +18,8 @@ paths:
   `service::`/`rpc::`/`protocol::`/`ports::` 路径移至对应组下，例如 `worktrees::ports::worktrees`。
 - 后续修订：[ADR-1160](adr-1160-super-workspace.md) 把“仍有未归档 Workspace 引用就不删除 checkout”扩展到
   super workspace：清理单位是整个目录，目录内任何 Workspace 归档时都按目录判断。
+- 后续修订：[ADR-1195](adr-1195-workspace-storage-usage.md) 在 `worktrees` 能力组增加 `workspace.storage.*`，
+  由独立的 `WorkspaceStorage` 服务按请求测量 Workspace 目录的占用；归档的行为与归属判断不变。
 - 修订：[ADR-113](adr-113-filesystem-capability-groups.md) 的 filesystem 能力组集合、
   [ADR-104](adr-104-filesystem-model-collaboration.md) 中 `ProjectRegistration` 与
   worktree setup 的注入方式、[ADR-028](adr-028-github-project-provisioning.md) 的服务归属，

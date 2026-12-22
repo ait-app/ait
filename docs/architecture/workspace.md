@@ -432,7 +432,8 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
 
 ## 存储占用
 
-Host 按请求测量每个未归档 Workspace 的目录占用，客户端在主机设置的“存储”分区按大小列出并从列表归档。
+Host 按请求测量每个未归档 Workspace 的目录占用，客户端在主机设置的“存储”分区按大小列出并从列表归档
+（[ADR-1195](../decisions/workspace/adr-1195-workspace-storage-usage.md)）。
 
 - `workspace.storage.scan.request` 启动一次扫描，`workspace.storage.get.request` 只读取；参数都是空对象，都立即返回同一份快照：
   `state`（`idle`、`scanning`、`complete`）、`startedAt`、`completedAt` 与 `entries`。已有扫描在运行时 `scan` 不再启动，返回正在
