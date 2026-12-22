@@ -99,7 +99,7 @@ export async function timelineRead(
   if (!result.summary && snapshot) return null;
   if (result.summary?.url !== active.url || result.prNumber !== active.number)
     throw new Error("GitHub timeline changed");
-  return { value: result, time: Date.now() };
+  return { value: result, time: result.cachedAt ?? Date.now() };
 }
 
 export function displayReview(

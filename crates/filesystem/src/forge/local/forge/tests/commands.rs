@@ -819,6 +819,7 @@ fn review_snapshot_pins_committed_sources_and_guards_retries() {
         r#"
 case "$1 $2" in
   "pr view") cat "$root/pr" ;;
+  "config get") echo test-user ;;
   "api -X") exit 0 ;;
   *actions/*) cat "$root/target" ;;
   *) exit 1 ;;
@@ -844,6 +845,28 @@ esac"#,
         head: &head,
     };
     let forge = crate::forge::service::Forge::new(Box::new(fixture.forge.clone()));
+    let detail = fixture.forge.github(
+        fixture.cwd(),
+        &json!({"action":"detail","kind":"pr","number":7}),
+        false,
+    );
+    assert!(detail.is_ok(), "{detail:?}");
+    let call_count = || fixture.calls().matches("pr\nview").count();
+    let count = call_count();
+    let pinned = ReviewTarget {
+        number: Some(7),
+        ..target
+    };
+    forge
+        .review_content(fixture.cwd(), pinned, &base, None)
+        .unwrap();
+    assert_eq!(call_count(), count);
+    assert!(
+        forge
+            .review_content(fixture.cwd(), pinned, &head, None)
+            .is_err()
+    );
+    assert_eq!(call_count(), count + 1);
     let read = |base, path| forge.review_content(fixture.cwd(), target, base, path);
     let ReviewContent::Files(files) = read(&base, None).unwrap() else {
         panic!()

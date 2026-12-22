@@ -1,3 +1,4 @@
+import { useGithubPrefetch } from "./github-prefetch";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useTranslation } from "react-i18next";
@@ -315,6 +316,13 @@ function RepositoryView(props: RepositoryProps) {
     item.prStatus.headSha !== timeline.data.summary.headSha
   );
   const stale = detail.stale || (kind === "pr" && (timeline.stale || mismatch));
+  const hover = useGithubPrefetch(
+    client,
+    props,
+    pulls.data?.items,
+    kind === "pr" ? active : undefined,
+    stale ? undefined : timeline.data?.summary,
+  );
   const readError =
     detail.error ??
     timeline.error ??
@@ -603,6 +611,7 @@ function RepositoryView(props: RepositoryProps) {
                     active: row.url === active?.url,
                     linked: links.has(row.url),
                     open: () => open(row),
+                    hover: kind === "pr" ? hover : undefined,
                     select: (tab?: ReviewTab) => selectRow(row, tab),
                   };
                   return table ? (

@@ -3028,7 +3028,7 @@ export const CheckoutGithubBrowseRequestSchema = z.object({
   requestId: z.string(),
   cwd: z.string(),
   cacheOnly: z.boolean().optional(),
-  action: z.enum(["list", "detail", "identity"]),
+  action: z.enum(["list", "detail", "identity", "budget"]),
   kind: z.enum(["issue", "pr"]),
   filter: z.enum(["all", "assigned", "authored", "review"]).optional(),
   label: z.string().optional(),
@@ -6843,6 +6843,7 @@ export const CheckoutPrRerunResponseSchema = CheckoutPrMergeResponseSchema.exten
 
 const MergeMethod = z.enum(["MERGE", "REBASE", "SQUASH"]);
 const ReviewSummarySchema = z.object({
+  quota: z.object({ remaining: z.number(), limit: z.number() }).optional(),
   merge: z
     .object({
       allowed: z.array(MergeMethod),
@@ -6894,6 +6895,7 @@ export const PullRequestTimelineResponseSchema = z.object({
     .object({
       cwd: z.string().optional().default(""),
       prNumber: z.number().nullable().optional().default(null),
+      cachedAt: z.number().optional(),
       summary: ReviewSummarySchema.optional().catch(undefined),
       items: z.array(PullRequestTimelineItemSchema).optional().default([]),
       truncated: z.boolean().optional().default(false),

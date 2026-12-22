@@ -170,13 +170,24 @@ impl LocalForge {
             return Ok(json!({"success":true}).into());
         }
         self.limits.check(&context.host)?;
+        if action == "budget" {
+            let quota = self.quota(&cwd, &context.host)?;
+            let rate = &quota["graphql"];
+            return Ok(json!({"allow":rate["limit"].as_u64().zip(rate["remaining"].as_u64()).is_some_and(|(total,left)|total>0&&left.saturating_mul(5)>=total)}).into());
+        }
         if action == "detail" && input["kind"] == "pr" {
             let fields = format!(
-                "{},author,body,labels,assignees,updatedAt,comments",
+                "{},baseRefOid,author,body,labels,assignees,updatedAt,comments",
                 super::STATUS_FIELDS
             );
             let mut data = review::view_pr(self, &cwd, &context, Some(number(input)?), &fields)?;
             let status = super::parse_status(&data, "", &context).ok_or_else(invalid)?;
+            if let Some(scope) = cwd
+                .to_str()
+                .and_then(|dir| crate::forge::ports::ForgeRuntime::github_scope(self, dir))
+            {
+                self.pins.record(scope, &data);
+            }
             // Send normalized checks just once. Keep the original metadata for worktree creation.
             if let Some(fields) = data.as_object_mut() {
                 fields.remove("statusCheckRollup");

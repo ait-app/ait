@@ -59,6 +59,7 @@ query MergeMethods($owner: String!, $name: String!) {
 
 const TIMELINE_QUERY: &str = r"
 query PullRequestTimeline($owner: String!, $name: String!, $number: Int!) {
+  rateLimit { remaining limit }
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       MERGE_FIELDS
@@ -103,6 +104,7 @@ pub struct LocalForge {
     ssh_executable: PathBuf,
     hosts: Arc<Mutex<HostCache>>,
     limits: github::Limits,
+    pins: review::Pins,
 }
 
 impl Default for LocalForge {
@@ -135,6 +137,7 @@ impl LocalForge {
             ssh_executable: PathBuf::from("ssh"),
             hosts: Arc::default(),
             limits: github::Limits::default(),
+            pins: review::Pins::default(),
         }
     }
 
@@ -147,6 +150,7 @@ impl LocalForge {
             executable,
             hosts: Arc::default(),
             limits: github::Limits::default(),
+            pins: review::Pins::default(),
         }
     }
 
@@ -1585,7 +1589,12 @@ fn parse_timeline(
             .iter()
             .any(|thread| page_has_next(thread, "comments"));
     Ok(PullRequestTimeline {
-        summary: review::summary(pr),
+        summary: review::summary(pr).map(|mut summary| {
+            if let Some(rate) = value.pointer("/data/rateLimit") {
+                summary["quota"] = rate.clone();
+            }
+            summary
+        }),
         pr_number: pr
             .get("number")
             .and_then(Value::as_u64)

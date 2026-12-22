@@ -1,8 +1,63 @@
 //! GitHub review snapshots and Actions details.
 
+use crate::forge::ports::ForgeRuntime;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+type PinMap = BTreeMap<(String, u64), Pin>;
+
+/// Short-lived evidence from gh pr view. Only immutable blob/diff reads use it.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Pins(Arc<Mutex<PinMap>>);
+#[derive(Debug)]
+struct Pin {
+    url: String,
+    base: String,
+    head: String,
+    at: Instant,
+}
+impl Pins {
+    pub(super) fn record(&self, scope: String, pr: &Value) {
+        let (Some(number), Some(url), Some(base), Some(head)) = (
+            pr["number"].as_u64(),
+            pr["url"].as_str(),
+            pr["baseRefOid"].as_str(),
+            pr["headRefOid"].as_str(),
+        ) else {
+            return;
+        };
+        if let Ok(mut pins) = self.0.lock() {
+            pins.retain(|_, p| p.at.elapsed() < Duration::from_secs(30));
+            if pins.len() >= 128 {
+                pins.pop_first();
+            }
+            pins.insert(
+                (scope, number),
+                Pin {
+                    url: url.to_owned(),
+                    base: base.to_owned(),
+                    head: head.to_owned(),
+                    at: Instant::now(),
+                },
+            );
+        }
+    }
+    fn matches(&self, scope: String, target: ReviewTarget<'_>, base: &str) -> bool {
+        let Some(number) = target.number else {
+            return false;
+        };
+        self.0.lock().is_ok_and(|pins| {
+            pins.get(&(scope, number)).is_some_and(|p| {
+                p.at.elapsed() < Duration::from_secs(30)
+                    && p.url == target.url
+                    && p.base == base
+                    && p.head == target.head
+            })
+        })
+    }
+}
 
 use domain::workspace::protocol::workspace::CheckStatus;
 use serde_json::{Value, json};
@@ -173,21 +228,25 @@ pub(super) fn review_content(
 ) -> Result<ReviewContent, ForgeRuntimeError> {
     let cwd = require_git_directory(cwd)?;
     let context = github_context(forge, &cwd)?;
-    let pr = view_pr(
-        forge,
-        &cwd,
-        &context,
-        target.number,
-        "number,url,headRefOid,baseRefOid",
-    )?;
     let head = target.head;
-    if pr["url"] != target.url
-        || pr["headRefOid"] != head
-        || pr["baseRefOid"] != base
-        || !valid_oid(head)
-        || !valid_oid(base)
-    {
+    if !valid_oid(head) || !valid_oid(base) {
         return Err(invalid());
+    }
+    if !cwd
+        .to_str()
+        .and_then(|dir| forge.github_scope(dir))
+        .is_some_and(|scope| forge.pins.matches(scope, target, base))
+    {
+        let pr = view_pr(
+            forge,
+            &cwd,
+            &context,
+            target.number,
+            "number,url,headRefOid,baseRefOid",
+        )?;
+        if pr["url"] != target.url || pr["headRefOid"] != head || pr["baseRefOid"] != base {
+            return Err(invalid());
+        }
     }
     let (owner, name) = parse_repo_from_pull_url(target.url).ok_or_else(invalid)?;
     let repo = format!("repos/{owner}/{name}");

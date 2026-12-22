@@ -35,6 +35,7 @@ import { ui, followLink } from "./review-ui";
 import { useGithubText } from "./review-write";
 
 type RowProps = {
+  hover?: (item?: GithubItem) => void;
   row: GithubItem;
   active: boolean;
   linked: boolean;
@@ -97,13 +98,17 @@ function Checks({
 }
 
 function Title({
+  hover,
   row,
   active,
   linked,
   select,
   table,
   issue = false,
-}: Pick<RowProps, "row" | "active" | "linked" | "select"> & { table: boolean; issue?: boolean }) {
+}: Pick<RowProps, "row" | "active" | "linked" | "select" | "hover"> & {
+  table: boolean;
+  issue?: boolean;
+}) {
   const {
     theme: { colors },
   } = useUnistyles();
@@ -144,6 +149,8 @@ function Title({
     <Tooltip enabledOnDesktop enabledOnMobile={false} delayDuration={500}>
       <TooltipTrigger asChild>
         <Pressable
+          onHoverIn={() => hover?.(row)}
+          onHoverOut={() => hover?.()}
           testID={"github-row-" + row.number}
           accessibilityRole="button"
           accessibilityLabel={"#" + row.number + " " + row.title}

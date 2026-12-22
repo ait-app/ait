@@ -61,6 +61,9 @@ fn read_snapshot(
     if browse && params["action"] == "identity" {
         return Ok(serde_json::json!({"data":{"scope":scope},"error":null}));
     }
+    if browse && params["action"] == "budget" {
+        return execute_live(forge, method, params);
+    }
     let only = params["cacheOnly"] == true;
     let files = split(path) == ("pr", "diff")
         && params["prNumber"].is_u64()
