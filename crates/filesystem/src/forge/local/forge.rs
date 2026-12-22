@@ -164,7 +164,7 @@ impl LocalForge {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            reads: read::Reader::shared(),
+            reads: read::Reader::cli(),
             executable: PathBuf::from("gh"),
             gitlab_executable: PathBuf::from("glab"),
             cnb_executable: PathBuf::from("cnb"),
@@ -174,6 +174,16 @@ impl LocalForge {
             pins: review::Pins::default(),
             jobs: jobs::RunCache::default(),
             streams: events::Streams::default(),
+        }
+    }
+
+    /// Enable pooled GitHub reads with the host's single-exchange HTTP transport.
+    /// Clones share connections, account-scoped credentials and quotas. Writes still use gh.
+    #[must_use]
+    pub fn with_github_http(client: Arc<dyn crate::forge::github_http::GithubHttp>) -> Self {
+        Self {
+            reads: read::Reader::with_client(client),
+            ..Self::new()
         }
     }
 

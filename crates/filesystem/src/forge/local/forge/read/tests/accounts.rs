@@ -29,10 +29,10 @@ fn isolated(test: &str, credential: Option<&str>) {
     assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
 }
 
-fn cached_forge(dir: &Path, base: Uri) -> Forge {
+fn cached_forge(dir: &Path, http: Arc<dyn GithubHttp>) -> Forge {
     repository(dir);
     let mut local = LocalForge::with_executable(dir.join("gh"));
-    local.reads.pool = Some(session(dir, base).pool);
+    local.reads.pool = Some(session(dir, http).pool);
     let forge = Forge::new(Box::new(local)).with_review_cache(dir);
     assert!(forge.cache.is_some());
     forge
@@ -57,7 +57,7 @@ async fn account_change_during_rpc_discards_the_response_before_storage() {
     }
     let fixture = fake("echo test-one");
     let login = fixture.path().join("login");
-    let (base, hits) = server(move |i, _, headers, _| {
+    let (http, hits) = server(move |i, _, headers, _| {
         assert_eq!(headers["authorization"], "Bearer test-one");
         if i == 0 {
             fs::write(&login, "two").unwrap();
@@ -69,11 +69,10 @@ async fn account_change_during_rpc_discards_the_response_before_storage() {
                 "pageInfo":{"hasNextPage":false}
             }}}}),
         )
-    })
-    .await;
+    });
     tokio::task::spawn_blocking(move || {
         let dir = fixture.path();
-        let forge = cached_forge(dir, base);
+        let forge = cached_forge(dir, http);
         assert_eq!(browse(&forge, dir, false), Err(ErrorCode::ProjectIo));
         assert!(browse(&forge, dir, true).unwrap()["data"].is_null());
         fs::write(dir.join("login"), "one").unwrap();
@@ -100,7 +99,7 @@ fn environment_credentials_use_cli_without_snapshots() {
     }
     let fixture = fake("exit 1");
     let dir = fixture.path();
-    let forge = cached_forge(dir, "http://127.0.0.1:1".parse().unwrap());
+    let forge = cached_forge(dir, Arc::new(FakeHttp::default()));
     fs::write(dir.join("reply"), r#"[{"number":1,"title":"CLI issue"}]"#).unwrap();
     let data = browse(&forge, dir, false).unwrap();
     assert_eq!(data["data"]["items"][0]["title"], "CLI issue");
@@ -126,7 +125,7 @@ fn fallback_rechecks_the_pinned_account_after_cli_returns() {
     }
     let fixture = fake("exit 1");
     let dir = fixture.path();
-    let forge = pinned(&session(dir, "http://127.0.0.1:1".parse().unwrap()));
+    let forge = pinned(&session(dir, Arc::new(FakeHttp::default())));
     let request = Request::Rest("repos/a/b/actions/runs/1/jobs", "application/json");
     let result = forge.fetch(dir, &context(), request, || {
         fs::write(dir.join("login"), "two").unwrap();

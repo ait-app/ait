@@ -5,8 +5,8 @@ use async_trait as _;
 use std::path::{Path, PathBuf};
 
 // Cargo passes the complete package dependency set to this integration test.
-use axum as _;
 use base64 as _;
+use bytes as _;
 use chrono as _;
 use criterion as _;
 use domain as _;
@@ -21,7 +21,6 @@ use model as _;
 use notify as _;
 use octocrab as _;
 use persistence as _;
-use reqwest as _;
 use secrecy as _;
 use serde as _;
 use serde_json as _;

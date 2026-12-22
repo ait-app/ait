@@ -1426,8 +1426,8 @@ name = "filesystem"
 version = "0.3.27"
 dependencies = [
  "async-trait",
- "axum",
  "base64 0.22.1",
+ "bytes",
  "chrono",
  "criterion",
  "domain",
@@ -1439,7 +1439,6 @@ dependencies = [
  "notify",
  "octocrab",
  "persistence",
- "reqwest",
  "secrecy",
  "serde",
  "serde_json",

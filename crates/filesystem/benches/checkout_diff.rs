@@ -31,8 +31,8 @@ use tempfile::TempDir;
 use tokio::runtime::Runtime as Tokio;
 
 // Cargo passes the complete package dependency set to this benchmark.
-use axum as _;
 use base64 as _;
+use bytes as _;
 use chrono as _;
 use http as _;
 use http_body_util as _;
@@ -43,7 +43,6 @@ use memchr as _;
 use notify as _;
 use octocrab as _;
 use persistence as _;
-use reqwest as _;
 use secrecy as _;
 use serde as _;
 use sha2 as _;

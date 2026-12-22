@@ -8,16 +8,17 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use crate::forge::github_http::{GithubHttp, TransportError};
+use bytes::Bytes;
 use http::{HeaderMap, HeaderValue, Request, Response, StatusCode, Uri, header};
-use http_body_util::{BodyExt, Limited};
+use http_body_util::{BodyExt, Full};
 use octocrab::service::middleware::{auth_header::AuthHeaderLayer, base_uri::BaseUriLayer};
 use octocrab::{AuthState, OctoBody, Octocrab, OctocrabBuilder};
 use secrecy::ExposeSecret;
 use tokio::time::Instant;
 
 use super::super::{
-    ForgeFailureKind, ForgeRuntimeError, OUTPUT_LIMIT, READ_TIMEOUT, forge_error,
-    github::limits::Limits,
+    ForgeFailureKind, ForgeRuntimeError, OUTPUT_LIMIT, forge_error, github::limits::Limits,
 };
 use super::{auth::Credentials, queries::Operation};
 
@@ -56,8 +57,7 @@ struct Entity {
 }
 
 pub(super) struct Transport {
-    client: reqwest::Client,
-    pub(super) base: Uri,
+    client: Arc<dyn GithubHttp>,
     credentials: Arc<Credentials>,
     cooldown: Mutex<BTreeMap<String, Instant>>,
     entities: Mutex<VecDeque<Entity>>,
@@ -70,22 +70,13 @@ impl std::fmt::Debug for Transport {
 }
 
 impl Transport {
-    pub(super) fn new() -> Option<Self> {
-        let client = reqwest::Client::builder()
-            .user_agent("ait-github-read")
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .timeout(READ_TIMEOUT)
-            .connect_timeout(Duration::from_secs(5))
-            .build()
-            .ok()?;
-        Some(Self {
+    pub(super) fn new(client: Arc<dyn GithubHttp>) -> Self {
+        Self {
             client,
-            base: Uri::from_static(API),
             credentials: Arc::default(),
             cooldown: Mutex::default(),
             entities: Mutex::default(),
-        })
+        }
     }
 }
 
@@ -98,7 +89,7 @@ pub(super) struct Session {
 }
 
 impl tower::Service<Request<OctoBody>> for Session {
-    type Response = Response<Limited<reqwest::Body>>;
+    type Response = Response<Full<Bytes>>;
     type Error = tower::BoxError;
     type Future =
         Pin<Box<dyn Future<Output = std::result::Result<Self::Response, Self::Error>> + Send>>;
@@ -111,7 +102,7 @@ impl tower::Service<Request<OctoBody>> for Session {
         let session = self.clone();
         Box::pin(async move {
             let (parts, body) = request.into_parts();
-            let base = &session.pool.base;
+            let base = Uri::from_static(API);
             let api =
                 parts.uri.authority() == base.authority() && parts.uri.scheme() == base.scheme();
             if api && session.limits.check_login(&session.login).is_err() {
@@ -119,7 +110,7 @@ impl tower::Service<Request<OctoBody>> for Session {
             }
             if !api
                 && (parts.headers.contains_key(header::AUTHORIZATION)
-                    || (parts.uri.scheme_str() != Some("https") && !cfg!(test)))
+                    || parts.uri.scheme_str() != Some("https"))
             {
                 return Err("Unexpected GitHub redirect".into());
             }
@@ -127,27 +118,24 @@ impl tower::Service<Request<OctoBody>> for Session {
             let response = session
                 .pool
                 .client
-                .execute(reqwest::Request::try_from(request)?)
+                .send(
+                    request,
+                    usize::try_from(OUTPUT_LIMIT).expect("4 MiB fits usize"),
+                )
                 .await?;
             if api {
                 session
                     .limits
                     .observe(&session.login, response.status(), response.headers());
             }
-            let response: Response<reqwest::Body> = response.into();
-            Ok(response.map(|body| {
-                Limited::new(
-                    body,
-                    usize::try_from(OUTPUT_LIMIT).expect("4 MiB fits usize"),
-                )
-            }))
+            Ok(response.map(Full::new))
         })
     }
 }
 
 impl Session {
     pub(super) fn client(&self, token: &secrecy::SecretString) -> Result<Octocrab> {
-        let base = self.pool.base.clone();
+        let base = Uri::from_static(API);
         let mut header = HeaderValue::from_str(&format!("Bearer {}", token.expose_secret()))
             .map_err(|_| Failure::Unavailable)?;
         header.set_sensitive(true);
@@ -294,6 +282,14 @@ impl From<octocrab::Error> for Failure {
     fn from(error: octocrab::Error) -> Self {
         use octocrab::Error;
         let kind = match error {
+            Error::Service { source, .. }
+                if matches!(
+                    source.downcast_ref::<TransportError>(),
+                    Some(TransportError::TooLarge)
+                ) =>
+            {
+                ForgeFailureKind::Invalid
+            }
             Error::Service { .. } | Error::Hyper { .. } => return Self::Unavailable,
             Error::GitHub { source, .. } => match source.status_code {
                 StatusCode::UNAUTHORIZED => ForgeFailureKind::Unauthenticated,

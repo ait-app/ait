@@ -1,4 +1,4 @@
-//! Loopback HTTP and a disposable gh. No external network or credentials.
+//! In-memory HTTP and a disposable gh. No external network or credentials.
 mod accounts;
 
 use std::fs;
@@ -7,7 +7,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use axum::{Router, body::Bytes, extract::State, response::IntoResponse};
+use bytes::Bytes;
 use http::{HeaderMap, StatusCode, Uri};
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::json;
@@ -17,35 +17,49 @@ use super::super::{ForgeKind, ForgeRuntime, GithubAccount, github::limits::Limit
 use super::api::Transport;
 use super::queries::Operation;
 use super::*;
+use crate::forge::github_http::{GithubHttp, TransportError};
 
 type Reply = (StatusCode, HeaderMap, String);
-type Handler = Arc<dyn Fn(usize, Uri, HeaderMap, Bytes) -> Reply + Send + Sync>;
-type Server = (Arc<AtomicUsize>, Handler);
+type Handler = dyn Fn(usize, Uri, HeaderMap, Bytes) -> Reply + Send + Sync;
 
-async fn serve(
-    State((count, handler)): State<Server>,
-    uri: Uri,
-    headers: HeaderMap,
-    body: Bytes,
-) -> impl IntoResponse {
-    handler(count.fetch_add(1, Ordering::Relaxed), uri, headers, body)
+#[derive(Default)]
+struct FakeHttp {
+    hits: Arc<AtomicUsize>,
+    handler: Option<Box<Handler>>,
 }
-async fn server(
+
+#[async_trait::async_trait]
+impl GithubHttp for FakeHttp {
+    async fn send(
+        &self,
+        request: http::Request<Bytes>,
+        limit: usize,
+    ) -> std::result::Result<http::Response<Bytes>, TransportError> {
+        let index = self.hits.fetch_add(1, Ordering::Relaxed);
+        let handler = self.handler.as_ref().ok_or(TransportError::Unavailable)?;
+        let (parts, body) = request.into_parts();
+        let (status, headers, response) = handler(index, parts.uri, parts.headers, body);
+        if response.len() > limit {
+            return Err(TransportError::TooLarge);
+        }
+        let mut result = http::Response::new(Bytes::from(response));
+        *result.status_mut() = status;
+        *result.headers_mut() = headers;
+        Ok(result)
+    }
+}
+
+fn server(
     handler: impl Fn(usize, Uri, HeaderMap, Bytes) -> Reply + Send + Sync + 'static,
-) -> (Uri, Arc<AtomicUsize>) {
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .unwrap();
-    let address = listener.local_addr().unwrap();
-    let count = Arc::new(AtomicUsize::new(0));
-    let state: Server = (count.clone(), Arc::new(handler));
-    tokio::spawn(async move {
-        axum::serve(listener, Router::new().fallback(serve).with_state(state))
-            .await
-            .unwrap();
-    });
-    (format!("http://{address}").parse().unwrap(), count)
+) -> (Arc<dyn GithubHttp>, Arc<AtomicUsize>) {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let http = FakeHttp {
+        hits: hits.clone(),
+        handler: Some(Box::new(handler)),
+    };
+    (Arc::new(http), hits)
 }
+
 fn response(status: u16, v: &Value) -> Reply {
     (
         StatusCode::from_u16(status).unwrap(),
@@ -80,11 +94,9 @@ esac
     fs::write(dir.path().join("reply"), "[]").unwrap();
     dir
 }
-fn session(dir: &Path, base: Uri) -> Session {
-    let mut pool = Transport::new().unwrap();
-    pool.base = base;
+fn session(dir: &Path, http: Arc<dyn GithubHttp>) -> Session {
     Session {
-        pool: Arc::new(pool),
+        pool: Arc::new(Transport::new(http)),
         limits: Limits::default(),
         login: "one".into(),
         executable: dir.join("gh"),
@@ -136,12 +148,11 @@ async fn single_flight_expiry_and_account_switch() {
 #[tokio::test]
 async fn unauthorized_refreshes_once() {
     let dir = fake("printf 'test-%s' \"$(wc -l < \"$root/users\" | tr -d ' ')\"");
-    let (base, hits) = server(|i, _, headers, _| {
+    let (http, hits) = server(|i, _, headers, _| {
         assert_eq!(headers["authorization"], format!("Bearer test-{}", i + 1));
         response(if i == 0 { 401 } else { 200 }, &json!({}))
-    })
-    .await;
-    let s = session(dir.path(), base);
+    });
+    let s = session(dir.path(), http);
     assert_eq!(s.execute(rest()).await.unwrap(), "{}");
     assert_eq!(hits.load(Ordering::Relaxed), 2);
     assert_eq!(user_calls(dir.path()), "one\none\n");
@@ -149,16 +160,12 @@ async fn unauthorized_refreshes_once() {
 
 #[tokio::test]
 async fn second_unauthorized_and_transport_failure_defer_to_cli() {
-    let (base, hits) = server(|_, _, _, _| response(401, &json!({"message":"unauthorized"}))).await;
-    let unused = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .unwrap();
-    let closed = format!("http://{}", unused.local_addr().unwrap())
-        .parse::<Uri>()
-        .unwrap();
-    drop(unused);
+    let (http, hits) = server(|_, _, _, _| response(401, &json!({"message":"unauthorized"})));
+    let disconnected = FakeHttp::default();
+    let failed_requests = disconnected.hits.clone();
+    let closed: Arc<dyn GithubHttp> = Arc::new(disconnected);
     for (endpoint, script, n) in [
-        (base, "echo not-real", 2),
+        (http, "echo not-real", 2),
         (closed.clone(), "echo not-real", 1),
         (closed, "exit 17", 1),
     ] {
@@ -187,18 +194,24 @@ async fn second_unauthorized_and_transport_failure_defer_to_cli() {
         );
     }
     assert_eq!(hits.load(Ordering::Relaxed), 2);
+    assert_eq!(failed_requests.load(Ordering::Relaxed), 1);
 }
 
 #[tokio::test]
 async fn errors_are_terminal_and_redacted() {
     for status in [404, 403, 429, 200] {
         let fixture = fake("echo fake-sensitive");
-        let (base,_)=server(move|_,_,_,_|{
-            let mut r=response(status,&json!({"message":"fake-sensitive","errors":[{"message":"invalid fake-sensitive"}]}));
-            if status==429{r.1.insert("retry-after","77".parse().unwrap());}
+        let (http, _) = server(move |_, _, _, _| {
+            let mut r = response(
+                status,
+                &json!({"message":"fake-sensitive","errors":[{"message":"invalid fake-sensitive"}]}),
+            );
+            if status == 429 {
+                r.1.insert("retry-after", "77".parse().unwrap());
+            }
             r
-        }).await;
-        let s = session(fixture.path(), base);
+        });
+        let s = session(fixture.path(), http);
         let forge = pinned(&s);
         let cwd = fixture.path().to_path_buf();
         let error = tokio::task::spawn_blocking(move || {
@@ -237,18 +250,29 @@ async fn errors_are_terminal_and_redacted() {
 #[tokio::test]
 async fn log_redirect_drops_authorization() {
     let dir = fake("echo synthetic");
-    let (blob, seen) = server(|_, _, headers, _| {
-        assert!(!headers.contains_key("authorization"));
-        (StatusCode::OK, HeaderMap::new(), "job log".into())
-    })
-    .await;
-    let (api, _) = server(move |_, _, headers, _| {
-        assert_eq!(headers["authorization"], "Bearer synthetic");
-        let mut headers = HeaderMap::new();
-        headers.insert("location", format!("{blob}artifacts").parse().unwrap());
-        (StatusCode::FOUND, headers, String::new())
-    })
-    .await;
+    let (api, seen) = server(|index, uri, headers, _| {
+        assert_eq!(uri.scheme_str(), Some("https"));
+        match uri.host() {
+            Some("api.github.com") => {
+                assert_eq!(index, 0);
+                assert_eq!(headers["authorization"], "Bearer synthetic");
+                assert!(headers["authorization"].is_sensitive());
+                let mut redirect = HeaderMap::new();
+                redirect.insert(
+                    "location",
+                    "https://storage.example.com/plain".parse().unwrap(),
+                );
+                (StatusCode::FOUND, redirect, String::new())
+            }
+            Some("storage.example.com") => {
+                assert_eq!(index, 1);
+                assert_eq!(uri.path(), "/plain");
+                assert!(!headers.contains_key("authorization"));
+                (StatusCode::OK, HeaderMap::new(), "job log".into())
+            }
+            _ => panic!("unexpected redirect destination"),
+        }
+    });
     let result = session(dir.path(), api)
         .execute(Operation::Rest(
             "repos/a/b/actions/jobs/4/logs".into(),
@@ -257,20 +281,19 @@ async fn log_redirect_drops_authorization() {
         .await
         .unwrap();
     assert_eq!(result, "job log");
-    assert_eq!(seen.load(Ordering::Relaxed), 1);
+    assert_eq!(seen.load(Ordering::Relaxed), 2);
 }
 
 #[tokio::test]
 async fn etag_is_local_to_resource_and_login() {
     let dir = fake("printf 'test-%s' \"$6\"");
-    let (base, _) = server(|i, _, headers, _| {
+    let (http, _) = server(|i, _, headers, _| {
         assert_eq!(headers.get("if-none-match").is_some(), i == 1);
         let mut r = response(if i == 1 { 304 } else { 200 }, &json!({"index":i}));
         r.1.insert("etag", "\"ver\"".parse().unwrap());
         r
-    })
-    .await;
-    let mut s = session(dir.path(), base);
+    });
+    let mut s = session(dir.path(), http);
     let first = s.execute(rest()).await.unwrap();
     assert_eq!(first, s.execute(rest()).await.unwrap());
     assert_ne!(
@@ -290,7 +313,7 @@ fn slow_rotation_outlives_the_host_and_uses_cli() {
     // Start a short-lived host in a separate process so normal test teardown cannot reap gh.
     if let Some(path) = std::env::var_os("AIT_GH_ROTATION_FIXTURE") {
         let cwd = Path::new(&path);
-        let forge = pinned(&session(cwd, "http://127.0.0.1:1".parse().unwrap()));
+        let forge = pinned(&session(cwd, Arc::new(FakeHttp::default())));
         let result = forge
             .fetch_gh(
                 cwd,
@@ -359,14 +382,17 @@ fn repository(dir: &Path) {
 async fn cli_and_graphql_list_use_the_same_default_repository_and_projection() {
     let dir = fake("echo local-sample");
     repository(dir.path());
-    let (base,hits)=server(|i,uri,_,body|{
-        assert_eq!(uri.path(),"/graphql");
-        let payload:Value=serde_json::from_slice(&body).unwrap();
-        let vars=&payload["variables"];
-        assert_eq!(vars["owner"],"owner");
-        assert_eq!(vars["name"],"base");
-        assert_eq!(vars["cursor"],if i==0{Value::Null}else{json!("end")});
-        let count=if i==0{100}else{1};
+    let (http, hits) = server(|i, uri, _, body| {
+        assert_eq!(uri.path(), "/graphql");
+        let payload: Value = serde_json::from_slice(&body).unwrap();
+        let vars = &payload["variables"];
+        assert_eq!(vars["owner"], "owner");
+        assert_eq!(vars["name"], "base");
+        assert_eq!(
+            vars["cursor"],
+            if i == 0 { Value::Null } else { json!("end") }
+        );
+        let count = if i == 0 { 100 } else { 1 };
         let rows=(1..=count).map(|n|json!({"number":n+100*i,"author":null,
           "labels":{"nodes":[]},"assignees":{"nodes":[]},"reviewDecision":null,
           "reviewRequests":{"nodes":[{"requestedReviewer":{"slug":"core"}}]},
@@ -376,9 +402,12 @@ async fn cli_and_graphql_list_use_the_same_default_repository_and_projection() {
             {"__typename":"StatusContext","context":"docs","state":"PENDING"}
           ]}}}}]}
         })).collect::<Vec<_>>();
-        response(200,&json!({"data":{"repository":{"page":{"nodes":rows,"pageInfo":{"endCursor":"end","hasNextPage":i==0}}}}}))
-    }).await;
-    let s = session(dir.path(), base);
+        response(
+            200,
+            &json!({"data":{"repository":{"page":{"nodes":rows,"pageInfo":{"endCursor":"end","hasNextPage":i==0}}}}}),
+        )
+    });
+    let s = session(dir.path(), http);
     let rows=(1..=101).map(|n|json!({"number":n,"author":{"login":"app/","is_bot":true},
        "assignees":[],"labels":[],"reviewDecision":"",
        "reviewRequests":[{"slug":"core"}],"latestReviews":[{"author":{"login":""},"state":"COMMENTED"}],
@@ -416,18 +445,25 @@ async fn cli_and_graphql_list_use_the_same_default_repository_and_projection() {
 async fn issue_detail_and_budget_share_the_graphql_response() {
     let dir = fake("echo local-sample");
     repository(dir.path());
-    let (base,hits)=server(|_,_,_,_|{
-        let mut r=response(200,&json!({"data":{"repository":{"item":{
-            "number":2,"author":{"__typename":"User","id":"a","login":"ada","name":null},
-            "comments":{"nodes":[{"author":null,"minimizedReason":null,"reactionGroups":[{"users":{"totalCount":0}}]}]},
-            "labels":{"nodes":[{"name":"help","description":null}]}
-        }}}}));
-        for (name,val) in [("x-ratelimit-resource","graphql"),("x-ratelimit-limit","100"),("x-ratelimit-remaining","19")]{
-            r.1.insert(name,val.parse().unwrap());
+    let (http, hits) = server(|_, _, _, _| {
+        let mut r = response(
+            200,
+            &json!({"data":{"repository":{"item":{
+                "number":2,"author":{"__typename":"User","id":"a","login":"ada","name":null},
+                "comments":{"nodes":[{"author":null,"minimizedReason":null,"reactionGroups":[{"users":{"totalCount":0}}]}]},
+                "labels":{"nodes":[{"name":"help","description":null}]}
+            }}}}),
+        );
+        for (name, val) in [
+            ("x-ratelimit-resource", "graphql"),
+            ("x-ratelimit-limit", "100"),
+            ("x-ratelimit-remaining", "19"),
+        ] {
+            r.1.insert(name, val.parse().unwrap());
         }
         r
-    }).await;
-    let s = session(dir.path(), base);
+    });
+    let s = session(dir.path(), http);
     fs::write(
         dir.path().join("reply"),
         json!({"number":2,
@@ -467,7 +503,7 @@ async fn issue_detail_and_budget_share_the_graphql_response() {
 #[tokio::test]
 async fn rejected_echo_never_survives_rotation_through_a_validator() {
     let dir = fake(r#"printf 'test-%s' "$(wc -l < "$root/users" | tr -d ' ')""#);
-    let (base, hits) = server(|i, _, headers, _| {
+    let (http, hits) = server(|i, _, headers, _| {
         assert!(!headers.contains_key("if-none-match"));
         let mut r = match i {
             0 => response(200, &json!({"echo": "test-1"})),
@@ -478,9 +514,8 @@ async fn rejected_echo_never_survives_rotation_through_a_validator() {
         let tag = if i == 1 { r#""test-1""# } else { r#""ok""# };
         r.1.insert("etag", tag.parse().unwrap());
         r
-    })
-    .await;
-    let s = session(dir.path(), base);
+    });
+    let s = session(dir.path(), http);
     for _ in 0..3 {
         let error = s.execute(rest()).await.unwrap_err();
         assert!(matches!(error, Failure::Refused(_)));
@@ -493,7 +528,7 @@ async fn rejected_echo_never_survives_rotation_through_a_validator() {
 async fn secondary_limits_block_only_the_current_login() {
     let dir = fake("echo local-sample");
     for graph in [false, true] {
-        let (base, hits) = server(move |i, _, _, _| {
+        let (http, hits) = server(move |i, _, _, _| {
             if i > 0 {
                 return response(200, &json!({}));
             }
@@ -508,9 +543,8 @@ async fn secondary_limits_block_only_the_current_login() {
                     &json!({"message":"You have exceeded a secondary rate limit."}),
                 )
             }
-        })
-        .await;
-        let mut s = session(dir.path(), base);
+        });
+        let mut s = session(dir.path(), http);
         let operation = if graph {
             Operation::Graph("query { viewer { login } }".into(), json!({}))
         } else {
@@ -527,7 +561,7 @@ async fn secondary_limits_block_only_the_current_login() {
 #[tokio::test]
 async fn exhausted_paginated_query_is_not_replayed() {
     let dir = fake("echo local-sample");
-    let (base, hits) = server(|_, _, _, _| {
+    let (http, hits) = server(|_, _, _, _| {
         let mut r = response(
             200,
             &json!({"data":{"page":{"nodes":[{"number":1}],"pageInfo":{
@@ -537,9 +571,8 @@ async fn exhausted_paginated_query_is_not_replayed() {
         r.1.insert("x-ratelimit-remaining", "0".parse().unwrap());
         r.1.insert("retry-after", "120".parse().unwrap());
         r
-    })
-    .await;
-    let s = session(dir.path(), base);
+    });
+    let s = session(dir.path(), http);
     let op = Operation::Items {
         query: "query test".into(),
         vars: json!({}),
@@ -572,16 +605,15 @@ async fn pr_details_keep_check_workflow_and_context_data_on_both_transports() {
     let mut item = pr;
     item["commits"] = json!({"nodes":[{"commit":{"statusCheckRollup":{
         "contexts":{"nodes":[run,status]}}}}]});
-    let (base, hits) = server(move |_, _, _, body| {
+    let (http, hits) = server(move |_, _, _, body| {
         let payload: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(
             payload["variables"],
             json!({"owner":"owner","name":"base","n":8})
         );
         response(200, &json!({"data":{"repository":{"item":item}}}))
-    })
-    .await;
-    let s = session(dir.path(), base);
+    });
+    let s = session(dir.path(), http);
     tokio::task::spawn_blocking(move || {
         let read = |forge: &LocalForge| {
             let result = forge

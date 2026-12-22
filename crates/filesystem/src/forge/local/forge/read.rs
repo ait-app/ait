@@ -58,16 +58,13 @@ pub(super) struct Reader {
 
 impl Reader {
     /// Share the connection pool across foreground and background adapters.
-    pub(super) fn shared() -> Self {
-        static POOL: LazyLock<Option<Arc<Transport>>> =
-            LazyLock::new(|| Transport::new().map(Arc::new));
+    pub(super) fn with_client(client: Arc<dyn crate::forge::github_http::GithubHttp>) -> Self {
         Self {
-            pool: POOL.clone(),
+            pool: Some(Arc::new(Transport::new(client))),
             account: None,
         }
     }
 
-    #[cfg(test)]
     pub(super) fn cli() -> Self {
         Self {
             pool: None,

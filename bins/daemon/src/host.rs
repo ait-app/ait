@@ -6,6 +6,7 @@ use anyhow::Context;
 mod agent_notices;
 mod bot;
 mod follow;
+mod github;
 mod hub;
 #[cfg(unix)]
 mod mcp_socket;
@@ -410,13 +411,8 @@ fn compose_services(
     let workspace_automation = Arc::new(Mutex::new(workspace_automation));
     let timeline = open_timeline(&config.data_dir)?;
     let terminals = compose_terminals(&config.data_dir, &storage);
-    let (directory, runtime) = compose_directory(
-        config,
-        &storage.projects,
-        &storage.workspaces,
-        server_id,
-        (storage.changes.clone(), storage.checkout_changes.clone()),
-    )?;
+    let forge = github::forge();
+    let (directory, runtime) = compose_directory(config, forge.clone(), &storage, server_id)?;
     let directory = directory
         .with_worktrees(Arc::new(WorkspaceWorktrees::new(worktrees.clone())))
         .with_workspace_names(workspace_names.clone())
@@ -450,7 +446,7 @@ fn compose_services(
         (&directory, &worktrees, scopes, &config_store),
     )?;
     let follow = (&agent_execution, timeline, &worktrees);
-    let filesystem = compose_filesystem(config, &storage, runtime, config_store, follow);
+    let filesystem = compose_filesystem(config, &storage, runtime, forge, config_store, follow);
     let summary_generator = metadata.generator;
     let metadata = metadata::Service::new(metadata::Dependencies {
         workspace_names,
@@ -646,6 +642,7 @@ fn compose_filesystem(
     config: &Config,
     storage: &Registries,
     runtime: WorkspaceRuntime,
+    forge: LocalForge,
     config_store: FileDaemonConfigStore,
     (agent_execution, timeline, worktrees): (
         &AgentExecution,
@@ -654,7 +651,7 @@ fn compose_filesystem(
     ),
 ) -> filesystem::Service {
     let forge = runtime
-        .forge_service(Box::new(LocalForge::new()))
+        .forge_service(Box::new(forge))
         .with_review_cache(&config.data_dir);
     pr_follow::Follower {
         config: config_store.clone(),
@@ -861,17 +858,16 @@ fn compose_metadata(
 
 fn compose_directory(
     config: &Config,
-    project_registry: &FileBackedProjectRegistry,
-    workspace_registry: &FileBackedWorkspaceRegistry,
+    forge: LocalForge,
+    storage: &Registries,
     server_id: String,
-    (changes, checkout_changes): (model::changes::Changes, CheckoutChanges),
 ) -> anyhow::Result<(Directory, WorkspaceRuntime)> {
     let creations =
         persistence::storage::creation::open(&config.data_dir.join("creations/receipts.json"))
             .map_err(|_| anyhow::anyhow!("initialize creation receipts"))?;
     let directory = Directory::new(DirectoryDependencies {
-        projects: Box::new(project_registry.clone()),
-        workspaces: Box::new(workspace_registry.clone()),
+        projects: Box::new(storage.projects.clone()),
+        workspaces: Box::new(storage.workspaces.clone()),
         source: Box::new(LocalDirectorySource),
         config_store: Box::new(LocalProjectConfigStore),
         icon_store: Box::new(LocalProjectIconStore::new(
@@ -880,14 +876,14 @@ fn compose_directory(
         )),
         server_id,
     })
-    .with_changes(changes)
+    .with_changes(storage.changes.clone())
     .with_creations(creations);
     // Checkout facts wake only Workspace directory observers, not Agent or Hub projections.
     let runtime = WorkspaceRuntime::new(
         Box::new(LocalCheckout::new(config.data_dir.join("worktrees"))),
-        Box::new(LocalForge::new()),
+        Box::new(forge),
     )
-    .with_checkout_changes(checkout_changes);
+    .with_checkout_changes(storage.checkout_changes.clone());
     let runtime = match directory.workspace_changes() {
         Some(workspace_changes) => runtime.with_changes(workspace_changes),
         None => runtime,
