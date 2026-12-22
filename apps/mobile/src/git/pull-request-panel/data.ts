@@ -48,6 +48,7 @@ export interface PrPaneActivity {
   provider: PullRequestProvider;
   id: string;
   kind: ActivityKind;
+  association?: string;
   author: string;
   authorUrl?: string | null;
   avatarColor: string;
@@ -177,7 +178,9 @@ export function mapPrPaneData(
     checks: mapChecks(status, forge),
     ...(forgeSpecific ? { forgeSpecific } : {}),
     activity: timelineMatchesStatus
-      ? timeline.items.flatMap((item) => mapActivity(item, nowMs, forge, anchors.has(item.id)))
+      ? timeline.items.flatMap((item) =>
+          mapActivity(item, nowMs, forge, anchors.has(item.id), summary?.associations?.[item.id]),
+        )
       : [],
   };
 }
@@ -274,6 +277,7 @@ function mapActivity(
   nowMs: number,
   forge: Forge,
   anchorsThread: boolean,
+  association?: string,
 ): PrPaneActivity[] {
   if (item.kind === "comment") {
     if (item.body.trim() === "") {
@@ -284,6 +288,7 @@ function mapActivity(
         id: item.id,
         provider: forge,
         kind: "comment",
+        ...(association ? { association } : {}),
         author: item.author,
         authorUrl: item.authorUrl,
         avatarColor: deriveAvatarColor(item.author),
@@ -309,6 +314,7 @@ function mapActivity(
       id: item.id,
       provider: forge,
       kind: "review",
+      ...(association ? { association } : {}),
       author: item.author,
       authorUrl: item.authorUrl,
       avatarColor: deriveAvatarColor(item.author),

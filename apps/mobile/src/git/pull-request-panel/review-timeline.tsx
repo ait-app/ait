@@ -74,7 +74,20 @@ function CommentMenu({
     </DropdownMenu>
   );
 }
+function Role({ association }: { association?: string | null }) {
+  const tr = useGithubText();
+  const roles: Record<string, string> = {
+    MEMBER: tr("Member", "成员"),
+    OWNER: tr("Owner", "所有者"),
+    CONTRIBUTOR: tr("Contributor", "贡献者"),
+    COLLABORATOR: tr("Collaborator", "协作者"),
+  };
+  return association && Object.hasOwn(roles, association) ? (
+    <Text style={s.role}>{roles[association]}</Text>
+  ) : null;
+}
 export function CommentCard({
+  association,
   review,
   delegate,
   name,
@@ -87,6 +100,7 @@ export function CommentCard({
   children,
   attach,
 }: {
+  association?: string | null;
   review?: boolean;
   delegate?: () => void;
   name: string;
@@ -111,6 +125,7 @@ export function CommentCard({
             {review ? tr("left a comment", "留下了评论") : age ? tr("commented", "评论于") : null}{" "}
             {age}
           </Text>
+          <Role association={association} />
           {name.toLowerCase() === author?.toLowerCase() ? (
             <Text style={s.role}>{tr("Author", "作者")}</Text>
           ) : null}
@@ -133,6 +148,7 @@ export function Description({ summary, createdAt }: { summary: Summary; createdA
     <CommentCard
       description
       name={summary.author ?? "—"}
+      association={summary.authorAssociation}
       author={summary.author}
       age={useTimeAgo(createdAt ? new Date(createdAt) : null)}
       body={summary.body ?? ""}
@@ -173,6 +189,7 @@ export function TimelineItem({
         <View testID="gh-activity">
           <CommentCard
             author={author}
+            association={a.association}
             name={a.author}
             body={a.body}
             age={<ActivityAge activity={a} />}
@@ -227,6 +244,7 @@ export function TimelineItem({
             <View style={s.reviewBody}>
               <CommentCard
                 review
+                association={a.association}
                 name={a.author}
                 author={author}
                 age={<ActivityAge activity={a} />}
@@ -317,6 +335,7 @@ export function ThreadBody({
               <Text style={[ui.strong, ui.prose]}>{a.author}</Text>
               <Text style={ui.muted}>{<ActivityAge activity={a} />}</Text>
               <View style={ui.fill} />
+              <Role association={a.association} />
               {a.author === author ? <Text style={s.role}>{tr("Author", "作者")}</Text> : null}
               <CommentMenu
                 url={a.url}

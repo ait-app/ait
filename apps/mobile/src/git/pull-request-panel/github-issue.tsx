@@ -90,6 +90,7 @@ export function IssueConversation({
               {[item, ...comments].map((message, i) => (
                 <CommentCard
                   key={message.url ?? i}
+                  association={message.authorAssociation}
                   name={message.author?.login || tr("Deleted user", "已注销用户")}
                   author={item.author?.login}
                   url={message.url}

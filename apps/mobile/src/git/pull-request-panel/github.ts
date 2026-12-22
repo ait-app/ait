@@ -15,11 +15,18 @@ export type GithubItem = {
   checkStatuses?: ("success" | "failure" | "pending" | "skipped" | "cancelled")[];
   createdAt?: string;
   updatedAt?: string;
+  authorAssociation?: string;
   author?: { login: string };
   body?: string;
   labels?: { name: string; color?: string }[];
   assignees?: { login: string }[];
-  comments?: { createdAt?: string; author?: { login: string }; body: string; url: string }[];
+  comments?: {
+    authorAssociation?: string;
+    createdAt?: string;
+    author?: { login: string };
+    body: string;
+    url: string;
+  }[];
 };
 
 export function issueBranch(item: Pick<GithubItem, "title" | "number">) {

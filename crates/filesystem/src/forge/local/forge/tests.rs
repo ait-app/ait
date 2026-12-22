@@ -324,3 +324,18 @@ fn guest_repository_identity_must_match_the_checkout_origin() {
             .is_err()
     );
 }
+
+#[test]
+fn review_metadata_keeps_creation_and_associations_separate_from_updates() {
+    let pr = serde_json::json!({"url":"https://github.com/acme/lib/pull/7","createdAt":"created","updatedAt":"updated","authorAssociation":"OWNER","repository":{"owner":{"login":"acme"}},"headRepositoryOwner":{"login":"alex"},"commits":{"totalCount":3},"comments":{"nodes":[{"id":"c","authorAssociation":"MEMBER"}]},"reviews":{"nodes":[{"id":"r","authorAssociation":"COLLABORATOR"}]},"reviewThreads":{"nodes":[{"id":"t","comments":{"nodes":[{"id":"i","authorAssociation":"CONTRIBUTOR"}]}}]}});
+    let data = review::summary(&pr).unwrap();
+    assert_eq!(data["createdAt"], "created");
+    assert_eq!(data["commitCount"], 3);
+    assert_eq!(data["baseOwner"], "acme");
+    assert_eq!(data["headOwner"], "alex");
+    assert_eq!(data["authorAssociation"], "OWNER");
+    assert_eq!(
+        data["associations"],
+        serde_json::json!({"c":"MEMBER","r":"COLLABORATOR","i":"CONTRIBUTOR"})
+    );
+}

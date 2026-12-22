@@ -138,6 +138,11 @@ export function ReviewPage(props: PageProps) {
     ) : null;
   const items = useMemo(() => discussions(props.entries, summary), [props.entries, summary]);
   const workspaceAction = props.navigation ? props.actions : null;
+  const owners =
+    summary.baseOwner &&
+    summary.headOwner &&
+    summary.baseOwner.toLowerCase() !== summary.headOwner.toLowerCase();
+  const count = summary.commitCount;
   const base = data.baseRefName;
   const head = data.headRefName;
   const tabIcons = { conversation: MessageSquare, checks: CircleCheck, files: FileDiff };
@@ -230,12 +235,20 @@ export function ReviewPage(props: PageProps) {
                   ? tr("merged into", "已合并到")
                   : data.state === "closed"
                     ? tr("proposed merging into", "曾提议合并到")
-                    : tr("wants to merge into", "想合并到")}
+                    : count == null
+                      ? tr("wants to merge into", "想合并到")
+                      : tr(
+                          "wants to merge " +
+                            count +
+                            (count === 1 ? " commit" : " commits") +
+                            " into",
+                          "想将 " + count + " 个提交合并到",
+                        )}
               </Text>
               {base ? (
                 <CopyValue
                   label={tr("Copy base branch", "复制目标分支")}
-                  branch={base}
+                  branch={owners ? summary.baseOwner + ":" + base : base}
                   value={base}
                 />
               ) : null}
@@ -245,7 +258,7 @@ export function ReviewPage(props: PageProps) {
                   <CopyValue
                     label={tr("Copy head branch", "复制源分支")}
                     value={head}
-                    branch={head}
+                    branch={owners ? summary.headOwner + ":" + head : head}
                   />
                 </>
               ) : null}
@@ -318,7 +331,7 @@ export function ReviewPage(props: PageProps) {
         >
           <View style={[ui.column, wide && ui.fill]}>
             <View pointerEvents="none" style={timelineStyles.track} />
-            <Description createdAt={props.createdAt} summary={summary} />
+            <Description createdAt={summary.createdAt ?? props.createdAt} summary={summary} />
             <View
               style={ui.column}
               onLayout={(e) => {

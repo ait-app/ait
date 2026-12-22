@@ -64,6 +64,9 @@ query PullRequestTimeline($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       MERGE_FIELDS
+      createdAt authorAssociation commits { totalCount }
+      repository { owner { login } }
+      headRepositoryOwner { login }
       number url body updatedAt headRefOid baseRefOid additions deletions changedFiles
       files(first: 100) { nodes { path viewerViewedState } }
       author { login }
@@ -75,18 +78,18 @@ query PullRequestTimeline($owner: String!, $name: String!, $number: Int!) {
       closingIssuesReferences(first: 25) { nodes { number title url } }
       latestReviews(first: 50) { nodes { state author { login } } }
       reviews(first: 100) {
-        nodes { id state body url submittedAt author { __typename login url avatarUrl } }
+        nodes { id authorAssociation state body url submittedAt author { __typename login url avatarUrl } }
         pageInfo { hasNextPage }
       }
       comments(first: 100) {
-        nodes { id body url createdAt author { __typename login url avatarUrl } }
+        nodes { id authorAssociation body url createdAt author { __typename login url avatarUrl } }
         pageInfo { hasNextPage }
       }
       reviewThreads(first: 100) {
         nodes {
           id path line startLine diffSide isResolved isOutdated
           comments(first: 100) {
-            nodes { id body url createdAt diffHunk author { __typename login url avatarUrl } pullRequestReview { id } }
+            nodes { id authorAssociation body url createdAt diffHunk author { __typename login url avatarUrl } pullRequestReview { id } }
             pageInfo { hasNextPage }
           }
         }

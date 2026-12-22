@@ -107,7 +107,11 @@ pub(super) fn summary(pr: &Value) -> Option<Value> {
     let url = pr["url"].as_str()?;
     let mut bots = BTreeSet::new();
     let mut patches = BTreeMap::new();
-    let mut remember_bot = |item: &Value| {
+    let mut roles = BTreeMap::new();
+    let mut record_author = |item: &Value| {
+        if let (Some(id), Some(role)) = (item["id"].as_str(), item["authorAssociation"].as_str()) {
+            roles.insert(id.to_owned(), role.to_owned());
+        }
         if item["author"]["__typename"] == "Bot"
             && let Some(login) = item["author"]["login"].as_str()
         {
@@ -118,7 +122,7 @@ pub(super) fn summary(pr: &Value) -> Option<Value> {
         .into_iter()
         .chain(nodes(pr, "reviews"))
     {
-        remember_bot(item);
+        record_author(item);
     }
     for thread in nodes(pr, "reviewThreads") {
         let comments = nodes(thread, "comments");
@@ -132,7 +136,7 @@ pub(super) fn summary(pr: &Value) -> Option<Value> {
             );
         }
         for comment in comments {
-            remember_bot(comment);
+            record_author(comment);
         }
     }
     let reviewers = reviewers(pr);
@@ -142,6 +146,9 @@ pub(super) fn summary(pr: &Value) -> Option<Value> {
         .collect();
     Some(json!({
         "merge":super::github::merge::policy(pr),
+        "createdAt":pr["createdAt"],"commitCount":pr["commits"]["totalCount"],
+        "baseOwner":pr["repository"]["owner"]["login"],"headOwner":pr["headRepositoryOwner"]["login"],
+        "authorAssociation":pr["authorAssociation"],"associations":roles,
         "viewed": nodes(pr,"files").into_iter().filter(|file|file["viewerViewedState"]=="VIEWED").filter_map(|file|file["path"].as_str()).collect::<Vec<_>>(),
         "url":url, "body":pr["body"], "author":pr["author"]["login"],
         "updatedAt":pr["updatedAt"], "headSha":pr["headRefOid"], "baseSha":pr["baseRefOid"],
