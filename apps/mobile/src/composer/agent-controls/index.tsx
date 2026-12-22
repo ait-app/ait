@@ -23,7 +23,10 @@ import {
 import { formatAgentFeatureLabel, formatThinkingOptionLabel } from "@/agent-controls/labels";
 import { readOrchestrationRuntimeInfo } from "@/agent-controls/orchestration";
 import { usePresetPermissionDenied } from "@/agent-controls/preset-permission";
-import { CombinedModelSelector } from "@/components/combined-model-selector";
+import {
+  CombinedModelSelector,
+  type ModelPickerFooterState,
+} from "@/components/combined-model-selector";
 import {
   buildProviderSelectorProviders,
   buildSelectableProviderSelectorProviders,
@@ -83,6 +86,7 @@ import { ComposerControlLayoutProvider } from "@/composer/agent-controls/layout-
 import { AgentControlTrigger } from "@/composer/agent-controls/control";
 import { SpeedToggle } from "@/composer/agent-controls/speed-toggle";
 import { SPEED_FEATURE_ID } from "@/agent-controls/policy";
+import { modelPickAwaitsThinking } from "@/composer/agent-controls/model-pick-thinking";
 import { CompactModelSheet } from "@/composer/agent-controls/model-sheet";
 import { ThinkingFooter } from "@/composer/agent-controls/thinking-footer";
 import {
@@ -570,6 +574,34 @@ function ControlledAgentControls({
     [onSelectModel, onSelectProviderAndModel, provider],
   );
 
+  const canSwitchProvider = Boolean(onSelectProviderAndModel);
+  const presetInForce = Boolean(
+    modelPresets?.selected?.provider === provider || modelPresets?.presetActive,
+  );
+  const presetSelectionKnown = modelPresets?.selectionKnown !== false;
+  // A pick that changes nothing here, or whose level cannot be chosen afterwards, closes the
+  // picker as before.
+  const desktopModelPickAwaitsThinking = useCallback(
+    (nextProviderId: string, modelId: string) => {
+      if (!onSelectThinkingOption || !presetSelectionKnown) return false;
+      if (!canSwitchProvider && nextProviderId !== provider) return false;
+      return modelPickAwaitsThinking({
+        providers: modelSelectorProviders,
+        selected: presetInForce || !selectedModelId ? null : { provider, modelId: selectedModelId },
+        next: { provider: nextProviderId, modelId },
+      });
+    },
+    [
+      canSwitchProvider,
+      modelSelectorProviders,
+      onSelectThinkingOption,
+      presetInForce,
+      presetSelectionKnown,
+      provider,
+      selectedModelId,
+    ],
+  );
+
   const handleOpenSheet = useCallback((sheet: Exclude<ActiveSheet, null>) => {
     Keyboard.dismiss();
     setActiveSheet(sheet);
@@ -636,6 +668,7 @@ function ControlledAgentControls({
             handleThinkingPress={handleThinkingPress}
             handleThinkingSelect={handleThinkingSelect}
             handleDesktopModelSelect={handleDesktopModelSelect}
+            desktopModelPickAwaitsThinking={desktopModelPickAwaitsThinking}
             handleThinkingOpenChange={handleThinkingOpenChange}
             handleOpenChange={handleOpenChange}
             renderThinkingOption={renderThinkingOption}
@@ -676,7 +709,7 @@ function ControlledAgentControls({
             modeControl={modeControl}
             glyphSize={layoutContextValue.glyphSize}
             modelSelectorServerId={modelSelectorServerId}
-            canSwitchProvider={Boolean(onSelectProviderAndModel)}
+            canSwitchProvider={canSwitchProvider}
           />
         )}
       </View>
@@ -712,6 +745,7 @@ interface DesktopAgentControlsContentProps {
   handleThinkingPress: () => void;
   handleThinkingSelect: (id: string) => void;
   handleDesktopModelSelect: (providerId: string, modelId: string) => void;
+  desktopModelPickAwaitsThinking: (providerId: string, modelId: string) => boolean;
   handleThinkingOpenChange: (open: boolean) => void;
   handleOpenChange: (selector: AgentControlSelector) => (nextOpen: boolean) => void;
   renderThinkingOption: (args: {
@@ -758,6 +792,7 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
     handleThinkingPress,
     handleThinkingSelect,
     handleDesktopModelSelect,
+    desktopModelPickAwaitsThinking,
     handleThinkingOpenChange,
     handleOpenChange,
     renderThinkingOption,
@@ -784,15 +819,30 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
   const thinkingAccessibilityLabel = modelPresets?.selected
     ? `${t("agentControls.thinking.title")}. ${t("modelSelector.presetEditInSettings")}`
     : t("agentControls.thinking.selectWithValue", { value: displayThinking });
-  const thinkingFooter = thinkingInModelPicker ? (
-    <ThinkingFooter
-      options={thinkingOptions ?? []}
-      selectedId={selectedThinkingOptionId || thinkingOptions?.[0]?.id || ""}
-      disabled={thinkingDisabled}
-      accessibilityLabel={thinkingAccessibilityLabel}
-      onSelect={handleThinkingSelect}
-    />
-  ) : undefined;
+  const thinkingSelectedId = selectedThinkingOptionId || thinkingOptions?.[0]?.id || "";
+  // After a model pick left the picker open for the level, choosing one finishes the pick.
+  const renderThinkingFooter = useCallback(
+    ({ awaitingChoice, close }: ModelPickerFooterState) => (
+      <ThinkingFooter
+        options={thinkingOptions ?? []}
+        selectedId={thinkingSelectedId}
+        disabled={thinkingDisabled}
+        accessibilityLabel={thinkingAccessibilityLabel}
+        onSelect={(id) => {
+          handleThinkingSelect(id);
+          if (awaitingChoice) close();
+        }}
+        onReselect={awaitingChoice ? close : undefined}
+      />
+    ),
+    [
+      handleThinkingSelect,
+      thinkingAccessibilityLabel,
+      thinkingDisabled,
+      thinkingOptions,
+      thinkingSelectedId,
+    ],
+  );
   return (
     <>
       {canSelectModel ? (
@@ -820,7 +870,8 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
                 desktopMinWidth={360}
                 toolbar={modelToolbar}
                 triggerDetail={thinkingInModelPicker ? displayThinking : null}
-                footer={thinkingFooter}
+                footer={thinkingInModelPicker ? renderThinkingFooter : undefined}
+                awaitsFooterChoice={desktopModelPickAwaitsThinking}
               />
             </View>
           </TooltipTrigger>

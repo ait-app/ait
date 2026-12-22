@@ -16,11 +16,14 @@ interface ThinkingFooterProps {
   disabled: boolean;
   accessibilityLabel: string;
   onSelect: (id: string) => void;
+  /** A press on the level already in force; the picker takes it as accepting that level. */
+  onReselect?: () => void;
 }
 
 /**
  * The thinking level as the last row of the model picker, so model and effort are chosen in one
- * place. Picking a level leaves the picker open; the model list above still closes it.
+ * place. Picking a level leaves the picker open, unless the picker stayed open for it after a
+ * model pick: then the level, or a press on the one in force, closes it.
  */
 export function ThinkingFooter({
   options,
@@ -28,6 +31,7 @@ export function ThinkingFooter({
   disabled,
   accessibilityLabel,
   onSelect,
+  onReselect,
 }: ThinkingFooterProps) {
   const { t } = useTranslation();
   const segments = useMemo<SegmentedControlOption<string>[]>(
@@ -52,6 +56,7 @@ export function ThinkingFooter({
         options={segments}
         value={selectedId}
         onValueChange={onSelect}
+        onSelectedPress={onReselect}
         size="sm"
         style={styles.segments}
       />

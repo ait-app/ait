@@ -376,6 +376,15 @@ export async function closeModelPicker(page: Page): Promise<void> {
   await expect(pickerViewport(page)).toHaveCount(0, { timeout: 30_000 });
 }
 
+/**
+ * Leaves the picker closed after a model pick. A pick closes it, except that a change to a
+ * model with several thinking levels keeps it open for the level; the level is left as it is.
+ */
+export async function closeModelPickerAfterPick(page: Page): Promise<void> {
+  if (await pickerViewport(page).isVisible()) await page.keyboard.press("Escape");
+  await expect(pickerViewport(page)).toHaveCount(0, { timeout: 30_000 });
+}
+
 export function profilePickerRow(page: Page, name: string): Locator {
   return pickerViewport(page)
     .locator('[data-testid^="model-profile-row-"]')

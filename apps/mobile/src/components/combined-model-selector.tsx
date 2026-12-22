@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Pressable, Text, View, type PressableStateCallbackType } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
@@ -20,6 +20,14 @@ const EMPTY_COMBOBOX_OPTIONS: ComboboxOption[] = [];
 const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
 
 function noop() {}
+
+/** What the picker tells a footer that finishes a model pick. */
+export interface ModelPickerFooterState {
+  /** A model was just picked and the picker stayed open for the footer's choice. */
+  awaitingChoice: boolean;
+  /** Closes the picker, as a model pick with nothing left to choose does. */
+  close: () => void;
+}
 
 interface CombinedModelSelectorProps {
   providers: ProviderSelectorProvider[];
@@ -64,7 +72,13 @@ interface CombinedModelSelectorProps {
   /** Shown after the model on the toolbar trigger, as "<model> · <detail>". */
   triggerDetail?: string | null;
   /** A row under the picker's list, for settings that belong with the model (its effort). */
-  footer?: ReactNode;
+  footer?: ReactNode | ((picker: ModelPickerFooterState) => ReactNode);
+  /**
+   * Whether the picker stays open after this model is picked, because the footer still has a
+   * choice to collect for it (its effort). Asked before `onSelect`, so the answer can compare the
+   * pick with the model still selected. Without it every pick closes the picker.
+   */
+  awaitsFooterChoice?: (provider: AgentProvider, modelId: string) => boolean;
 }
 
 export function CombinedModelSelector({
@@ -91,12 +105,14 @@ export function CombinedModelSelector({
   toolbar,
   triggerDetail = null,
   footer,
+  awaitsFooterChoice,
 }: CombinedModelSelectorProps) {
   const { t } = useTranslation();
   const isCompact = useIsCompactFormFactor();
   const modelBrowserScrolling = resolveModelBrowserScrolling({ isNative, isCompact });
   const anchorRef = useRef<View>(null);
   const [isOpen, setIsOpen] = useState(false);
+  const [awaitingChoice, setAwaitingChoice] = useState(false);
   const [isContentReady, setIsContentReady] = useState(isWeb);
   const browser = useModelBrowser({
     providers,
@@ -112,6 +128,7 @@ export function CombinedModelSelector({
   const handleOpenChange = useCallback(
     (open: boolean) => {
       setIsOpen(open);
+      setAwaitingChoice(false);
       if (open) {
         prepareToOpen();
         onOpen?.();
@@ -125,11 +142,23 @@ export function CombinedModelSelector({
 
   const handleSelect = useCallback(
     (provider: string, modelId: string) => {
+      const staysOpen = awaitsFooterChoice?.(provider, modelId) ?? false;
       onSelect(provider, modelId);
+      if (staysOpen) {
+        setAwaitingChoice(true);
+        return;
+      }
       handleOpenChange(false);
     },
-    [handleOpenChange, onSelect],
+    [awaitsFooterChoice, handleOpenChange, onSelect],
   );
+
+  const close = useCallback(() => handleOpenChange(false), [handleOpenChange]);
+  const footerState = useMemo<ModelPickerFooterState>(
+    () => ({ awaitingChoice, close }),
+    [awaitingChoice, close],
+  );
+  const footerNode = typeof footer === "function" ? footer(footerState) : footer;
 
   useEffect(() => {
     if (isWeb) return () => {};
@@ -289,7 +318,7 @@ export function CombinedModelSelector({
         desktopFixedHeight={browser.desktopFixedHeight}
         desktopChildrenScrollEnabled={false}
         header={browser.header}
-        footer={footer}
+        footer={footerNode}
         mobileChildrenScrollEnabled={!browser.isProviderView || !isNative}
         mobileChildrenContentContainerStyle={styles.mobileBrowserContent}
       >
