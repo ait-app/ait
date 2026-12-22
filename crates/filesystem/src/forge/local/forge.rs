@@ -64,6 +64,29 @@ query PullRequestTimeline($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       MERGE_FIELDS
+      timelineItems(last:100,itemTypes:[PULL_REQUEST_COMMIT, HEAD_REF_FORCE_PUSHED_EVENT, REVIEW_REQUESTED_EVENT, REVIEW_REQUEST_REMOVED_EVENT, LABELED_EVENT, UNLABELED_EVENT, ASSIGNED_EVENT, UNASSIGNED_EVENT, RENAMED_TITLE_EVENT, CONVERT_TO_DRAFT_EVENT, READY_FOR_REVIEW_EVENT, CONNECTED_EVENT, DISCONNECTED_EVENT, CROSS_REFERENCED_EVENT, MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT]){
+       pageInfo {hasPreviousPage}
+       nodes {
+       __typename
+       ... on PullRequestCommit { id commit { oid url messageHeadline committedDate author {name user{login}} } }
+       ... on HeadRefForcePushedEvent {id actor{login} createdAt beforeCommit{oid} afterCommit{oid url}}
+       ... on ReviewRequestedEvent {id actor{login} createdAt requestedReviewer{... on User{login} ... on Team{slug}}}
+       ... on ReviewRequestRemovedEvent {id actor{login} createdAt requestedReviewer{... on User{login} ... on Team{slug}}}
+       ... on LabeledEvent {id actor{login} createdAt label{name color}}
+       ... on UnlabeledEvent {id actor{login} createdAt label{name color}}
+       ... on AssignedEvent {id actor{login} createdAt assignee{... on User{login}}}
+       ... on UnassignedEvent {id actor{login} createdAt assignee{... on User{login}}}
+       ... on RenamedTitleEvent {id actor{login} createdAt previousTitle currentTitle}
+       ... on ConvertToDraftEvent {id actor{login} createdAt}
+       ... on ReadyForReviewEvent {id actor{login} createdAt}
+       ... on ConnectedEvent {id actor{login} createdAt subject{... on Issue{number title url}}}
+       ... on DisconnectedEvent {id actor{login} createdAt subject{... on Issue{number title url}}}
+       ... on CrossReferencedEvent {id actor{login} createdAt source{... on Issue{number title url}}}
+       ... on MergedEvent {id actor{login} createdAt commit{oid url}}
+       ... on ClosedEvent {id actor{login} createdAt}
+       ... on ReopenedEvent {id actor{login} createdAt}
+       }
+      }
       createdAt authorAssociation commits { totalCount }
       repository { owner { login } }
       headRepositoryOwner { login }

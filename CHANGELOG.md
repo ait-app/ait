@@ -10,6 +10,7 @@
   such as Fable 5.2 and Opus 5.5, and **Off** is listed as a thinking level only where Claude
   Code accepts it. Update the Host daemon to use it.
 
+- Interleave GitHub activity and grouped changes with PR discussions and reviews.
 - Browse PR commits by date with per-commit checks, copyable SHAs and cursor pagination.
 - Pick reviewers, assignees and colored labels in searchable GitHub sidebar menus.
 - Show PR creation time, commit counts, branch owners and author roles on GitHub reviews.

@@ -146,6 +146,8 @@ pub(super) fn summary(pr: &Value) -> Option<Value> {
         .collect();
     Some(json!({
         "merge":super::github::merge::policy(pr),
+        "events":nodes(pr,"timelineItems").into_iter().filter_map(event).collect::<Vec<_>>(),
+        "earlierEvents":pr["timelineItems"]["pageInfo"]["hasPreviousPage"]==true,
         "createdAt":pr["createdAt"],"commitCount":pr["commits"]["totalCount"],
         "baseOwner":pr["repository"]["owner"]["login"],"headOwner":pr["headRepositoryOwner"]["login"],
         "authorAssociation":pr["authorAssociation"],"associations":roles,
@@ -496,4 +498,81 @@ pub(super) fn job_steps(jobs: &Value, check_id: u64) -> Vec<CheckStep> {
             })
         })
         .collect()
+}
+
+/// Project recognized activity only. Reviews and comments keep their existing
+/// independent IDs, bodies, and threads.
+fn event(row: &Value) -> Option<Value> {
+    let kind = row["__typename"].as_str()?;
+    let commit = &row["commit"];
+    let mut url = None;
+    let mut color = None;
+    let mut actor = row["actor"]["login"].as_str();
+    let mut at = row["createdAt"].as_str();
+    let detail = match kind {
+        "PullRequestCommit" => {
+            actor = commit
+                .pointer("/author/user/login")
+                .and_then(Value::as_str)
+                .or_else(|| commit["author"]["name"].as_str());
+            at = commit["committedDate"].as_str();
+            url = commit["url"].as_str();
+            commit["messageHeadline"].as_str()?.to_owned()
+        }
+        "HeadRefForcePushedEvent" => {
+            url = row["afterCommit"]["url"].as_str();
+            format!(
+                "{} -> {}",
+                short(&row["beforeCommit"]),
+                short(&row["afterCommit"])
+            )
+        }
+        "ReviewRequestedEvent" | "ReviewRequestRemovedEvent" => {
+            let target = &row["requestedReviewer"];
+            target["login"]
+                .as_str()
+                .or_else(|| target["slug"].as_str())?
+                .to_owned()
+        }
+        "LabeledEvent" | "UnlabeledEvent" => {
+            color = row["label"]["color"].as_str();
+            row["label"]["name"].as_str()?.to_owned()
+        }
+        "AssignedEvent" | "UnassignedEvent" => row["assignee"]["login"].as_str()?.to_owned(),
+        "RenamedTitleEvent" => format!(
+            "{} -> {}",
+            row["previousTitle"].as_str()?,
+            row["currentTitle"].as_str()?
+        ),
+        "ConnectedEvent" | "DisconnectedEvent" | "CrossReferencedEvent" => {
+            let issue = if kind == "CrossReferencedEvent" {
+                &row["source"]
+            } else {
+                &row["subject"]
+            };
+            url = issue["url"].as_str();
+            format!(
+                "#{} {}",
+                issue["number"].as_u64()?,
+                issue["title"].as_str()?
+            )
+        }
+        "MergedEvent" => {
+            url = commit["url"].as_str();
+            short(commit).to_owned()
+        }
+        "ClosedEvent" | "ReopenedEvent" | "ReadyForReviewEvent" | "ConvertToDraftEvent" => {
+            String::new()
+        }
+        _ => return None,
+    };
+    Some(
+        json!({"kind":kind,"id":row["id"].as_str()?,"at":at?,"actor":actor,"text":detail,"url":url,"color":color}),
+    )
+}
+fn short(commit: &Value) -> &str {
+    commit["oid"]
+        .as_str()
+        .and_then(|oid| oid.get(..7))
+        .unwrap_or_default()
 }

@@ -339,3 +339,21 @@ fn review_metadata_keeps_creation_and_associations_separate_from_updates() {
         serde_json::json!({"c":"MEMBER","r":"COLLABORATOR","i":"CONTRIBUTOR"})
     );
 }
+
+#[test]
+fn review_events_filter_unknown_variants_and_non_issue_links() {
+    let pr = serde_json::json!({"url":"pr","timelineItems":{"nodes":[
+ {"id":"1","__typename":"RenamedTitleEvent","previousTitle":"old","currentTitle":"new","createdAt":"now"},
+ {"id":"2","__typename":"FutureEvent","createdAt":"tomorrow"},
+ {"id":"3","__typename":"ConnectedEvent","createdAt":"now","subject":{}},
+ {"id":"4","__typename":"PullRequestCommit","commit":{"committedDate":"then","messageHeadline":"subject","author":{"user":{"login":"alice"}}}},
+ {"id":"5","__typename":"ConnectedEvent","createdAt":"now","subject":{"number":7,"title":"issue"}}
+ ],"pageInfo":{"hasPreviousPage":true}}});
+    let summary = review::summary(&pr).unwrap();
+    let rows = summary["events"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["text"], "old -> new");
+    assert_eq!(rows[1]["actor"], "alice");
+    assert_eq!(rows[2]["text"], "#7 issue");
+    assert_eq!(summary["earlierEvents"], true);
+}

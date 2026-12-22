@@ -281,6 +281,7 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
 - PR 的 `createdAt`、`commitCount`、`headOwner`、`baseOwner`、`authorAssociation` 及 `associations` 均为可选字段。缺少时间时不显示更新时间作为创建时间。
 - `checkout.github.browse` 的 `choices` 用仓库、编号和 URL 约束目标，按 field、query 和 cursor 隔离缓存。旧宿主仍使用原有输入框。
 - `checkout.github.browse` 的 `commits` 按 GitHub 游标读取提交标题、作者、日期、地址和检查状态。响应与当前 head 不一致时拒绝，旧宿主隐藏提交标签。
+- `summary.events` 将推送、强推、请求评审、标签、指派、改标题、草稿状态、Issue 关联和 PR 生命周期事件按时间混排。相邻同类且同一操作人的事件合并展示，`earlierEvents` 提示历史截断。
 - 主机设置 `github.prFollow` 默认关闭，所有者可用 `workspace.pr_follow.set.request` 单独覆盖。
   跟进器复用当前 PR 的缓存、进行中的读取和退避时间。CI 结束、评审要求修改和合并按 PR、提交和事件类型去重，
   通过 Agent 时间线通知。仅自动修复模式会发送失败的检查和日志尾。接收方为用户指定的工作区 Agent 或有本次推送记录的

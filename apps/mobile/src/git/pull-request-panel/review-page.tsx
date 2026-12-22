@@ -1,3 +1,4 @@
+import { activityRows, ActivityEvent } from "./review-events";
 import { ReviewCommits } from "./review-commits";
 import { useSessionStore } from "@/stores/session-store";
 import { Avatar, Label, StateBadge, CopyValue, DiffStat } from "./review-shared";
@@ -358,6 +359,8 @@ export function ReviewPage(props: PageProps) {
               }}
             >
               <Comments
+                events={summary.events}
+                earlier={summary.earlierEvents}
                 selecting={selecting}
                 items={items}
                 author={summary.author}
@@ -533,6 +536,8 @@ function ReviewInfo({ summary }: { summary: Summary }) {
 }
 
 function Comments({
+  events,
+  earlier,
   selecting,
   items,
   author,
@@ -541,6 +546,8 @@ function Comments({
   dispatch,
   addAll,
 }: {
+  events?: Summary["events"];
+  earlier?: boolean;
   selecting: boolean;
   items: Discussion[];
   author?: string | null;
@@ -560,6 +567,9 @@ function Comments({
   };
   const mixed = filtered.people.length > 0 && filtered.bots.length > 0;
   const visible = mixed ? filtered[filter] : items;
+  const showEvents = !mixed || filter === "all";
+  const rows = activityRows(visible, showEvents ? events : undefined);
+  const tr = useGithubText();
   const selected = visible.filter((item) => ids.includes(item.entry.id));
 
   const send = (list: Discussion[]) => dispatch({ kind: "review", items: reviewData(list) });
@@ -619,10 +629,17 @@ function Comments({
           ))}
         </View>
       ) : null}
-      {!visible.length ? (
+      {showEvents && earlier ? (
+        <Text style={[ui.muted, timelineStyles.indent]}>
+          {tr("Showing the latest 100 events", "仅显示最近 100 个事件")}
+        </Text>
+      ) : null}
+      {!rows.length ? (
         <Text style={[ui.muted, { marginLeft: 56 }]}>{t("workspace.git.pr.empty.noActivity")}</Text>
       ) : null}
-      {visible.map((item) => {
+      {rows.map((row) => {
+        if ("events" in row) return <ActivityEvent key={row.events[0].id} events={row.events} />;
+        const item = row.discussion;
         const { entry } = item;
         const location = entry.kind === "thread" ? entry.location : null;
         const Check = ids.includes(entry.id) ? CheckSquare : Square;

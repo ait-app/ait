@@ -6852,6 +6852,21 @@ export const CheckoutPrRerunResponseSchema = CheckoutPrMergeResponseSchema.exten
 
 const MergeMethod = z.enum(["MERGE", "REBASE", "SQUASH"]);
 const ReviewSummarySchema = z.object({
+  events: z
+    .array(
+      z.object({
+        id: z.string(),
+        kind: z.string(),
+        at: z.string(),
+        actor: z.string().nullish(),
+        text: z.string(),
+        url: z.string().nullish(),
+        color: z.string().nullish(),
+      }),
+    )
+    .optional()
+    .catch(undefined),
+  earlierEvents: z.boolean().optional(),
   createdAt: z.string().nullish(),
   commitCount: z.number().int().nonnegative().nullish(),
   headOwner: z.string().nullish(),

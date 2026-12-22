@@ -1217,6 +1217,15 @@ describe("GitHub review snapshot", () => {
         url: prUrl,
         headSha: "abc",
         baseSha: "def",
+        events: pages
+          ? ["LabeledEvent", "LabeledEvent", "NewEvent"].map((kind, i) => ({
+              kind,
+              id: "evt" + i,
+              at: "2026-12-22",
+              actor: "bob",
+              text: "t" + i,
+            }))
+          : [],
         body: "Review description",
         author: "author",
         updatedAt: "2026-01-01",
@@ -1304,6 +1313,11 @@ describe("GitHub review snapshot", () => {
         expect.objectContaining({ action: "commits", cursor: "more", headSha: "abc" }),
       ),
     );
+  });
+  it("groups related timeline events without fabricating comments", () => {
+    renderReview(2, true, "success", true, undefined, "open", true);
+    expect(screen.getAllByTestId("gh-event-LabeledEvent")).toHaveLength(1);
+    expect(screen.queryByTestId("gh-event-NewEvent")).toBeNull();
   });
   const policy = {
     allowed: ["SQUASH", "REBASE"],
