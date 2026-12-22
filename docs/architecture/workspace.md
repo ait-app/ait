@@ -247,7 +247,10 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
   客户端共用草稿状态和 CI 判断规则，包括需手动操作的检查。
 - `filesystem` 的 Forge 读取入口在仓库权限核验后，直连 github.com 读取 PR 与 Issue 列表、搜索和详情、
   时间线、提交、选择器候选项、检查、作业、日志、文件比较所需的版本、远端补丁与文件内容及额度。
-  仓库选择遵循 `gh repo set-default`。多远端无法确定默认仓库、主机不明、企业版或无法确认登录名时沿用 gh。
+  列表、搜索、详情和工作区按分支查询共用 gh 的目标仓库选择。先读取远端的 `gh-resolved` 默认值。
+  未配置时，从 Git 展开 `url.*.insteadOf` 后的 github.com 拉取地址中依次优先选择 `upstream`、`github`、
+  `origin`（名称不区分大小写），其余同级按 Git 的输出顺序选择。分支查询另外匹配推送远端，以区分同名的 fork 分支。
+  配置冲突、无法确定仓库或分支、主机不明、企业版或无法确认登录名时沿用 gh。
   写入及写前核验、事件监听、登录与账号管理、Bot 跟进继续使用 gh。Git 操作、GitLab 和 CNB 沿用各自的适配器。
 - `filesystem` 的同步 Forge 工作线程将读取交给专用的 Tokio 运行时，通过通道接收结果。octocrab 经 Tower
   调用 `filesystem::forge::github_http::GithubHttp`。daemon 在 `bins/daemon/src/host/github.rs` 实现并注入
@@ -261,8 +264,10 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
   鉴权头标为敏感，仅限 `https://api.github.com`。daemon 关闭 reqwest 自动跳转，由 octocrab 跟随作业日志跳转。
   Forge 在每次发送前核验协议与主机（含端口），拒绝带鉴权头的跨源请求及非 HTTPS 跳转。
 - gh 自行轮换凭据。取令牌进程独立运行，等待超过 800 毫秒、请求取消、客户端断开或宿主退出都不终止它。
-  401 时丢弃该令牌，重新取得后只重试一次。再次 401、令牌不可用或等待超时、连接、代理或证书故障时，
+  轮换仍在进行时仅本次回退 gh，后续读取可立即加入同一次轮换或使用已取得的令牌。
+  401 时丢弃该令牌，重新取得后只重试一次。再次 401、取令牌确实失败、连接、代理或证书故障时，
   本次和随后 3 分钟内该账号的读取交给 gh。限流、权限不足、404 和 GraphQL 业务错误按原错误类型返回。
+  `ait::github_read` 的 debug 日志按次记录操作类型、所走路径和原因，仅使用固定值，不含凭据、请求参数或仓库内容。
   Forge 只从 GitHub API 同源响应头读取 `Retry-After` 和 `X-RateLimit-*`，更新宿主的退避时间和预取额度。
 - GitHub PR 面板按 URL 与头提交匹配讨论和检查，文件比较还绑定目标分支的提交
   （[ADR-1192](../decisions/workspace/adr-1192-github-review.md)）。打开面板才取评审摘要，

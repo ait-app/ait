@@ -12,6 +12,8 @@
 
 - Reuse connections when loading GitHub.com pull requests, issues and check logs. The host uses your
   existing GitHub CLI sign-in and falls back to the CLI if it cannot connect directly.
+  Forks with several remotes follow the CLI’s repository selection even without a configured default.
+  Slow credential rotation only sends the waiting request to the CLI.
 - Prefetch the first GitHub commits page, keep short hashes monospaced and return to the previous discussion from a reference. Slow repeated failures of the optional event listener.
 - Open same-repository PR and Issue references in Ait and link commit hashes in GitHub discussions.
 - Preserve concurrent GitHub edits, request reviews from collaborators and reconnect PR event streams.
