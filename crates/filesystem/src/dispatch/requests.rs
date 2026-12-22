@@ -47,6 +47,13 @@ pub(super) async fn forge(
         || state.forge.clone(),
         |reader| std::sync::Arc::new(std::sync::Mutex::new(reader)),
     );
+    // Guests must still pass the repository check on each timeline request.
+    if method.path() == "checkout.github.browse"
+        && context.request.params["action"] == "identity"
+        && !matches!(context.actor, model::share::Actor::Owner)
+    {
+        context.request.params["cacheOnly"] = false.into();
+    }
     if method.path() == "checkout.github.browse" && context.request.params["action"] == "watch" {
         let params = std::mem::take(&mut context.request.params);
         let outbound = context.outbound.clone();

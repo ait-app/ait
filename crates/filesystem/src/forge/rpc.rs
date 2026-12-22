@@ -59,7 +59,14 @@ fn read_snapshot(
     let scope = forge.cache.as_ref().and_then(|_| forge.github_scope(cwd));
     let browse = split(path) == ("github", "browse");
     if browse && params["action"] == "identity" {
-        return Ok(serde_json::json!({"data":{"scope":scope},"error":null}));
+        let mut identity = serde_json::json!({"data":{"scope":scope},"error":null});
+        if params["cacheOnly"] == true
+            && let (Some(cache), Some(scope)) = (&forge.cache, scope.as_deref())
+            && let Some(initial) = cache.initial(scope, cwd)
+        {
+            identity["data"]["initial"] = initial;
+        }
+        return Ok(identity);
     }
     if browse && params["action"] == "budget" {
         return execute_live(forge, method, params);

@@ -293,6 +293,72 @@ describe("GitHub work dashboard", () => {
     expect(mock.createWorkspace).not.toHaveBeenCalled();
     expect(mock.checkoutGithubChange).not.toHaveBeenCalled();
   });
+  it("opens the saved list and discussion from identity without another disk round trip", async () => {
+    mock.cache = true;
+    const row = {
+      number: 47,
+      url: "https://github.com/acme/app/pull/47",
+      title: "Saved pull",
+      state: "OPEN",
+    };
+    const detail = {
+      ...row,
+      prStatus: {
+        ...row,
+        state: "open",
+        baseRefName: "main",
+        headRefName: "topic",
+        isMerged: false,
+        checks: [],
+      },
+    };
+    const summary = {
+      url: row.url,
+      body: "Saved discussion",
+      headSha: "rev",
+      baseSha: "base",
+      author: "ada",
+      updatedAt: "2026-01-01T12:00:00Z",
+      changedFiles: 1,
+      additions: 1,
+      deletions: 0,
+      reviewers: {},
+      labels: [],
+      assignees: [],
+      threads: {},
+      bots: [],
+      issues: [],
+    };
+    const initial = {
+      list: { data: { items: [row] }, cachedAt: 1 },
+      reviews: [
+        {
+          number: 47,
+          detail: { data: detail, cachedAt: 1 },
+          timeline: { prNumber: 47, cachedAt: 1, summary, items: [] },
+        },
+      ],
+    };
+    mock.checkoutGithubBrowse.mockImplementation(async ({ action, kind }) => {
+      if (action === "identity") return { data: { scope: "account-a", initial } };
+      if (kind === "issue") return { data: { items: [] } };
+      return new Promise(() => {});
+    });
+    mock.pullRequestTimeline.mockImplementation(() => new Promise(() => {}));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <GithubWork hosts={[{ serverId: "host", label: "Local" }]} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Saved discussion")).toBeTruthy();
+    expect(
+      mock.checkoutGithubBrowse.mock.calls
+        .filter(([r]) => r.cacheOnly && r.kind === "pr")
+        .map(([r]) => r.action),
+    ).toEqual(["identity"]);
+    expect(mock.pullRequestTimeline).toHaveBeenCalledOnce();
+    expect(mock.pullRequestTimeline.mock.calls[0][0].cacheOnly).toBeUndefined();
+  });
   it("uses an account snapshot before the network, keeps it read only after a failed refresh", async () => {
     mock.cache = true;
     const item = {

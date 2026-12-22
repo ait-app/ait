@@ -1,11 +1,12 @@
 import { useGithubRefresh, useGithubVisible } from "./github-events";
 import { useGithubPrefetch } from "./github-prefetch";
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   githubKey,
+  restoreGithubView,
   useGithubRead,
   detailRead,
   timelineRead,
@@ -213,15 +214,21 @@ function Repository(props: RepositoryProps) {
   const enabled = useSessionStore(
     (s) => s.sessions[serverId]?.serverInfo?.features?.githubCache === true,
   );
+  const cache = useQueryClient();
   const identity = useQuery({
     queryKey: ["github-identity", serverId, cwd],
     enabled: enabled && !!client,
     gcTime: 0,
     retry: false,
     refetchOnMount: "always",
-    queryFn: async () => {
-      const result = await client?.checkoutGithubBrowse({ cwd, kind: "pr", action: "identity" });
-      return (result?.data as { scope?: string } | undefined)?.scope ?? null;
+    queryFn: async ({ queryKey }) => {
+      const result = await client?.checkoutGithubBrowse({
+        cwd,
+        kind: "pr",
+        action: "identity",
+        cacheOnly: cache.getQueryData(queryKey) === undefined,
+      });
+      return restoreGithubView(cache, { serverId, cwd }, result?.data);
     },
   });
   const [instance] = useState(() => Date.now().toString());
@@ -280,6 +287,10 @@ function RepositoryView(props: RepositoryProps) {
     list.data?.items.find((item) => item.url === selected?.url) ??
     selected ??
     (!narrow ? list.data?.items[0] : undefined);
+  // Keep the automatically opened discussion when a refresh reorders the list.
+  useEffect(() => {
+    if (!selected && active && width >= 730) choose(active);
+  }, [active, selected, width]);
   function beginFilter() {
     choose(active);
     setMatching(true);

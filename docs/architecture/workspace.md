@@ -276,6 +276,8 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
   类型、编号和筛选参数，比较另含 base 和 head SHA。无法确认账号或无法保证权限时关闭落盘。启动和写入时清理，
   最多 256 项、128 MiB、7 天。客户端按账号隔离查询，`cacheOnly` 只读快照，刷新失败保留旧内容并禁止依赖版本的写操作。
   缓存不得绕过访客的 Git 与仓库权限校验。
+  所有者首次请求 `identity` 并指定 `cacheOnly` 时，可选的 `data.initial` 返回默认 PR 列表和前 3 条中已缓存的详情、
+  时间线，合计读取上限 512 KiB。客户端只填入对应账号的只读快照。超出预算、旧宿主和访客按需逐项读取。
 - GitHub 列表空闲时准备前三个 PR，悬停 150 毫秒后提高对应 PR 的优先级，当前 PR 准备文件。队列最多两个任务，前台不排队。跳过一分钟内的快照。配额未知、低于 20% 或可能使用移动网络时停止。
 - `github-events-v1` 在 `checkout.github.browse` 续租，要求同一账号的详情记录和 URL、编号吻合。多个窗口共用监听，12 秒续租，30 秒无续租时停止。gh 负责断线重连，24 小时重建，退出时终止进程。首次连接、重连及六类事件按秒合并，`checkout.github.changed` 通知可见页面更新。评论只刷新会话，其他事件还刷新详情和列表。无支持或无名额时只轮询。页面可见时每 60 秒刷新，检查运行时为 20 秒。
 - PR 的 `createdAt`、`commitCount`、`headOwner`、`baseOwner`、`authorAssociation` 及 `associations` 均为可选字段。缺少时间时不显示更新时间作为创建时间。

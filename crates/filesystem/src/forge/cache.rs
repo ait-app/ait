@@ -52,6 +52,43 @@ impl Cache {
         self.root.join(format!("{}.json", digest(key)))
     }
 
+    /// Return the owner's default list and up to three cached reviews for this
+    /// verified account and repository. Missing or large records load separately.
+    pub(super) fn initial(&self, scope: &str, cwd: &str) -> Option<Value> {
+        let mut budget = 512 * 1024_u64;
+        let mut take = |method, params: Value| {
+            let entry = key(scope, method, &params);
+            let bytes = self.file(&entry).symlink_metadata().ok()?.len();
+            budget = budget.checked_sub(bytes)?;
+            self.read(&entry)
+        };
+        let list = take(
+            "github.browse",
+            json!({"action":"list","kind":"pr","filter":"all"}),
+        )?;
+        let repository = list["data"]["repository"].as_str()?;
+        let (owner, name) = repository.split_once('/')?;
+        let mut reviews = Vec::new();
+        for item in list["data"]["items"].as_array()?.iter().take(3) {
+            let Some(number) = item["number"].as_u64() else {
+                continue;
+            };
+            let detail = take(
+                "github.browse",
+                json!({"action":"detail","kind":"pr","number":number}),
+            );
+            let mut timeline = take(
+                "pr.timeline",
+                json!({"repoOwner":owner,"repoName":name,"prNumber":number}),
+            );
+            if let Some(value) = timeline.as_mut().and_then(Value::as_object_mut) {
+                value.insert("cwd".into(), Value::String(cwd.to_owned()));
+            }
+            reviews.push(json!({"number":number,"detail":detail,"timeline":timeline}));
+        }
+        Some(json!({"list":list,"reviews":reviews}))
+    }
+
     pub(super) fn read(&self, key: &str) -> Option<Value> {
         let path = self.file(key);
         let meta = path.symlink_metadata().ok()?;

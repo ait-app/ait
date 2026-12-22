@@ -16,7 +16,8 @@
 - Show PR creation time, commit counts, branch owners and author roles on GitHub reviews.
 - Refresh visible GitHub pages from shared gh event streams and fall back to visibility-aware polling.
 - Prefetch GitHub reviews and file changes within a bounded queue and a GraphQL quota budget.
-- Open a saved GitHub discussion while the host refreshes it. Stale snapshots are read-only.
+- Open the saved GitHub list and recent discussions in one host read while the host refreshes them.
+  Stale snapshots are read-only.
 - Review and confirm GitHub merges from Tasks or a workspace. Choose an allowed merge method,
   edit the commit message, or update a behind branch. A changed head requires a fresh review.
 - Open a GitHub pull request in its workspace to review the conversation, inspect failing

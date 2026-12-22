@@ -82,9 +82,15 @@ export function useGithubRefresh(
       events && number && kind === "pr" && url?.startsWith("https://github.com/")
         ? subscribePull(client, { cwd, url, number }, refresh)
         : undefined;
+    let activeView = true;
     const poll = setInterval(
-      () => {
-        if (scope) void cache.invalidateQueries({ queryKey: ["github-identity", serverId, cwd] });
+      async () => {
+        if (scope) {
+          const queryKey = ["github-identity", serverId, cwd];
+          await cache.invalidateQueries({ queryKey });
+          const account = cache.getQueryState(queryKey);
+          if (!activeView || account?.error || (account?.data && account.data !== scope)) return;
+        }
         refresh(3);
         void cache.invalidateQueries(
           { queryKey: githubKey(target, kind === "pr" ? "issue" : "pr", "list").slice(0, 6) },
@@ -94,6 +100,7 @@ export function useGithubRefresh(
       running ? 20000 : 60000,
     );
     return () => {
+      activeView = false;
       unsubscribe?.();
       clearInterval(poll);
     };
