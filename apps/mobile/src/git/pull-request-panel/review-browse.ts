@@ -5,7 +5,7 @@ import { githubKey, useGithubRead, type Source } from "./github-queries";
 
 type PageRequest = Pick<
   CheckoutGithubBrowseRequest,
-  "action" | "url" | "field" | "query" | "cursor"
+  "action" | "url" | "field" | "query" | "cursor" | "headSha"
 >;
 export function useReviewPageData<T>(source: Source, request: PageRequest, enabled = true) {
   const { cwd, serverId } = source;

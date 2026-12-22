@@ -190,6 +190,7 @@ export function serverInfo(
     checkoutRebase: has("checkout.rebase.request"),
     checkoutPrUpdate: has("checkout.pr.update.request"),
     checkoutGithubBrowse: has("checkout.github.browse.request"),
+    githubCommits: has("checkout.github.browse.request") && serverFeatures.has("github-commits-v1"),
     githubChoices: has("checkout.github.browse.request") && serverFeatures.has("github-choices-v1"),
     githubEvents:
       !scopedGuest &&

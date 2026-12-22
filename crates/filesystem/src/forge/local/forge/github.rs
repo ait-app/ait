@@ -171,6 +171,9 @@ impl LocalForge {
             return Ok(json!({"success":true}).into());
         }
         self.limits.check(&context.host)?;
+        if action == "commits" {
+            return api.commits(input).map(Into::into);
+        }
         if action == "choices" {
             return api.choices(input).map(Into::into);
         }

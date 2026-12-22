@@ -1447,3 +1447,24 @@ fn github_choices_use_bounded_cursor_variables_and_correct_connections() {
         assert!(query.contains(connection) && !query.contains("a,b"));
     }
 }
+
+#[test]
+fn github_commit_pages_match_url_head_and_cursor() {
+    let fixture = Fixture::new(r#"cat > "$root/input";cat "$root/page""#);
+    let url = "https://github.com/acme/app/pull/2";
+    fixture.payload("page",&json!({"data":{"repository":{"pullRequest":{"url":url,"headRefOid":"abc","commits":{"nodes":[{"commit":{"oid":"abc"}}],"pageInfo":{"hasNextPage":true,"endCursor":"two"}}}}}}));
+    let read = |head| {
+        fixture.forge.github(
+            fixture.cwd(),
+            &json!({"action":"commits","url":url,"number":2,"headSha":head,"cursor":"one"}),
+            false,
+        )
+    };
+    let result = read("abc").unwrap();
+    assert_eq!(result.data["items"][0]["oid"], "abc");
+    assert_eq!(result.data["next"], "two");
+    let input: Value =
+        serde_json::from_slice(&fs::read(fixture.root.path().join("input")).unwrap()).unwrap();
+    assert_eq!(input["variables"]["cursor"], "one");
+    assert!(read("different").is_err());
+}

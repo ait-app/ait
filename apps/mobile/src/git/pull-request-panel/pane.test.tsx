@@ -1141,6 +1141,7 @@ describe("GitHub review snapshot", () => {
       checkoutGithubChange: writing,
       githubMerge: !!merge,
       githubChoices: pages,
+      githubCommits: pages,
     });
     const checkoutPrDiff = vi.fn(async ({ path }: { path?: string }) =>
       path
@@ -1185,7 +1186,20 @@ describe("GitHub review snapshot", () => {
       data:
         action === "identity"
           ? { scope: "test-user" }
-          : { items: [{ name: "bug,urgent", color: "af1030" }] },
+          : action === "commits"
+            ? {
+                items: [
+                  {
+                    oid: "123456789",
+                    messageHeadline: "First commit",
+                    author: { name: "Bob" },
+                    url: "https://github.com/test/app/commit/123456789",
+                    committedDate: "2026-12-20T12:00:00Z",
+                  },
+                ],
+                next: "more",
+              }
+            : { items: [{ name: "bug,urgent", color: "af1030" }] },
       error: null,
     }));
     const checkoutGithubChange = vi.fn(async () => ({ error: null, data: { success: true } }));
@@ -1267,6 +1281,27 @@ describe("GitHub review snapshot", () => {
     await waitFor(() =>
       expect(checkoutGithubChange).toHaveBeenCalledWith(
         expect.objectContaining({ action: "labels", names: ["bug,urgent"] }),
+      ),
+    );
+  });
+  it("loads commits on demand and sends a cursor with the pinned head", async () => {
+    const { checkoutGithubBrowse } = renderReview(
+      2,
+      true,
+      "success",
+      true,
+      undefined,
+      "open",
+      true,
+    );
+    expect(checkoutGithubBrowse).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("pr-tab-commits"));
+    expect(await screen.findByText("First commit")).toBeTruthy();
+    expect(screen.getByText("1234567")).toBeTruthy();
+    fireEvent.click(screen.getByText("Next"));
+    await waitFor(() =>
+      expect(checkoutGithubBrowse).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "commits", cursor: "more", headSha: "abc" }),
       ),
     );
   });

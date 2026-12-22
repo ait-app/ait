@@ -55,3 +55,31 @@ fn next(page: &Value) -> Option<&str> {
         .as_str()
         .filter(|_| info["hasNextPage"] == true)
 }
+
+impl Github<'_> {
+    pub(super) fn commits(&self, input: &Value) -> Result<Value> {
+        let mut vars = self.page_variables(input)?;
+        vars["number"] = json!(number(input)?);
+        let data=self.graphql(r"query($owner:String!,$name:String!,$number:Int!,$cursor:String){
+   repository(owner:$owner,name:$name){pullRequest(number:$number){
+     headRefOid url
+     commits(first:50,after:$cursor){
+       nodes{commit{oid url messageHeadline committedDate author{name avatarUrl user{login}} statusCheckRollup{state}}}
+       pageInfo{endCursor hasNextPage}
+     }
+   }}
+ }",&vars)?;
+        let pr = &data["data"]["repository"]["pullRequest"];
+        if pr["url"] != input["url"] || pr["headRefOid"] != field(input, "headSha")? {
+            return Err(invalid());
+        }
+        let page = &pr["commits"];
+        let items = page["nodes"]
+            .as_array()
+            .ok_or_else(invalid)?
+            .iter()
+            .filter_map(|row| row.get("commit"))
+            .collect::<Vec<_>>();
+        Ok(json!({"items":items,"next":next(page)}))
+    }
+}

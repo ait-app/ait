@@ -1,3 +1,4 @@
+import { ReviewCommits } from "./review-commits";
 import { useSessionStore } from "@/stores/session-store";
 import { Avatar, Label, StateBadge, CopyValue, DiffStat } from "./review-shared";
 import { MergeBox } from "./review-merge";
@@ -7,6 +8,7 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import {
+  GitCommitHorizontal,
   ExternalLink,
   RotateCw,
   MessageSquare,
@@ -66,13 +68,16 @@ interface PageProps {
   addCheck?: (check: PrPaneCheck) => void;
   addAll?: () => void;
 }
-export type ReviewTab = "conversation" | "checks" | "files";
+export type ReviewTab = "conversation" | "commits" | "checks" | "files";
 export type ReviewNavigation = { tab: ReviewTab; select: (tab: ReviewTab) => void };
 const labels = "workspace.git.pr.reviewPage";
 
 export function ReviewPage(props: PageProps) {
   const { t } = useTranslation();
   const { data, summary, serverId, cwd, onRefresh, workspaceId } = props;
+  const commits = useSessionStore(
+    (s) => s.sessions[serverId]?.serverInfo?.features?.githubCommits === true,
+  );
   const mergeEnabled = useSessionStore(
     (s) => s.sessions[serverId]?.serverInfo?.features?.githubMerge === true,
   );
@@ -145,7 +150,12 @@ export function ReviewPage(props: PageProps) {
   const count = summary.commitCount;
   const base = data.baseRefName;
   const head = data.headRefName;
-  const tabIcons = { conversation: MessageSquare, checks: CircleCheck, files: FileDiff };
+  const tabIcons = {
+    commits: GitCommitHorizontal,
+    conversation: MessageSquare,
+    checks: CircleCheck,
+    files: FileDiff,
+  };
   const refresh = onRefresh ? (
     <Button
       size="xs"
@@ -266,47 +276,55 @@ export function ReviewPage(props: PageProps) {
             </View>
           ) : null}
           <View style={ui.row}>
-            {(["conversation", "checks", "files"] as const).map((name) => {
-              const Icon = tabIcons[name];
-              return (
-                <Pressable
-                  key={name}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: tab === name }}
-                  aria-selected={tab === name}
-                  testID={"pr-tab-" + name}
-                  onPress={() => {
-                    setFocus(undefined);
-                    if (name === "conversation" && tab === "conversation")
-                      conversation.current?.scrollTo({ y: discussionY.current });
-                    setTab(name);
-                    if (name === "files") setLoadedFiles(true);
-                  }}
-                  style={[styles.tab, !wide && styles.smallTab, tab === name && styles.current]}
-                >
-                  <Icon
-                    size={15}
-                    color={tab === name ? theme.colors.foreground : theme.colors.foregroundMuted}
-                  />
-                  <Text style={tab === name ? ui.strong : ui.muted}>
-                    {name === "files"
-                      ? tr("Files changed", "文件变更")
-                      : name === "checks"
-                        ? t("workspace.git.pr.sections.checks")
-                        : t(`${labels}.${name}`)}
-                  </Text>
-                  {name !== "conversation" || items.length ? (
-                    <Text style={[ui.text, styles.counter]}>
-                      {name === "files"
-                        ? summary.changedFiles
-                        : name === "checks"
-                          ? model.checks.length
-                          : items.length}
+            {(["conversation", "commits", "checks", "files"] as const)
+              .filter((name) => name !== "commits" || commits)
+              .map((name) => {
+                const Icon = tabIcons[name];
+                return (
+                  <Pressable
+                    key={name}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: tab === name }}
+                    aria-selected={tab === name}
+                    testID={"pr-tab-" + name}
+                    onPress={() => {
+                      setFocus(undefined);
+                      if (name === "conversation" && tab === "conversation")
+                        conversation.current?.scrollTo({ y: discussionY.current });
+                      setTab(name);
+                      if (name === "files") setLoadedFiles(true);
+                    }}
+                    style={[styles.tab, !wide && styles.smallTab, tab === name && styles.current]}
+                  >
+                    <Icon
+                      size={15}
+                      color={tab === name ? theme.colors.foreground : theme.colors.foregroundMuted}
+                    />
+                    <Text style={tab === name ? ui.strong : ui.muted}>
+                      {name === "commits"
+                        ? tr("Commits", "提交")
+                        : name === "files"
+                          ? tr("Files changed", "文件变更")
+                          : name === "checks"
+                            ? t("workspace.git.pr.sections.checks")
+                            : t(`${labels}.${name}`)}
                     </Text>
-                  ) : null}
-                </Pressable>
-              );
-            })}
+                    {(
+                      name === "commits" ? count != null : name !== "conversation" || items.length
+                    ) ? (
+                      <Text style={[ui.text, styles.counter]}>
+                        {name === "commits"
+                          ? count
+                          : name === "files"
+                            ? summary.changedFiles
+                            : name === "checks"
+                              ? model.checks.length
+                              : items.length}
+                      </Text>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
             {!wide && tab === "conversation" ? (
               <Pressable
                 accessibilityRole="button"
@@ -316,7 +334,7 @@ export function ReviewPage(props: PageProps) {
                 <Text style={ui.muted}>{tr("Details", "详情")}</Text>
               </Pressable>
             ) : null}
-            {width >= 520 ? (
+            {width >= (commits ? 690 : 520) ? (
               <>
                 <View style={ui.fill} />
                 <DiffStat added={summary.additions} removed={summary.deletions} />
@@ -377,6 +395,13 @@ export function ReviewPage(props: PageProps) {
             </View>
           ) : null}
         </ScrollView>
+        {tab === "commits" && commits && summary.headSha ? (
+          <ReviewCommits
+            key={summary.headSha}
+            source={{ serverId, cwd, scope: props.scope }}
+            summary={summary}
+          />
+        ) : null}
         {tab === "checks" ? (
           selected ? (
             <View style={[ui.fill, wide && styles.checkColumns]}>
