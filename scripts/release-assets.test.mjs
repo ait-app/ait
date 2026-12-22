@@ -748,13 +748,13 @@ test("release workflow builds only the daemon and packages the resolved desktop 
     await readFile(new URL("../.github/workflows/release.yml", import.meta.url), "utf8"),
   );
   const find = (job, name) => workflow.jobs[job].steps.find((step) => step.name === name);
-  const build = find("macos-daemon", "Build release daemon only");
+  const build = find("macos", "Build release daemon only");
   assert.match(build.run, /--locked --release -p "\$\{\{ steps.layout.outputs.package \}\}"/);
   assert.match(build.run, /--bin "\$\{\{ steps.layout.outputs.binary \}\}" --target/);
-  const linux = find("linux-daemon", "Build release daemon only");
+  const linux = find("linux", "Build release daemon only");
   assert.match(linux.run, /\.tmp\/release-tools\/scripts\/build-linux-daemon\.sh/);
   // The Linux container must use the same pinned toolchain as the macOS runner.
-  const toolchain = workflow.jobs["macos-daemon"].steps.find((step) =>
+  const toolchain = workflow.jobs.macos.steps.find((step) =>
     step.uses?.startsWith("dtolnay/rust-toolchain@"),
   );
   assert(linux.run.endsWith(` ${toolchain.uses.split("@")[1]}`));

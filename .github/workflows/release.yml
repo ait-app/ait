@@ -71,8 +71,7 @@ jobs:
         name: Verify UI translations
         run: npm run test --workspace=@ait/mobile -- src/i18n/resources.test.ts
 
-      - &download-desktop-ui
-        name: Download desktop UI
+      - name: Download desktop UI
         uses: actions/download-artifact@v7
         with:
           name: desktop-ui
@@ -157,7 +156,9 @@ jobs:
           docker push "$IMAGE:sha-$source_commit"
 
   # The exported UI is the same for every desktop platform, so the packaging jobs share this one.
-  # Old immutable tags ignore it and export their own.
+  # Windows waits for it. Linux and macOS compile the daemon meanwhile, which takes longer than this
+  # job, and use one runner each: a second macOS runner could queue for minutes. If the UI is not
+  # there when they need it, they export their own, as old immutable tags always do.
   desktop-ui:
     name: Build desktop UI
     runs-on: ubuntu-latest
@@ -185,88 +186,12 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Desktop and standalone archives share these daemons. Compiling needs no npm dependencies.
-  linux-daemon:
-    name: Compile Linux daemon
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      CARGO_TERM_COLOR: always
-      CI: "1"
-    steps:
-      - *validate-source
-      - *checkout-source
-
-      - &checkout-tooling
-        name: Check out release tooling
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.workflow_sha }}
-          path: .tmp/release-tools
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 26
-
-      - *verify-version
-
-      - &resolve-layout
-        name: Resolve release source layout
-        id: layout
-        run: node .tmp/release-tools/scripts/release-layout.mjs
-
-      # The manylinux_2_28 container installs its own toolchain and keeps the daemon on glibc 2.28+.
-      - name: Build release daemon only
-        run: bash .tmp/release-tools/scripts/build-linux-daemon.sh "${{ steps.layout.outputs.package }}" "${{ steps.layout.outputs.binary }}" "x86_64-unknown-linux-gnu" 1.98.1
-
-      - uses: actions/upload-artifact@v6
-        with:
-          name: linux-daemon
-          path: target/x86_64-unknown-linux-gnu/release/${{ steps.layout.outputs.binary }}
-          if-no-files-found: error
-          retention-days: 7
-
-  macos-daemon:
-    name: Compile macOS daemon
-    runs-on: macos-15
-    timeout-minutes: 60
-    env:
-      CARGO_TERM_COLOR: always
-      CI: "1"
-    steps:
-      - *validate-source
-      - *checkout-source
-
-      - *checkout-tooling
-
-      - uses: dtolnay/rust-toolchain@1.98.1
-        with:
-          targets: aarch64-apple-darwin
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 26
-
-      - *verify-version
-
-      - *resolve-layout
-
-      - name: Build release daemon only
-        run: cargo build --locked --release -p "${{ steps.layout.outputs.package }}" --bin "${{ steps.layout.outputs.binary }}" --target "aarch64-apple-darwin"
-
-      - uses: actions/upload-artifact@v6
-        with:
-          name: macos-daemon
-          path: target/aarch64-apple-darwin/release/${{ steps.layout.outputs.binary }}
-          if-no-files-found: error
-          retention-days: 7
-
   linux:
     name: Build Linux x86_64
-    needs: [desktop-ui, linux-daemon]
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
+      CARGO_TERM_COLOR: always
       CI: "1"
       EXPO_NO_TELEMETRY: "1"
       AIT_DESKTOP_SMOKE: "1"
@@ -275,7 +200,13 @@ jobs:
     steps:
       - *validate-source
       - *checkout-source
-      - *checkout-tooling
+      - &checkout-tooling
+        name: Check out release tooling
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .tmp/release-tools
+
       - *setup-node
       - *verify-version
       - run: npm ci
@@ -294,25 +225,31 @@ jobs:
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
 
-      - *resolve-layout
-      - *download-desktop-ui
+      - &resolve-layout
+        name: Resolve release source layout
+        id: layout
+        run: node .tmp/release-tools/scripts/release-layout.mjs
 
-      - name: Download daemon
+      # Desktop and standalone archives share this daemon. The manylinux_2_28 container installs its
+      # own toolchain and keeps the daemon on glibc 2.28+.
+      - name: Build release daemon only
+        run: bash .tmp/release-tools/scripts/build-linux-daemon.sh "${{ steps.layout.outputs.package }}" "${{ steps.layout.outputs.binary }}" x86_64-unknown-linux-gnu 1.98.1
+
+      - &take-desktop-ui
+        name: Download desktop UI if ready
+        id: desktop-ui
+        continue-on-error: true
         uses: actions/download-artifact@v7
         with:
-          name: linux-daemon
-          path: .tmp/daemon
-
-      # Artifacts do not keep the executable bit.
-      - name: Restore daemon permissions
-        run: chmod +x ".tmp/daemon/${{ steps.layout.outputs.binary }}"
+          name: desktop-ui
+          path: .tmp/desktop-ui
 
       - name: Package Linux desktop
         env:
-          AIT_DESKTOP_UI_DIST: ${{ github.workspace }}/.tmp/desktop-ui
-          AITD_BIN: ${{ github.workspace }}/.tmp/daemon/${{ steps.layout.outputs.binary }}
+          AIT_DESKTOP_UI_DIST: ${{ steps.desktop-ui.outcome == 'success' && format('{0}/.tmp/desktop-ui', github.workspace) || '' }}
+          AITD_BIN: ${{ github.workspace }}/target/x86_64-unknown-linux-gnu/release/${{ steps.layout.outputs.binary }}
           # Old immutable tags rebuilt from this workflow still read the former name.
-          AIT_SERVER_BIN: ${{ github.workspace }}/.tmp/daemon/${{ steps.layout.outputs.binary }}
+          AIT_SERVER_BIN: ${{ github.workspace }}/target/x86_64-unknown-linux-gnu/release/${{ steps.layout.outputs.binary }}
         run: npm run package:linux
 
       - name: Collect installers and updater assets
@@ -332,7 +269,7 @@ jobs:
 
       - name: Package standalone daemon
         env:
-          DAEMON_BIN: ${{ github.workspace }}/.tmp/daemon/${{ steps.layout.outputs.binary }}
+          DAEMON_BIN: ${{ github.workspace }}/target/x86_64-unknown-linux-gnu/release/${{ steps.layout.outputs.binary }}
         run: node .tmp/release-tools/scripts/release-assets.mjs daemon linux "${RELEASE_TAG#v}" "$DAEMON_BIN" release-assets
 
       - uses: actions/upload-artifact@v6
@@ -344,10 +281,10 @@ jobs:
 
   macos:
     name: Build Apple Silicon
-    needs: [desktop-ui, macos-daemon]
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
+      CARGO_TERM_COLOR: always
       CI: "1"
       EXPO_NO_TELEMETRY: "1"
       AIT_DESKTOP_SMOKE: "1"
@@ -357,6 +294,11 @@ jobs:
       - *validate-source
       - *checkout-source
       - *checkout-tooling
+
+      - uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          targets: aarch64-apple-darwin
+
       - *setup-node
       - *verify-version
       - run: npm ci
@@ -366,26 +308,21 @@ jobs:
       - *validate-tooling
 
       - *resolve-layout
-      - *download-desktop-ui
 
-      - name: Download daemon
-        uses: actions/download-artifact@v7
-        with:
-          name: macos-daemon
-          path: .tmp/daemon
+      # Desktop and standalone archives share this daemon.
+      - name: Build release daemon only
+        run: cargo build --locked --release -p "${{ steps.layout.outputs.package }}" --bin "${{ steps.layout.outputs.binary }}" --target aarch64-apple-darwin
 
-      # Artifacts do not keep the executable bit.
-      - name: Restore daemon permissions
-        run: chmod +x ".tmp/daemon/${{ steps.layout.outputs.binary }}"
+      - *take-desktop-ui
 
       - name: Package, sign, and notarize macOS desktop
         env:
-          AIT_DESKTOP_UI_DIST: ${{ github.workspace }}/.tmp/desktop-ui
-          AITD_BIN: ${{ github.workspace }}/.tmp/daemon/${{ steps.layout.outputs.binary }}
+          AIT_DESKTOP_UI_DIST: ${{ steps.desktop-ui.outcome == 'success' && format('{0}/.tmp/desktop-ui', github.workspace) || '' }}
+          AITD_BIN: ${{ github.workspace }}/target/aarch64-apple-darwin/release/${{ steps.layout.outputs.binary }}
           # Old immutable tags rebuilt from this workflow still read the former name.
-          AIT_SERVER_BIN: ${{ github.workspace }}/.tmp/daemon/${{ steps.layout.outputs.binary }}
-          # Old immutable tags still bundle the UI here, which peaks near 2.7 GB; Node's default heap
-          # on the 7 GB macOS runner is too small for that.
+          AIT_SERVER_BIN: ${{ github.workspace }}/target/aarch64-apple-darwin/release/${{ steps.layout.outputs.binary }}
+          # Exporting the UI here peaks near 2.7 GB; Node's default heap on the 7 GB macOS runner is
+          # too small for that.
           NODE_OPTIONS: --max-old-space-size=4096
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
@@ -407,7 +344,7 @@ jobs:
       # The desktop bundle signs its own copy; this signs the standalone headless daemon.
       - name: Sign and notarize standalone macOS daemon
         env:
-          DAEMON_BIN: ${{ github.workspace }}/.tmp/daemon/${{ steps.layout.outputs.binary }}
+          DAEMON_BIN: ${{ github.workspace }}/target/aarch64-apple-darwin/release/${{ steps.layout.outputs.binary }}
           ENTITLEMENTS: ${{ steps.layout.outputs.desktop }}/build/entitlements.mac.inherit.plist
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}

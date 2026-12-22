@@ -17,8 +17,6 @@ test("every release job builds the requested source with validated rebuild input
   for (const name of [
     "windows",
     "desktop-ui",
-    "linux-daemon",
-    "macos-daemon",
     "linux",
     "macos",
     "web-client",
@@ -86,46 +84,44 @@ test("workflow and job env only read contexts available before a runner is assig
   }
 });
 
-test("desktop packages share one exported UI and one compiled daemon per platform", () => {
-  const artifact = (job, action) =>
-    workflow.jobs[job].steps
-      .filter((step) => step.uses?.startsWith(`actions/${action}-artifact@`))
-      .map((step) => step.with.name);
-  const exporters = Object.entries(workflow.jobs).filter(([, job]) =>
-    job.steps.some((step) => step.run?.includes("build:desktop-assets")),
+test("desktop packages share one exported UI", () => {
+  const { jobs } = workflow;
+  const exporters = Object.keys(jobs).filter((name) =>
+    jobs[name].steps.some((step) => step.run?.includes("build:desktop-assets")),
   );
-  assert.deepEqual(
-    exporters.map(([name]) => name),
-    ["desktop-ui"],
+  assert.deepEqual(exporters, ["desktop-ui"]);
+  const upload = jobs["desktop-ui"].steps.find((step) =>
+    step.uses?.startsWith("actions/upload-artifact@"),
   );
-  for (const [name, packageStep, daemon] of [
-    ["windows", "Build Windows desktop without daemon"],
-    ["linux", "Package Linux desktop", "linux-daemon"],
-    ["macos", "Package, sign, and notarize macOS desktop", "macos-daemon"],
+  // The release job publishes every ait-* artifact.
+  assert.equal(upload.with.name, "desktop-ui");
+  const consume = (job, packageStep) => {
+    const { steps } = jobs[job];
+    const download = steps.findIndex((step) => step.uses?.startsWith("actions/download-artifact@"));
+    const pack = steps.findIndex((step) => step.name === packageStep);
+    assert(download >= 0 && download < pack, job);
+    assert.deepEqual(steps[download].with, { name: "desktop-ui", path: ".tmp/desktop-ui" }, job);
+    return { steps, download, dist: steps[pack].env.AIT_DESKTOP_UI_DIST };
+  };
+  assert.equal(jobs.windows.needs, "desktop-ui");
+  const windows = consume("windows", "Build Windows desktop without daemon");
+  assert.equal(windows.steps[windows.download]["continue-on-error"], undefined);
+  assert.equal(windows.dist, "${{ github.workspace }}/.tmp/desktop-ui");
+  for (const [job, packageStep] of [
+    ["linux", "Package Linux desktop"],
+    ["macos", "Package, sign, and notarize macOS desktop"],
   ]) {
-    const inputs = ["desktop-ui", ...(daemon ? [daemon] : [])];
-    const { needs, steps } = workflow.jobs[name];
-    assert.deepEqual([needs].flat(), inputs, name);
-    assert.deepEqual(artifact(name, "download"), inputs, name);
-    // Job and artifact names match; the release job publishes every ait-* artifact.
-    for (const input of inputs) {
-      assert.deepEqual(artifact(input, "upload"), [input]);
-      assert.doesNotMatch(input, /^ait-/);
-    }
-    const index = steps.findIndex((step) => step.name === packageStep);
-    const download = steps.findIndex((step) => step.name === "Download desktop UI");
-    assert(download >= 0 && download < index, name);
-    assert.equal(
-      steps[index].env.AIT_DESKTOP_UI_DIST,
-      `\${{ github.workspace }}/${steps[download].with.path}`,
-      name,
-    );
+    // One runner compiles and packages without waiting; a missing UI falls back to a local export.
+    assert.equal(jobs[job].needs, undefined, job);
+    const { steps, download, dist } = consume(job, packageStep);
+    const compile = steps.findIndex((step) => step.name === "Build release daemon only");
+    assert(compile >= 0 && compile < download, job);
+    assert.equal(steps[download]["continue-on-error"], true, job);
+    assert(dist.includes(`steps.${steps[download].id}.outcome == 'success' &&`), job);
+    assert(dist.endsWith("|| '' }}"), job);
   }
-});
-
-test("compiling a daemon installs no npm dependencies and reads no secrets", () => {
-  for (const name of ["linux-daemon", "macos-daemon"])
-    assert.doesNotMatch(JSON.stringify(workflow.jobs[name]), /npm ci|secrets\./, name);
+  const macRunners = Object.values(jobs).filter((job) => job["runs-on"].startsWith("macos"));
+  assert.equal(macRunners.length, 1);
 });
 
 test("release publication waits for every desktop build and requires Windows assets", () => {
