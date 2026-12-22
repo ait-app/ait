@@ -18,18 +18,18 @@ import {
 import type { ParsedDiffFile } from "@ait/protocol/messages";
 import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
 import { Button } from "@/components/ui/button";
-import { isWeb } from "@/constants/platform";
+import { CodeRow } from "./review-code";
 import { useChangesPreferences } from "@/hooks/use-changes-preferences";
 import { useHostRuntimeClient } from "@/runtime/host-runtime";
 import { useSessionStore } from "@/stores/session-store";
 import { useToast } from "@/contexts/toast-context";
-import type { SplitDiffDisplayLine } from "@/utils/diff-layout";
+
 import { themeColorWithAlpha } from "@/utils/color";
 import type { PrPaneCheck } from "./data";
 import type { PrTimelineEntry } from "./timeline";
 import type { useChecks } from "./review-checks";
 import { InlineActions, SubmitReview, useWriter } from "./review-write";
-import { ReviewGap, SPLIT_GUTTER, UNIFIED_GUTTER } from "./review-gap";
+import { ReviewGap } from "./review-gap";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -689,101 +689,7 @@ function keyForRow({ file, row }: Row) {
   ]);
 }
 
-function CodeRow({
-  row,
-  split,
-  add,
-}: {
-  row: Extract<DiffRow, { kind: "line" }>;
-  split: boolean;
-  add: (side: "LEFT" | "RIGHT", line: number) => void;
-}) {
-  const { t } = useTranslation();
-  const { theme } = useUnistyles();
-  const syntax: Record<string, string> = theme.colors.syntax;
-  const { left, right, changed } = row;
-  const gutter = (cell: SplitDiffDisplayLine | null) => (
-    <Pressable
-      testID={cell?.lineNumber ? "pr-gutter-" + cell.side + "-" + cell.lineNumber : undefined}
-      style={[
-        styles.gutter,
-        split && styles.splitGutter,
-        (cell ?? (!split ? (left ?? right) : null))?.type === "add" && styles.added,
-        (cell ?? (!split ? (left ?? right) : null))?.type === "remove" && styles.deleted,
-      ]}
-      disabled={!cell?.lineNumber}
-      accessibilityRole="button"
-      accessibilityLabel={t("review.comment.add") + " " + (cell?.lineNumber ?? "")}
-      onPress={() =>
-        cell?.lineNumber && add(cell.side === "old" ? "LEFT" : "RIGHT", cell.lineNumber)
-      }
-    >
-      {({ hovered }) => (
-        <Text style={[ui.muted, styles.line]}>
-          {hovered && cell?.lineNumber ? "+" : cell?.lineNumber}
-        </Text>
-      )}
-    </Pressable>
-  );
-  const code = (cell: SplitDiffDisplayLine | null) => {
-    if (!cell) return null;
-    const plus = cell.type === "add",
-      minus = cell.type === "remove";
-    const end = changed?.[minus ? 1 : 2] ?? 0;
-    return (
-      <>
-        <Text style={[ui.mono, styles.sign]}>{plus ? "+" : minus ? "−" : ""}</Text>
-        <Text selectable style={[ui.mono, styles.code]}>
-          {changed ? (
-            <>
-              {cell.content.slice(0, changed[0])}
-              <Text style={minus ? styles.deleted : styles.added}>
-                {cell.content.slice(changed[0], end)}
-              </Text>
-              {cell.content.slice(end)}
-            </>
-          ) : cell.tokens?.length ? (
-            cell.tokens.map(({ text, style }, i) => (
-              <Text key={i} style={{ color: style ? syntax[style] : theme.colors.foreground }}>
-                {text}
-              </Text>
-            ))
-          ) : (
-            cell.content
-          )}
-        </Text>
-      </>
-    );
-  };
-  return (
-    <View dataSet={CODE_SURFACE_DATASET} style={styles.columns}>
-      {split ? (
-        <>
-          <View style={[styles.half, left?.type === "remove" && ui.minus]}>
-            {gutter(left)}
-            {code(left)}
-          </View>
-          <View style={[styles.half, styles.divider, right?.type === "add" && ui.plus]}>
-            {gutter(right)}
-            {code(right)}
-          </View>
-        </>
-      ) : (
-        <View style={[styles.half, !right && ui.minus, !left && ui.plus]}>
-          {gutter(left)}
-          {gutter(right)}
-          {code(right ?? left)}
-        </View>
-      )}
-    </View>
-  );
-}
-
-const codeWrapping = isWeb
-  ? { whiteSpace: "pre-wrap" as const, overflowWrap: "anywhere" as const }
-  : {};
 const styles = StyleSheet.create((theme) => ({
-  sign: { width: 15, fontSize: 12, lineHeight: 20 },
   fileBar: { flexWrap: "nowrap", gap: 5, paddingHorizontal: 8, paddingVertical: 5 },
   menu: { padding: 6 },
   columns: { flexDirection: "row" },
@@ -819,12 +725,4 @@ const styles = StyleSheet.create((theme) => ({
     borderColor: theme.colors.border,
   },
   hidden: { display: "none" },
-  gutter: { width: UNIFIED_GUTTER, alignItems: "flex-end", paddingRight: 9 },
-  splitGutter: { width: SPLIT_GUTTER, paddingRight: 6 },
-  line: { fontFamily: theme.fontFamily.mono, fontSize: 11, lineHeight: 20 },
-  code: { fontSize: 12, lineHeight: 20, flex: 1, minWidth: 0, ...codeWrapping },
-  half: { flexDirection: "row", flex: 1, minWidth: 0 },
-  divider: { borderLeftWidth: 1, borderColor: theme.colors.border },
-  added: { backgroundColor: themeColorWithAlpha(theme.colors.statusSuccess, 0.3) },
-  deleted: { backgroundColor: themeColorWithAlpha(theme.colors.statusDanger, 0.28) },
 }));

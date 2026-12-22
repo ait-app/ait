@@ -1,3 +1,4 @@
+import { badgeColor, luminance } from "./review-colors";
 import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
 import { useState } from "react";
 import { Image, Pressable, Text, View } from "react-native";
@@ -66,11 +67,7 @@ export function Avatar({
 
 export function Label({ name, color }: { name: string; color?: string }) {
   const rgb = color && /^[a-f0-9]{6}$/i.test(color) ? parseHexColor("#" + color) : null;
-  const [r, g, b] = (rgb ?? []).map((channel) => {
-    const x = channel / 255;
-    return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
-  });
-  const light = r * 0.2126 + g * 0.7152 + b * 0.0722 > 0.179;
+  const light = rgb && luminance(rgb) > 0.179;
   return (
     <Text
       numberOfLines={1}
@@ -91,12 +88,7 @@ export function StateBadge({ state, label }: { state: PrState; label: string }) 
     merged: GitMerge,
     closed: GitPullRequestClosed,
   }[state];
-  const backgroundColor = {
-    open: colors.statusSuccess,
-    draft: colors.foregroundExtraMuted,
-    closed: colors.statusDanger,
-    merged: colors.statusMerged,
-  }[state];
+  const backgroundColor = badgeColor(colors, state);
   return (
     <View style={[s.badge, { backgroundColor }]}>
       <Icon size={15} color="#fff" />
@@ -197,7 +189,7 @@ const s = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 11,
-    height: 29,
+    height: 32,
     gap: 5,
     borderRadius: 99,
   },
@@ -220,11 +212,12 @@ const s = StyleSheet.create((theme) => ({
   icon: { padding: 4, borderRadius: 5 },
   branch: {
     paddingHorizontal: 7,
-    paddingVertical: 3,
+    justifyContent: "center",
+    height: 23,
     borderRadius: 6,
     backgroundColor: themeColorWithAlpha(theme.colors.statusDotRunning, 0.13),
     maxWidth: "100%",
     flexShrink: 1,
   },
-  branchText: { color: theme.colors.statusDotRunning },
+  branchText: { lineHeight: 18, includeFontPadding: false, color: theme.colors.statusDotRunning },
 }));

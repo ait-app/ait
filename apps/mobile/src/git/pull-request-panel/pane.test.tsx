@@ -1328,9 +1328,11 @@ describe("GitHub review snapshot", () => {
     expect(screen.getByText("peer")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     const patch = screen.getByTestId("pr-patch-thread:a");
-    expect(screen.getByText("+new line")).toBeTruthy();
+    expect(screen.getByText("@@ -2 +2 @@").parentElement?.parentElement?.textContent).toContain(
+      "new line",
+    );
     fireEvent.click(patch);
-    expect(screen.queryByText("+new line")).toBeNull();
+    expect(screen.queryByText("@@ -2 +2 @@")).toBeNull();
     fireEvent.click(patch);
     fireEvent.click(screen.getByTestId("pr-filter-bots"));
     expect(screen.queryByText("Body of one")).toBeNull();

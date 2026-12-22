@@ -199,8 +199,8 @@ export function ReviewPage(props: PageProps) {
           {!short || more ? (
             <View style={[ui.wrap, styles.meta]}>
               <StateBadge state={data.state} label={t(`workspace.git.pr.states.${data.state}`)} />
-              <Text style={ui.muted}>
-                <Text style={ui.strong}>{summary.author}</Text>{" "}
+              <Text style={[ui.muted, ui.prose]}>
+                <Text style={[ui.strong, ui.prose]}>{summary.author}</Text>{" "}
                 {data.state === "merged"
                   ? tr("merged into", "已合并到")
                   : data.state === "closed"
@@ -210,13 +210,13 @@ export function ReviewPage(props: PageProps) {
               {base ? (
                 <CopyValue
                   label={tr("Copy base branch", "复制目标分支")}
-                  branch={(data.repoOwner ? data.repoOwner + ":" : "") + base}
+                  branch={base}
                   value={base}
                 />
               ) : null}
               {head ? (
                 <>
-                  <Text style={ui.muted}>{tr("from", "来自")}</Text>
+                  <Text style={[ui.muted, ui.prose]}>{tr("from", "来自")}</Text>
                   <CopyValue
                     label={tr("Copy head branch", "复制源分支")}
                     value={head}

@@ -74,6 +74,7 @@ export const ui = StyleSheet.create((theme) => ({
     alignItems: "center",
     gap: 8,
   },
+  prose: { fontSize: theme.fontSize.base, lineHeight: 21 },
   text: { color: theme.colors.foreground, fontSize: theme.fontSize.sm, flexShrink: 1 },
   strong: {
     color: theme.colors.foreground,

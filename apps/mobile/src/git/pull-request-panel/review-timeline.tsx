@@ -1,3 +1,5 @@
+import { ThreadPatch } from "./review-code";
+import { badgeColor } from "./review-colors";
 import { useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
@@ -58,8 +60,8 @@ function CommentCard({
       <View style={[ui.fill, s.bubble]}>
         <View style={s.pointer} />
         <View style={s.head}>
-          <Text style={[ui.muted, ui.fill]} numberOfLines={1}>
-            <Text style={ui.strong}>{name}</Text>{" "}
+          <Text style={[ui.muted, ui.prose, ui.fill]} numberOfLines={1}>
+            <Text style={[ui.strong, ui.prose]}>{name}</Text>{" "}
             {description ? tr("updated", "更新于") : tr("commented", "评论于")} {age}
           </Text>
           {name.toLowerCase() === author?.toLowerCase() ? (
@@ -118,32 +120,6 @@ function ActivityAge({ activity }: { activity: PrPaneActivity }) {
   return useTimeAgo(activity.createdAt ? new Date(activity.createdAt) : null) || activity.age;
 }
 
-// A review hunk ends at the commented line. Never infer absolute numbers without its header.
-export function patchLines(source: string) {
-  let left: number | undefined, right: number | undefined;
-  return source
-    .split("\n")
-    .flatMap((line, i) => {
-      const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line);
-      if (header) {
-        left = Number(header[1]);
-        right = Number(header[2]);
-        return [];
-      }
-      if (!line || line.startsWith("\\")) return [];
-      const row = {
-        key: i,
-        line,
-        left: line.startsWith("+") ? undefined : left,
-        right: line.startsWith("-") ? undefined : right,
-      };
-      if (row.left !== undefined) left = row.left + 1;
-      if (row.right !== undefined) right = row.right + 1;
-      return [row];
-    })
-    .slice(-5);
-}
-
 export function TimelineItem({
   item,
   author,
@@ -192,9 +168,9 @@ export function TimelineItem({
             s.reviewIcon,
             {
               backgroundColor: approved
-                ? colors.statusSuccess
+                ? badgeColor(colors, "open")
                 : changes
-                  ? colors.statusDanger
+                  ? badgeColor(colors, "closed")
                   : colors.surface2,
             },
           ]}
@@ -204,8 +180,8 @@ export function TimelineItem({
         <View style={ui.fill}>
           <View style={[ui.row, s.reviewHead]}>
             <Avatar size={22} login={a.author} uri={a.avatarUrl} />
-            <Text style={[ui.muted, ui.fill]}>
-              <Text style={ui.strong}>{a.author}</Text>{" "}
+            <Text style={[ui.muted, ui.prose, ui.fill]}>
+              <Text style={[ui.strong, ui.prose]}>{a.author}</Text>{" "}
               {approved
                 ? tr("approved these changes", "批准了这些更改")
                 : changes
@@ -275,35 +251,13 @@ export function TimelineItem({
       </View>
       {open ? (
         <>
-          {patch ? (
-            <View style={s.snippet}>
-              {patchLines(patch).map((row) => (
-                <View
-                  key={row.key}
-                  style={[
-                    s.code,
-                    row.line.startsWith("+") ? ui.plus : row.line.startsWith("-") ? ui.minus : null,
-                  ]}
-                >
-                  <Text style={[ui.mono, s.line]}>{row.left}</Text>
-                  <Text style={[ui.mono, s.line]}>{row.right}</Text>
-                  <Text
-                    dataSet={CODE_SURFACE_DATASET}
-                    style={[ui.mono, ui.fill, s.source]}
-                    selectable
-                  >
-                    {row.line}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          ) : null}
+          {patch ? <ThreadPatch path={location?.path} patch={patch} /> : null}
           {entry.comments.map((a) => (
             <View key={a.id} style={s.reply}>
               <Avatar login={a.author} uri={a.avatarUrl} size={27} />
               <View style={[ui.fill, s.comment]}>
                 <View style={ui.row}>
-                  <Text style={ui.strong}>{a.author}</Text>
+                  <Text style={[ui.strong, ui.prose]}>{a.author}</Text>
                   <Text style={ui.muted}>{<ActivityAge activity={a} />}</Text>
                   {a.author === author ? <Text style={s.role}>{tr("Author", "作者")}</Text> : null}
                 </View>
@@ -388,10 +342,6 @@ export const s = StyleSheet.create((theme) => ({
   reviewBody: { paddingTop: 8, gap: 8 },
   indent: { marginLeft: 51 },
   folded: { borderBottomLeftRadius: 8, borderBottomRightRadius: 8, borderBottomWidth: 0 },
-  snippet: { paddingVertical: 6, borderBottomWidth: 1, borderColor: theme.colors.border },
-  code: { flexDirection: "row", gap: 8, paddingHorizontal: 8 },
-  line: { width: 30, textAlign: "right", lineHeight: 20, color: theme.colors.foregroundMuted },
-  source: { lineHeight: 20 },
   reply: {
     padding: 13,
     gap: 10,
