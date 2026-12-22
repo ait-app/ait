@@ -14,7 +14,17 @@ const cosWorkflow = readWorkflow("cos-upload.yml");
 test("every release job builds the requested source with validated rebuild input", () => {
   assert.equal(workflow.env.SOURCE_REF, "${{ inputs.source_commit || inputs.tag || github.ref }}");
   assert.equal(workflow.env.RELEASE_TAG, "${{ inputs.tag || github.ref_name }}");
-  for (const name of ["windows", "web-client", "android-play", "build", "release"]) {
+  for (const name of [
+    "windows",
+    "desktop-ui",
+    "linux-daemon",
+    "macos-daemon",
+    "linux",
+    "macos",
+    "web-client",
+    "android-play",
+    "release",
+  ]) {
     const steps = workflow.jobs[name].steps;
     const checkout = steps.find((step) => step.name === "Check out release source");
     assert.equal(checkout.with.ref, "${{ env.SOURCE_REF }}", name);
@@ -41,7 +51,9 @@ test("release builds check translations before building or publishing artifacts"
   for (const [name, buildStep] of [
     ["windows", "Build Windows desktop without daemon"],
     ["web-client", "Build and check web client image"],
-    ["build", "Build release daemon only"],
+    ["desktop-ui", "Export desktop UI"],
+    ["linux", "Package Linux desktop"],
+    ["macos", "Package, sign, and notarize macOS desktop"],
     ["android-play", "Build shared UI dependencies"],
   ]) {
     const steps = workflow.jobs[name].steps;
@@ -74,9 +86,52 @@ test("workflow and job env only read contexts available before a runner is assig
   }
 });
 
-test("release publication waits for the Windows build and requires its assets", () => {
-  assert.deepEqual(workflow.jobs.release.needs, ["build", "windows"]);
-  assert.match(workflow.jobs.release.if, /needs\.windows\.result == 'success'/);
+test("desktop packages share one exported UI and one compiled daemon per platform", () => {
+  const artifact = (job, action) =>
+    workflow.jobs[job].steps
+      .filter((step) => step.uses?.startsWith(`actions/${action}-artifact@`))
+      .map((step) => step.with.name);
+  const exporters = Object.entries(workflow.jobs).filter(([, job]) =>
+    job.steps.some((step) => step.run?.includes("build:desktop-assets")),
+  );
+  assert.deepEqual(
+    exporters.map(([name]) => name),
+    ["desktop-ui"],
+  );
+  for (const [name, packageStep, daemon] of [
+    ["windows", "Build Windows desktop without daemon"],
+    ["linux", "Package Linux desktop", "linux-daemon"],
+    ["macos", "Package, sign, and notarize macOS desktop", "macos-daemon"],
+  ]) {
+    const inputs = ["desktop-ui", ...(daemon ? [daemon] : [])];
+    const { needs, steps } = workflow.jobs[name];
+    assert.deepEqual([needs].flat(), inputs, name);
+    assert.deepEqual(artifact(name, "download"), inputs, name);
+    // Job and artifact names match; the release job publishes every ait-* artifact.
+    for (const input of inputs) {
+      assert.deepEqual(artifact(input, "upload"), [input]);
+      assert.doesNotMatch(input, /^ait-/);
+    }
+    const index = steps.findIndex((step) => step.name === packageStep);
+    const download = steps.findIndex((step) => step.name === "Download desktop UI");
+    assert(download >= 0 && download < index, name);
+    assert.equal(
+      steps[index].env.AIT_DESKTOP_UI_DIST,
+      `\${{ github.workspace }}/${steps[download].with.path}`,
+      name,
+    );
+  }
+});
+
+test("compiling a daemon installs no npm dependencies and reads no secrets", () => {
+  for (const name of ["linux-daemon", "macos-daemon"])
+    assert.doesNotMatch(JSON.stringify(workflow.jobs[name]), /npm ci|secrets\./, name);
+});
+
+test("release publication waits for every desktop build and requires Windows assets", () => {
+  assert.deepEqual(workflow.jobs.release.needs, ["linux", "macos", "windows"]);
+  for (const name of workflow.jobs.release.needs)
+    assert(workflow.jobs.release.if.includes(`needs.${name}.result == 'success'`), name);
   const verify = workflow.jobs.release.steps.find(
     (step) => step.name === "Verify assets and write checksums",
   );

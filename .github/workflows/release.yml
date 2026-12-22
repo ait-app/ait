@@ -32,6 +32,7 @@ jobs:
   # Windows ships without a daemon, so it needs neither Rust nor the release tooling checkout.
   windows:
     name: Build Windows x64
+    needs: desktop-ui
     runs-on: windows-2025
     timeout-minutes: 45
     defaults:
@@ -70,7 +71,16 @@ jobs:
         name: Verify UI translations
         run: npm run test --workspace=@ait/mobile -- src/i18n/resources.test.ts
 
+      - &download-desktop-ui
+        name: Download desktop UI
+        uses: actions/download-artifact@v7
+        with:
+          name: desktop-ui
+          path: .tmp/desktop-ui
+
       - name: Build Windows desktop without daemon
+        env:
+          AIT_DESKTOP_UI_DIST: ${{ github.workspace }}/.tmp/desktop-ui
         run: npm run build:windows
 
       - name: Smoke packaged Windows desktop
@@ -146,31 +156,43 @@ jobs:
           docker push "$IMAGE:$RELEASE_TAG"
           docker push "$IMAGE:sha-$source_commit"
 
-  build:
-    name: Build ${{ matrix.label }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: Linux x86_64
-            runner: ubuntu-latest
-            rust_target: x86_64-unknown-linux-gnu
-            platform: linux
-            artifact: ait-linux-x64
-          - label: Apple Silicon
-            runner: macos-15
-            rust_target: aarch64-apple-darwin
-            platform: mac
-            artifact: ait-macos-arm64
+  # The exported UI is the same for every desktop platform, so the packaging jobs share this one.
+  # Old immutable tags ignore it and export their own.
+  desktop-ui:
+    name: Build desktop UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI: "1"
+      EXPO_NO_TELEMETRY: "1"
+    steps:
+      - *validate-source
+      - *checkout-source
+      - *setup-node
+      - *verify-version
+      - run: npm ci
+
+      - *verify-translations
+
+      - name: Export desktop UI
+        run: npm run build:desktop-assets
+
+      # The release job publishes every ait-* artifact; intermediate artifacts must not match.
+      - uses: actions/upload-artifact@v6
+        with:
+          name: desktop-ui
+          path: apps/mobile/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  # Desktop and standalone archives share these daemons. Compiling needs no npm dependencies.
+  linux-daemon:
+    name: Compile Linux daemon
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     env:
       CARGO_TERM_COLOR: always
       CI: "1"
-      EXPO_NO_TELEMETRY: "1"
-      AIT_DESKTOP_SMOKE: "1"
-      # Old immutable tags still use the former name in their packaging hooks.
-      PASEO_DESKTOP_SMOKE: "1"
     steps:
       - *validate-source
       - *checkout-source
@@ -182,21 +204,89 @@ jobs:
           ref: ${{ github.workflow_sha }}
           path: .tmp/release-tools
 
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+
+      - *verify-version
+
+      - &resolve-layout
+        name: Resolve release source layout
+        id: layout
+        run: node .tmp/release-tools/scripts/release-layout.mjs
+
+      # The manylinux_2_28 container installs its own toolchain and keeps the daemon on glibc 2.28+.
+      - name: Build release daemon only
+        run: bash .tmp/release-tools/scripts/build-linux-daemon.sh "${{ steps.layout.outputs.package }}" "${{ steps.layout.outputs.binary }}" "x86_64-unknown-linux-gnu" 1.98.1
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: linux-daemon
+          path: target/x86_64-unknown-linux-gnu/release/${{ steps.layout.outputs.binary }}
+          if-no-files-found: error
+          retention-days: 7
+
+  macos-daemon:
+    name: Compile macOS daemon
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+      CI: "1"
+    steps:
+      - *validate-source
+      - *checkout-source
+
+      - *checkout-tooling
+
       - uses: dtolnay/rust-toolchain@1.98.1
         with:
-          targets: ${{ matrix.rust_target }}
+          targets: aarch64-apple-darwin
 
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+
+      - *verify-version
+
+      - *resolve-layout
+
+      - name: Build release daemon only
+        run: cargo build --locked --release -p "${{ steps.layout.outputs.package }}" --bin "${{ steps.layout.outputs.binary }}" --target "aarch64-apple-darwin"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: macos-daemon
+          path: target/aarch64-apple-darwin/release/${{ steps.layout.outputs.binary }}
+          if-no-files-found: error
+          retention-days: 7
+
+  linux:
+    name: Build Linux x86_64
+    needs: [desktop-ui, linux-daemon]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CI: "1"
+      EXPO_NO_TELEMETRY: "1"
+      AIT_DESKTOP_SMOKE: "1"
+      # Old immutable tags still use the former name in their packaging hooks.
+      PASEO_DESKTOP_SMOKE: "1"
+    steps:
+      - *validate-source
+      - *checkout-source
+      - *checkout-tooling
       - *setup-node
       - *verify-version
       - run: npm ci
 
       - *verify-translations
 
-      - name: Validate release tooling
+      - &validate-tooling
+        name: Validate release tooling
         run: node --test .tmp/release-tools/scripts/release-assets.test.mjs .tmp/release-tools/scripts/release-layout.test.mjs .tmp/release-tools/scripts/release-workflow.test.mjs .tmp/release-tools/scripts/prepare-desktop-daemon.test.mjs .tmp/release-tools/scripts/verify-packaged-resources.test.cjs
 
       - name: Install Linux packaging and smoke-test dependencies
-        if: matrix.platform == 'linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libfuse2 xvfb libgtk-3-0 libnss3 libasound2t64 rpm
@@ -204,34 +294,98 @@ jobs:
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
 
-      - name: Resolve release source layout
-        id: layout
-        run: node .tmp/release-tools/scripts/release-layout.mjs
+      - *resolve-layout
+      - *download-desktop-ui
 
-      - name: Build release daemon only
-        if: matrix.platform == 'mac'
-        run: cargo build --locked --release -p "${{ steps.layout.outputs.package }}" --bin "${{ steps.layout.outputs.binary }}" --target "${{ matrix.rust_target }}"
+      - name: Download daemon
+        uses: actions/download-artifact@v7
+        with:
+          name: linux-daemon
+          path: .tmp/daemon
 
-      # Desktop and standalone archives share this daemon; manylinux_2_28 keeps it on glibc 2.28+.
-      - name: Build release daemon only (glibc 2.28 baseline)
-        if: matrix.platform == 'linux'
-        run: bash .tmp/release-tools/scripts/build-linux-daemon.sh "${{ steps.layout.outputs.package }}" "${{ steps.layout.outputs.binary }}" "${{ matrix.rust_target }}" 1.98.1
+      # Artifacts do not keep the executable bit.
+      - name: Restore daemon permissions
+        run: chmod +x ".tmp/daemon/${{ steps.layout.outputs.binary }}"
 
       - name: Package Linux desktop
-        if: matrix.platform == 'linux'
         env:
-          AITD_BIN: ${{ github.workspace }}/target/${{ matrix.rust_target }}/release/${{ steps.layout.outputs.binary }}
+          AIT_DESKTOP_UI_DIST: ${{ github.workspace }}/.tmp/desktop-ui
+          AITD_BIN: ${{ github.workspace }}/.tmp/daemon/${{ steps.layout.outputs.binary }}
           # Old immutable tags rebuilt from this workflow still read the former name.
-          AIT_SERVER_BIN: ${{ github.workspace }}/target/${{ matrix.rust_target }}/release/${{ steps.layout.outputs.binary }}
+          AIT_SERVER_BIN: ${{ github.workspace }}/.tmp/daemon/${{ steps.layout.outputs.binary }}
         run: npm run package:linux
 
-      - name: Package, sign, and notarize macOS desktop
-        if: matrix.platform == 'mac'
+      - name: Collect installers and updater assets
+        run: node .tmp/release-tools/scripts/release-assets.mjs collect "linux" "${RELEASE_TAG#v}" "${{ steps.layout.outputs.desktop }}/release" release-assets
+
+      # Restrict user namespaces so the installed packages must fall back to their SUID helper.
+      - name: Smoke installed deb and rpm packages
+        working-directory: ${{ steps.layout.outputs.desktop }}
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          sudo apt-get install -y ./release/*.deb
+          node e2e/linux-artifact-smoke.js
+          sudo dpkg --remove ait-desktop
+          # Ubuntu names runtime libraries the Debian way; rpm still installs the real payload and scriptlets.
+          sudo rpm --install --nodeps release/*.rpm
+          node e2e/linux-artifact-smoke.js
+
+      - name: Package standalone daemon
         env:
-          AITD_BIN: ${{ github.workspace }}/target/${{ matrix.rust_target }}/release/${{ steps.layout.outputs.binary }}
+          DAEMON_BIN: ${{ github.workspace }}/.tmp/daemon/${{ steps.layout.outputs.binary }}
+        run: node .tmp/release-tools/scripts/release-assets.mjs daemon linux "${RELEASE_TAG#v}" "$DAEMON_BIN" release-assets
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ait-linux-x64
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: Build Apple Silicon
+    needs: [desktop-ui, macos-daemon]
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      CI: "1"
+      EXPO_NO_TELEMETRY: "1"
+      AIT_DESKTOP_SMOKE: "1"
+      # Old immutable tags still use the former name in their packaging hooks.
+      PASEO_DESKTOP_SMOKE: "1"
+    steps:
+      - *validate-source
+      - *checkout-source
+      - *checkout-tooling
+      - *setup-node
+      - *verify-version
+      - run: npm ci
+
+      - *verify-translations
+
+      - *validate-tooling
+
+      - *resolve-layout
+      - *download-desktop-ui
+
+      - name: Download daemon
+        uses: actions/download-artifact@v7
+        with:
+          name: macos-daemon
+          path: .tmp/daemon
+
+      # Artifacts do not keep the executable bit.
+      - name: Restore daemon permissions
+        run: chmod +x ".tmp/daemon/${{ steps.layout.outputs.binary }}"
+
+      - name: Package, sign, and notarize macOS desktop
+        env:
+          AIT_DESKTOP_UI_DIST: ${{ github.workspace }}/.tmp/desktop-ui
+          AITD_BIN: ${{ github.workspace }}/.tmp/daemon/${{ steps.layout.outputs.binary }}
           # Old immutable tags rebuilt from this workflow still read the former name.
-          AIT_SERVER_BIN: ${{ github.workspace }}/target/${{ matrix.rust_target }}/release/${{ steps.layout.outputs.binary }}
-          # The web bundle peaks near 2.7 GB; Node's default heap on the 7 GB macOS runner is too small.
+          AIT_SERVER_BIN: ${{ github.workspace }}/.tmp/daemon/${{ steps.layout.outputs.binary }}
+          # Old immutable tags still bundle the UI here, which peaks near 2.7 GB; Node's default heap
+          # on the 7 GB macOS runner is too small for that.
           NODE_OPTIONS: --max-old-space-size=4096
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
@@ -248,26 +402,12 @@ jobs:
           npm run package:mac
 
       - name: Collect installers and updater assets
-        run: node .tmp/release-tools/scripts/release-assets.mjs collect "${{ matrix.platform }}" "${RELEASE_TAG#v}" "${{ steps.layout.outputs.desktop }}/release" release-assets
-
-      # Restrict user namespaces so the installed packages must fall back to their SUID helper.
-      - name: Smoke installed deb and rpm packages
-        if: matrix.platform == 'linux'
-        working-directory: ${{ steps.layout.outputs.desktop }}
-        run: |
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
-          sudo apt-get install -y ./release/*.deb
-          node e2e/linux-artifact-smoke.js
-          sudo dpkg --remove ait-desktop
-          # Ubuntu names runtime libraries the Debian way; rpm still installs the real payload and scriptlets.
-          sudo rpm --install --nodeps release/*.rpm
-          node e2e/linux-artifact-smoke.js
+        run: node .tmp/release-tools/scripts/release-assets.mjs collect "mac" "${RELEASE_TAG#v}" "${{ steps.layout.outputs.desktop }}/release" release-assets
 
       # The desktop bundle signs its own copy; this signs the standalone headless daemon.
       - name: Sign and notarize standalone macOS daemon
-        if: matrix.platform == 'mac'
         env:
-          DAEMON_BIN: ${{ github.workspace }}/target/${{ matrix.rust_target }}/release/${{ steps.layout.outputs.binary }}
+          DAEMON_BIN: ${{ github.workspace }}/.tmp/daemon/${{ steps.layout.outputs.binary }}
           ENTITLEMENTS: ${{ steps.layout.outputs.desktop }}/build/entitlements.mac.inherit.plist
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
@@ -313,12 +453,12 @@ jobs:
 
       - name: Package standalone daemon
         env:
-          DAEMON_BIN: ${{ env.STANDALONE_DAEMON_BIN || format('{0}/target/{1}/release/{2}', github.workspace, matrix.rust_target, steps.layout.outputs.binary) }}
-        run: node .tmp/release-tools/scripts/release-assets.mjs daemon "${{ matrix.platform }}" "${RELEASE_TAG#v}" "$DAEMON_BIN" release-assets
+          DAEMON_BIN: ${{ env.STANDALONE_DAEMON_BIN }}
+        run: node .tmp/release-tools/scripts/release-assets.mjs daemon mac "${RELEASE_TAG#v}" "$DAEMON_BIN" release-assets
 
       - uses: actions/upload-artifact@v6
         with:
-          name: ${{ matrix.artifact }}
+          name: ait-macos-arm64
           path: release-assets/*
           if-no-files-found: error
           retention-days: 7
@@ -716,8 +856,8 @@ jobs:
 
   release:
     name: Prepare GitHub Release
-    needs: [build, windows]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.windows.result == 'success' }}
+    needs: [linux, macos, windows]
+    if: ${{ !cancelled() && needs.linux.result == 'success' && needs.macos.result == 'success' && needs.windows.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
