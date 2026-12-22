@@ -331,6 +331,46 @@ const SourceSchema = z.object({
     });
   });
 
+  // V8 compiles a function as a whole. One 6 MB validator took about 600 ms on every new
+  // message type, and the UI thread had to wait for that compile to collect garbage.
+  it("splits the validator into functions the browser can compile quickly", async () => {
+    const generated = await readFile(generatedWSOutboundPath, "utf8");
+    const longest = Math.max(...generated.split(/\bfunction /).map((source) => source.length));
+    expect(longest).toBeLessThan(200_000);
+  });
+
+  it("reports the path and keeps the input of a schema used in several places", async () => {
+    const schema = await compileInlineSchema(`
+const Item = z.object({
+  id: z.string().min(1), kind: z.enum(["one", "two"]), count: z.number().int().min(0),
+  note: z.string().optional(), tags: z.array(z.string()),
+});
+const Titled = Item.extend({ title: z.string().default("Untitled") });
+const SourceSchema = z.object({
+  first: Item, list: z.array(Item), titled: Titled, titledList: z.array(Titled),
+});`);
+    const item = { id: "a", kind: "one", count: 1, tags: ["x"] };
+    const valid = { first: item, list: [item], titled: item, titledList: [item] };
+
+    const accepted = schema.safeParse(structuredClone(valid));
+    expect(accepted).toStrictEqual({
+      success: true,
+      data: {
+        first: item,
+        list: [item],
+        titled: { ...item, title: "Untitled" },
+        titledList: [{ ...item, title: "Untitled" }],
+      },
+    });
+    expect(Object.keys((accepted.data as typeof valid).first)).not.toContain("note");
+
+    const rejected = schema.safeParse({ ...valid, list: [item, { ...item, count: -1 }] });
+    expect(rejected).toMatchObject({
+      success: false,
+      error: { issues: [{ path: ["list", 1, "count"] }] },
+    });
+  });
+
   it("emits runtime imports with .js extensions", async () => {
     const generated = await readFile(generatedWSOutboundPath, "utf8");
     expect(generated).toContain('from "../../validation/ws-outbound-schema-metadata.js"');

@@ -42,6 +42,16 @@ const TOP_RESIZER_STYLE: React.CSSProperties = {
   WebkitAppRegion: "no-drag",
 };
 
+// index.html excludes the controls beside a drag region from dragging. Marking the container
+// keeps that rule a plain descendant selector: with `:has()`, the browser restyled every
+// button and link in the window each time a node was inserted anywhere.
+function markDragHost(region: HTMLDivElement | null) {
+  const host = region?.parentElement;
+  if (!host) return;
+  host.setAttribute("data-titlebar-drag-host", "true");
+  return () => host.removeAttribute("data-titlebar-drag-host");
+}
+
 /**
  * Static drag overlay and top-edge resizer. Returns null on non-Electron.
  * Place as FIRST child of any positioned container that should be draggable.
@@ -54,7 +64,7 @@ export function TitlebarDragRegion() {
   return (
     <>
       {/* Drag overlay — VS Code .titlebar-drag-region (titlebarpart.css:57-64) */}
-      <div data-titlebar-drag-region="true" style={DRAG_OVERLAY_STYLE} />
+      <div ref={markDragHost} data-titlebar-drag-region="true" style={DRAG_OVERLAY_STYLE} />
       {/* Top-edge resizer — VS Code .resizer (titlebarpart.css:249-256) */}
       <div style={TOP_RESIZER_STYLE} />
     </>

@@ -509,15 +509,26 @@ describe("ChatFind closing", () => {
 });
 
 describe("ChatFind viewport bindings", () => {
-  it("styles its own highlight and hands the viewport the latest bindings and its root", () => {
+  // Each mounted ::highlight() rule costs a style resolution per element in the window.
+  it("styles its own highlight only while it is open", () => {
+    const { container } = mount();
+    expect(container.querySelector("style")).toBeNull();
+
+    pressFind();
+    expect(container.querySelector("style")?.textContent).toContain(
+      `::highlight(${h.viewportInput!.highlightName})`,
+    );
+
+    act(() => button(container, "close").click());
+    expect(container.querySelector("style")).toBeNull();
+  });
+
+  it("hands the viewport the latest bindings and its root", () => {
     const first = () => true;
     const view = mount({ revealLoadedMessage: first });
     const input = h.viewportInput!;
 
     expect(input.highlightName).toMatch(/^paseo-chat-find-\d+$/);
-    expect(view.container.querySelector("style")?.textContent).toContain(
-      `::highlight(${input.highlightName})`,
-    );
     expect(input.getRoot()).toBe(view.container.firstElementChild);
     expect(input.getBindings().revealLoadedMessage).toBe(first);
 
