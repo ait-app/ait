@@ -127,6 +127,15 @@ export function AccountHostPanel({
 
   return (
     <View style={styles.panel} testID="account-host-panel">
+      {account.credentialPersistenceUnavailable ? (
+        <Text
+          style={styles.warning}
+          accessibilityRole="alert"
+          testID="account-credential-persistence-warning"
+        >
+          {t("onlineService.credentialPersistenceUnavailable")}
+        </Text>
+      ) : null}
       {account.status === "logged_out" ? (
         <>
           <SettingsSection title={t("onlineService.accountTitle")} flush>
@@ -337,5 +346,6 @@ const styles = StyleSheet.create((theme) => ({
   },
   onlineDot: { backgroundColor: theme.colors.statusDotSuccess },
   notice: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.base },
+  warning: { color: theme.colors.palette.amber[500], fontSize: theme.fontSize.base },
   error: { color: theme.colors.destructive, fontSize: theme.fontSize.base },
 }));

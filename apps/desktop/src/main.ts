@@ -66,6 +66,7 @@ import {
   readLegacyPaseoBrowserIds,
 } from "./features/browser-profile.js";
 import { accountBrowserPartitions } from "./daemon/account-ipc.js";
+import { configureLinuxKeyring } from "./daemon/linux-keyring.js";
 import { remoteBrowserProfileSessions } from "./features/account-browser-profiles.js";
 import {
   BROWSER_NEW_TAB_REQUEST_EVENT,
@@ -361,6 +362,7 @@ if (process.platform === "linux") {
   // Keep the desktop/dock identity independent of the wrapped Electron filename.
   app.setDesktopName("Ait.desktop");
   if (!app.commandLine.hasSwitch("class")) app.commandLine.appendSwitch("class", "Ait");
+  configureLinuxKeyring(app, log);
   log.info("[linux-sandbox]", {
     enabled: !app.commandLine.hasSwitch("no-sandbox"),
     reason: process.env.AIT_DESKTOP_SANDBOX_REASON ?? "Chromium default",

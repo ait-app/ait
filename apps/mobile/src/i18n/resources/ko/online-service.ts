@@ -2,6 +2,8 @@ export const onlineService = {
   title: "온라인 서비스",
   connectionDescription: "로그인하여 온라인 호스트에 연결하세요.",
   loginDescription: "온라인 서비스에 연결된 컴퓨터에 액세스하려면 로그인하세요.",
+  credentialPersistenceUnavailable:
+    "사용 가능한 시스템 키링이 없습니다. 앱을 닫으면 다시 로그인해야 합니다. Linux에서는 시스템 키링을 확인하거나 --password-store=gnome-libsecret 옵션으로 실행하세요.",
   accountTitle: "계정",
   accountInfo: "계정 정보",
   accountInfoHint: "이 페이지가 표시되는 동안 계정 정보가 15초마다 새로 고쳐집니다.",

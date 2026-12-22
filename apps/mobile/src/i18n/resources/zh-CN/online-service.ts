@@ -2,6 +2,8 @@ export const onlineService = {
   title: "在线服务",
   connectionDescription: "登录账户，连接在线主机。",
   loginDescription: "登录在线服务，访问已接入服务的电脑。",
+  credentialPersistenceUnavailable:
+    "未检测到可用的系统密钥环，关闭应用后需要重新登录。Linux 请检查系统密钥环，或使用 --password-store=gnome-libsecret 启动。",
   accountTitle: "账户登录",
   accountInfo: "账号信息",
   accountInfoHint: "此页面可见时，账号资料每 15 秒刷新。",

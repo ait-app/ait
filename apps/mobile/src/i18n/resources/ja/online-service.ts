@@ -3,6 +3,8 @@ export const onlineService = {
   connectionDescription: "サインインしてオンラインホストに接続します。",
   loginDescription:
     "サインインすると、オンラインサービスに接続されたコンピューターへアクセスできます。",
+  credentialPersistenceUnavailable:
+    "利用可能なシステムキーリングがありません。アプリを閉じると再度ログインが必要になります。Linux ではシステムキーリングを確認するか、--password-store=gnome-libsecret を付けて起動してください。",
   accountTitle: "アカウント",
   accountInfo: "アカウント情報",
   accountInfoHint: "このページを表示している間、アカウント情報は 15 秒ごとに更新されます。",

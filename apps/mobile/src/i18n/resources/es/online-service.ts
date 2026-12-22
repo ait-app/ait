@@ -2,6 +2,8 @@ export const onlineService = {
   title: "Servicio en línea",
   connectionDescription: "Inicia sesión y conéctate a tus hosts en línea.",
   loginDescription: "Inicia sesión para acceder a los equipos conectados a tu servicio en línea.",
+  credentialPersistenceUnavailable:
+    "No hay un llavero del sistema disponible. Tendrás que volver a iniciar sesión después de cerrar la app. En Linux, revisa el llavero del sistema o inicia con --password-store=gnome-libsecret.",
   accountTitle: "Cuenta",
   accountInfo: "Información de la cuenta",
   accountInfoHint:

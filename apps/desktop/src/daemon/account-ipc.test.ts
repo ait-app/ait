@@ -18,7 +18,17 @@ const mocks = vi.hoisted(() => ({
   soleRecipient: vi.fn(),
   deleteAccount: vi.fn(),
   encryptionAvailable: true,
+  storageBackend: "keychain",
+  logWarn: vi.fn(),
   deps: null as AccountDependencies | null,
+}));
+
+vi.mock("electron-log/main", () => ({
+  default: {
+    info: vi.fn(),
+    warn: (...args: unknown[]) => mocks.logWarn(...args),
+    error: vi.fn(),
+  },
 }));
 
 vi.mock("electron", () => ({
@@ -29,7 +39,7 @@ vi.mock("electron", () => ({
   },
   safeStorage: {
     isEncryptionAvailable: () => mocks.encryptionAvailable,
-    getSelectedStorageBackend: () => "keychain",
+    getSelectedStorageBackend: () => mocks.storageBackend,
     encryptString: (value: string) => Buffer.from(value),
     decryptString: (value: Buffer) => value.toString(),
   },
@@ -94,15 +104,23 @@ const invoke = () =>
   );
 const stored = () =>
   JSON.parse(readFileSync(path.join(mocks.userDataPath, "account-node.json"), "utf8"));
+const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform");
+const setPlatform = (platform: NodeJS.Platform) => {
+  Object.defineProperty(process, "platform", { value: platform, configurable: true });
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.userDataPath = mkdtempSync(path.join(tmpdir(), "ait-account-sync-"));
   mocks.encryptionAvailable = true;
+  mocks.storageBackend = "keychain";
   mocks.publish.mockResolvedValue({ control_ticket: "one-use" });
   mocks.unpublish.mockResolvedValue(undefined);
 });
-afterEach(() => rmSync(mocks.userDataPath, { recursive: true, force: true }));
+afterEach(() => {
+  if (originalPlatform) Object.defineProperty(process, "platform", originalPlatform);
+  rmSync(mocks.userDataPath, { recursive: true, force: true });
+});
 
 it("keeps the replacement installation and its new signing key across restarts", async () => {
   invoke();
@@ -128,6 +146,99 @@ it("persists the entry preference separately and restores it after restart", asy
   const restarted = invoke();
   await restarted(event, "account_status");
   expect(mocks.deps?.savedEntry).toEqual({ choice: { mode: "global" } });
+});
+
+describe("credential persistence availability", () => {
+  const credentialWarnings = () =>
+    mocks.logWarn.mock.calls.filter(([message]) =>
+      String(message).includes("credential persistence"),
+    );
+
+  it("reports available persistence and emits no warning when secrets can be saved", async () => {
+    setPlatform("linux");
+    mocks.storageBackend = "gnome_libsecret";
+    const command = invoke();
+    await expect(command(event, "account_status")).resolves.toMatchObject({
+      credentialPersistenceUnavailable: false,
+    });
+    expect(credentialWarnings()).toHaveLength(0);
+    await command(event, "account_login_hosted");
+    expect(credentialWarnings()).toHaveLength(0);
+    expect(mocks.send).toHaveBeenLastCalledWith(
+      "paseo:event:account-state",
+      expect.objectContaining({ credentialPersistenceUnavailable: false }),
+    );
+  });
+
+  it("warns once per stage on Linux basic_text and reports unavailable persistence", async () => {
+    setPlatform("linux");
+    mocks.storageBackend = "basic_text";
+    const command = invoke();
+    expect(credentialWarnings()).toHaveLength(1);
+    expect(credentialWarnings()[0]).toEqual([
+      expect.stringContaining("credential persistence"),
+      expect.objectContaining({
+        platform: "linux",
+        storageBackend: "basic_text",
+        context: "startup",
+      }),
+    ]);
+
+    await expect(command(event, "account_status")).resolves.toMatchObject({
+      credentialPersistenceUnavailable: true,
+    });
+    await expect(command(event, "account_status")).resolves.toMatchObject({
+      credentialPersistenceUnavailable: true,
+    });
+    expect(credentialWarnings()).toHaveLength(1);
+
+    await command(event, "account_login_hosted");
+    expect(credentialWarnings()).toHaveLength(2);
+    expect(credentialWarnings()[1]).toEqual([
+      expect.stringContaining("credential persistence"),
+      expect.objectContaining({
+        platform: "linux",
+        storageBackend: "basic_text",
+        context: "memory-only-save",
+      }),
+    ]);
+    expect(mocks.send).toHaveBeenLastCalledWith(
+      "paseo:event:account-state",
+      expect.objectContaining({ credentialPersistenceUnavailable: true }),
+    );
+    expect(JSON.stringify(credentialWarnings())).not.toMatch(/test-token|other-token/);
+
+    await mocks.deps!.save({
+      center: "https://example.test/api",
+      token: "other-token",
+      name: "Me",
+      expiresAt: Date.now() + 3600000,
+    } satisfies SavedAccount);
+    expect(credentialWarnings()).toHaveLength(2);
+    expect(JSON.stringify(credentialWarnings())).not.toMatch(/test-token|other-token/);
+  });
+
+  it("warns and reports unavailable persistence when encryption is unavailable", async () => {
+    setPlatform("darwin");
+    mocks.encryptionAvailable = false;
+    const command = invoke();
+    expect(credentialWarnings()).toHaveLength(1);
+    const [message, details] = credentialWarnings()[0]!;
+    expect(message).toContain("credential persistence");
+    expect(details).toMatchObject({ platform: "darwin", context: "startup" });
+    expect(details).not.toHaveProperty("storageBackend");
+
+    await expect(command(event, "account_status")).resolves.toMatchObject({
+      credentialPersistenceUnavailable: true,
+    });
+    await command(event, "account_login_hosted");
+    expect(credentialWarnings()).toHaveLength(2);
+    expect(mocks.send).toHaveBeenLastCalledWith(
+      "paseo:event:account-state",
+      expect.objectContaining({ credentialPersistenceUnavailable: true }),
+    );
+    expect(JSON.stringify(credentialWarnings())).not.toContain("test-token");
+  });
 });
 
 describe("desktop built-in daemon synchronization preference", () => {

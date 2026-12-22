@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   status: "logged_out",
   accountId: "first",
   accountExpiresAt: undefined as string | null | undefined,
+  credentialPersistenceUnavailable: false as boolean | undefined,
 }));
 vi.mock("@/utils/confirm-dialog", () => ({ confirmDialog: vi.fn(async () => false) }));
 vi.mock("@/runtime/account-state", () => ({
@@ -25,6 +26,7 @@ vi.mock("@/runtime/account-state", () => ({
       error: null,
       loginPending: state.loginPending,
       accountExpiresAt: state.accountExpiresAt,
+      credentialPersistenceUnavailable: state.credentialPersistenceUnavailable,
     };
     return select ? select(snapshot) : snapshot;
   },
@@ -45,6 +47,7 @@ beforeEach(() => {
   state.status = "logged_out";
   state.accountId = "first";
   state.accountExpiresAt = undefined;
+  state.credentialPersistenceUnavailable = false;
   vi.mocked(loadAccountInfo).mockClear();
   vi.mocked(confirmDialog).mockReset().mockResolvedValue(false);
   vi.mocked(accountCommand)
@@ -221,6 +224,31 @@ describe("AccountHostPanel account deletion", () => {
     view.rerender(<AccountHostPanel />);
     await act(async () => confirm(true));
     expect(accountCommand).not.toHaveBeenCalled();
+  });
+});
+
+describe("AccountHostPanel credential persistence warning", () => {
+  it("shows a warning when login credentials cannot be persisted", () => {
+    state.status = "online";
+    state.credentialPersistenceUnavailable = true;
+    const view = render(<AccountHostPanel />);
+    const warning = view.getByTestId("account-credential-persistence-warning");
+    expect(warning.textContent).toContain("No system keyring is available");
+    expect(warning.textContent).toContain("--password-store=gnome-libsecret");
+    expect(warning.getAttribute("role")).toBe("alert");
+  });
+
+  it("also warns before signing in when persistence is unavailable", () => {
+    state.credentialPersistenceUnavailable = true;
+    const view = render(<AccountHostPanel />);
+    expect(view.getByTestId("account-credential-persistence-warning")).toBeTruthy();
+  });
+
+  it.each([false, undefined])("hides the warning when persistence is available (%s)", (value) => {
+    state.status = "online";
+    state.credentialPersistenceUnavailable = value;
+    const view = render(<AccountHostPanel />);
+    expect(view.queryByTestId("account-credential-persistence-warning")).toBeNull();
   });
 });
 

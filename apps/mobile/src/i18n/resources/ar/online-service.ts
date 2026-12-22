@@ -2,6 +2,8 @@ export const onlineService = {
   title: "الخدمة عبر الإنترنت",
   connectionDescription: "سجّل الدخول واتصل بالمضيفين المتصلين بالإنترنت.",
   loginDescription: "سجّل الدخول للوصول إلى أجهزة الكمبيوتر المتصلة بخدمتك عبر الإنترنت.",
+  credentialPersistenceUnavailable:
+    "لا يتوفر سجل مفاتيح للنظام. ستحتاج إلى تسجيل الدخول مرة أخرى بعد إغلاق التطبيق. في Linux، تحقق من سجل مفاتيح النظام أو شغّل التطبيق مع --password-store=gnome-libsecret.",
   accountTitle: "الحساب",
   accountInfo: "معلومات الحساب",
   accountInfoHint: "يتم تحديث بيانات الحساب كل 15 ثانية أثناء عرض هذه الصفحة.",

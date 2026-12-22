@@ -56,6 +56,24 @@ function canRemember(): boolean {
   );
 }
 
+function credentialPersistenceWarningDetails(
+  context: "startup" | "memory-only-save",
+): Record<string, unknown> {
+  const details: Record<string, unknown> = {
+    platform: process.platform,
+    context,
+  };
+  if (process.platform === "linux") {
+    try {
+      details.storageBackend = safeStorage.getSelectedStorageBackend();
+    } catch {
+      details.storageBackend = "unavailable";
+    }
+    details.hint = "Check the system keyring or launch with --password-store=gnome-libsecret.";
+  }
+  return details;
+}
+
 export async function stopAccountForExit(): Promise<void> {
   accountHub?.stop();
   await account?.shutdown();
@@ -76,6 +94,19 @@ export function createAccountIpc(
   let encryptedAccount: string | null = null;
   let syncBuiltInDaemon = true;
   let savedEntry: SavedAccountEntry | undefined;
+  let warnedUnavailableAtStartup = false;
+  let warnedMemoryOnlySave = false;
+  const warnCredentialPersistence = (context: "startup" | "memory-only-save") => {
+    const warned = context === "startup" ? warnedUnavailableAtStartup : warnedMemoryOnlySave;
+    if (warned) return;
+    if (context === "startup") warnedUnavailableAtStartup = true;
+    else warnedMemoryOnlySave = true;
+    log.warn(
+      "[account] credential persistence unavailable; login will not survive an app restart",
+      credentialPersistenceWarningDetails(context),
+    );
+  };
+  if (!canRemember()) warnCredentialPersistence("startup");
   try {
     const stored = JSON.parse(readFileSync(file, "utf8")) as {
       installationId?: string;
@@ -132,6 +163,7 @@ export function createAccountIpc(
     // A new login can be memory-only, but only sign-out may erase a saved one.
     if (value && previous && !encoded)
       throw new Error("Account credential storage is unavailable.");
+    if (value && !encoded) warnCredentialPersistence("memory-only-save");
     encryptedAccount = encoded;
     try {
       await persist();
@@ -148,7 +180,11 @@ export function createAccountIpc(
     else hub?.start();
     for (const window of BrowserWindow.getAllWindows())
       if (isAppWindow(window.webContents))
-        window.webContents.send("paseo:event:account-state", { ...snapshot, syncBuiltInDaemon });
+        window.webContents.send("paseo:event:account-state", {
+          ...snapshot,
+          syncBuiltInDaemon,
+          credentialPersistenceUnavailable: !canRemember(),
+        });
   };
   const manager = new AccountSessionManager({
     installationId,
@@ -193,7 +229,11 @@ export function createAccountIpc(
     },
     notify,
   });
-  const snapshot = () => ({ ...manager.snapshot(), syncBuiltInDaemon });
+  const snapshot = () => ({
+    ...manager.snapshot(),
+    syncBuiltInDaemon,
+    credentialPersistenceUnavailable: !canRemember(),
+  });
   const setBuiltInHostSync = async (serverId: unknown, enabled: boolean) => {
     if (serverId !== getRuntime().status().serverId || syncBuiltInDaemon === enabled) return;
     const previous = syncBuiltInDaemon;
