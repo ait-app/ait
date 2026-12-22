@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   profiles: null as unknown,
   profilesInput: null as unknown,
   modelSelector: null as unknown,
+  pickerAwaitingChoice: false,
+  pickerClose: null as unknown as () => void,
   modelSheet: null as unknown,
   snapshot: null as unknown,
   snapshotArgs: null as unknown,
@@ -44,11 +46,18 @@ vi.mock("./model-sheet", () => ({
   },
 }));
 // The picker is its own component; this stand-in keeps its props and shows the footer row the
-// controls hand it, which is where the desktop thinking level lives.
+// controls hand it, which is where the desktop thinking level lives. The footer is told whether
+// a model pick left the picker open for it, and how to close the picker.
 vi.mock("@/components/combined-model-selector", () => ({
-  CombinedModelSelector: (props: { footer?: ReactNode }) => {
+  CombinedModelSelector: (props: {
+    footer?: (picker: { awaitingChoice: boolean; close: () => void }) => ReactNode;
+  }) => {
     h.modelSelector = props;
-    return <div data-testid="model-selector">{props.footer}</div>;
+    return (
+      <div data-testid="model-selector">
+        {props.footer?.({ awaitingChoice: h.pickerAwaitingChoice, close: h.pickerClose })}
+      </div>
+    );
   },
 }));
 vi.mock("@/components/ui/combobox", async (importOriginal) => {
@@ -166,6 +175,7 @@ interface ModelSelectorProps {
     apply: (provider: string, configuration: unknown, preset: unknown) => void;
   };
   onSelect: (provider: string, modelId: string) => void;
+  awaitsFooterChoice: (provider: string, modelId: string) => boolean;
   onOpen?: () => void;
   onClose?: () => void;
   onRetryProvider?: (provider: string) => void;
@@ -296,6 +306,8 @@ beforeEach(() => {
   h.profiles = null;
   h.profilesInput = null;
   h.modelSelector = null;
+  h.pickerAwaitingChoice = false;
+  h.pickerClose = vi.fn();
   h.modelSheet = null;
   h.snapshot = snapshot();
   h.snapshotArgs = null;
@@ -654,6 +666,48 @@ describe("AgentControls for a live agent", () => {
     ]);
     // The level lives inside the picker; the toolbar keeps no separate thinking menu.
     expect(screen.queryByTestId("combobox")).toBeNull();
+    // A level chosen on its own leaves the picker open, and so does a press on the one in force.
+    fireEvent.click(screen.getByTestId("agent-thinking-option-low"));
+    expect(h.pickerClose).not.toHaveBeenCalled();
+  });
+
+  it("keeps the picker open for the level only when the pick changes to a model with several levels", () => {
+    seedAgent({ model: "opus" } as Partial<Agent>);
+    mountLive();
+    // Sonnet offers two levels and is not the model in force.
+    expect(modelSelector().awaitsFooterChoice("claude", "sonnet")).toBe(true);
+    // Opus has no level to choose; another provider's model is ignored for a running agent.
+    expect(modelSelector().awaitsFooterChoice("claude", "opus")).toBe(false);
+    expect(modelSelector().awaitsFooterChoice("codex", "sonnet")).toBe(false);
+    cleanup();
+
+    seedAgent();
+    mountLive();
+    // Picking the model already in force changes nothing, so it closes as before.
+    expect(modelSelector().awaitsFooterChoice("claude", "sonnet")).toBe(false);
+    expect(modelSelector().awaitsFooterChoice("claude", "opus")).toBe(false);
+  });
+
+  it("closes the picker once the level is chosen after such a model pick", async () => {
+    seedAgent();
+    h.pickerAwaitingChoice = true;
+    mountLive();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("agent-thinking-option-high"));
+    });
+    expect(client.setAgentThinkingOption).toHaveBeenCalledWith(AGENT, "high");
+    expect(h.pickerClose).toHaveBeenCalledOnce();
+  });
+
+  it("takes a press on the level in force as accepting it after such a model pick", () => {
+    seedAgent();
+    h.pickerAwaitingChoice = true;
+    mountLive();
+
+    fireEvent.click(screen.getByTestId("agent-thinking-option-low"));
+    expect(client.setAgentThinkingOption).not.toHaveBeenCalled();
+    expect(h.pickerClose).toHaveBeenCalledOnce();
   });
 
   it("reports a rejected thinking change", async () => {
@@ -926,6 +980,8 @@ describe("AgentControls with model presets", () => {
 
     await act(async () => commandCenter().controls.features.set("web_search", true));
     expect(client.setAgentFeature).toHaveBeenCalledWith(AGENT, "web_search", true);
+    // No model row is selected under a preset, so its own model is a change like any other.
+    expect(modelSelector().awaitsFooterChoice("claude", "sonnet")).toBe(true);
   });
 
   it("selects a preset for the agent and refreshes what is selected", async () => {
@@ -981,6 +1037,12 @@ describe("AgentControls with model presets", () => {
     expect(screen.getByTestId("agent-thinking-selector").getAttribute("aria-disabled")).toBe(
       "true",
     );
+    cleanup();
+
+    // The level may stay locked after the pick, so the picker does not wait for it.
+    seedAgent({ model: "opus" } as Partial<Agent>);
+    mountLive();
+    expect(modelSelector().awaitsFooterChoice("claude", "sonnet")).toBe(false);
   });
 
   it("falls back to the agent's own preset flag when presets cannot be read", () => {
@@ -1052,6 +1114,37 @@ describe("DraftAgentControls", () => {
 
     modelSelector().onSelect("claude", "opus");
     expect(props.onSelectModel).toHaveBeenCalledWith("opus");
+  });
+
+  it("keeps the picker open for the level of a model picked from any provider it can switch to", () => {
+    const levels = [
+      { id: "low", label: "Low" },
+      { id: "high", label: "High" },
+    ];
+    const modelSelectorProviders = [
+      { id: "claude", modelDefinitions: [{ id: "sonnet", thinkingOptions: levels }] },
+      {
+        id: "codex",
+        modelDefinitions: [
+          { id: "gpt", thinkingOptions: levels },
+          { id: "mini", thinkingOptions: [levels[0]] },
+        ],
+      },
+    ] as never;
+    const view = render(<DraftAgentControls {...draftProps({ modelSelectorProviders })} />);
+
+    expect(modelSelector().awaitsFooterChoice("codex", "gpt")).toBe(true);
+    // One level leaves nothing to choose, and neither does the model already selected.
+    expect(modelSelector().awaitsFooterChoice("codex", "mini")).toBe(false);
+    expect(modelSelector().awaitsFooterChoice("claude", "sonnet")).toBe(false);
+
+    // A draft fixed to its provider ignores another provider's model, so nothing is awaited.
+    view.rerender(
+      <DraftAgentControls
+        {...draftProps({ modelSelectorProviders, onSelectProviderAndModel: undefined })}
+      />,
+    );
+    expect(modelSelector().awaitsFooterChoice("codex", "gpt")).toBe(false);
   });
 
   it("defaults the thinking level to the first option and reports the user's pick", () => {

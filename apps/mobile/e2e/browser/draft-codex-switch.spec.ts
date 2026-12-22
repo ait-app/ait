@@ -1,6 +1,7 @@
 import { access, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, type Page } from "../support/fixtures";
+import { closeModelPickerAfterPick } from "../support/helpers/agent-profiles";
 import { test } from "../support/helpers/omp-test-peer";
 import { seedWorkspace } from "../support/helpers/seed-client";
 import { clickNewChat, gotoWorkspace } from "../support/helpers/launcher";
@@ -17,7 +18,7 @@ async function selectProviderModel(page: Page, provider: string, model: string) 
   }
   if (await providerRow.isVisible().catch(() => false)) await providerRow.click();
   await page.getByTestId(`model-row-${provider}-${model}`).click();
-  await expect(page.getByTestId("combobox-desktop-container")).not.toBeVisible();
+  await closeModelPickerAfterPick(page);
 }
 
 test("a workspace draft remains editable and responds to resize while switching to slow Codex discovery", async ({

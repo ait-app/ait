@@ -23,6 +23,8 @@ interface SegmentedControlProps<T extends string> {
   options: SegmentedControlOption<T>[];
   value: T;
   onValueChange: (value: T) => void;
+  /** A press on the segment already selected, for a caller that takes it as a confirmation. */
+  onSelectedPress?: (value: T) => void;
   size: SegmentedControlSize;
   style?: StyleProp<ViewStyle>;
   testID?: string;
@@ -47,6 +49,7 @@ export function SegmentedControl<T extends string>({
   options,
   value,
   onValueChange,
+  onSelectedPress,
   size,
   style,
   testID,
@@ -80,6 +83,7 @@ export function SegmentedControl<T extends string>({
             labelSizeStyle={labelSizeStyle}
             currentValue={value}
             onValueChange={onValueChange}
+            onSelectedPress={onSelectedPress}
           />
         );
       })}
@@ -95,6 +99,7 @@ function SegmentItem<T extends string>({
   labelSizeStyle,
   currentValue,
   onValueChange,
+  onSelectedPress,
 }: {
   option: SegmentedControlOption<T>;
   isSelected: boolean;
@@ -103,16 +108,20 @@ function SegmentItem<T extends string>({
   labelSizeStyle: StyleProp<TextStyle>;
   currentValue: T;
   onValueChange: (value: T) => void;
+  onSelectedPress?: (value: T) => void;
 }) {
   const labelStyle = useMemo(
     () => [styles.label, labelSizeStyle, isSelected && styles.labelSelected],
     [labelSizeStyle, isSelected],
   );
   const handlePress = useCallback(() => {
-    if (!option.disabled && option.value !== currentValue) {
-      onValueChange(option.value);
+    if (option.disabled) return;
+    if (option.value === currentValue) {
+      onSelectedPress?.(option.value);
+      return;
     }
-  }, [option.disabled, option.value, currentValue, onValueChange]);
+    onValueChange(option.value);
+  }, [option.disabled, option.value, currentValue, onValueChange, onSelectedPress]);
   const pressableStyle = useCallback(
     ({ hovered, pressed }: PressableStateCallbackType & { hovered?: boolean }) => [
       styles.segment,

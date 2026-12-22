@@ -1,6 +1,6 @@
 import type { DaemonClient } from "@ait/client/internal/daemon-client";
 import { expect, type Page } from "../fixtures";
-import { drillIntoProvider, openModelPicker } from "./agent-profiles";
+import { closeModelPickerAfterPick, drillIntoProvider, openModelPicker } from "./agent-profiles";
 
 export async function startWithoutRememberedModel(page: Page) {
   await page.addInitScript(() => localStorage.removeItem("@paseo:create-agent-preferences"));
@@ -24,6 +24,7 @@ export async function reselectModel(page: Page, provider: string, label: string)
 async function selectProviderModel(page: Page, provider: string, label: string) {
   await drillIntoProvider(page, provider);
   await page.getByTestId("combobox-desktop-container").getByText(label, { exact: true }).click();
+  await closeModelPickerAfterPick(page);
   await expect(
     page
       .getByRole("button", { name: `Select model (${label})`, exact: true })

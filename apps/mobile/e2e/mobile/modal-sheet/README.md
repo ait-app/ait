@@ -70,6 +70,8 @@ Prepare an idle agent through the daemon's public `createAgent` API with a real 
 no initial prompt. Set `MODEL_QA_AGENT_ID` and `MODEL_QA_AGENT_TITLE` to that agent. In New workspace,
 remember a model first (the phone layout works on the broken baseline), then close the picker.
 Choose a model visible on the provider's first page and set its catalog ID and displayed label.
+For New workspace it must differ from the remembered model and offer several thinking levels:
+the popover then stays open for the level, and the script dismisses it with Android Back.
 Set `MODEL_QA_LAST_MODEL_ID` to its initially offscreen last model; use a short overflowing catalog
 (six rows during this verification) for the coordinate-based pan/fling regression:
 

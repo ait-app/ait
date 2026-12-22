@@ -1,5 +1,6 @@
 # Connected host with a selected model, 1600x2560 at density 320. See README.md.
-# FORM_URL=ait://new?serverId=<serverId>; MODEL_ID and MODEL_LABEL name a real catalog model.
+# FORM_URL=ait://new?serverId=<serverId>; MODEL_ID and MODEL_LABEL name a real catalog model
+# with several thinking levels, other than the selected one.
 context platform=android timeout=60000 retries=0
 env APP_ID=dev.ait.mobile.debug
 env PROVIDER_ID=codex
@@ -14,6 +15,9 @@ wait "id=\"model-provider-${PROVIDER_ID}\"" 10000
 press "id=\"model-provider-${PROVIDER_ID}\""
 wait "id=\"compact-model-list\"" 3000
 press "id=\"model-row-${PROVIDER_ID}-${MODEL_ID}\""
+# A change to a model with several thinking levels keeps the popover open for the level.
+wait "id=\"agent-thinking-selector\"" 3000
+back
 wait "id=\"combined-model-selector\" label=\"Select model (${MODEL_LABEL})\"" 3000
 
 # A drag that leaves the short viewport must scroll without selecting or dismissing.

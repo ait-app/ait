@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- On desktop and tablets, choosing a different model that offers several thinking levels no
+  longer closes the model picker. The model is applied at once, the **Thinking** row switches
+  to that model's levels, and the picker closes when you choose a level or click the one already
+  selected. Click outside or press Esc to keep the level the model came with. A model with one
+  level or none still closes the picker as before.
+
 - **Host settings → Storage** shows how much disk space each workspace's folder takes. Click
   **Calculate** and the Host measures every workspace in the background, then lists them
   largest first. Archive a workspace from its row, or select several and archive them

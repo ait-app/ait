@@ -287,6 +287,65 @@ describe("combined model selector", () => {
     expect(dialog.lastElementChild?.getAttribute("data-testid")).toBe("picker-footer");
   });
 
+  it("stays open after a pick the footer still has a choice for, until the footer closes it", () => {
+    const order: string[] = [];
+    const onClose = vi.fn();
+    const awaitsFooterChoice = vi.fn((provider: string, modelId: string) => {
+      order.push(`asked ${provider}/${modelId}`);
+      return true;
+    });
+    const { onSelect } = renderSelector({
+      onClose,
+      awaitsFooterChoice,
+      footer: ({ awaitingChoice, close }) => (
+        <button data-testid="picker-footer" data-awaiting={String(awaitingChoice)} onClick={close}>
+          level
+        </button>
+      ),
+    });
+    onSelect.mockImplementation(() => order.push("selected"));
+    fireEvent.click(trigger());
+    expect(screen.getByTestId("picker-footer").dataset.awaiting).toBe("false");
+
+    fireEvent.click(screen.getByText("pick gpt-5"));
+    // The question comes first: it compares the pick with the model still selected.
+    expect(order).toEqual(["asked codex/gpt-5", "selected"]);
+    expect(screen.getByTestId("model-browser")).toBeTruthy();
+    expect(screen.getByTestId("picker-footer").dataset.awaiting).toBe("true");
+    expect(mocks.reset).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("picker-footer"));
+    expect(screen.queryByTestId("model-browser")).toBeNull();
+    expect(mocks.reset).toHaveBeenCalledOnce();
+    expect(onClose).toHaveBeenCalledOnce();
+
+    // The wait ends with the picker: opened again, the footer is not finishing a pick.
+    fireEvent.click(trigger());
+    expect(screen.getByTestId("picker-footer").dataset.awaiting).toBe("false");
+  });
+
+  it("closes on a pick the footer has nothing to add to, and stops waiting when dismissed", () => {
+    const awaitsFooterChoice = vi.fn(() => false);
+    renderSelector({
+      awaitsFooterChoice,
+      footer: ({ awaitingChoice }) => (
+        <div data-testid="picker-footer" data-awaiting={String(awaitingChoice)} />
+      ),
+    });
+    fireEvent.click(trigger());
+    fireEvent.click(screen.getByText("pick gpt-5"));
+    expect(screen.queryByTestId("model-browser")).toBeNull();
+
+    awaitsFooterChoice.mockReturnValue(true);
+    fireEvent.click(trigger());
+    fireEvent.click(screen.getByText("pick gpt-5"));
+    expect(screen.getByTestId("picker-footer").dataset.awaiting).toBe("true");
+    fireEvent.click(screen.getByText("dismiss"));
+    fireEvent.click(trigger());
+    expect(screen.getByTestId("picker-footer").dataset.awaiting).toBe("false");
+  });
+
   it("cannot be opened while disabled", () => {
     renderSelector({ disabled: true });
     fireEvent.click(trigger());
