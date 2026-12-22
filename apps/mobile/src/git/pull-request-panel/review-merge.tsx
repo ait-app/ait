@@ -1,3 +1,4 @@
+import { badgeColor } from "./review-colors";
 import { useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
@@ -53,9 +54,12 @@ export function MergeBox({
   const draft = data.state === "draft";
   const danger = changes || failed.length > 0 || conflict;
   const closed = data.state === "merged" || data.state === "closed";
+  const passed = checks.filter((c) => c.status === "success").length;
+  const approvals = states.filter((v) => v === "APPROVED").length;
+  const ready = clear && !danger && !draft && !required && !pending;
   const Main = draft ? GitPullRequestDraft : GitMerge;
   const Arrow = open ? ChevronDown : ChevronRight;
-  function status(value: "ok" | "bad" | "pending" | "neutral", text: string) {
+  function status(value: "ok" | "bad" | "pending" | "neutral", text: string, detail?: string) {
     const Icon = value === "ok" ? CircleCheck : value === "bad" ? CircleAlert : CircleDashed;
     return (
       <View style={[ui.row, ui.fill]}>
@@ -71,7 +75,10 @@ export function MergeBox({
                   : colors.foregroundMuted
           }
         />
-        <Text style={ui.strong}>{text}</Text>
+        <View style={ui.fill}>
+          <Text style={ui.strong}>{text}</Text>
+          {detail ? <Text style={ui.muted}>{detail}</Text> : null}
+        </View>
       </View>
     );
   }
@@ -82,15 +89,11 @@ export function MergeBox({
         style={[
           styles.circle,
           {
-            backgroundColor: danger
-              ? colors.statusDanger
-              : draft
-                ? colors.foregroundExtraMuted
-                : colors.surface2,
+            backgroundColor: badgeColor(colors, danger ? "closed" : ready ? "open" : "draft"),
           },
         ]}
       >
-        <Main color={danger || draft ? "#fff" : colors.foreground} size={21} />
+        <Main color="#fff" size={21} />
       </View>
       <View style={[ui.card, ui.fill]}>
         <View style={styles.section}>
@@ -99,7 +102,17 @@ export function MergeBox({
             : required
               ? status("pending", tr("Review requested", "需要评审"))
               : approved
-                ? status("ok", tr("Changes approved", "已批准"))
+                ? status(
+                    "ok",
+                    tr("Changes approved", "已批准"),
+                    approvals
+                      ? tr(
+                          approvals +
+                            (approvals === 1 ? " reviewer approved" : " reviewers approved"),
+                          approvals + " 位评审人已批准",
+                        )
+                      : undefined,
+                  )
                 : status("neutral", tr("No approval yet", "暂无批准记录"))}
         </View>
         {checks.length ? (
@@ -119,7 +132,14 @@ export function MergeBox({
                   : pending
                     ? status("pending", tr(pending + " checks running", pending + " 项检查运行中"))
                     : success
-                      ? status("ok", tr("All checks have passed", "检查全部通过"))
+                      ? status(
+                          "ok",
+                          tr("All checks have passed", "检查全部通过"),
+                          tr(
+                            passed + (passed === 1 ? " check passed" : " checks passed"),
+                            passed + " 项检查通过",
+                          ),
+                        )
                       : status("neutral", tr("Checks skipped or cancelled", "检查已跳过或取消"))}
                 <Arrow size={16} color={colors.foregroundMuted} />
               </Pressable>
@@ -157,7 +177,11 @@ export function MergeBox({
           {conflict
             ? status("bad", tr("Conflicts must be resolved", "需要解决合并冲突"))
             : clear
-              ? status("ok", tr("No conflicts with the base branch", "与目标分支无冲突"))
+              ? status(
+                  "ok",
+                  tr("No conflicts with the base branch", "与目标分支无冲突"),
+                  tr("Merging can be performed automatically.", "可以自动合并"),
+                )
               : status("neutral", tr("Conflict status unavailable", "暂无法确认是否有冲突"))}
         </View>
         <View style={[ui.wrap, styles.bottom]}>
@@ -165,7 +189,7 @@ export function MergeBox({
             <Button size="sm" leftIcon={ExternalLink} onPress={() => followLink(data.url)}>
               {draft
                 ? tr("Mark ready on GitHub", "在 GitHub 转为可评审")
-                : tr("Review merge on GitHub", "在 GitHub 查看合并选项")}
+                : tr("Merge on GitHub", "在 GitHub 上合并")}
             </Button>
           )}
           {draft ? (

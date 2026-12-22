@@ -177,6 +177,7 @@ export function PullRequestPane({
   workspaceAttachmentScopeKey?: string;
   workspaceId?: string | null;
   repositoryReview?: {
+    createdAt?: string;
     actions: ReactNode;
     refresh: () => void;
     refreshing: boolean;
@@ -472,6 +473,7 @@ export function PullRequestPane({
         cwd={cwd}
         workspaceId={workspaceId}
         data={data}
+        createdAt={repositoryReview?.createdAt}
         summary={data.summary}
         entries={timelineEntries}
         prNumber={repositoryReview ? data.number : undefined}

@@ -6,7 +6,7 @@ import type { ParsedDiffFile } from "@ait/protocol/messages";
 import { Folder, FolderOpen, File, ChevronDown, ChevronRight } from "lucide-react-native";
 import { themeColorWithAlpha } from "@/utils/color";
 import { ui, useGithubText } from "./review-ui";
-import { fileTree, middlePath, type TreeItem } from "./review-tree-model";
+import { compactFolder, fileTree, middlePath, type TreeItem } from "./review-tree-model";
 
 export function FilePath({ path }: { path: string }) {
   const [width, setWidth] = useState(0);
@@ -47,50 +47,63 @@ export function ReviewTree({
     setClosed(next);
   };
   function render(nodes: Map<string, TreeItem<ParsedDiffFile>>, depth = 0): ReactNode {
-    return Array.from(nodes)
-      .sort(([, a], [, b]) => Number(!!a.file) - Number(!!b.file) || a.name.localeCompare(b.name))
-      .map(([key, { file, path, name, children }]) => {
-        const open = !!filter.trim() || !closed.has(path);
-        const Arrow = open ? ChevronDown : ChevronRight;
-        const Icon = file ? File : open ? FolderOpen : Folder;
-        const color = file?.isNew
-          ? colors.statusSuccess
-          : file?.isDeleted
-            ? colors.statusDanger
-            : colors.statusWarning;
-        return (
-          <View key={key}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={file ? {} : { expanded: open }}
-              accessibilityLabel={path}
-              style={({ hovered }) => [
-                s.item,
-                { paddingLeft: Math.min(depth, 9) * 12 + (file ? 21 : 4) },
-                hovered && ui.active,
-              ]}
-              onPress={() => (file ? select(path) : toggle(path))}
-            >
-              {!file ? <Arrow size={13} color={colors.foregroundMuted} /> : null}
-              <Icon size={15} color={file ? colors.foregroundMuted : colors.link} />
-              <Text numberOfLines={1} style={[ui.fill, ui.text]}>
-                {name}
-              </Text>
-              {file ? (
-                <>
-                  {indicators(path)}
-                  <Text
-                    style={[s.status, { color, backgroundColor: themeColorWithAlpha(color, 0.14) }]}
-                  >
-                    {file.isNew ? "+" : file.isDeleted ? "−" : "•"}
-                  </Text>
-                </>
-              ) : null}
-            </Pressable>
-            {!file && open ? render(children, depth + 1) : null}
-          </View>
-        );
-      });
+    return Array.from(nodes).map(([key, node]) => {
+      const { file, path, name, children } = compactFolder(node);
+      const open = !!filter.trim() || !closed.has(path);
+      const Arrow = open ? ChevronDown : ChevronRight;
+      const Icon = file ? File : open ? FolderOpen : Folder;
+      const color = file?.isNew
+        ? colors.statusSuccess
+        : file?.isDeleted
+          ? colors.statusDanger
+          : colors.statusWarning;
+      return (
+        <View key={key}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={file ? {} : { expanded: open }}
+            accessibilityLabel={path}
+            style={({ hovered }) => [
+              s.item,
+              { paddingLeft: Math.min(depth, 9) * 12 + (file ? 21 : 4) },
+              hovered && ui.active,
+            ]}
+            onPress={() => (file ? select(path) : toggle(path))}
+          >
+            {!file ? <Arrow size={13} color={colors.foregroundMuted} /> : null}
+            <Icon size={15} color={colors.foregroundMuted} />
+            <Text numberOfLines={1} style={[ui.fill, ui.text]}>
+              {name}
+            </Text>
+            {file ? (
+              <>
+                {indicators(path)}
+                <Text
+                  style={[s.status, { color, backgroundColor: themeColorWithAlpha(color, 0.14) }]}
+                >
+                  {file.isNew ? "+" : file.isDeleted ? "−" : "•"}
+                </Text>
+              </>
+            ) : null}
+          </Pressable>
+          {!file && open ? (
+            <View>
+              <View
+                style={{
+                  position: "absolute",
+                  left: 10 + Math.min(depth, 9) * 12,
+                  top: 0,
+                  bottom: 0,
+                  width: 1,
+                  backgroundColor: colors.border,
+                }}
+              />
+              {render(children, depth + 1)}
+            </View>
+          ) : null}
+        </View>
+      );
+    });
   }
   const label = tr("Filter files…", "筛选文件…");
   return (

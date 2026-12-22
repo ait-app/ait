@@ -36,3 +36,15 @@ export function middlePath(path: string, columns: number) {
   const lead = Math.floor((columns - 1) / 3);
   return letters.slice(0, lead).join("") + "…" + letters.slice(-(columns - lead - 1)).join("");
 }
+
+// Keep insertion order from the diff. Collapse only unambiguous chains of folders.
+export function compactFolder<T>(node: TreeItem<T>): TreeItem<T> {
+  let name = node.name;
+  while (node.children.size === 1) {
+    const only = node.children.values().next().value;
+    if (!only || only.file) break;
+    name += "/" + only.name;
+    node = only;
+  }
+  return { ...node, name };
+}

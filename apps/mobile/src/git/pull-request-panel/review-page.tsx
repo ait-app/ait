@@ -49,6 +49,7 @@ interface PageProps {
   cwd: string;
   workspaceId?: string | null;
   prNumber?: number;
+  createdAt?: string;
   navigation?: ReviewNavigation;
   data: PrPaneData;
   summary: Summary;
@@ -70,6 +71,7 @@ export function ReviewPage(props: PageProps) {
   const { t } = useTranslation();
   const { data, summary, serverId, cwd, onRefresh, workspaceId } = props;
   const { theme } = useUnistyles();
+  const [selecting, setSelecting] = useState(false);
   const [more, setMore] = useState(false);
   const [width, setWidth] = useState(0);
   const [loadedFiles, setLoadedFiles] = useState(false);
@@ -117,6 +119,12 @@ export function ReviewPage(props: PageProps) {
       <ThreadBody
         entry={entry}
         author={summary.author}
+        delegate={(a) =>
+          dispatch({
+            kind: "review",
+            items: reviewData([{ entry: { ...entry, comments: [a] }, bot: false }]),
+          })
+        }
         attach={props.attach ? () => props.attach?.(entry) : undefined}
       />
     ) : null;
@@ -186,6 +194,22 @@ export function ReviewPage(props: PageProps) {
               {refresh}
               {workspaceId ? <FollowOptions serverId={serverId} workspaceId={workspaceId} /> : null}
               {tab !== "files" ? <SubmitReview /> : null}
+              {items.length ? (
+                <Button
+                  testID="pr-bulk"
+                  size="xs"
+                  variant="ghost"
+                  onPress={() => {
+                    setSelecting(!selecting);
+                    setMore(false);
+                    setTab("conversation");
+                  }}
+                >
+                  {selecting
+                    ? tr("Exit selection", "退出选择")
+                    : tr("Select comments", "批量选择评论")}
+                </Button>
+              ) : null}
               {props.extraActions}
             </View>
           ) : null}
@@ -243,9 +267,11 @@ export function ReviewPage(props: PageProps) {
                     color={tab === name ? theme.colors.foreground : theme.colors.foregroundMuted}
                   />
                   <Text style={tab === name ? ui.strong : ui.muted}>
-                    {name === "checks"
-                      ? t("workspace.git.pr.sections.checks")
-                      : t(`${labels}.${name}`)}
+                    {name === "files"
+                      ? tr("Files changed", "文件变更")
+                      : name === "checks"
+                        ? t("workspace.git.pr.sections.checks")
+                        : t(`${labels}.${name}`)}
                   </Text>
                   {name !== "conversation" || items.length ? (
                     <Text style={[ui.text, styles.counter]}>
@@ -277,13 +303,14 @@ export function ReviewPage(props: PageProps) {
           </View>
         </View>
         <ScrollView
+          testID="gh-conversation"
           ref={conversation}
           style={[ui.fill, tab !== "conversation" && styles.hidden]}
           contentContainerStyle={[ui.pad, wide && styles.content, wide && styles.columns]}
         >
           <View style={[ui.column, wide && ui.fill]}>
             <View pointerEvents="none" style={timelineStyles.track} />
-            <Description summary={summary} />
+            <Description createdAt={props.createdAt} summary={summary} />
             <View
               style={ui.column}
               onLayout={(e) => {
@@ -291,6 +318,7 @@ export function ReviewPage(props: PageProps) {
               }}
             >
               <Comments
+                selecting={selecting}
                 items={items}
                 author={summary.author}
                 attach={props.attach}
@@ -444,6 +472,7 @@ function ReviewInfo({ summary }: { summary: Summary }) {
 }
 
 function Comments({
+  selecting,
   items,
   author,
   attach,
@@ -451,6 +480,7 @@ function Comments({
   dispatch,
   addAll,
 }: {
+  selecting: boolean;
   items: Discussion[];
   author?: string | null;
   attach?: PageProps["attach"];
@@ -481,10 +511,10 @@ function Comments({
   );
   return (
     <>
-      {items.length > 1 || (items.length && addAll) ? (
-        <View style={[ui.wrap, { marginLeft: 51 }]}>
+      {selecting ? (
+        <View style={[ui.wrap, { marginLeft: 56 }]}>
           <View style={ui.fill} />
-          {items.length > 1 ? (
+          {items.length > 0 ? (
             <View style={ui.row}>
               <Button
                 size="xs"
@@ -529,7 +559,7 @@ function Comments({
         </View>
       ) : null}
       {!visible.length ? (
-        <Text style={[ui.muted, { marginLeft: 51 }]}>{t("workspace.git.pr.empty.noActivity")}</Text>
+        <Text style={[ui.muted, { marginLeft: 56 }]}>{t("workspace.git.pr.empty.noActivity")}</Text>
       ) : null}
       {visible.map((item) => {
         const { entry } = item;
@@ -537,14 +567,20 @@ function Comments({
         const Check = ids.includes(entry.id) ? CheckSquare : Square;
         return (
           <TimelineItem
+            delegate={(a) =>
+              send([
+                a && entry.kind === "thread"
+                  ? { ...item, entry: { ...entry, comments: [a] } }
+                  : item,
+              ])
+            }
             key={entry.id}
             item={item}
             author={author}
             openFile={openFile}
             attach={attach ? () => attach(entry) : undefined}
           >
-            <View style={ui.fill} />
-            {items.length > 1 ? (
+            {selecting ? (
               <Pressable
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: ids.includes(entry.id) }}
@@ -558,9 +594,6 @@ function Comments({
                 />
               </Pressable>
             ) : null}
-            <Button size="xs" variant="ghost" onPress={() => send([item])}>
-              {t(`${labels}.delegate`)}
-            </Button>
           </TimelineItem>
         );
       })}
@@ -571,7 +604,7 @@ function Comments({
 const styles = StyleSheet.create((theme) => ({
   empty: { alignItems: "center", justifyContent: "center", gap: 10 },
   root: { backgroundColor: theme.colors.surface0 },
-  filters: { gap: 4, marginLeft: 51 },
+  filters: { gap: 4, marginLeft: 56 },
   filter: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6 },
   select: { padding: 6 },
   header: {
@@ -615,11 +648,19 @@ const styles = StyleSheet.create((theme) => ({
     gap: 6,
     paddingHorizontal: 6,
     paddingVertical: 11,
-    borderBottomWidth: 2,
+    borderWidth: 1,
+    borderTopLeftRadius: 7,
+    borderTopRightRadius: 7,
+    marginBottom: -1,
     borderColor: "transparent",
     flexShrink: 1,
   },
-  current: { borderColor: theme.colors.link },
+  current: {
+    borderColor: theme.colors.border,
+    borderBottomColor: theme.colors.surface0,
+    backgroundColor: theme.colors.surface0,
+    zIndex: 1,
+  },
   aside: { width: "26%", minWidth: 194, maxWidth: 360 },
   tight: { paddingHorizontal: 10, paddingTop: 5, gap: 3 },
   smallTitle: { fontSize: 21 },

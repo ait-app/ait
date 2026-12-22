@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { fileTree, middlePath } from "./review-tree-model";
+import { compactFolder, fileTree, middlePath } from "./review-tree-model";
 
 it("retains full paths for repeated names and file-to-directory changes", () => {
   const files = ["foo", "foo/bar.ts", "app/src/bar.ts", "app/src/test.ts"].map((path) => ({
@@ -16,4 +16,15 @@ it("retains full paths for repeated names and file-to-directory changes", () => 
 it("keeps the filename and both ends of long paths visible", () => {
   expect(middlePath("config.rs", 12)).toBe("config.rs");
   expect(middlePath("crates/provider/opencode/src/config.rs", 16)).toBe("crate…/config.rs");
+});
+
+it("keeps the diff order and condenses single-child directories", () => {
+  const root = compactFolder(
+    fileTree(
+      ["a/b/config.rs", "a/b/config/tests.rs"].map((path) => ({ path })),
+      "",
+    ).get("a/")!,
+  );
+  expect(root.name).toBe("a/b");
+  expect([...root.children.keys()]).toEqual(["config.rs", "config/"]);
 });

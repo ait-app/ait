@@ -96,7 +96,7 @@ export function ReviewFiles(props: FilesProps) {
   const [localHide, setLocalHide] = useState(false);
   const split = preferences.layout === "split";
   const hideWhitespace = localHide || preferences.hideWhitespace;
-  const [tree, setTree] = useState(!split && wide);
+  const [tree, setTree] = useState(wide);
   const tr = useGithubText();
   const [discussionPath, setDiscussionPath] = useState<string>();
   const [comments, setComments] = useState(false);

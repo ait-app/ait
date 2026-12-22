@@ -123,10 +123,8 @@ export function DiffStat({
     theme: { colors },
   } = useUnistyles();
   const n = added + removed;
-  const green = n
-    ? Math.max(added ? 1 : 0, Math.min(removed ? 4 : 5, Math.round((added * 5) / n)))
-    : 0;
-  const red = n ? 5 - green : 0;
+  const green = n ? Math.floor((added * 5) / n) : 0,
+    red = n ? Math.floor((removed * 5) / n) : 0;
   return (
     <View style={[ui.row, s.stat]}>
       <Text style={[ui.success, s.number]}>+{added}</Text>

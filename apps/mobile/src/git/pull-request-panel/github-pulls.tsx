@@ -120,7 +120,7 @@ function Title({
           ? tr("Review required", "需要评审")
           : "";
   const id = (
-    <View style={[styles.inline, table && styles.id]}>
+    <View style={[styles.inline, table ? styles.id : { alignSelf: "flex-start", marginTop: 6 }]}>
       {issue ? (
         <CircleDot size={14} color={colors.statusSuccess} />
       ) : (
@@ -165,23 +165,24 @@ function Title({
               {!table
                 ? (row.labels ?? []).slice(0, 2).map((tag) => <Label {...tag} key={tag.name} />)
                 : null}
-              {!table && !issue ? <Checks compact row={row} select={select} /> : null}
             </View>
             <View style={styles.inline}>
+              {!table ? <Text style={styles.meta}>#{row.number}</Text> : null}
               <Text numberOfLines={1} style={[styles.meta, styles.author]}>
-                {table
-                  ? row.author?.login
-                  : [
-                      "#" + row.number,
-                      [row.author?.login, time ? tr("opened " + time, time + "创建") : ""]
-                        .filter(Boolean)
-                        .join(" "),
-                      row.isDraft ? tr("Draft", "草稿") : "",
-                      review,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
+                {row.author?.login}
               </Text>
+              {!table ? (
+                <>
+                  {time ? (
+                    <Text numberOfLines={1} style={[styles.meta, { flexShrink: 0.35 }]}>
+                      {tr("opened " + time, time + "创建")}
+                    </Text>
+                  ) : null}
+                  {row.isDraft ? <Text style={styles.meta}>{tr("Draft", "草稿")}</Text> : null}
+                  {review ? <Text style={styles.meta}>{review}</Text> : null}
+                  {!issue ? <Checks compact row={row} select={select} /> : null}
+                </>
+              ) : null}
               {table && linked ? (
                 <FolderOpen
                   size={13}
@@ -426,7 +427,7 @@ const styles = StyleSheet.create((theme) => ({
     height: 21,
   },
   meta: { fontSize: 12, color: theme.colors.foregroundMuted, lineHeight: 17 },
-  author: { flexShrink: 1, minWidth: 0 },
+  author: { flexShrink: 20, minWidth: 0 },
   link: { alignItems: "center", justifyContent: "center", height: 28, width: 20 },
   number: { color: theme.colors.foregroundMuted, fontFamily: theme.fontFamily.mono, fontSize: 12 },
   id: { width: 78 },

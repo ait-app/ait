@@ -1,3 +1,4 @@
+import { themeColorWithAlpha } from "@/utils/color";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Pressable,
@@ -24,6 +25,7 @@ import {
 } from "@/assistant-selection-copy/markup";
 
 interface HighlightedCodeBlockProps {
+  diffColors?: { added: string; removed: string };
   code: string;
   language: string | null | undefined;
   inheritedStyles: TextStyle;
@@ -63,6 +65,7 @@ function stripTerminalFenceNewline(code: string): string {
 export const HighlightedCodeBlock = React.memo(function HighlightedCodeBlock({
   code,
   language,
+  diffColors,
   inheritedStyles,
   textStyle,
 }: HighlightedCodeBlockProps) {
@@ -101,7 +104,45 @@ export const HighlightedCodeBlock = React.memo(function HighlightedCodeBlock({
       onPointerEnter={handlePointerEnter}
       onPointerLeave={handlePointerLeave}
     >
-      {keyedLines ? (
+      {diffColors && isWeb ? (
+        <div style={{ overflowX: "auto", minWidth: 0 }}>
+          <pre
+            style={{
+              width: "max-content",
+              minWidth: "100%",
+              margin: 0,
+              fontFamily: inheritedStyles.fontFamily,
+              fontSize: 12,
+              lineHeight: "18px",
+              whiteSpace: "pre",
+            }}
+          >
+            {renderedCode.split("\n").map((text, i) => {
+              const diff = language?.toLowerCase() === "diff";
+              const tint =
+                diff &&
+                (text.startsWith("+")
+                  ? diffColors.added
+                  : text.startsWith("-")
+                    ? diffColors.removed
+                    : null);
+              const line = keyedLines?.[i];
+              return (
+                <div
+                  key={i}
+                  style={{
+                    height: 18,
+                    whiteSpace: "pre",
+                    backgroundColor: tint ? themeColorWithAlpha(tint, 0.16) : undefined,
+                  }}
+                >
+                  {line ? renderCodeSegments([line]) : text}
+                </div>
+              );
+            })}
+          </pre>
+        </div>
+      ) : keyedLines ? (
         <Text style={innerTextStyle} dataSet={markdownCopyDataSet.code}>
           {renderCodeSegments(keyedLines)}
         </Text>

@@ -153,11 +153,18 @@ export function CodeRow({
     <View dataSet={CODE_SURFACE_DATASET} style={styles.columns}>
       {split ? (
         <>
-          <View style={[styles.half, left?.type === "remove" && ui.minus]}>
+          <View style={[styles.half, !left && styles.blank, left?.type === "remove" && ui.minus]}>
             {gutter(left)}
             {code(left)}
           </View>
-          <View style={[styles.half, styles.divider, right?.type === "add" && ui.plus]}>
+          <View
+            style={[
+              styles.half,
+              !right && styles.blank,
+              styles.divider,
+              right?.type === "add" && ui.plus,
+            ]}
+          >
             {gutter(right)}
             {code(right)}
           </View>
@@ -183,6 +190,7 @@ const styles = StyleSheet.create((theme) => ({
   splitGutter: { width: SPLIT_GUTTER, paddingRight: 6 },
   line: { fontFamily: theme.fontFamily.mono, fontSize: 12, lineHeight: 20 },
   code: { fontSize: 12, lineHeight: 20, flex: 1, minWidth: 0, ...codeWrapping },
+  blank: { backgroundColor: theme.colors.surface1 },
   half: { flexDirection: "row", flex: 1, minWidth: 0 },
   divider: { borderLeftWidth: 1, borderColor: theme.colors.border },
   added: { backgroundColor: themeColorWithAlpha(theme.colors.statusSuccess, 0.3) },

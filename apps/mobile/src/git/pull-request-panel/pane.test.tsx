@@ -1486,6 +1486,9 @@ describe("GitHub review snapshot", () => {
   it("includes only the selected conversation and its original patch in the preview", async () => {
     renderReview();
     fireEvent.click(screen.getByTestId("pr-filter-people"));
+    expect(screen.queryByText("Select all")).toBeNull();
+    fireEvent.click(screen.getByTestId("pr-more"));
+    fireEvent.click(screen.getByTestId("pr-bulk"));
     fireEvent.click(screen.getByText("Select all"));
     fireEvent.click(screen.getByText("Send to Agent (1)"));
     const context = await screen.findByText(/Do not commit/);

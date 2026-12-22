@@ -88,6 +88,7 @@ async function renderPulls() {
   const pulls = [47, 48].map((number) => ({
     number,
     title: "Pull " + number,
+    createdAt: "2026-01-01T12:00:00Z",
     isDraft: number === 47,
     reviewers: number === 48 ? { ada: "APPROVED", pat: "PENDING" } : {},
     checkStatuses: number === 48 ? ["pending", "failure", "failure"] : ["success", "skipped"],
@@ -161,11 +162,11 @@ describe("GitHub work dashboard", () => {
       await act(async () => {
         await i18n.changeLanguage("zh-CN");
       });
-      expect(screen.getByTestId("pr-pane").textContent).toMatch(/更新于.*月/);
+      expect(screen.getByTestId("pr-pane").textContent).toMatch(/评论于.*月/);
       await act(async () => {
         await i18n.changeLanguage("en");
       });
-      expect(screen.getByTestId("pr-pane").textContent).toMatch(/updated Feb 1/);
+      expect(screen.getByTestId("pr-pane").textContent).toMatch(/commented Jan 1/);
     } finally {
       await act(async () => {
         await i18n.changeLanguage(start);

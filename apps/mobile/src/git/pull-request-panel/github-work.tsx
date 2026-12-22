@@ -473,7 +473,7 @@ function Repository(
                   style={({ hovered }) => [work.tab, (hovered || k === kind) && work.hover]}
                 >
                   <Text style={k === kind ? ui.strong : ui.muted}>
-                    {k === "issue" ? "Issue" : "Pull request"}
+                    {k === "issue" ? tr("Issues", "Issue") : tr("Pull requests", "Pull request")}
                     {count === undefined ? "" : " " + count + (count === 100 ? "+" : "")}
                   </Text>
                 </Pressable>
@@ -610,6 +610,7 @@ function Repository(
                 data={review}
                 activityLoading={false}
                 repositoryReview={{
+                  createdAt: item.createdAt ?? active.createdAt,
                   navigation: {
                     tab: reviewPage?.url === active.url ? reviewPage.tab : "conversation",
                     select: (tab) => setReviewPage({ url: active.url, tab }),
