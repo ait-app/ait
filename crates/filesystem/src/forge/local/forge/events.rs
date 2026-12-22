@@ -90,6 +90,7 @@ impl Streams {
 
 #[derive(Default)]
 struct Batch {
+    connected: bool,
     dirty: u8,
     deliver: Option<Instant>,
     recent: VecDeque<String>,
@@ -110,6 +111,7 @@ impl Batch {
         else {
             return;
         };
+        self.connected = true;
         if let Some(id) = event["id"].as_str() {
             if self.recent.iter().any(|v| v == id) {
                 return;
@@ -124,10 +126,18 @@ impl Batch {
     }
     fn status(&mut self, line: &str) {
         let text = line.to_ascii_lowercase();
-        if ["attach", "listen", "connected", "subscribed", "streaming"]
-            .iter()
-            .any(|word| text.contains(word))
+        // Errors such as "cannot listen" must not reset the failure streak.
+        if [
+            "listening for events",
+            "connected",
+            "attached to",
+            "subscribed to",
+            "streaming events",
+        ]
+        .iter()
+        .any(|prefix| text.trim_start().starts_with(prefix))
         {
+            self.connected = true;
             self.mark(3);
         }
     }
@@ -150,10 +160,33 @@ fn lease(clients: &Clients) -> Option<Instant> {
     clients.values().map(|(expires, _)| *expires).min()
 }
 
+#[derive(Default)]
+struct Backoff {
+    failures: u8,
+}
+
+impl Backoff {
+    fn next(&mut self, connected: bool, elapsed: Duration) -> Duration {
+        self.failures = if connected || elapsed >= HOLD {
+            0
+        } else {
+            self.failures.saturating_add(1)
+        };
+        Duration::from_secs(match self.failures {
+            0 | 1 => 2,
+            2 => 4,
+            3 => 8,
+            4 => 12,
+            _ => 180,
+        })
+    }
+}
+
 async fn listen(executable: PathBuf, url: String, clients: Clients, unsupported: Arc<AtomicBool>) {
-    let mut retry = Duration::from_secs(2);
+    let mut retry = Backoff::default();
     let mut batch = Batch::default();
     while lease(&clients).is_some() && !unsupported.load(Ordering::Relaxed) {
+        batch.connected = false;
         let started = Instant::now();
         session(&executable, &url, &clients, &unsupported, &mut batch).await;
         if unsupported.load(Ordering::Relaxed) {
@@ -162,17 +195,13 @@ async fn listen(executable: PathBuf, url: String, clients: Clients, unsupported:
         if batch.dirty != 0 {
             batch.emit(&clients);
         }
-        if started.elapsed() >= HOLD {
-            retry = Duration::from_secs(2);
-        }
-        let resume = Instant::now() + retry;
+        let resume = Instant::now() + retry.next(batch.connected, started.elapsed());
         while Instant::now() < resume {
             let Some(expiry) = lease(&clients) else {
                 return;
             };
             sleep_until(resume.min(expiry)).await;
         }
-        retry = (retry * 2).min(Duration::from_secs(12));
     }
 }
 

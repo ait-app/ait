@@ -29,7 +29,8 @@ export function subscribePull(client: Client, target: Target, refresh: (mask: nu
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
   let active = true;
-  let retry = 2000;
+  const delays = [2000, 4000, 8000, 12000, 180000];
+  let failures = 0;
   async function renew() {
     let watching = false;
     try {
@@ -46,8 +47,9 @@ export function subscribePull(client: Client, target: Target, refresh: (mask: nu
       /* Optional preview. The independent visibility timer stays active. */
     }
     if (!active) return;
-    timer = setTimeout(() => void renew(), watching ? 12000 : retry);
-    retry = watching ? 2000 : Math.min(12000, retry * 2);
+    const delay = watching ? 12000 : delays[failures];
+    failures = watching ? 0 : Math.min(failures + 1, delays.length - 1);
+    timer = setTimeout(() => void renew(), delay);
   }
   void renew();
   return () => {

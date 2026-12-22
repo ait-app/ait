@@ -42,10 +42,15 @@ it("retries transport failures with a cap and stops only on explicit lack of sup
   );
   await vi.advanceTimersByTimeAsync(26000); // virtual time
   expect(request).toHaveBeenCalledTimes(5);
+  await vi.advanceTimersByTimeAsync(179999); // virtual time
+  expect(request).toHaveBeenCalledTimes(5);
   request
     .mockResolvedValueOnce({ data: { watching: true } })
+    .mockResolvedValueOnce({ data: { watching: false } })
     .mockResolvedValueOnce({ data: { watching: false, unsupported: true } });
-  await vi.advanceTimersByTimeAsync(60000); // virtual time
-  expect(request).toHaveBeenCalledTimes(7);
+  await vi.advanceTimersByTimeAsync(1 + 12000 + 2000); // virtual time
+  expect(request).toHaveBeenCalledTimes(8);
+  await vi.advanceTimersByTimeAsync(180000); // virtual time
+  expect(request).toHaveBeenCalledTimes(8);
   leave();
 });

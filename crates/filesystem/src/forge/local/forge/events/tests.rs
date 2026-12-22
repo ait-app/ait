@@ -168,3 +168,27 @@ exit 1
         assert!(start.elapsed() < HOLD);
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn rapid_preview_failures_back_off_until_a_real_connection() {
+    let mut retry = Backoff::default();
+    let mut batch = Batch::default();
+    for seconds in [2, 4, 8, 12, 180, 180] {
+        let started = Instant::now();
+        batch.status("Cannot listen for events: preview not enabled");
+        batch.status("Disconnected");
+        advance(Duration::from_millis(30)).await; // virtual time
+        assert_eq!(
+            retry.next(batch.connected, started.elapsed()),
+            Duration::from_secs(seconds)
+        );
+    }
+    let started = Instant::now();
+    batch.status("Listening for events.");
+    advance(Duration::from_secs(1)).await; // virtual time
+    assert_eq!(
+        retry.next(batch.connected, started.elapsed()),
+        Duration::from_secs(2)
+    );
+    assert_eq!(retry.next(false, Duration::ZERO), Duration::from_secs(2));
+}
