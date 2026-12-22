@@ -1,3 +1,4 @@
+import { useGithubRefresh, useGithubVisible } from "./github-events";
 import { useGithubPrefetch } from "./github-prefetch";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
@@ -316,10 +317,23 @@ function RepositoryView(props: RepositoryProps) {
     item.prStatus.headSha !== timeline.data.summary.headSha
   );
   const stale = detail.stale || (kind === "pr" && (timeline.stale || mismatch));
+  const visible = useGithubVisible();
+  const liveEvents = useSessionStore(
+    (s) => s.sessions[serverId]?.serverInfo?.features?.githubEvents === true,
+  );
+  useGithubRefresh(
+    client,
+    props,
+    kind,
+    active,
+    visible,
+    liveEvents && !!item,
+    !!item?.prStatus?.checks?.some((check) => check.status === "pending"),
+  );
   const hover = useGithubPrefetch(
     client,
     props,
-    pulls.data?.items,
+    visible ? pulls.data?.items : undefined,
     kind === "pr" ? active : undefined,
     stale ? undefined : timeline.data?.summary,
   );

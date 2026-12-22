@@ -745,3 +745,16 @@ it.each([
     agentCommandOwnership: expected,
   });
 });
+it("offers optional pull invalidations only on newer hosts", () => {
+  const method = "checkout.github.browse.request";
+  const read = (features: string[]) =>
+    parseServerInfoStatusPayload(
+      object(object(serverInfo({ server_id: "ait", features }, new Set([method]))).payload),
+    )?.features;
+  expect(read([])?.githubEvents).toBe(false);
+  expect(read(["github-events-v1"])?.githubEvents).toBe(true);
+  const payload = { url: "https://github.com/example/project/pull/7", changes: 3 };
+  expect(
+    SessionOutboundMessageSchema.parse(eventMessage("checkout.github.changed", payload)),
+  ).toEqual({ type: "checkout.github.changed", payload });
+});

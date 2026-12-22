@@ -190,6 +190,10 @@ export function serverInfo(
     checkoutRebase: has("checkout.rebase.request"),
     checkoutPrUpdate: has("checkout.pr.update.request"),
     checkoutGithubBrowse: has("checkout.github.browse.request"),
+    githubEvents:
+      !scopedGuest &&
+      has("checkout.github.browse.request") &&
+      serverFeatures.has("github-events-v1"),
     githubCache: has("checkout.github.browse.request") && serverFeatures.has("github-cache-v1"),
     githubMerge: has("checkout.github.change.request") && serverFeatures.has("github-merge-v1"),
     checkoutGithubChange: has("checkout.github.change.request"),
@@ -400,6 +404,7 @@ export function eventMessage(method: string, params: unknown): Payload {
       return session(method, { ...payload, timestamp: new Date().toISOString() });
     }
   }
+  if (method === "checkout.github.changed") return session(method, payload);
   if (method === "checkout.status.update") {
     // The SDK reuses the correlated status schema for unsolicited updates.
     return session("checkout.status.update", { requestId: "", ...payload });

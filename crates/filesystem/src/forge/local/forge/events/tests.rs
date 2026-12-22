@@ -1,0 +1,107 @@
+use super::*;
+use std::os::unix::fs::PermissionsExt;
+use tokio::time::advance;
+
+#[tokio::test(start_paused = true)]
+async fn duplicate_and_adjacent_events_fold_and_each_reattach_catches_up() {
+    let mut batch = Batch::default();
+    let clients = Clients::default();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    clients.lock().unwrap().insert(
+        "c".into(),
+        (
+            Instant::now() + HOLD,
+            Box::new(move |bits| tx.send(bits).unwrap()),
+        ),
+    );
+    let event = r#"{"id":"1","type":"com.github.pull_request.comment.created.v1"}"#;
+    batch.event(event);
+    batch.event(event);
+    let due = batch.deliver.unwrap();
+    advance(Duration::from_secs(1)).await; // virtual time
+    assert_eq!(due, Instant::now());
+    batch.emit(&clients);
+    assert_eq!(rx.try_recv(), Ok(2));
+    batch.event(event);
+    batch.event("{}");
+    assert!(batch.deliver.is_none());
+    for _ in 0..2 {
+        batch.status("Listening for events");
+        batch.event(r#"{"type":"com.github.pull_request.head.changed.v1"}"#);
+        batch.emit(&clients);
+        assert_eq!(rx.try_recv(), Ok(3));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn viewers_share_a_lease_and_expiration_and_shutdown_stop_the_child() {
+    let dir = tempfile::tempdir().unwrap();
+    let gh = dir.path().join("gh");
+    std::fs::write(
+        &gh,
+        r#"#!/bin/sh
+echo $$ > "$0.pid"
+echo 'Listening for events' >&2
+exec cat "$0.fifo"
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(gh.with_extension("fifo"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    for shutdown in [false, true] {
+        let streams = Streams::default();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let url = "https://github.com/acme/app/pull/1";
+        for key in ["1", "2"] {
+            let tx = tx.clone();
+            assert!(streams.watch(
+                &gh,
+                url,
+                key,
+                Box::new(move |b| {
+                    let _ = tx.send(b);
+                })
+            ));
+        }
+        assert_eq!(streams.0.lock().unwrap().len(), 1);
+        while rx.try_recv().is_err() {
+            tokio::task::yield_now().await;
+            advance(Duration::from_millis(10)).await; // virtual time
+            assert!(lease(&streams.0.lock().unwrap()[url].clients).is_some());
+        }
+        assert_eq!(rx.try_recv(), Ok(3));
+        let pid = std::fs::read_to_string(gh.with_extension("pid")).unwrap();
+        if !shutdown {
+            advance(HOLD).await; // virtual time
+            tokio::task::yield_now().await;
+            assert!(streams.0.lock().unwrap()[url].worker.is_finished());
+        }
+        drop(streams);
+        for _ in 0..2000 {
+            if !std::process::Command::new("kill")
+                .args(["-0", pid.trim()])
+                .stderr(Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        assert!(
+            !std::process::Command::new("kill")
+                .args(["-0", pid.trim()])
+                .stderr(Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+}

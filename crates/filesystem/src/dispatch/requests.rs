@@ -47,6 +47,26 @@ pub(super) async fn forge(
         || state.forge.clone(),
         |reader| std::sync::Arc::new(std::sync::Mutex::new(reader)),
     );
+    if method.path() == "checkout.github.browse" && context.request.params["action"] == "watch" {
+        let params = std::mem::take(&mut context.request.params);
+        let outbound = context.outbound.clone();
+        let owner = matches!(context.actor, model::share::Actor::Owner);
+        let response = context
+            .runtime
+            .run_queued(service, ErrorCode::ProjectIo, move |forge| {
+                let url = params["url"].clone();
+                let notify = Box::new(move |changes: u8| {
+                    let _ = outbound.send(&model::ServerMessage::Event {
+                        method: "checkout.github.changed".to_owned(),
+                        params: serde_json::json!({"url":url,"changes":changes}),
+                    });
+                });
+                let watching = owner && forge.watch(&params, notify) == Some(true);
+                Ok(serde_json::json!({"data":{"watching":watching},"error":null}))
+            })
+            .await;
+        return context.respond(response);
+    }
     context
         .rpc(
             method,

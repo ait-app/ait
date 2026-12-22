@@ -519,8 +519,14 @@ pub enum ReviewContent {
     Source(String),
 }
 
+/// Opaque invalidation sink, never a raw GitHub event.
+pub(crate) type GithubNotify = Box<dyn Fn(u8) + Send + Sync>;
 /// Blocking forge runtime.
 pub trait ForgeRuntime: std::fmt::Debug + Send {
+    /// Refresh the lease of a connection viewing an authorized pull.
+    fn watch_github(&self, _url: &str, _key: &str, _notify: GithubNotify) -> bool {
+        false
+    }
     /// Clone the adapter for parallel reads when its runtime permits it.
     fn reader(&self) -> Option<Box<dyn ForgeRuntime>> {
         None

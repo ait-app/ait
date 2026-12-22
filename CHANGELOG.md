@@ -10,6 +10,7 @@
   such as Fable 5.2 and Opus 5.5, and **Off** is listed as a thinking level only where Claude
   Code accepts it. Update the Host daemon to use it.
 
+- Refresh visible GitHub pages from shared gh event streams and fall back to visibility-aware polling.
 - Prefetch GitHub reviews and file changes within a bounded queue and a GraphQL quota budget.
 - Open a saved GitHub discussion while the host refreshes it. Stale snapshots are read-only.
 - Review and confirm GitHub merges from Tasks or a workspace. Choose an allowed merge method,

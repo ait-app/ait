@@ -33,6 +33,33 @@ impl Forge {
         Some(child)
     }
 
+    /// Admit only an owner-visible PR read from the current account's cache.
+    pub(crate) fn watch(
+        &self,
+        params: &serde_json::Value,
+        notify: super::ports::GithubNotify,
+    ) -> Option<bool> {
+        let cwd = params["cwd"].as_str()?;
+        let scope = self.github_scope(cwd)?;
+        let number = params["number"].as_u64()?;
+        let watcher = params["watcher"]
+            .as_str()
+            .filter(|key| !key.is_empty() && key.len() < 100)?;
+        let detail = serde_json::json!({"kind":"pr","action":"detail","number":number});
+        let key = super::cache::key(&scope, "github.browse", &detail);
+        let snapshot = self.cache.as_ref()?.read(&key)?;
+        let pr = &snapshot["data"];
+        let url = pr["url"].as_str()?;
+        if pr["number"] != number
+            || params["url"] != url
+            || !url.starts_with("https://github.com/")
+            || !url.ends_with(&format!("/pull/{number}"))
+        {
+            return None;
+        }
+        Some(self.runtime.watch_github(url, watcher, notify))
+    }
+
     pub(super) fn github_scope(&self, cwd: &str) -> Option<String> {
         self.runtime.github_scope(cwd)
     }

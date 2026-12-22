@@ -1,0 +1,101 @@
+import { useEffect, useState } from "react";
+import { AppState } from "react-native";
+import { useQueryClient } from "@tanstack/react-query";
+import { githubKey, type Source, type detailRead } from "./github-queries";
+import type { GithubKind, GithubItem } from "./github";
+
+export function useGithubVisible() {
+  const [visible, setVisible] = useState(() =>
+    typeof document !== "undefined" ? !document.hidden : AppState?.currentState !== "background",
+  );
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      const show = () => setVisible(!document.hidden);
+      document.addEventListener("visibilitychange", show);
+      return () => document.removeEventListener("visibilitychange", show);
+    }
+    const state = AppState?.addEventListener?.("change", (next) => setVisible(next === "active"));
+    return () => state?.remove();
+  }, []);
+  return visible;
+}
+
+type Client = Parameters<typeof detailRead>[0];
+type Target = { url: string; cwd: string; number: number };
+export function subscribePull(client: Client, target: Target, refresh: (mask: number) => void) {
+  const watcher = Date.now().toString(36) + Math.random().toString(36).slice(2);
+  const stop = client.on("checkout.github.changed", ({ payload }) => {
+    if (payload.url === target.url) refresh(payload.changes);
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let active = true;
+  async function renew() {
+    try {
+      const result = await client.checkoutGithubBrowse({
+        ...target,
+        action: "watch",
+        watcher,
+        kind: "pr",
+      });
+      if (active && (result.data as { watching?: boolean })?.watching)
+        timer = setTimeout(() => void renew(), 12000);
+    } catch {
+      /* Optional preview. The independent visibility timer stays active. */
+    }
+  }
+  void renew();
+  return () => {
+    active = false;
+    clearTimeout(timer);
+    stop();
+  };
+}
+export function useGithubRefresh(
+  client: Client | null,
+  source: Source,
+  kind: GithubKind,
+  active: GithubItem | undefined,
+  visible: boolean,
+  events: boolean,
+  running: boolean,
+) {
+  const cache = useQueryClient();
+  const { cwd, scope, serverId } = source;
+  const url = active?.url;
+  const number = active?.number;
+  useEffect(() => {
+    if (!visible || !client) return;
+    const target = { cwd, scope, serverId };
+    function refresh(changes: number) {
+      const update = (key: unknown[]) =>
+        void cache.invalidateQueries(
+          { queryKey: key, exact: key.length === 7 && key[5] !== "list" },
+          { cancelRefetch: false },
+        );
+      if (changes & 1) {
+        update(githubKey(target, kind, "list").slice(0, 6));
+        if (url) update(githubKey(target, kind, "detail", url));
+      }
+      if (changes & 2 && url && kind === "pr") update(githubKey(target, kind, "timeline", url));
+    }
+    const unsubscribe =
+      events && number && kind === "pr" && url?.startsWith("https://github.com/")
+        ? subscribePull(client, { cwd, url, number }, refresh)
+        : undefined;
+    const poll = setInterval(
+      () => {
+        if (scope) void cache.invalidateQueries({ queryKey: ["github-identity", serverId, cwd] });
+        refresh(3);
+        void cache.invalidateQueries(
+          { queryKey: githubKey(target, kind === "pr" ? "issue" : "pr", "list").slice(0, 6) },
+          { cancelRefetch: false },
+        );
+      },
+      running ? 20000 : 60000,
+    );
+    return () => {
+      unsubscribe?.();
+      clearInterval(poll);
+    };
+  }, [client, visible, cwd, scope, serverId, kind, url, number, cache, events, running]);
+}

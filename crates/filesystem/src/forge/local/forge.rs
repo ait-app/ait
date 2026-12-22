@@ -1,5 +1,6 @@
 //! Bounded GitHub and GitLab CLI adapters for forge operations.
 
+mod events;
 mod follow;
 mod worktree_checkout;
 
@@ -105,6 +106,7 @@ pub struct LocalForge {
     hosts: Arc<Mutex<HostCache>>,
     limits: github::Limits,
     pins: review::Pins,
+    streams: events::Streams,
 }
 
 impl Default for LocalForge {
@@ -138,6 +140,7 @@ impl LocalForge {
             hosts: Arc::default(),
             limits: github::Limits::default(),
             pins: review::Pins::default(),
+            streams: events::Streams::default(),
         }
     }
 
@@ -151,6 +154,7 @@ impl LocalForge {
             hosts: Arc::default(),
             limits: github::Limits::default(),
             pins: review::Pins::default(),
+            streams: events::Streams::default(),
         }
     }
 
@@ -280,6 +284,14 @@ impl LocalForge {
 }
 
 impl ForgeRuntime for LocalForge {
+    fn watch_github(
+        &self,
+        url: &str,
+        key: &str,
+        notify: crate::forge::ports::GithubNotify,
+    ) -> bool {
+        self.streams.watch(&self.executable, url, key, notify)
+    }
     fn reader(&self) -> Option<Box<dyn ForgeRuntime>> {
         Some(Box::new(self.clone()))
     }
