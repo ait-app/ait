@@ -3,9 +3,12 @@
 use model::methods::{Method, split};
 use model::outbound::QueueError;
 use model::{Context, ErrorCode};
+use std::sync::{Arc, Mutex};
+use tracing::Instrument;
 
 use super::State;
 use crate::connection::Connection;
+use crate::forge::service::Forge;
 
 /// Execute a routed forge request and send its response.
 ///
@@ -43,21 +46,30 @@ pub(super) async fn forge(
     )
     .then(|| state.forge.try_lock().ok()?.reader())
     .flatten();
+    let owner = matches!(context.actor, model::share::Actor::Owner);
+    let identity =
+        method.path() == "checkout.github.browse" && context.request.params["action"] == "identity";
+    let watch =
+        method.path() == "checkout.github.browse" && context.request.params["action"] == "watch";
+    if owner
+        && !identity
+        && !watch
+        && context.request.params["cacheOnly"] != true
+        && let Some(reader) = reader
+    {
+        return read_remote(method, context, reader).await;
+    }
     let service = reader.map_or_else(
         || state.forge.clone(),
-        |reader| std::sync::Arc::new(std::sync::Mutex::new(reader)),
+        |reader| Arc::new(Mutex::new(reader)),
     );
     // Guests must still pass the repository check on each timeline request.
-    if method.path() == "checkout.github.browse"
-        && context.request.params["action"] == "identity"
-        && !matches!(context.actor, model::share::Actor::Owner)
-    {
+    if identity && !owner {
         context.request.params["cacheOnly"] = false.into();
     }
-    if method.path() == "checkout.github.browse" && context.request.params["action"] == "watch" {
+    if watch {
         let params = std::mem::take(&mut context.request.params);
         let outbound = context.outbound.clone();
-        let owner = matches!(context.actor, model::share::Actor::Owner);
         let response = context
             .runtime
             .run_queued(service, ErrorCode::ProjectIo, move |forge| {
@@ -74,6 +86,50 @@ pub(super) async fn forge(
             .await;
         return context.respond(response);
     }
+    execute(method, context, service).await
+}
+
+// The socket worker processes one message at a time. Only independent reads
+// leave it, after the normal policy checks and before waiting on gh.
+async fn read_remote(method: Method, context: Context, reader: Forge) -> Result<(), QueueError> {
+    let runtime = context.runtime.clone();
+    let limits = reader.reads.clone();
+    let stopped = context.outbound.failure();
+    let slot = tokio::select! {
+        () = stopped.cancelled() => return Ok(()),
+        () = runtime.cancellation.cancelled() => return context.respond(Err(ErrorCode::ServerDraining)),
+        slot = limits.admitted.clone().acquire_owned() => slot,
+    };
+    let Ok(slot) = slot else {
+        return context.respond(Err(ErrorCode::ServerDraining));
+    };
+    runtime.tasks.spawn(
+        async move {
+            let _slot = slot;
+            let permit = tokio::select! {
+                biased;
+                () = stopped.cancelled() => return,
+                () = context.runtime.cancellation.cancelled() => return,
+                permit = limits.network.acquire() => permit,
+            };
+            if let Ok(_permit) = permit
+                && execute(method, context, Arc::new(Mutex::new(reader)))
+                    .await
+                    .is_err()
+            {
+                stopped.cancel();
+            }
+        }
+        .instrument(tracing::Span::current()),
+    );
+    Ok(())
+}
+
+async fn execute(
+    method: Method,
+    context: Context,
+    service: Arc<Mutex<Forge>>,
+) -> Result<(), QueueError> {
     context
         .rpc(
             method,

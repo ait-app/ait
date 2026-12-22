@@ -8,29 +8,44 @@ use crate::forge::ports::{
     PullRequestObservations, PullRequestStatusRead, PullRequestTimeline, ReviewContent,
     ReviewTarget,
 };
+use std::sync::Arc;
+use tokio::sync::Semaphore;
 
 /// Thin application boundary over the blocking forge adapter.
 #[derive(Debug)]
 pub struct Forge {
-    pub(super) cache: Option<std::sync::Arc<super::cache::Cache>>,
-    workspaces: Option<std::sync::Arc<dyn model::workspace::registry::WorkspaceRegistry>>,
+    pub(crate) reads: Arc<ReadLimits>,
+    pub(super) cache: Option<Arc<super::cache::Cache>>,
+    workspaces: Option<Arc<dyn model::workspace::registry::WorkspaceRegistry>>,
     runtime: Box<dyn ForgeRuntime>,
     observations: Option<Box<dyn PullRequestObservations>>,
+}
+
+/// Keep the socket worker free for cached reads, without creating an unbounded
+/// queue or consuming all three shared short-job permits with network calls.
+#[derive(Debug)]
+pub(crate) struct ReadLimits {
+    pub(crate) admitted: Arc<Semaphore>,
+    pub(crate) network: Semaphore,
 }
 
 impl Forge {
     /// Store bounded GitHub read snapshots below the configured host data directory.
     #[must_use]
     pub fn with_review_cache(mut self, data: &std::path::Path) -> Self {
-        self.cache = super::cache::Cache::open(data).map(std::sync::Arc::new);
+        self.cache = super::cache::Cache::open(data).map(Arc::new);
         self
     }
 
     /// A separate read-only dispatch lane shares the CLI adapter and snapshot store.
     pub(crate) fn reader(&self) -> Option<Self> {
-        let mut child = Self::new(self.runtime.reader()?);
-        child.cache.clone_from(&self.cache);
-        Some(child)
+        Some(Self {
+            reads: self.reads.clone(),
+            runtime: self.runtime.reader()?,
+            cache: self.cache.clone(),
+            workspaces: None,
+            observations: None,
+        })
     }
 
     /// Admit only an owner-visible PR read from the current account's cache.
@@ -98,6 +113,10 @@ impl Forge {
     #[must_use]
     pub fn new(runtime: Box<dyn ForgeRuntime>) -> Self {
         Self {
+            reads: Arc::new(ReadLimits {
+                admitted: Arc::new(Semaphore::new(8)),
+                network: Semaphore::new(2),
+            }),
             runtime,
             cache: None,
             workspaces: None,
@@ -109,7 +128,7 @@ impl Forge {
     #[must_use]
     pub fn with_workspaces(
         mut self,
-        workspaces: std::sync::Arc<dyn model::workspace::registry::WorkspaceRegistry>,
+        workspaces: Arc<dyn model::workspace::registry::WorkspaceRegistry>,
     ) -> Self {
         self.workspaces = Some(workspaces);
         self
