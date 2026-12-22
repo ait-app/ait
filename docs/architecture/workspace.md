@@ -245,6 +245,22 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
   归档不属于 Git 操作：入口在左侧栏的 Workspace 菜单、标题左侧的 Workspace 操作菜单、命令面板和快捷键，非 Git Workspace 同样可用。
 - Workspace 列表的 PR 徽标只读取目录摘要，PR 面板读取 checkout 详情。两者由同一份 Host 观测生成，
   客户端共用草稿状态和 CI 判断规则，包括需手动操作的检查。
+- `filesystem` 的 Forge 读取入口在仓库权限核验后，直连 github.com 读取 PR 与 Issue 列表、搜索和详情、
+  时间线、提交、选择器候选项、检查、作业、日志、文件比较所需的版本、远端补丁与文件内容及额度。
+  仓库选择遵循 `gh repo set-default`。多远端无法确定默认仓库、主机不明、企业版或无法确认登录名时沿用 gh。
+  写入及写前核验、事件监听、登录与账号管理、Bot 跟进继续使用 gh。Git 操作、GitLab 和 CNB 沿用各自的适配器。
+- 同步 Forge 工作线程将读取交给宿主专用的 Tokio 运行时，通过通道接收结果。octocrab 通过 Tower 共用一个
+  reqwest 连接池，遵守系统代理。更换凭据时只重建鉴权客户端。GraphQL 结果按 gh 的字段结构映射，沿用原有解析、
+  RPC 和快照键。REST 的 ETag 与响应按账号、请求路径（含查询参数）和 `Accept` 在内存中配对。
+  304 只复用对应资源，讨论、评审和检查各自刷新。
+- 宿主按快照对应的登录名调用 `gh auth token --hostname github.com --user <登录名>`。同一账号的并发读取共用
+  一次取令牌操作，换账号后重新取令牌。设置 `GH_TOKEN`、`GITHUB_TOKEN` 或对应的企业版令牌环境变量时走 gh 并停用磁盘快照。
+  令牌以 `SecretString` 在内存中缓存至多 60 秒，禁止写入磁盘、日志、错误、调试输出、命令参数、子进程环境或 RPC。
+  鉴权头标为敏感，仅限 `https://api.github.com`。reqwest 关闭自动跳转，octocrab 跟随作业日志的跳转时不向外站发送鉴权头。
+- gh 自行轮换凭据。取令牌进程独立运行，等待超过 800 毫秒、请求取消、客户端断开或宿主退出都不终止它。
+  401 时丢弃该令牌，重新取得后只重试一次。再次 401、令牌不可用或等待超时、连接、代理或证书故障时，
+  本次和随后 3 分钟内该账号的读取交给 gh。限流、权限不足、404 和 GraphQL 业务错误按原错误类型返回。
+  适配器统一从响应头读取 `Retry-After` 和 `X-RateLimit-*`，更新宿主的退避时间和预取额度。
 - GitHub PR 面板按 URL 与头提交匹配讨论和检查，文件比较还绑定目标分支的提交
   （[ADR-1192](../decisions/workspace/adr-1192-github-review.md)）。打开面板才取评审摘要，
   查看文件时从共同祖先比较到头提交，展开上下文时读同一提交的文件内容。本地缺少对象时按相同版本访问 GitHub，
@@ -317,9 +333,9 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
   CLI 缺失、未登录或没有支持的远端为“不可用”；调用会阻塞，调用方在阻塞线程上执行。该读取不受 ADR-146 的重置时间过滤，
   因为调用方点名了编号（[ADR-287](../decisions/bot/adr-287-ticket-pull-request-follow-and-answers.md) 第 2 节）。
 - `forge.search.request` 在 `cwd` 的 origin 仓库中搜索 Issue 与 PR/MR，默认只返回打开的条目（输入区的选择器与链接
-  自动附加使用）。可选的 `state: "all"` 同时返回已合并和已关闭的条目（GitHub 为 `--state all`，GitLab 为 `--all`，CNB 为 `--state all`），
+  自动附加使用）。可选的 `state: "all"` 同时返回已合并和已关闭的条目（GitHub 的 gh 回退使用 `--state all`，GitLab 为 `--all`，CNB 为 `--state all`），
   供客户端按编号查找对话中链接指向的条目；不识别该字段的旧 daemon 仍只搜索打开的条目。条目可带作者登录名与头像地址，
-  PR 另带增删行数与变更文件数（GitHub 取自 `gh` 列表字段，头像为 `https://<host>/<login>.png`，应用账号无头像；
+  PR 另带增删行数与变更文件数（GitHub 取自列表字段，头像为 `https://<host>/<login>.png`，应用账号无头像；
   GitLab 与 CNB 列表不提供行数与文件数），以及是否为草稿 `isDraft`（GitHub 取 `isDraft`，GitLab 取 `draft`，CNB 取 `is_wip`；Issue 不带）。CNB 的 Issue 由 `--keyword` 搜索，变更请求没有服务端关键字过滤，由 daemon 按标题、正文与编号过滤（带关键字时按最近更新最多读 3 页、每页 100 条）。这些字段均可缺省，旧客户端忽略它们。
 - 后台 fetch 只服务于已激活的目录订阅，按规范化 `git-common-dir` 合并仓库，每 180 秒执行一次
   `git fetch origin --prune --quiet`。全进程最多两个并发，单次限 120 秒并禁用凭据提示；
