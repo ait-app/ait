@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { Bold, Italic, Code, Link2, List, TextQuote } from "lucide-react-native";
+import { GithubMarkdown } from "./review-markdown";
 import { MarkdownRenderer } from "@/components/markdown/renderer";
 import { Button } from "@/components/ui/button";
 import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
@@ -18,6 +19,7 @@ interface ComposerProps {
 
 export function GithubComposer({ scope, id, disabled, onCancel, submit }: ComposerProps) {
   const tr = useGithubText();
+  const review = id !== "github-issue";
   const { theme } = useUnistyles();
   const { body: draft, write: setDraft } = useCommentDraft(scope, id);
   const [preview, setPreview] = useState(false);
@@ -73,7 +75,7 @@ export function GithubComposer({ scope, id, disabled, onCancel, submit }: Compos
   return (
     <View style={[styles.box, focused && styles.focused]} testID={id}>
       <View style={styles.toolbar}>
-        <View style={styles.tabs}>
+        <View style={[styles.tabs, review && styles.folders]}>
           {[tr("Write", "撰写"), tr("Preview", "预览")].map((label, i) => {
             const active = preview === (i === 1);
             return (
@@ -82,7 +84,12 @@ export function GithubComposer({ scope, id, disabled, onCancel, submit }: Compos
                 accessibilityRole="tab"
                 accessibilityState={{ selected: active }}
                 testID={id + (i === 0 ? "-write" : "-preview")}
-                style={[styles.tab, active && styles.active]}
+                style={[
+                  styles.tab,
+                  active && styles.active,
+                  review && styles.folder,
+                  review && active && styles.selected,
+                ]}
                 onPress={() => setPreview(i === 1)}
               >
                 <Text style={active ? ui.strong : ui.muted}>{label}</Text>
@@ -110,7 +117,11 @@ export function GithubComposer({ scope, id, disabled, onCancel, submit }: Compos
       {preview ? (
         <View style={styles.area}>
           {draft.trim() ? (
-            <MarkdownRenderer compact text={draft} onLinkPress={followLink} />
+            review ? (
+              <GithubMarkdown text={draft} />
+            ) : (
+              <MarkdownRenderer compact text={draft} onLinkPress={followLink} />
+            )
           ) : (
             <Text style={ui.muted}>{tr("Nothing to preview", "暂无预览内容")}</Text>
           )}
@@ -142,6 +153,7 @@ export function GithubComposer({ scope, id, disabled, onCancel, submit }: Compos
         />
       )}
       <View style={styles.footer}>
+        {review && !error ? <Text style={styles.markdown}>M↓</Text> : null}
         <Text style={[ui.fill, error ? ui.danger : styles.hint]}>
           {error ?? tr("Markdown supported", "支持 Markdown")}
         </Text>
@@ -158,9 +170,13 @@ export function GithubComposer({ scope, id, disabled, onCancel, submit }: Compos
           disabled={busy || !draft.trim()}
           onPress={send}
         >
-          {onCancel
-            ? tr("Reply on GitHub", "回复到 GitHub")
-            : tr("Comment on GitHub", "发布到 GitHub")}
+          {review
+            ? onCancel
+              ? tr("Reply", "回复")
+              : tr("Comment", "评论")
+            : onCancel
+              ? tr("Reply on GitHub", "回复到 GitHub")
+              : tr("Comment on GitHub", "发布到 GitHub")}
         </Button>
       </View>
     </View>
@@ -186,6 +202,31 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.surface1,
     paddingLeft: 12,
     paddingRight: 6,
+  },
+  folders: { gap: 3, paddingTop: 6, marginBottom: -1, zIndex: 1 },
+  folder: {
+    paddingHorizontal: 12,
+    height: 33,
+    borderTopLeftRadius: 6,
+    borderTopRightRadius: 6,
+    borderWidth: 1,
+    borderColor: "transparent",
+    borderBottomWidth: 1,
+    borderBottomColor: "transparent",
+  },
+  selected: {
+    backgroundColor: theme.colors.surface0,
+    borderColor: theme.colors.border,
+    borderBottomColor: theme.colors.surface0,
+  },
+  markdown: {
+    color: theme.colors.foregroundMuted,
+    borderColor: theme.colors.foregroundMuted,
+    borderWidth: 1,
+    borderRadius: 3,
+    paddingHorizontal: 3,
+    fontSize: 10,
+    fontWeight: "700",
   },
   tabs: { flexDirection: "row", gap: 14 },
   tab: {

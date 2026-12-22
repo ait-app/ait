@@ -493,6 +493,14 @@ export function PullRequestPane({
           ) : null
         }
         addCheck={attachEnabled ? handleAddCheckLogsToChat : undefined}
+        attach={
+          attachEnabled
+            ? (entry) =>
+                entry.kind === "thread"
+                  ? handleAddThreadToChat(entry)
+                  : handleAddActivityToChat(entry.activity)
+            : undefined
+        }
         addAll={attachEnabled ? handleAddAllToChat : undefined}
         renderEntry={(entry) => (
           <TimelineEntryCard

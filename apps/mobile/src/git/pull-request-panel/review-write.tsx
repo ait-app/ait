@@ -1,10 +1,12 @@
 import { useReviewDraft } from "./review-drafts";
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
-import { Modal, View, Text, ScrollView, TextInput } from "react-native";
+import { Avatar } from "./review-shared";
+import { useQueryClient } from "@tanstack/react-query";
+import { Pressable, Modal, View, Text, ScrollView, TextInput } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { GithubComposer } from "./github-composer";
 import type { CheckoutGithubChangeRequest } from "@ait/protocol/messages";
-import { Pencil, Settings, SmilePlus, Reply } from "lucide-react-native";
+import { Settings, SmilePlus } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
 import { MarkdownRenderer } from "@/components/markdown/renderer";
 import { useHostRuntimeClient } from "@/runtime/host-runtime";
@@ -279,18 +281,24 @@ export function GithubWriter({
           {review ? (
             <View style={ui.wrap}>
               {(["COMMENT", "APPROVE", "REQUEST_CHANGES"] as const).map((value, index) => (
-                <Choice
+                <Pressable
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: event === value }}
+                  style={ui.row}
                   key={value}
-                  label={
-                    [
-                      tr("Comment", "评论"),
-                      tr("Approve", "批准"),
-                      tr("Request changes", "要求修改"),
-                    ][index]
-                  }
-                  active={event === value}
                   onPress={() => setEvent(value)}
-                />
+                >
+                  <View style={[styles.circle, event === value && styles.checked]} />
+                  <Text style={event === value ? ui.strong : ui.text}>
+                    {
+                      [
+                        tr("Comment", "评论"),
+                        tr("Approve", "批准"),
+                        tr("Request changes", "请求修改"),
+                      ][index]
+                    }
+                  </Text>
+                </Pressable>
               ))}
             </View>
           ) : null}
@@ -356,27 +364,22 @@ export function GithubWriter({
   );
 }
 
-export function ReviewActions({ edit = false }: { edit?: boolean }) {
+export function ReviewActions({ serverId }: { serverId: string }) {
   const writer = useWriter();
-  const tr = useGithubText();
+  const account = useQueryClient().getQueryData<{ login: string }>(["github-account", serverId]);
   if (!writer) return null;
-  if (edit)
-    return (
-      <Button
-        size="xs"
-        variant="ghost"
-        leftIcon={Pencil}
-        accessibilityLabel={tr("Edit description", "编辑描述")}
-        onPress={() => writer.edit("description")}
-      />
-    );
   return (
-    <GithubComposer
-      scope={writer.scope}
-      id="pr-write-comment"
-      disabled={writer.busy}
-      submit={(body) => writer.send({ action: "comment", body })}
-    />
+    <View style={{ flexDirection: "row", gap: 13 }}>
+      <Avatar size={38} login={account?.login} />
+      <View style={ui.fill}>
+        <GithubComposer
+          scope={writer.scope}
+          id="pr-write-comment"
+          disabled={writer.busy}
+          submit={(body) => writer.send({ action: "comment", body })}
+        />
+      </View>
+    </View>
   );
 }
 
@@ -407,15 +410,15 @@ export function ReviewField({
 
 export function SubmitReview() {
   const writer = useWriter();
-  const labels = useLabels();
+  const tr = useGithubText();
   return writer ? (
     <Button
       size="xs"
-      variant={writer.count ? "default" : "outline"}
+      variant="default"
       onPress={() => writer.edit("review")}
     >
-      {labels.review}
-      {writer.count ? " (" + writer.count + ")" : ""}
+      {tr("Review changes", "评审更改")}
+      {writer.count ? " (" + writer.count + ")" : ""} ▾
     </Button>
   ) : null;
 }
@@ -437,34 +440,44 @@ export function ThreadActions({
     entry.kind === "thread" ? (entry.location?.threadId ?? entry.comments[0]?.threadId) : null;
   return (
     <View style={styles.thread}>
+      {thread && !reply ? (
+        <Pressable
+          accessibilityRole="button"
+          testID={"pr-reply-" + thread}
+          style={styles.placeholder}
+          onPress={() => setReply(true)}
+        >
+          <Text style={ui.muted}>{tr("Reply…", "回复…")}</Text>
+        </Pressable>
+      ) : null}
+      {reply && thread ? (
+        <GithubComposer
+          scope={writer.scope}
+          id={"pr-reply-" + thread}
+          onCancel={() => setReply(false)}
+          disabled={writer.busy}
+          submit={async (body) => {
+            const ok = await writer.send({ action: "reply", target: thread, body });
+            if (ok) setReply(false);
+            return ok;
+          }}
+        />
+      ) : null}
       <View style={ui.wrap}>
         {thread && entry.kind === "thread" ? (
-          <>
-            {!reply ? (
-              <Button
-                leftIcon={Reply}
-                testID={"pr-reply-" + thread}
-                variant="ghost"
-                size="xs"
-                onPress={() => setReply(true)}
-              >
-                {tr("Reply", "回复")}
-              </Button>
-            ) : null}
-            <Button
-              variant="ghost"
-              size="xs"
-              disabled={writer.busy}
-              onPress={() =>
-                void writer.send({
-                  action: entry.isResolved ? "unresolve" : "resolve",
-                  target: thread,
-                })
-              }
-            >
-              {entry.isResolved ? tr("Reopen", "重新打开") : tr("Resolve", "解决对话")}
-            </Button>
-          </>
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={writer.busy}
+            onPress={() =>
+              void writer.send({
+                action: entry.isResolved ? "unresolve" : "resolve",
+                target: thread,
+              })
+            }
+          >
+            {entry.isResolved ? tr("Reopen", "重新打开") : tr("Resolve conversation", "解决对话")}
+          </Button>
         ) : null}
         <Button
           variant="ghost"
@@ -503,19 +516,6 @@ export function ThreadActions({
               </View>
             ))
         : null}
-      {reply && thread ? (
-        <GithubComposer
-          scope={writer.scope}
-          id={"pr-reply-" + thread}
-          onCancel={() => setReply(false)}
-          disabled={writer.busy}
-          submit={async (body) => {
-            const ok = await writer.send({ action: "reply", target: thread, body });
-            if (ok) setReply(false);
-            return ok;
-          }}
-        />
-      ) : null}
     </View>
   );
 }
@@ -613,6 +613,21 @@ export function InlineActions({
 }
 
 const styles = StyleSheet.create((theme) => ({
+  circle: {
+    height: 15,
+    width: 15,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: theme.colors.foregroundMuted,
+  },
+  checked: { borderWidth: 5, borderColor: theme.colors.link },
+  placeholder: {
+    borderWidth: 1,
+    borderColor: theme.colors.borderAccent,
+    borderRadius: 6,
+    padding: 9,
+    backgroundColor: theme.colors.surface0,
+  },
   thread: {
     paddingHorizontal: 8,
     paddingVertical: 5,

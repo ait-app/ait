@@ -16,14 +16,10 @@ import {
   FileDiff,
   CircleDot,
   Check,
-  ChevronDown,
-  ChevronRight,
 } from "lucide-react-native";
-import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
+import { Description, TimelineItem, s as timelineStyles } from "./review-timeline";
 import { Button } from "@/components/ui/button";
-import { MarkdownRenderer } from "@/components/markdown/renderer";
 
-import { formatTimeAgo } from "@/utils/time";
 import type { PrPaneCheck, PrPaneData } from "./data";
 import type { PrTimelineEntry } from "./timeline";
 import { CheckDetails, CheckList, useChecks } from "./review-checks";
@@ -37,7 +33,7 @@ import {
 } from "./review-model";
 import { DispatchPreview } from "./review-dispatch";
 import { ReviewFiles } from "./review-files";
-import { Person, ui, followLink, useGithubText } from "./review-ui";
+import { ui, followLink, useGithubText } from "./review-ui";
 
 import { FollowOptions } from "./github-settings";
 import {
@@ -62,6 +58,7 @@ interface PageProps {
   refreshing: boolean;
   actions: ReactNode;
   extraActions?: ReactNode;
+  attach?: (entry: Discussion["entry"]) => void;
   renderEntry: (entry: PrTimelineEntry) => ReactNode;
   addCheck?: (check: PrPaneCheck) => void;
   addAll?: () => void;
@@ -290,21 +287,8 @@ export function ReviewPage(props: PageProps) {
           contentContainerStyle={[ui.pad, wide && styles.content, wide && styles.columns]}
         >
           <View style={[ui.column, wide && ui.fill]}>
-            <View style={ui.card}>
-              <View style={ui.bar}>
-                <Person name={summary.author ?? "—"} />
-                <Text style={ui.muted}>{formatTimeAgo(new Date(summary.updatedAt))}</Text>
-                <View style={ui.fill} />
-                <ReviewActions edit />
-              </View>
-              <View style={ui.pad}>
-                {summary.body ? (
-                  <MarkdownRenderer compact text={summary.body} onLinkPress={followLink} />
-                ) : (
-                  <Text style={ui.muted}>{t(`${labels}.noBody`)}</Text>
-                )}
-              </View>
-            </View>
+            <View pointerEvents="none" style={timelineStyles.track} />
+            <Description summary={summary} />
             <View
               style={ui.column}
               onLayout={(e) => {
@@ -313,7 +297,8 @@ export function ReviewPage(props: PageProps) {
             >
               <Comments
                 items={items}
-                renderEntry={props.renderEntry}
+                author={summary.author}
+                attach={props.attach}
                 dispatch={dispatch}
                 openFile={openFile}
                 addAll={props.addAll}
@@ -324,7 +309,7 @@ export function ReviewPage(props: PageProps) {
                 choose={choose}
                 actions={props.navigation ? null : props.actions}
               />
-              <ReviewActions />
+              <ReviewActions serverId={serverId} />
             </View>
 
             {data.truncated ? <Text style={ui.muted}>{t(`${labels}.truncated`)}</Text> : null}
@@ -480,13 +465,15 @@ function ReviewInfo({ summary }: { summary: Summary }) {
 
 function Comments({
   items,
-  renderEntry,
+  author,
+  attach,
   openFile,
   dispatch,
   addAll,
 }: {
   items: Discussion[];
-  renderEntry: PageProps["renderEntry"];
+  author?: string | null;
+  attach?: PageProps["attach"];
   openFile: (path: string, line?: number, side?: string) => void;
   dispatch: (input: Handoff) => void;
   addAll?: () => void;
@@ -503,7 +490,7 @@ function Comments({
   const mixed = filtered.people.length > 0 && filtered.bots.length > 0;
   const visible = mixed ? filtered[filter] : items;
   const selected = visible.filter((item) => ids.includes(item.entry.id));
-  const [expanded, setExpanded] = useState<string[]>([]);
+
   const send = (list: Discussion[]) => dispatch({ kind: "review", items: reviewData(list) });
   const toggle = (values: string[], id: string) =>
     values.includes(id) ? values.filter((value) => value !== id) : [...values, id];
@@ -514,38 +501,32 @@ function Comments({
   );
   return (
     <>
-      <View style={ui.wrap}>
-        <MessageSquare size={14} color={theme.colors.foregroundMuted} />
-        <Text style={ui.strong}>{t(`${labels}.comments`)}</Text>
-        <Text style={[ui.muted, ui.pill]}>
-          {items.reduce(
-            (n, { entry }) => n + (entry.kind === "thread" ? entry.comments.length : 1),
-            0,
-          )}
-        </Text>
-        <View style={ui.fill} />
-        {items.length > 1 ? (
-          <View style={ui.row}>
-            <Button
-              size="xs"
-              variant="ghost"
-              onPress={() => setIds(ids.length ? [] : unresolved.map((item) => item.entry.id))}
-            >
-              {ids.length ? t("common.actions.cancel") : t("common.actions.selectAll")}
-            </Button>
-            {selected.length ? (
-              <Button size="xs" onPress={() => send(selected)}>
-                {t(`${labels}.delegate`)} ({selected.length})
+      {items.length > 1 || (items.length && addAll) ? (
+        <View style={[ui.wrap, { marginLeft: 51 }]}>
+          <View style={ui.fill} />
+          {items.length > 1 ? (
+            <View style={ui.row}>
+              <Button
+                size="xs"
+                variant="ghost"
+                onPress={() => setIds(ids.length ? [] : unresolved.map((item) => item.entry.id))}
+              >
+                {ids.length ? t("common.actions.cancel") : t("common.actions.selectAll")}
               </Button>
-            ) : null}
-          </View>
-        ) : null}
-        {items.length && addAll ? (
-          <Button size="xs" variant="ghost" onPress={addAll}>
-            {t("workspace.git.pr.actions.addAllToChat")}
-          </Button>
-        ) : null}
-      </View>
+              {selected.length ? (
+                <Button size="xs" onPress={() => send(selected)}>
+                  {t(`${labels}.delegate`)} ({selected.length})
+                </Button>
+              ) : null}
+            </View>
+          ) : null}
+          {items.length && addAll ? (
+            <Button size="xs" variant="ghost" onPress={addAll}>
+              {t("workspace.git.pr.actions.addAllToChat")}
+            </Button>
+          ) : null}
+        </View>
+      ) : null}
       {mixed ? (
         <View style={[ui.row, styles.filters]}>
           {(["all", "people", "bots"] as const).map((key) => (
@@ -568,107 +549,39 @@ function Comments({
         </View>
       ) : null}
       {!visible.length ? (
-        <Text style={ui.muted}>{t("workspace.git.pr.empty.noActivity")}</Text>
+        <Text style={[ui.muted, { marginLeft: 51 }]}>{t("workspace.git.pr.empty.noActivity")}</Text>
       ) : null}
       {visible.map((item) => {
-        const { entry, patch } = item;
+        const { entry } = item;
         const location = entry.kind === "thread" ? entry.location : null;
-        const open = expanded.includes(entry.id);
         const Check = ids.includes(entry.id) ? CheckSquare : Square;
         return (
-          <View key={entry.id} style={ui.card}>
-            {location || patch || item.bot || item.state === "changes_requested" ? (
-              <View style={ui.bar}>
-                {location ? (
-                  <Text
-                    dataSet={CODE_SURFACE_DATASET}
-                    style={[ui.mono, ui.fill]}
-                    numberOfLines={1}
-                    ellipsizeMode="middle"
-                  >
-                    {location.path}
-                    {location.line ? ":" + location.line : ""}
-                  </Text>
-                ) : null}
-                {item.state === "changes_requested" ? (
-                  <Text style={ui.warning}>{t(`${labels}.changes`)}</Text>
-                ) : null}
-                {item.bot ? <Text style={[ui.pill, ui.muted]}>{t(`${labels}.bots`)}</Text> : null}
-                {patch ? (
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    leftIcon={open ? ChevronDown : ChevronRight}
-                    accessibilityLabel={t(
-                      open
-                        ? "workspace.git.pr.reviewPage.hideDiff"
-                        : "workspace.git.pr.reviewPage.showDiff",
-                    )}
-                    testID={"pr-patch-" + entry.id}
-                    onPress={() => setExpanded(toggle(expanded, entry.id))}
-                  />
-                ) : null}
-                {location && !location.isOutdated ? (
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    leftIcon={ExternalLink}
-                    accessibilityLabel={t(`${labels}.inFiles`)}
-                    onPress={() => openFile(location.path, location.line, item.side)}
-                  />
-                ) : null}
-              </View>
+          <TimelineItem
+            key={entry.id}
+            item={item}
+            author={author}
+            openFile={openFile}
+            attach={attach ? () => attach(entry) : undefined}
+          >
+            <View style={ui.fill} />
+            {items.length > 1 ? (
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: ids.includes(entry.id) }}
+                accessibilityLabel={t("common.actions.select") + " " + (location?.path ?? entry.id)}
+                onPress={() => setIds(toggle(ids, entry.id))}
+                style={styles.select}
+              >
+                <Check
+                  size={14}
+                  color={ids.includes(entry.id) ? theme.colors.link : theme.colors.foregroundMuted}
+                />
+              </Pressable>
             ) : null}
-            {open && patch ? (
-              <ScrollView nestedScrollEnabled style={styles.snippet}>
-                {patch.split("\n").map((line, i) => (
-                  <Text
-                    key={i}
-                    dataSet={CODE_SURFACE_DATASET}
-                    selectable
-                    style={[
-                      ui.mono,
-                      styles.code,
-                      line.startsWith("+")
-                        ? ui.plus
-                        : line.startsWith("-")
-                          ? ui.minus
-                          : line.startsWith("@@")
-                            ? ui.hunk
-                            : null,
-                    ]}
-                  >
-                    {line}
-                  </Text>
-                ))}
-              </ScrollView>
-            ) : null}
-            {renderEntry(entry)}
-            <ThreadActions entry={entry}>
-              <View style={ui.fill} />
-              {items.length > 1 ? (
-                <Pressable
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: ids.includes(entry.id) }}
-                  accessibilityLabel={
-                    t("common.actions.select") + " " + (location?.path ?? entry.id)
-                  }
-                  onPress={() => setIds(toggle(ids, entry.id))}
-                  style={styles.select}
-                >
-                  <Check
-                    size={14}
-                    color={
-                      ids.includes(entry.id) ? theme.colors.link : theme.colors.foregroundMuted
-                    }
-                  />
-                </Pressable>
-              ) : null}
-              <Button size="xs" variant="ghost" onPress={() => send([item])}>
-                {t(`${labels}.delegate`)}
-              </Button>
-            </ThreadActions>
-          </View>
+            <Button size="xs" variant="ghost" onPress={() => send([item])}>
+              {t(`${labels}.delegate`)}
+            </Button>
+          </TimelineItem>
         );
       })}
     </>
@@ -677,7 +590,7 @@ function Comments({
 
 const styles = StyleSheet.create((theme) => ({
   root: { backgroundColor: theme.colors.surface0 },
-  filters: { gap: 4 },
+  filters: { gap: 4, marginLeft: 51 },
   filter: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6 },
   select: { padding: 6 },
   header: {

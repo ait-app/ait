@@ -1270,7 +1270,7 @@ describe("GitHub review snapshot", () => {
     fireEvent.click(await screen.findByTestId("pr-gutter-new-2"));
     expect(screen.getByDisplayValue("right only")).toBeTruthy();
     fireEvent.change(screen.getByTestId("pr-line-draft"), { target: { value: "" } });
-    fireEvent.click(screen.getByText(/Submit review.*1/));
+    fireEvent.click(screen.getByText(/Review changes.*1/));
     expect(screen.getByText("left only")).toBeTruthy();
     fireEvent.click(screen.getByText("Remove"));
   });
@@ -1328,10 +1328,10 @@ describe("GitHub review snapshot", () => {
     expect(screen.getByText("peer")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     const patch = screen.getByTestId("pr-patch-thread:a");
-    fireEvent.click(patch);
     expect(screen.getByText("+new line")).toBeTruthy();
     fireEvent.click(patch);
     expect(screen.queryByText("+new line")).toBeNull();
+    fireEvent.click(patch);
     fireEvent.click(screen.getByTestId("pr-filter-bots"));
     expect(screen.queryByText("Body of one")).toBeNull();
     expect(screen.getByText("Body of two")).toBeTruthy();

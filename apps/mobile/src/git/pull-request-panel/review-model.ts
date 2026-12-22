@@ -37,7 +37,7 @@ export function discussions(entries: PrTimelineEntry[], summary: Summary): Discu
   }
   for (const entry of entries) {
     if (entry.kind === "review") {
-      if (entry.review.body.trim()) add({ kind: "single", id: entry.id, activity: entry.review });
+      add({ kind: "single", id: entry.id, activity: entry.review });
       for (const thread of entry.threads) add(thread, entry.review.reviewState);
     } else {
       add(entry);

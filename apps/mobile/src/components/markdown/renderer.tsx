@@ -32,10 +32,12 @@ const markdownStyle = (compact: boolean) => (theme: Theme, rt: { breakpoint?: st
   createMarkdownStyles(theme, { compact, blockGap: resolveDensity(rt, density.blockGap) });
 const regularStyle = markdownStyle(false);
 const compactStyle = markdownStyle(true);
+const githubStyle = (theme: Theme) => createMarkdownStyles(theme, { github: true, blockGap: 12 });
 
 export interface MarkdownRendererProps extends MarkdownImageContext {
   text: string;
   compact?: boolean;
+  variant?: "github";
   streaming?: boolean;
   allowVisualizations?: boolean;
   onLinkPress?: (url: string) => unknown;
@@ -89,6 +91,7 @@ const MarkdownBody = memo(function MarkdownBody(props: MarkdownRendererProps) {
 const MarkdownPart = memo(function MarkdownPart({
   text,
   compact = false,
+  variant,
   streaming = false,
   onLinkPress,
   ...imageContext
@@ -131,7 +134,7 @@ const MarkdownPart = memo(function MarkdownPart({
             <ThemedMarkdown
               key={`${segment.kind}:${segment.id}`}
               markdown={segment.source}
-              uniProps={compact ? compactStyle : regularStyle}
+              uniProps={variant === "github" ? githubStyle : compact ? compactStyle : regularStyle}
               flavor="github"
               selectable
               md4cFlags={MD4C_FLAGS}
