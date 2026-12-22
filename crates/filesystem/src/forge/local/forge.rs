@@ -61,6 +61,7 @@ const TIMELINE_QUERY: &str = r"
 query PullRequestTimeline($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
+      MERGE_FIELDS
       number url body updatedAt headRefOid baseRefOid additions deletions changedFiles
       files(first: 100) { nodes { path viewerViewedState } }
       author { login }
@@ -514,7 +515,22 @@ impl ForgeRuntime for LocalForge {
                     PullRequestAction::Ready => strings(&["pr", "ready", url]),
                     PullRequestAction::Close => strings(&["pr", "close", url]),
                     PullRequestAction::Merge(method) => {
-                        strings(&["pr", "merge", url, merge_method_flag(method)])
+                        let head = target
+                            .status
+                            .head_sha
+                            .as_deref()
+                            .filter(|sha| !sha.is_empty())
+                            .ok_or_else(|| {
+                                forge_error(ForgeFailureKind::Invalid, "Missing pull request head")
+                            })?;
+                        strings(&[
+                            "pr",
+                            "merge",
+                            url,
+                            merge_method_flag(method),
+                            "--match-head-commit",
+                            head,
+                        ])
                     }
                 };
                 self.gh(&cwd, &context, &arguments, WRITE_TIMEOUT)?;
@@ -575,7 +591,10 @@ impl ForgeRuntime for LocalForge {
             "api".to_owned(),
             "graphql".to_owned(),
             "-f".to_owned(),
-            format!("query={TIMELINE_QUERY}"),
+            format!(
+                "query={}",
+                TIMELINE_QUERY.replace("MERGE_FIELDS", github::merge::FIELDS)
+            ),
             // `-f` keeps names as strings; `-F` would coerce "2048" or read "@file".
             "-f".to_owned(),
             format!("owner={repo_owner}"),

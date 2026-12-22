@@ -173,6 +173,7 @@ interface CheckoutGitActionsStoreState {
     action: CheckoutPrUpdate;
   }) => Promise<void>;
   mergePr: (params: {
+    github?: { number?: number | null; headSha?: string | null };
     serverId: string;
     cwd: string;
     expectedUrl: string;
@@ -356,7 +357,7 @@ export const useCheckoutGitActionsStore = create<CheckoutGitActionsStoreState>()
     });
   },
 
-  mergePr: async ({ serverId, cwd, method, expectedUrl }) => {
+  mergePr: async ({ serverId, cwd, method, expectedUrl, github }) => {
     await runCheckoutAction({
       serverId,
       cwd,
@@ -364,6 +365,23 @@ export const useCheckoutGitActionsStore = create<CheckoutGitActionsStoreState>()
       variant: expectedUrl,
       run: async () => {
         const client = resolveClient(serverId);
+        if (
+          github &&
+          useSessionStore.getState().sessions[serverId]?.serverInfo?.features?.githubMerge
+        ) {
+          if (!github.number || !github.headSha)
+            throw new Error(i18n.t("workspace.git.actions.toasts.failedMergePr"));
+          const response = await client.checkoutGithubChange({
+            action: "merge",
+            cwd,
+            prNumber: github.number,
+            expectedUrl,
+            headSha: github.headSha,
+            method: method === "squash" ? "SQUASH" : method === "rebase" ? "REBASE" : "MERGE",
+          });
+          if (response.error) throw new Error(response.error.message);
+          return;
+        }
         const payload = await client.checkoutPrMerge(cwd, { method, expectedUrl });
         if (!payload.success) {
           throw new Error(

@@ -1130,12 +1130,15 @@ describe("GitHub review snapshot", () => {
     writing = false,
     status: PrPaneCheck["status"] = "failure",
     repository = false,
+    merge?: NonNullable<PrPaneData["summary"]>["merge"],
+    state: PrPaneData["state"] = "open",
   ) {
     seedSession({
       checkoutPrDiff: true,
       checkoutPrRerun: true,
       forgeCheckDetails: true,
       checkoutGithubChange: writing,
+      githubMerge: !!merge,
     });
     const checkoutPrDiff = vi.fn(async ({ path }: { path?: string }) =>
       path
@@ -1184,7 +1187,9 @@ describe("GitHub review snapshot", () => {
       checkoutGithubChange,
     };
     const data = paneData({
+      state,
       summary: {
+        merge,
         url: prUrl,
         headSha: "abc",
         baseSha: "def",
@@ -1227,6 +1232,95 @@ describe("GitHub review snapshot", () => {
     );
     return { checkoutPrDiff, checkoutPrRerun, checkoutForgeGetCheckDetails, checkoutGithubChange };
   }
+  const policy = {
+    allowed: ["SQUASH", "REBASE"],
+    preferred: "SQUASH",
+    state: "CLEAN",
+    write: true,
+    canUpdate: true,
+    canReady: true,
+    canDelete: true,
+    canReopen: true,
+    canEnableAuto: false,
+    canDisableAuto: false,
+    squashTitle: "Default title",
+    squashBody: "Default body",
+  } satisfies NonNullable<NonNullable<PrPaneData["summary"]>["merge"]>;
+  it.each([true, false])(
+    "confirms a pinned merge once and retains edits on rejection (task %s)",
+    async (repository) => {
+      const { checkoutGithubChange } = renderReview(2, true, "success", repository, policy);
+      expect(screen.queryByText("Create a merge commit")).toBeNull();
+      fireEvent.click(screen.getByTestId("gh-merge"));
+      expect(screen.getByDisplayValue("Default title")).toBeTruthy();
+      fireEvent.click(screen.getByTestId("gh-cancel"));
+      expect(checkoutGithubChange).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId("gh-merge"));
+      fireEvent.change(screen.getByTestId("gh-merge-title"), { target: { value: "My title" } });
+      checkoutGithubChange.mockRejectedValueOnce(new Error("HEAD_CHANGED"));
+      const submit = screen.getByTestId("gh-confirm");
+      fireEvent.click(submit);
+      fireEvent.click(submit);
+      expect(await screen.findByText(/New commits/)).toBeTruthy();
+      expect(screen.getByDisplayValue("My title")).toBeTruthy();
+      expect(checkoutGithubChange).toHaveBeenCalledTimes(1);
+      expect(checkoutGithubChange).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "merge",
+          method: "SQUASH",
+          prNumber: 7,
+          expectedUrl: prUrl,
+          headSha: "abc",
+          headline: "My title",
+          body: "Default body",
+        }),
+      );
+    },
+  );
+  it.each([
+    ["merged", "successfully merged"],
+    ["closed", "Closed without merging"],
+    ["draft", "Ready for review"],
+  ] as const)("shows the %s state", (state, label) => {
+    renderReview(2, true, "success", true, policy, state);
+    expect(screen.getByText(new RegExp(label))).toBeTruthy();
+    expect(screen.queryByTestId("gh-merge")).toBeNull();
+  });
+  it.each([
+    ["BEHIND", "Update branch"],
+    ["DIRTY", "Resolve conflicts"],
+    ["BLOCKED", "Branch protection"],
+    ["UNKNOWN", "Waiting for GitHub"],
+  ] as const)("blocks immediate merge for %s", (state, label) => {
+    renderReview(2, true, "pending", true, { ...policy, state });
+    expect(screen.getByText(new RegExp(label))).toBeTruthy();
+    fireEvent.click(screen.getByTestId("gh-merge"));
+    expect(screen.queryByTestId("gh-confirm")).toBeNull();
+  });
+  it("allows an unstable rebase without commit fields", () => {
+    renderReview(2, true, "failure", true, { ...policy, state: "UNSTABLE", preferred: "REBASE" });
+    fireEvent.click(screen.getByTestId("gh-merge"));
+    expect(screen.getByTestId("gh-confirm")).toBeTruthy();
+    expect(screen.queryByTestId("gh-merge-title")).toBeNull();
+  });
+  it("offers auto merge only when GitHub allows it", () => {
+    renderReview(2, true, "pending", true, { ...policy, state: "BLOCKED", canEnableAuto: true });
+    expect(screen.getByText("Enable auto-merge")).toBeTruthy();
+    cleanup();
+    renderReview(2, true, "pending", true, {
+      ...policy,
+      state: "BLOCKED",
+      autoMethod: "SQUASH",
+      autoBy: "jo",
+      canDisableAuto: true,
+    });
+    expect(screen.getByText("Disable auto-merge")).toBeTruthy();
+  });
+  it("explains missing write access", () => {
+    renderReview(2, true, "success", true, { ...policy, write: false });
+    expect(screen.getByText(/Only users with write/)).toBeTruthy();
+    expect(screen.queryByTestId("gh-merge")).toBeNull();
+  });
   it("addresses the selected repository PR for checks, files and context without a workspace", async () => {
     const { checkoutPrDiff, checkoutPrRerun } = renderReview(2, false, "success", true);
     fireEvent.click(screen.getByTestId("pr-more"));

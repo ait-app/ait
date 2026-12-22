@@ -342,6 +342,7 @@ function Repository(
     </View>
   );
   const refresh = () => {
+    if (active) choose(active);
     void list.refetch();
     if (active) void detail.refetch();
   };

@@ -10,6 +10,8 @@
   such as Fable 5.2 and Opus 5.5, and **Off** is listed as a thinking level only where Claude
   Code accepts it. Update the Host daemon to use it.
 
+- Review and confirm GitHub merges from Tasks or a workspace. Choose an allowed merge method,
+  edit the commit message, or update a behind branch. A changed head requires a fresh review.
 - Open a GitHub pull request in its workspace to review the conversation, inspect failing
   checks and compare committed files side by side or in one column. Expand hidden lines or
   a review thread’s original patch, rerun failed jobs, or select feedback and logs to preview

@@ -86,6 +86,7 @@ pub(super) fn summary(pr: &Value) -> Option<Value> {
         .filter_map(|user| user["login"].as_str())
         .collect();
     Some(json!({
+        "merge":super::github::merge::policy(pr),
         "viewed": nodes(pr,"files").into_iter().filter(|file|file["viewerViewedState"]=="VIEWED").filter_map(|file|file["path"].as_str()).collect::<Vec<_>>(),
         "url":url, "body":pr["body"], "author":pr["author"]["login"],
         "updatedAt":pr["updatedAt"], "headSha":pr["headRefOid"], "baseSha":pr["baseRefOid"],

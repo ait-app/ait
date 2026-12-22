@@ -374,17 +374,28 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
     );
   }, [cwd, forge, runCreatePr, runWithToasts, serverId]);
 
+  const pinnedMerge = useSessionStore(
+    (s) => s.sessions[serverId]?.serverInfo?.features?.githubMerge,
+  );
   const handleMergePr = useCallback(
     (method: CheckoutPrMergeMethod) => {
       if (!prStatus?.url) return;
       runWithToasts(
-        runMergePr({ serverId, cwd, method, expectedUrl: prStatus.url }),
+        runMergePr({
+          serverId,
+          cwd,
+          method,
+          expectedUrl: prStatus.url,
+          ...(forge === "github" && pinnedMerge
+            ? { github: { number: prStatus.number, headSha: prStatus.headSha } }
+            : {}),
+        }),
         "workspace.git.actions.mergePr.success",
         "workspace.git.actions.toasts.failedMergePr",
         forgeVocabulary(forge),
       );
     },
-    [cwd, forge, prStatus?.url, runMergePr, runWithToasts, serverId],
+    [cwd, forge, pinnedMerge, prStatus, runMergePr, runWithToasts, serverId],
   );
 
   const handleEnablePrAutoMerge = useCallback(

@@ -3035,6 +3035,8 @@ export const CheckoutGithubBrowseRequestSchema = z.object({
 });
 export const CheckoutGithubChangeRequestSchema = z.object({
   prNumber: z.number().int().positive().optional(),
+  method: z.enum(["MERGE", "REBASE", "SQUASH"]).optional(),
+  headline: z.string().optional(),
   type: z.literal("checkout.github.change.request"),
   requestId: z.string(),
   cwd: z.string(),
@@ -3042,6 +3044,13 @@ export const CheckoutGithubChangeRequestSchema = z.object({
   headSha: z.string().optional(),
   baseSha: z.string().optional(),
   action: z.enum([
+    "merge",
+    "ready",
+    "updateBranch",
+    "autoMerge",
+    "cancelAutoMerge",
+    "deleteHead",
+    "reopen",
     "assignIssue",
     "comment",
     "description",
@@ -4367,6 +4376,7 @@ export const ServerInfoStatusPayloadSchema = z
         checkoutPrUpdate: z.boolean().optional(),
         checkoutGithubBrowse: z.boolean().optional(),
         checkoutGithubChange: z.boolean().optional(),
+        githubMerge: z.boolean().optional(),
         githubAccount: z.boolean().optional(),
         workspacePrFollowSet: z.boolean().optional(),
         checkoutPrDiff: z.boolean().optional(),
@@ -6827,7 +6837,32 @@ export const CheckoutPrRerunResponseSchema = CheckoutPrMergeResponseSchema.exten
   type: z.literal("checkout.pr.rerun.response"),
 });
 
+const MergeMethod = z.enum(["MERGE", "REBASE", "SQUASH"]);
 const ReviewSummarySchema = z.object({
+  merge: z
+    .object({
+      allowed: z.array(MergeMethod),
+      preferred: MergeMethod.nullish(),
+      state: z.string(),
+      write: z.boolean(),
+      canReady: z.boolean(),
+      canUpdate: z.boolean(),
+      canReopen: z.boolean(),
+      canDelete: z.boolean(),
+      canEnableAuto: z.boolean(),
+      canDisableAuto: z.boolean(),
+      autoBy: z.string().nullish(),
+      autoMethod: MergeMethod.nullish(),
+      by: z.string().nullish(),
+      at: z.string().nullish(),
+      oid: z.string().nullish(),
+      squashTitle: z.string().nullish(),
+      squashBody: z.string().nullish(),
+      mergeTitle: z.string().nullish(),
+      mergeBody: z.string().nullish(),
+    })
+    .optional()
+    .catch(undefined),
   viewed: z.array(z.string()).optional(),
   url: z.string(),
   headSha: z.string(),

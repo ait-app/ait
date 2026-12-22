@@ -1,4 +1,5 @@
 //! GitHub operations outside the forge-neutral change request contract.
+pub(super) mod merge;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
@@ -161,7 +162,11 @@ impl LocalForge {
             if action == "assignIssue" || (action == "comment" && input.get("number").is_some()) {
                 return api.change_issue(input, action).map(Into::into);
             }
-            api.change(input, action)?;
+            match action {
+                "merge" | "ready" | "reopen" | "updateBranch" | "autoMerge" | "cancelAutoMerge"
+                | "deleteHead" => api.merge_action(input, action)?,
+                _ => api.change(input, action)?,
+            }
             return Ok(json!({"success":true}).into());
         }
         self.limits.check(&context.host)?;

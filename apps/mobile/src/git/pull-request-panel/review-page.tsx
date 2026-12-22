@@ -1,3 +1,4 @@
+import { useSessionStore } from "@/stores/session-store";
 import { Avatar, Label, StateBadge, CopyValue, DiffStat } from "./review-shared";
 import { MergeBox } from "./review-merge";
 import type { JobReading } from "./review-logs";
@@ -70,6 +71,9 @@ const labels = "workspace.git.pr.reviewPage";
 export function ReviewPage(props: PageProps) {
   const { t } = useTranslation();
   const { data, summary, serverId, cwd, onRefresh, workspaceId } = props;
+  const mergeEnabled = useSessionStore(
+    (s) => s.sessions[serverId]?.serverInfo?.features?.githubMerge === true,
+  );
   const { theme } = useUnistyles();
   const [selecting, setSelecting] = useState(false);
   const [more, setMore] = useState(false);
@@ -327,6 +331,17 @@ export function ReviewPage(props: PageProps) {
                 addAll={props.addAll}
               />
               <MergeBox
+                target={
+                  mergeEnabled
+                    ? {
+                        serverId,
+                        cwd,
+                        refresh: onRefresh,
+                        local: !!workspaceId,
+                        workspace: workspaceAction,
+                      }
+                    : undefined
+                }
                 data={data}
                 model={model}
                 choose={choose}

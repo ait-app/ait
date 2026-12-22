@@ -1,3 +1,4 @@
+import { MergeActions, type MergeTarget } from "./review-merge-actions";
 import { badgeColor } from "./review-colors";
 import { useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -26,7 +27,9 @@ export function MergeBox({
   model,
   choose,
   actions,
+  target,
 }: {
+  target?: MergeTarget;
   data: PrPaneData;
   model: ReturnType<typeof useChecks>;
   choose: (job: PrPaneCheck) => void;
@@ -82,122 +85,148 @@ export function MergeBox({
       </View>
     );
   }
-  if (closed) return null;
+  const policy = target ? data.summary?.merge : undefined;
+  if (closed && !policy) return null;
   return (
     <View testID="gh-merge-box" style={styles.row}>
       <View
         style={[
           styles.circle,
           {
-            backgroundColor: badgeColor(colors, danger ? "closed" : ready ? "open" : "draft"),
+            backgroundColor: badgeColor(
+              colors,
+              closed
+                ? data.state
+                : policy && ["CLEAN", "UNSTABLE"].includes(policy.state) && !draft
+                  ? "open"
+                  : danger
+                    ? "closed"
+                    : ready
+                      ? "open"
+                      : "draft",
+            ),
           },
         ]}
       >
         <Main color="#fff" size={21} />
       </View>
       <View style={[ui.card, ui.fill]}>
-        <View style={styles.section}>
-          {changes
-            ? status("bad", tr("Changes requested", "请求修改"))
-            : required
-              ? status("pending", tr("Review requested", "需要评审"))
-              : approved
-                ? status(
-                    "ok",
-                    tr("Changes approved", "已批准"),
-                    approvals
-                      ? tr(
-                          approvals +
-                            (approvals === 1 ? " reviewer approved" : " reviewers approved"),
-                          approvals + " 位评审人已批准",
-                        )
-                      : undefined,
-                  )
-                : status("neutral", tr("No approval yet", "暂无批准记录"))}
-        </View>
-        {checks.length ? (
-          <View>
+        {!closed ? (
+          <>
             <View style={styles.section}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ expanded: open }}
-                onPress={() => setOpen(!open)}
-                style={[ui.row, ui.fill]}
-              >
-                {failed.length
-                  ? status(
-                      "bad",
-                      tr(failed.length + " checks failed", failed.length + " 项检查失败"),
-                    )
-                  : pending
-                    ? status("pending", tr(pending + " checks running", pending + " 项检查运行中"))
-                    : success
-                      ? status(
-                          "ok",
-                          tr("All checks have passed", "检查全部通过"),
-                          tr(
-                            passed + (passed === 1 ? " check passed" : " checks passed"),
-                            passed + " 项检查通过",
-                          ),
-                        )
-                      : status("neutral", tr("Checks skipped or cancelled", "检查已跳过或取消"))}
-                <Arrow size={16} color={colors.foregroundMuted} />
-              </Pressable>
-              {failed.length ? (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={model.busy}
-                  onPress={() => void model.fix(failed)}
-                >
-                  {t("workspace.git.pr.reviewPage.fix")}
-                </Button>
-              ) : null}
+              {changes
+                ? status("bad", tr("Changes requested", "请求修改"))
+                : required
+                  ? status("pending", tr("Review requested", "需要评审"))
+                  : approved
+                    ? status(
+                        "ok",
+                        tr("Changes approved", "已批准"),
+                        approvals
+                          ? tr(
+                              approvals +
+                                (approvals === 1 ? " reviewer approved" : " reviewers approved"),
+                              approvals + " 位评审人已批准",
+                            )
+                          : undefined,
+                      )
+                    : status("neutral", tr("No approval yet", "暂无批准记录"))}
             </View>
-            {open
-              ? checks.map((c) => (
+            {checks.length ? (
+              <View>
+                <View style={styles.section}>
                   <Pressable
-                    key={getCheckIdentity(c)}
-                    onPress={() => choose(c)}
                     accessibilityRole="button"
-                    style={({ hovered }) => [styles.check, hovered && ui.active]}
+                    accessibilityState={{ expanded: open }}
+                    onPress={() => setOpen(!open)}
+                    style={[ui.row, ui.fill]}
                   >
-                    <CheckPresentationIcon presentation={classifyCheck(c)} size={13} />
-                    <Text style={[ui.text, ui.fill]} numberOfLines={1}>
-                      {[c.workflow, c.name].filter(Boolean).join(" / ")}
-                    </Text>
-                    <Text style={ui.muted}>{c.timing}</Text>
-                    <ChevronRight size={13} color={colors.foregroundMuted} />
+                    {failed.length
+                      ? status(
+                          "bad",
+                          tr(failed.length + " checks failed", failed.length + " 项检查失败"),
+                        )
+                      : pending
+                        ? status(
+                            "pending",
+                            tr(pending + " checks running", pending + " 项检查运行中"),
+                          )
+                        : success
+                          ? status(
+                              "ok",
+                              tr("All checks have passed", "检查全部通过"),
+                              tr(
+                                passed + (passed === 1 ? " check passed" : " checks passed"),
+                                passed + " 项检查通过",
+                              ),
+                            )
+                          : status(
+                              "neutral",
+                              tr("Checks skipped or cancelled", "检查已跳过或取消"),
+                            )}
+                    <Arrow size={16} color={colors.foregroundMuted} />
                   </Pressable>
-                ))
-              : null}
-          </View>
+                  {failed.length ? (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={model.busy}
+                      onPress={() => void model.fix(failed)}
+                    >
+                      {t("workspace.git.pr.reviewPage.fix")}
+                    </Button>
+                  ) : null}
+                </View>
+                {open
+                  ? checks.map((c) => (
+                      <Pressable
+                        key={getCheckIdentity(c)}
+                        onPress={() => choose(c)}
+                        accessibilityRole="button"
+                        style={({ hovered }) => [styles.check, hovered && ui.active]}
+                      >
+                        <CheckPresentationIcon presentation={classifyCheck(c)} size={13} />
+                        <Text style={[ui.text, ui.fill]} numberOfLines={1}>
+                          {[c.workflow, c.name].filter(Boolean).join(" / ")}
+                        </Text>
+                        <Text style={ui.muted}>{c.timing}</Text>
+                        <ChevronRight size={13} color={colors.foregroundMuted} />
+                      </Pressable>
+                    ))
+                  : null}
+              </View>
+            ) : null}
+            <View style={styles.section}>
+              {conflict
+                ? status("bad", tr("Conflicts must be resolved", "需要解决合并冲突"))
+                : clear
+                  ? status(
+                      "ok",
+                      tr("No conflicts with the base branch", "与目标分支无冲突"),
+                      tr("Merging can be performed automatically.", "可以自动合并"),
+                    )
+                  : status("neutral", tr("Conflict status unavailable", "暂无法确认是否有冲突"))}
+            </View>
+          </>
         ) : null}
-        <View style={styles.section}>
-          {conflict
-            ? status("bad", tr("Conflicts must be resolved", "需要解决合并冲突"))
-            : clear
-              ? status(
-                  "ok",
-                  tr("No conflicts with the base branch", "与目标分支无冲突"),
-                  tr("Merging can be performed automatically.", "可以自动合并"),
-                )
-              : status("neutral", tr("Conflict status unavailable", "暂无法确认是否有冲突"))}
-        </View>
-        <View style={[ui.wrap, styles.bottom]}>
-          {actions ?? (
-            <Button size="sm" leftIcon={ExternalLink} onPress={() => followLink(data.url)}>
-              {draft
-                ? tr("Mark ready on GitHub", "在 GitHub 转为可评审")
-                : tr("Merge on GitHub", "在 GitHub 上合并")}
-            </Button>
-          )}
-          {draft ? (
-            <Text style={ui.muted}>{tr("This pull request is a draft", "此 PR 仍是草稿")}</Text>
-          ) : data.forgeSpecific?.mergeStateStatus === "BLOCKED" ? (
-            <Text style={ui.muted}>{tr("Merging is blocked", "合并受阻")}</Text>
-          ) : null}
-        </View>
+        {policy && target ? (
+          <MergeActions data={data} policy={policy} target={target} />
+        ) : (
+          <View style={[ui.wrap, styles.bottom]}>
+            {actions ?? (
+              <Button size="sm" leftIcon={ExternalLink} onPress={() => followLink(data.url)}>
+                {draft
+                  ? tr("Mark ready on GitHub", "在 GitHub 转为可评审")
+                  : tr("Merge on GitHub", "在 GitHub 上合并")}
+              </Button>
+            )}
+            {draft ? (
+              <Text style={ui.muted}>{tr("This pull request is a draft", "此 PR 仍是草稿")}</Text>
+            ) : data.forgeSpecific?.mergeStateStatus === "BLOCKED" ? (
+              <Text style={ui.muted}>{tr("Merging is blocked", "合并受阻")}</Text>
+            ) : null}
+          </View>
+        )}
       </View>
     </View>
   );

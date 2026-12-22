@@ -267,6 +267,10 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
   开放状态和头提交，行内评审还校验基准提交、路径、行号范围和补丁侧。通过 GitHub 节点 ID 操作讨论时校验所属 PR。
   通过标准输入提交 JSON。客户端不接触 gh 凭据。`github.account.request` 只向宿主所有者报告登录名、权限与额度。
   遇到限流时按主机暂停读取，直到配额重置。读取出错时保留可显示的历史值，跟进器不会据此行动。
+- 协商 `github-merge-v1` 后，时间线可携带 `summary.merge`。`checkout.github.change.request` 的合并、
+  更新分支、自动合并、转为可评审、重开和删除已合并的来源分支均绑定编号、URL 和 head SHA。
+  宿主在写前用 gh 重新解析目标和权限，立即合并仅接受 `CLEAN` 或 `UNSTABLE`，REST 合并再传 `sha`，
+  更新和开启自动合并传 `expectedHeadOid`。删除前确认来源引用仍指向已核对的头提交。旧宿主保留旧入口。
 - 主机设置 `github.prFollow` 默认关闭，所有者可用 `workspace.pr_follow.set.request` 单独覆盖。
   跟进器复用当前 PR 的缓存、进行中的读取和退避时间。CI 结束、评审要求修改和合并按 PR、提交和事件类型去重，
   通过 Agent 时间线通知。仅自动修复模式会发送失败的检查和日志尾。接收方为用户指定的工作区 Agent 或有本次推送记录的

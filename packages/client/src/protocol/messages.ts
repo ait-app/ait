@@ -190,6 +190,7 @@ export function serverInfo(
     checkoutRebase: has("checkout.rebase.request"),
     checkoutPrUpdate: has("checkout.pr.update.request"),
     checkoutGithubBrowse: has("checkout.github.browse.request"),
+    githubMerge: has("checkout.github.change.request") && serverFeatures.has("github-merge-v1"),
     checkoutGithubChange: has("checkout.github.change.request"),
     githubAccount: has("github.account.request"),
     workspacePrFollowSet: has("workspace.pr_follow.set.request"),

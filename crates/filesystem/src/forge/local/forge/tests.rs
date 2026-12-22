@@ -103,7 +103,9 @@ fn github_cli_adapter_parses_search_status_timeline_checks_and_mutations() {
 
     let calls = fs::read_to_string(log).unwrap();
     assert!(
-        calls.contains("pr merge https://github.com/acme/app/pull/2 --squash"),
+        calls.contains(
+            "pr merge https://github.com/acme/app/pull/2 --squash --match-head-commit abc"
+        ),
         "{calls}"
     );
     assert!(calls.contains("pr merge 2 --auto --rebase"), "{calls}");
@@ -277,7 +279,7 @@ if [ "$1 $2" = "issue list" ]; then
 elif [ "$1 $2" = "pr list" ]; then
   echo '[{{"number":2,"title":"PR","url":"https://github.com/acme/app/pull/2","state":"OPEN","body":null,"labels":[],"baseRefName":"main","headRefName":"feature","updatedAt":"2026-02-01T00:00:00Z"}}]'
 elif [ "$1 $2" = "pr view" ]; then
-  echo '{{"number":2,"url":"https://github.com/acme/app/pull/2","title":"PR","state":"OPEN","isDraft":false,"baseRefName":"main","headRefName":"feature","mergedAt":null,"reviewDecision":"CHANGES_REQUESTED","mergeable":"CONFLICTING","statusCheckRollup":[{{"__typename":"CheckRun","name":"tests","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://example/check","databaseId":9,"checkSuite":{{"workflowRun":{{"databaseId":44}}}}}}]}}'
+  echo '{{"number":2,"url":"https://github.com/acme/app/pull/2","title":"PR","state":"OPEN","headRefOid":"abc","isDraft":false,"baseRefName":"main","headRefName":"feature","mergedAt":null,"reviewDecision":"CHANGES_REQUESTED","mergeable":"CONFLICTING","statusCheckRollup":[{{"__typename":"CheckRun","name":"tests","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://example/check","databaseId":9,"checkSuite":{{"workflowRun":{{"databaseId":44}}}}}}]}}'
 elif [ "$1 $2" = "pr merge" ]; then
   exit 0
 elif [ "$1 $2" = "api graphql" ]; then

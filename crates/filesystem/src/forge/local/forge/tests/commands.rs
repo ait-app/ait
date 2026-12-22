@@ -43,7 +43,7 @@ fn updates_only_the_displayed_open_pull_request() {
     let fixture = Fixture::new(r#"if [ "$2" = view ]; then cat "$root/pr"; fi"#);
     let url = "https://github.com/upstream/app/pull/7";
     let mut pull = json!({
-        "number":7, "title":"Feature", "url":url, "state":"OPEN", "isDraft":true
+        "number":7, "title":"Feature","headRefOid":"abc", "url":url, "state":"OPEN", "isDraft":true
     });
     fixture.payload("pr", &pull);
     let update = |expected, action| {
@@ -1270,4 +1270,98 @@ fn follow_requires_clean_matching_checkout() {
     assert!(!LocalForge::clean_head(fixture.cwd(), "stale"));
     fs::write(fixture.repository.join("new"), "local").unwrap();
     assert!(!LocalForge::clean_head(fixture.cwd(), &head));
+}
+
+/// No mutation reaches GitHub. Capture JSON on stdin separately from the command log.
+#[test]
+fn merge_policy_pins_the_number_url_method_and_head_for_merge_and_update() {
+    let fixture = Fixture::new(
+        r#"
+if [ "$1" = pr ]; then cat "$root/pr"; exit; fi
+payload=$(cat)
+case "$payload" in
+*MergeTarget*) printf '{"data":{"repository":{"pullRequest":'; cat "$root/pr"; printf '}}}' ;;
+*) printf '%s' "$payload" > "$root/body"
+   echo '{"merged":true,"data":{"updatePullRequestBranch":{},"enablePullRequestAutoMerge":{},"disablePullRequestAutoMerge":{},"markPullRequestReadyForReview":{},"deleteRef":{},"reopenPullRequest":{}}}' ;;
+esac"#,
+    );
+    let url = "https://github.com/acme/app/pull/7";
+    let mut pr = json!({"id":"PR","number":7,"state":"OPEN","isDraft":false,"url":url,"headRefOid":"abc",
+        "repository":{"viewerPermission":"WRITE","squashMergeAllowed":true,"rebaseMergeAllowed":true,"autoMergeAllowed":true},
+        "mergeStateStatus":"UNSTABLE","viewerCanUpdateBranch":true});
+    let apply = |request: &Value| fixture.forge.github_operation(fixture.cwd(), request, true);
+    let body = || {
+        serde_json::from_str::<Value>(
+            &fs::read_to_string(fixture.root.path().join("body")).unwrap(),
+        )
+        .unwrap()
+    };
+    fixture.payload("pr", &pr);
+    let mut request = json!({"prNumber":7,"expectedUrl":url,"headSha":"abc","action":"merge","method":"SQUASH","headline":"Topic","body":"line\n2"});
+    for (key, val) in [
+        ("headSha", json!("old")),
+        ("prNumber", json!(8)),
+        ("expectedUrl", json!("https://github.com/other/app/pull/7")),
+        ("method", json!("MERGE")),
+    ] {
+        let mut invalid = request.clone();
+        invalid[key] = val;
+        assert!(apply(&invalid).is_err());
+    }
+    assert!(!fixture.root.path().join("body").exists());
+    apply(&request).unwrap();
+    assert_eq!(
+        body(),
+        json!({"merge_method":"squash","sha":"abc","commit_title":"Topic","commit_message":"line\n2"})
+    );
+    assert!(
+        fixture
+            .calls()
+            .contains("PUT\nrepos/acme/app/pulls/7/merge")
+    );
+    request["method"] = json!("REBASE");
+    apply(&request).unwrap();
+    assert_eq!(body(), json!({"merge_method":"rebase","sha":"abc"}));
+    for state in ["BLOCKED", "DIRTY", "UNKNOWN", "BEHIND"] {
+        pr["mergeStateStatus"] = json!(state);
+        fixture.payload("pr", &pr);
+        assert!(apply(&request).is_err());
+    }
+    request["action"] = json!("updateBranch");
+    for method in ["REBASE", "MERGE"] {
+        request["method"] = json!(method);
+        apply(&request).unwrap();
+        assert_eq!(
+            body()["variables"]["input"],
+            json!({"pullRequestId":"PR","expectedHeadOid":"abc","updateMethod":method})
+        );
+    }
+    pr["viewerCanUpdateBranch"] = json!(false);
+    fixture.payload("pr", &pr);
+    assert!(apply(&request).is_err());
+    request["method"] = json!("SQUASH");
+    for (action, permission, state) in [
+        ("autoMerge", "viewerCanEnableAutoMerge", "OPEN"),
+        ("cancelAutoMerge", "viewerCanDisableAutoMerge", "OPEN"),
+        ("ready", "viewerDidAuthor", "OPEN"),
+        ("reopen", "viewerCanReopen", "CLOSED"),
+        ("deleteHead", "viewerCanDeleteHeadRef", "MERGED"),
+    ] {
+        pr["state"] = json!(state);
+        pr[permission] = json!(true);
+        pr["isDraft"] = json!(action == "ready");
+        pr["headRef"] = json!({"id":"REF","target":{"oid":"abc"}});
+        fixture.payload("pr", &pr);
+        request["action"] = json!(action);
+        apply(&request).unwrap();
+        if action == "deleteHead" {
+            assert_eq!(body()["variables"]["input"]["refId"], "REF");
+        }
+        if action == "autoMerge" {
+            assert_eq!(body()["variables"]["input"]["expectedHeadOid"], "abc");
+        }
+    }
+    pr["headRef"]["target"]["oid"] = json!("new");
+    fixture.payload("pr", &pr);
+    assert!(apply(&request).is_err());
 }
