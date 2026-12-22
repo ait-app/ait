@@ -163,6 +163,10 @@ export function serverInfo(
       serverFeatures.has("workspace-bots-v2") &&
       serverFeatures.has("workspace-bot-channel-access-v1") &&
       BOT_METHODS.every(has),
+    workspaceBotImages:
+      serverFeatures.has("workspace-bots-v2") &&
+      serverFeatures.has("workspace-bot-images-v1") &&
+      BOT_METHODS.every(has),
     providersSnapshot: has("provider.snapshot.get.request"),
     providersSnapshotCwd: has("provider.snapshot.get.request"),
     directorySync: !scopedGuest && supportsDirectories && serverFeatures.has("directory-sync-v1"),

@@ -16,6 +16,11 @@ pub const PROMPT_TEXT_BYTES: usize = 192 * 1024;
 /// Maximum serialized rich input, leaving room in the 64 MiB request envelope.
 pub const MAX_PROMPT_BYTES: usize = 63 * 1024 * 1024;
 
+/// Child of the Provider image directory where the Host keeps the pictures of Bot inputs, under
+/// the same content-addressed names and within a size budget. A Provider that renders one of
+/// those pictures names the file there instead of keeping a second copy.
+pub const BOT_INPUT_IMAGES: &str = "bot";
+
 /// An inline raster image, using the existing Paseo wire format.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

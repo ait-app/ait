@@ -12,6 +12,20 @@ const MAX_ENCODE_PIXELS = 16 * 1024 * 1024;
 const MAX_ENCODE_EDGE = 16384;
 const MAX_RESIZE_ATTEMPTS = 8;
 
+/** Tighter limits of one destination; the agent prompt limits above apply otherwise. */
+export interface ImageSendLimits {
+  maxImages?: number;
+  /** Largest base64 size of one image. */
+  maxImageBase64?: number;
+  /** Size stills are recompressed to, when smaller; animated images only have `maxImageBase64`. */
+  maxStillBase64?: number;
+  /** Largest serialized prompt, images included. */
+  maxPromptBytes?: number;
+}
+
+/** The images cannot be made to fit the limits, so sending them again as is cannot succeed. */
+export class ImageBudgetError extends Error {}
+
 export interface EncodedSendImage {
   data: string;
   mimeType: string;
@@ -151,7 +165,7 @@ function validateDimensions({ width, height }: ImageDimensions): void {
     throw new Error("The image dimensions could not be read.");
   }
   if (width * height > MAX_DECODE_PIXELS) {
-    throw new Error("This image is too large to process safely. Send a smaller image.");
+    throw new ImageBudgetError("This image is too large to process safely. Send a smaller image.");
   }
 }
 
@@ -170,7 +184,7 @@ export async function prepareImageForSend(
   if (!oversized && supportsSendImage(original.mimeType)) return original;
   if (isAnimatedSendImage(original)) {
     if (oversized) {
-      throw new Error("This animated image is too large. Send a smaller file.");
+      throw new ImageBudgetError("This animated image is too large. Send a smaller file.");
     }
     return original;
   }
@@ -196,7 +210,7 @@ export async function prepareImageForSend(
       if (size.width === 1 && size.height === 1) break;
       scale *= Math.min(0.75, Math.sqrt(maxBase64Bytes / encoded.data.length) * 0.9);
     }
-    throw new Error(
+    throw new ImageBudgetError(
       "This image cannot fit the message budget. Send a smaller image or fewer images.",
     );
   } finally {

@@ -106,7 +106,7 @@ for line in sys.stdin:
     if method == "initialize":
         assert params["clientCapabilities"]["elicitation"]["form"] == {}
         initialized = {"protocolVersion": 1, "agentCapabilities": {
-            "promptCapabilities": {"image": True}, "mcpCapabilities": {"http": True},
+            "promptCapabilities": {"image": scenario != "no-images"}, "mcpCapabilities": {"http": True},
             "sessionCapabilities": {"resume": {}, "close": {}}}}
         if scenario == "queue-only":
             initialized["_meta"] = {"minimax-code/extensions": {

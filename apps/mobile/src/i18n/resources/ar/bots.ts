@@ -112,6 +112,10 @@ export const bots = {
   directoryMissing: "دليل مساحة العمل مفقود، لذلك تم إيقاف Bot مؤقتًا. استعد الدليل ثم استأنف.",
   requestFailed: "فشل الطلب",
   tooLong: "يجب ألا تتجاوز الرسائل 16 كيبي بايت.",
+  tooManyPictures: "يمكن أن تحتوي الرسالة على 8 صور كحد أقصى. أزل بعضها ثم أعد الإرسال.",
+  picturesTooLarge:
+    "يجب ألا يتجاوز حجم كل صورة 10 ميبي بايت و80 ميغابكسل، وألا يتجاوز مجموعها 40 ميبي بايت. أرسل صورًا أصغر أو أقل عددًا.",
+  picturesOnly: "لا يقبل Bot سوى الصور.",
   memoryTooLong: "يجب ألا تتجاوز الذاكرة 32 كيبي بايت.",
   channels: "القنوات",
   githubChannel: enBots.githubChannel,

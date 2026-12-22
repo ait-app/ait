@@ -1,14 +1,17 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::Engine;
 use domain::bot::permissions::ChannelAccess;
 use domain::bot::{
     AgentOwner, Conversation, ExecutionConfig, Turn, TurnMessage, TurnMessageStatus, TurnStatus,
 };
 use provider::service::bot_execution::{Action, Created, TimelineCursor};
 use provider_core::ports::bot_session::InstructionDelivery;
+use provider_core::protocol::prompt::PromptImage;
 use tokio_util::sync::CancellationToken;
 
+use crate::channels::media;
 use crate::ports::Executor;
 use crate::service::Bots;
 
@@ -99,18 +102,32 @@ async fn perform(
     let Some(created) = prepare(bots, executor, run).await? else {
         return Ok(());
     };
+    // A stored picture can be gone by now, because the store drops its oldest files to stay
+    // within its budget. The Bot is told, so it does not answer as if it had seen the picture.
+    let (images, unreadable) = inline_images(bots, &run.turn).await;
+    let message = media::with_missing_note(&run.turn.text, unreadable);
     // Without an updatable system prompt the instructions ride on every input: a resumed native
     // session may not retain an earlier prefix, so no delivery is assumed.
     let text = if created.instruction_delivery == InstructionDelivery::TurnPrefix {
-        crate::instructions::prefix(&run.instructions, &run.turn.text)
+        crate::instructions::prefix(&run.instructions, &message)
     } else {
-        run.turn.text.clone()
+        message
     };
     let mut source = serde_json::json!({"conversationId":run.turn.conversation_id,"channelId":run.conversation.channel_id,
         "peer":run.conversation.peer,"sender":run.conversation.sender,"thread":run.conversation.thread,
         "messageId":run.turn.message_id,"passive":run.turn.passive,"senderType":run.turn.sender_type});
     if !run.access.is_same() {
         source["access"] = serde_json::json!(run.access);
+    }
+    // The paths are the pictures' links: they reach every Provider, also one whose model
+    // cannot take a picture inline, and let the Bot pass a picture on to an Agent or a reply.
+    if !run.turn.images.is_empty() {
+        source["images"] = run
+            .turn
+            .images
+            .iter()
+            .map(|image| image.path.as_str())
+            .collect();
     }
     let send = executor.execute(
         run.owner.clone(),
@@ -126,6 +143,7 @@ async fn perform(
                     .replace('<', "&lt;"),
                 text.replace("</", "<\\/")
             ),
+            images,
             output_schema: review_schema(&run.turn, &run.config.provider),
         },
     );
@@ -139,6 +157,34 @@ async fn perform(
     bots.progress(run.turn.id, TurnStatus::Running, None, None)
         .await?;
     wait_for_completion(bots, executor, run).await
+}
+
+/// The stored pictures of `turn` in the Provider's inline form, and how many of its pictures
+/// can no longer be read.
+///
+/// A picture is left out when its file can no longer be read or is larger than a model API
+/// takes inline: its path is still in the input's source metadata, and one picture must not
+/// fail the turn.
+async fn inline_images(bots: &Bots, turn: &Turn) -> (Vec<PromptImage>, usize) {
+    let directory = bots.image_directory();
+    let mut images = Vec::with_capacity(turn.images.len());
+    let mut unreadable = 0;
+    for image in &turn.images {
+        match media::load_stored(directory.as_deref(), &image.path).await {
+            Ok(loaded) if loaded.bytes.len() <= media::MAX_INLINE_IMAGE_BYTES => {
+                images.push(PromptImage {
+                    data: base64::engine::general_purpose::STANDARD.encode(loaded.bytes),
+                    mime_type: image.mime_type.clone(),
+                });
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(turn_id = %turn.id, ?error, "Bot input picture is unreadable");
+                unreadable += 1;
+            }
+        }
+    }
+    (images, unreadable)
 }
 
 fn review_schema(turn: &Turn, provider: &str) -> Option<serde_json::Value> {

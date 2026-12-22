@@ -120,6 +120,10 @@ export const bots = {
     "O diretório do espaço de trabalho não foi encontrado, então o Bot está pausado. Restaure o diretório e retome.",
   requestFailed: "Falha na solicitação",
   tooLong: "As mensagens devem ter no máximo 16 KiB.",
+  tooManyPictures: "Uma mensagem pode ter no máximo 8 imagens. Remova algumas e envie novamente.",
+  picturesTooLarge:
+    "Cada imagem deve ter no máximo 10 MiB e 80 megapixels, e todas juntas, 40 MiB. Envie imagens menores ou em menor quantidade.",
+  picturesOnly: "Os Bots aceitam apenas imagens.",
   memoryTooLong: "A memória deve ter no máximo 32 KiB.",
   channels: "Canais",
   githubChannel: enBots.githubChannel,

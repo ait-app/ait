@@ -1126,6 +1126,7 @@ async fn acp_history_only_sessions_reject_writes_and_keep_native_storage_unchang
         .resume_session(&handle, &spec, AgentResumePurpose::History)
         .await
         .unwrap();
+    assert!(!historical.accepts_images());
     assert_eq!(
         historical
             .start_turn("write", &spec.config)

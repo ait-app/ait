@@ -82,9 +82,12 @@ async fn run_at(
     };
     let connection = &connection;
     let stop = cancel.child_token();
-    let sending = deliver(bots, channel.id, &stop, |turn, conversation| async move {
-        connection.reply(turn, conversation).await
-    });
+    let sending = Box::pin(deliver(
+        bots,
+        channel.id,
+        &stop,
+        |turn, conversation| async move { connection.reply(turn, conversation).await },
+    ));
     supervise(cancel, &stop, connection.receive(), sending).await
 }
 
@@ -377,6 +380,7 @@ fn incoming(
         return Ok(None);
     };
     Ok(Some(Incoming {
+        images: Vec::new(),
         channel_id: channel.id,
         peer: sender.to_owned(),
         sender: sender.to_owned(),

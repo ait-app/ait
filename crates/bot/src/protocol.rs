@@ -1,7 +1,7 @@
 use domain::bot::permissions::{BotPermissions, ChannelAccess};
 use domain::bot::ticket::TicketStatus;
 use domain::bot::{
-    ChannelConfig, ExecutionConfig, GithubRepositoryBinding, StatusLanguage, WakeScope,
+    ChannelConfig, ExecutionConfig, GithubRepositoryBinding, StatusLanguage, TurnImage, WakeScope,
 };
 use domain::{BotTurnId, ChannelId, ConversationId, TicketId};
 use serde::Deserialize;
@@ -164,6 +164,8 @@ pub(crate) struct ConversationRequest {
     pub(crate) workspace_id: String,
     pub(crate) conversation_id: ConversationId,
 }
+/// A built-in message as the worker admits it: the service has already replaced the request's
+/// inline pictures by their stored records.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Send {
@@ -171,6 +173,19 @@ pub(crate) struct Send {
     pub(crate) conversation_id: ConversationId,
     pub(crate) message_id: String,
     pub(crate) text: String,
+    #[serde(default)]
+    pub(crate) images: Vec<TurnImage>,
+}
+/// One picture of `bot.message.send.request` in the client's wire form, the same as a picture
+/// of an Agent prompt. It is deliberately not `Debug`: `data` is megabytes of base64.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct InlineImage {
+    /// Standard base64 of the picture's bytes.
+    pub(crate) data: String,
+    /// Declared media type; the Host decides the real one from the bytes.
+    #[serde(rename = "mimeType")]
+    pub(crate) _mime_type: String,
 }
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

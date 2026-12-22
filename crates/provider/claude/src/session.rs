@@ -706,6 +706,10 @@ impl AgentSession for ClaudeSession {
         .await
     }
 
+    fn accepts_images(&self) -> bool {
+        !self.closed && !self.history_only
+    }
+
     async fn start_input(
         &mut self,
         prompt: &provider_core::protocol::prompt::AgentPrompt,

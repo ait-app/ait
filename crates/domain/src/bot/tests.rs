@@ -226,3 +226,48 @@ fn old_turns_and_bots_load_and_default_fields_keep_their_stored_shape() {
         "all"
     );
 }
+
+#[test]
+fn a_turn_keeps_its_pictures_and_a_turn_without_any_keeps_its_stored_shape() {
+    use super::{Turn, TurnImage};
+
+    let stored = json!({
+        "id": BotTurnId::generate(),
+        "conversationId": ConversationId::generate(),
+        "messageId": "input-1",
+        "sequence": 1,
+        "generation": 0,
+        "text": "",
+        "replyTo": null,
+        "reply": null,
+        "messages": [],
+        "pendingPermissions": [],
+        "status": "queued",
+        "delivery": "pending",
+        "error": null,
+        "createdAt": "2026-12-22T00:00:00Z"
+    });
+    let mut turn: Turn = serde_json::from_value(stored.clone()).unwrap();
+    assert_eq!(turn.images, Vec::new());
+    assert_eq!(serde_json::to_value(&turn).unwrap(), stored);
+
+    turn.images.push(TurnImage {
+        path: "/data/agents/provider-images/picture.png".into(),
+        mime_type: "image/png".into(),
+    });
+    let with_picture = serde_json::to_value(&turn).unwrap();
+    assert_eq!(
+        with_picture["images"],
+        json!([{"path":"/data/agents/provider-images/picture.png","mimeType":"image/png"}])
+    );
+    assert_eq!(
+        serde_json::from_value::<Turn>(with_picture).unwrap().images,
+        turn.images
+    );
+    assert!(
+        serde_json::from_value::<TurnImage>(
+            json!({"path":"picture.png","mimeType":"image/png","data":"aGVsbG8="})
+        )
+        .is_err()
+    );
+}

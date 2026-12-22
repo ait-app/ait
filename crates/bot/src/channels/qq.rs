@@ -22,6 +22,7 @@ use super::{
     expose, json_response, media, supervise,
 };
 use crate::service::Bots;
+use crate::state::Reception;
 
 const API: &str = "https://api.sgroup.qq.com";
 const TOKEN_URL: &str = "https://bots.qq.com/app/getAppAccessToken";
@@ -41,6 +42,9 @@ const OP_INVALID_SESSION: u64 = 9;
 const OP_HELLO: u64 = 10;
 const HELLO_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_TEXT_BYTES: usize = 16 * 1024;
+/// Longest a message in hand may still be worked on once its connection is known to be lost:
+/// enough for its pictures and a few admission attempts, while the reconnect waits.
+const FINISH_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_CHUNK_UTF16: usize = 4000;
 /// Replies QQ allows per inbound message in both private and group chats.
 const PASSIVE_REPLIES: usize = 5;
@@ -202,6 +206,9 @@ async fn send_frame(socket: &mut Socket, frame: &Value) -> Result<(), ErrorCode>
 
 /// Finish `work` while still answering QQ's heartbeat schedule, because admission can wait out
 /// a full backlog and a missed heartbeat would drop messages QQ never redelivers.
+///
+/// For the same reason a failed heartbeat does not drop `work`: it gets [`FINISH_TIMEOUT`] to
+/// finish before the failure is returned.
 async fn keep_alive<T>(
     socket: &mut Socket,
     heartbeat: &mut tokio::time::Interval,
@@ -213,7 +220,13 @@ async fn keep_alive<T>(
         tokio::select! {
             result = &mut work => return Ok(result),
             _ = heartbeat.tick() => {
-                send_frame(socket, &json!({"op":OP_HEARTBEAT,"d":sequence})).await?;
+                let beat = send_frame(socket, &json!({"op":OP_HEARTBEAT,"d":sequence})).await;
+                if let Err(error) = beat {
+                    if tokio::time::timeout(FINISH_TIMEOUT, work).await.is_err() {
+                        tracing::warn!("QQ message was dropped with its lost connection");
+                    }
+                    return Err(error);
+                }
             }
         }
     }
@@ -327,6 +340,18 @@ impl Connection<'_> {
     }
 
     async fn dispatch(&self, frame: &Value) -> Result<(), ErrorCode> {
+        self.dispatch_with(frame, |url, limit| async move {
+            media::fetch_public(&url, limit).await
+        })
+        .await
+    }
+
+    /// Handle one event, downloading its pictures with `fetch` once it is to be admitted.
+    async fn dispatch_with<F, Fut>(&self, frame: &Value, fetch: F) -> Result<(), ErrorCode>
+    where
+        F: Fn(String, usize) -> Fut,
+        Fut: Future<Output = Result<Vec<u8>, ErrorCode>>,
+    {
         let event = frame["t"].as_str().unwrap_or_default();
         if event == "READY" {
             self.bots
@@ -337,10 +362,39 @@ impl Connection<'_> {
                 .await;
             return Ok(());
         }
-        let Some(incoming) = inbound(self.channel, event, &frame["d"])? else {
+        let Some(mut incoming) = inbound(self.channel, event, &frame["d"])? else {
             return Ok(());
         };
+        if !self.attach(&mut incoming, &frame["d"], fetch).await {
+            return Ok(());
+        }
         self.admit(incoming).await
+    }
+
+    /// Download the message's pictures into `incoming`, noting in its text how many are missing.
+    /// Returns `false` when the message is already admitted, so nothing is left to do for it.
+    async fn attach<F, Fut>(&self, incoming: &mut Incoming, data: &Value, fetch: F) -> bool
+    where
+        F: Fn(String, usize) -> Fut,
+        Fut: Future<Output = Result<Vec<u8>, ErrorCode>>,
+    {
+        let total = image_urls(data).count();
+        if total == 0 {
+            return true;
+        }
+        let downloads = match self.bots.reception(incoming).await {
+            Reception::Duplicate => return false,
+            Reception::Refused => vec![Err(ErrorCode::ResourceExhausted); total],
+            Reception::Fetch => media::download_each(image_urls(data), fetch).await,
+        };
+        let (images, missing) =
+            media::receive_images(self.image_directory.as_deref(), downloads).await;
+        if missing > 0 {
+            tracing::warn!(channel = %self.channel.id, message = incoming.message_id, missing, "QQ pictures were left out");
+        }
+        incoming.images = images;
+        incoming.text = noted_text(&incoming.text, missing);
+        true
     }
 
     async fn admit(&self, incoming: Incoming) -> Result<(), ErrorCode> {
@@ -526,6 +580,37 @@ fn strip_mention(content: &str) -> &str {
     content
 }
 
+/// The URLs of the pictures attached to a message, in message order; QQ may omit the scheme.
+fn image_urls(data: &Value) -> impl Iterator<Item = String> + '_ {
+    data["attachments"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|attachment| {
+            attachment["content_type"]
+                .as_str()
+                .is_some_and(|kind| kind.starts_with("image/"))
+        })
+        .map(|attachment| {
+            let url = attachment["url"].as_str().unwrap_or_default();
+            if url.starts_with("https://") || url.starts_with("http://") {
+                url.to_owned()
+            } else {
+                format!("https://{}", url.trim_start_matches('/'))
+            }
+        })
+}
+
+/// `text` with the note about `missing` pictures, cutting the text when both exceed the limit.
+fn noted_text(text: &str, missing: usize) -> String {
+    let noted = media::with_missing_note(text, missing);
+    if noted.len() <= MAX_TEXT_BYTES {
+        return noted;
+    }
+    let end = text.floor_char_boundary(text.len() - (noted.len() - MAX_TEXT_BYTES));
+    media::with_missing_note(&text[..end], missing)
+}
+
 /// Parse supported message events, respecting the channel's group setting.
 fn inbound(channel: &Channel, event: &str, data: &Value) -> Result<Option<Incoming>, ErrorCode> {
     let ChannelConfig::Qq { allow_groups, .. } = &channel.config else {
@@ -550,10 +635,11 @@ fn inbound(channel: &Channel, event: &str, data: &Value) -> Result<Option<Incomi
     let Some(message_id) = data["id"].as_str().filter(|id| !id.is_empty()) else {
         return Ok(None);
     };
-    if text.is_empty() || text.len() > MAX_TEXT_BYTES {
+    if (text.is_empty() && image_urls(data).next().is_none()) || text.len() > MAX_TEXT_BYTES {
         return Ok(None);
     }
     Ok(Some(Incoming {
+        images: Vec::new(),
         channel_id: channel.id,
         peer,
         sender: sender.to_owned(),

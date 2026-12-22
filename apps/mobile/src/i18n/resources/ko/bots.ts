@@ -114,6 +114,11 @@ export const bots = {
     "워크스페이스 디렉터리가 없어 Bot이 일시 중지되었습니다. 디렉터리를 복원한 뒤 다시 시작하세요.",
   requestFailed: "요청 실패",
   tooLong: "메시지는 16 KiB 이하여야 합니다.",
+  tooManyPictures:
+    "메시지 하나에는 이미지를 최대 8개까지 첨부할 수 있습니다. 일부를 제거한 뒤 다시 보내세요.",
+  picturesTooLarge:
+    "이미지는 하나당 10 MiB 및 8,000만 화소, 모두 합쳐 40 MiB 이하여야 합니다. 더 작은 이미지를 보내거나 개수를 줄이세요.",
+  picturesOnly: "Bot은 이미지만 받을 수 있습니다.",
   memoryTooLong: "메모리는 32 KiB 이하여야 합니다.",
   channels: "채널",
   githubChannel: enBots.githubChannel,

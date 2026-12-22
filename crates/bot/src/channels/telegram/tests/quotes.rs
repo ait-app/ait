@@ -11,7 +11,9 @@ fn replies_include_the_original_link_and_preserve_routing() {
         "reply_to_message": {"text": "older context"}
     });
 
-    let message = incoming(&channel(), &value, 2, "ait_bot").unwrap().unwrap();
+    let message = incoming(&channel(), &[&value], 2, "ait_bot")
+        .unwrap()
+        .unwrap();
 
     assert_eq!(
         message.text,
@@ -29,7 +31,9 @@ fn selected_quotes_take_precedence_and_work_without_the_original_message() {
         value["message"]["quote"] = json!({"text": "selected passage", "position": 5});
         value["message"]["reply_to_message"] = reply;
 
-        let message = incoming(&channel(), &value, 2, "ait_bot").unwrap().unwrap();
+        let message = incoming(&channel(), &[&value], 2, "ait_bot")
+            .unwrap()
+            .unwrap();
 
         assert_eq!(
             message.text,
@@ -47,7 +51,7 @@ fn empty_quotes_fall_back_to_reply_text_or_media_captions() {
     ] {
         let message = json!({"quote": {"text": " \n"}, "reply_to_message": reply});
         assert_eq!(
-            text_with_reply("question", &message),
+            text_with_reply("question", &message, INPUT_TEXT_LIMIT),
             "question\n\n[Quoted Telegram message]\nreference"
         );
     }
@@ -60,7 +64,10 @@ fn missing_or_unusable_reply_content_leaves_the_request_unchanged() {
         json!({"reply_to_message": {"photo": [{"file_id": "photo"}]}}),
         json!({"quote": {"text": "\u{0000}"}, "reply_to_message": {"text": " "}}),
     ] {
-        assert_eq!(text_with_reply("question", &message), "question");
+        assert_eq!(
+            text_with_reply("question", &message, INPUT_TEXT_LIMIT),
+            "question"
+        );
     }
 }
 
@@ -69,7 +76,7 @@ fn long_quotes_are_truncated_at_utf8_boundaries_within_the_input_limit() {
     let text = "@ait_bot question";
     let message = json!({"quote": {"text": "中文引用".repeat(INPUT_TEXT_LIMIT)}});
 
-    let result = text_with_reply(text, &message);
+    let result = text_with_reply(text, &message, INPUT_TEXT_LIMIT);
 
     assert!(result.starts_with(text));
     assert!(result.contains("中文引用"));
@@ -83,7 +90,7 @@ fn requests_at_the_input_limit_are_preserved_without_appending_context() {
     let text = "x".repeat(INPUT_TEXT_LIMIT);
     let message = json!({"quote": {"text": "reference"}});
 
-    assert_eq!(text_with_reply(&text, &message), text);
+    assert_eq!(text_with_reply(&text, &message, INPUT_TEXT_LIMIT), text);
 }
 
 #[test]
@@ -96,7 +103,7 @@ fn mentions_in_quotes_do_not_trigger_group_messages() {
     });
 
     assert!(
-        incoming(&channel(), &value, 2, "ait_bot")
+        incoming(&channel(), &[&value], 2, "ait_bot")
             .unwrap()
             .is_none()
     );

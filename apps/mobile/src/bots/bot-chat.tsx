@@ -12,6 +12,8 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { RotateCcw, Square } from "lucide-react-native";
 import { withUnistyles } from "react-native-unistyles";
 import type { BotTurn, BotView } from "@ait/protocol/bot/types";
+import type { AttachmentMetadata } from "@/attachments/types";
+import { FileDropZone } from "@/components/file-drop/file-drop-zone";
 import { AssistantMessage, AssistantTurnFooter, UserMessage } from "@/components/message";
 import { SyncedLoader } from "@/components/synced-loader";
 import { mutedIconColorMapping } from "@/components/ui/icon-button-chrome";
@@ -34,6 +36,7 @@ import type { PaseoSubagentRow } from "@/subagents/select";
 import { SubagentsTrack } from "@/subagents/track";
 import { TURN_LIVENESS_IDLE, type TurnLiveness } from "@/timeline/turn-liveness";
 import { confirmDialog } from "@/utils/confirm-dialog";
+import { isAbsolutePath } from "@/utils/path";
 import { buildWorkspaceTabPersistenceKey, type WorkspaceTabTarget } from "@/workspace-tabs/model";
 import { openPreferredWorkspaceTarget } from "@/workspace-tabs/open-beside";
 import { BotExecutionPill } from "./bot-composer-controls";
@@ -42,6 +45,7 @@ import {
   fetchBotConversations,
   useBotConversations,
 } from "./bot-conversations";
+import { BotPictureDrop, BotPictureTray, encodeBotPictures, useBotPictures } from "./bot-pictures";
 import { BotTicketSheet } from "./bot-ticket-sheet";
 import { BotTicketsTrack, useBotTicketsSupported } from "./bot-tickets";
 import { BotSilentNote, BotWakeHeader, visibleBotMessages } from "./bot-wake";
@@ -54,7 +58,6 @@ const ThemedSyncedLoader = withUnistyles(SyncedLoader);
 const ThemedRotateCcw = withUnistyles(RotateCcw);
 const ThemedSquare = withUnistyles(Square);
 const INITIAL_TEXT: TextReplacement = { kind: "initial", key: "bot-chat", text: "" };
-const NO_ATTACHMENTS: never[] = [];
 const NOOP = () => undefined;
 const RUNNING_TURN: TurnLiveness = {
   phase: "open",
@@ -66,6 +69,17 @@ const RUNNING_TURN: TurnLiveness = {
 const AT_BOTTOM_THRESHOLD = 80;
 /** How many conversations remember where they were read. */
 const SCROLL_MEMORY_LIMIT = 64;
+
+/** One message as last sent, kept so that sending it again is the same input to the host. */
+interface BotSendAttempt {
+  pictureIds: string[];
+  message: {
+    conversationId: string;
+    messageId: string;
+    text: string;
+    images?: { data: string; mimeType: string }[];
+  };
+}
 
 interface BotChatScrollState {
   atBottom: boolean;
@@ -185,6 +199,11 @@ function BotExchange({
   const createdAt = useMemo(() => new Date(turn.createdAt), [turn.createdAt]);
   const pending = isBotTurnPending(turn);
   const messages = useMemo(() => visibleBotMessages(turn, pending), [turn, pending]);
+  // Pictures are files on the host. The loader would fetch a URL itself, so leave those out.
+  const imageSources = useMemo(
+    () => turn.images.map((image) => image.path).filter(isAbsolutePath),
+    [turn.images],
+  );
   const getReply = useCallback(
     () => messages.map((message) => message.text).join("\n\n"),
     [messages],
@@ -203,6 +222,7 @@ function BotExchange({
           serverId={serverId}
           messageId={turn.messageId}
           message={turn.text}
+          imageSources={imageSources}
           timestamp={createdAt.getTime()}
           client={client}
         />
@@ -323,7 +343,9 @@ export function BotChat({
   const queryClient = useQueryClient();
   const [text, setText] = useState("");
   const input = useRef<MessageInputRef>(null);
-  const attempt = useRef<{ text: string; conversationId: string; messageId: string } | null>(null);
+  const attempt = useRef<BotSendAttempt | null>(null);
+  const picturesSupported = useHostFeature(serverId, "workspaceBotImages");
+  const { pictures, saving, add, remove, inputProps } = useBotPictures(picturesSupported);
   const list = useRef<FlatList<BotTurn>>(null);
   const panelActive = useRetainedPanelActive();
   const panelActiveRef = useRef(panelActive);
@@ -496,24 +518,38 @@ export function BotChat({
     void history.refetch();
   };
   const send = useMutation({
-    mutationFn: async (message: string) => {
+    mutationFn: async (message: { text: string; pictures: AttachmentMetadata[] }) => {
       if (readOnly) throw new Error(t("bots.requestFailed"));
       if (!client || !conversation.data) throw new Error(t("bots.disconnected"));
-      if (new TextEncoder().encode(message).length > 16 * 1024) throw new Error(t("bots.tooLong"));
-      // Keep the receipt identity after a timeout so retrying cannot duplicate input.
+      if (new TextEncoder().encode(message.text).length > 16 * 1024) {
+        throw new Error(t("bots.tooLong"));
+      }
+      // Keep the receipt identity after a timeout so retrying cannot duplicate input. The encoded
+      // pictures stay with it: the host refuses other bytes under the same identity.
+      const pictureIds = message.pictures.map((picture) => picture.id);
       if (
-        attempt.current?.text !== message ||
-        attempt.current?.conversationId !== conversation.data.id
+        attempt.current?.message.text !== message.text ||
+        attempt.current?.message.conversationId !== conversation.data.id ||
+        attempt.current?.pictureIds.join("\0") !== pictureIds.join("\0")
       ) {
+        const images = await encodeBotPictures(message.pictures, t);
         attempt.current = {
-          text: message,
-          conversationId: conversation.data.id,
-          messageId: randomUUID(),
+          pictureIds,
+          message: {
+            conversationId: conversation.data.id,
+            messageId: randomUUID(),
+            text: message.text,
+            // Absent without pictures: hosts that predate them reject the field.
+            ...(images ? { images } : {}),
+          },
         };
       }
-      return client.botRequest("bot.message.send.request", { workspaceId, ...attempt.current });
+      return client.botRequest("bot.message.send.request", {
+        workspaceId,
+        ...attempt.current.message,
+      });
     },
-    onSuccess: ({ turn }) => {
+    onSuccess: ({ turn }, sent) => {
       queryClient.setQueryData<BotTurn[]>(
         botKeys.history(serverId, workspaceId, turn.conversationId),
         (cached = []) =>
@@ -523,6 +559,7 @@ export function BotChat({
       );
       input.current?.replaceText("");
       setText("");
+      remove(sent.pictures);
       attempt.current = null;
       // The new turn is what the reader wants to see, so follow it to the bottom.
       // Use the turn's own conversation key because the reader may have switched away in flight.
@@ -535,6 +572,20 @@ export function BotChat({
       refresh();
     },
   });
+  // A second press can arrive before the pending state renders, and encoding pictures delays the
+  // identity that would mark it as a duplicate. Reopens with the render that shows the outcome.
+  // A layout effect, so it runs with that render's commit and never after a later press.
+  const sending = useRef(false);
+  useLayoutEffect(() => {
+    if (!send.isPending) sending.current = false;
+  });
+  const removePictures = (removed: AttachmentMetadata[]) => {
+    // The failed message can never be sent again as it was; release its encoded pictures.
+    if (removed.some((picture) => attempt.current?.pictureIds.includes(picture.id))) {
+      attempt.current = null;
+    }
+    remove(removed);
+  };
   const reset = useMutation({
     mutationFn: async () => {
       if (readOnly) throw new Error(t("bots.requestFailed"));
@@ -620,7 +671,9 @@ export function BotChat({
     />
   );
   const handleSubmit = (payload: MessagePayload) => {
-    if (payload.text.trim()) send.mutate(payload.text);
+    if (sending.current || (!payload.text.trim() && pictures.length === 0)) return;
+    sending.current = true;
+    send.mutate({ text: payload.text, pictures });
   };
   const errors = [
     conversation.error,
@@ -749,17 +802,29 @@ export function BotChat({
       {showInput ? (
         <MessageInput
           ref={input}
-          value=""
+          // Read when the input mounts, so text returns with the pictures after a look at another
+          // conversation. The editor owns the text from then on.
+          value={text}
           onChangeText={setText}
           onSubmit={handleSubmit}
           submitButtonTestID="bot-message-send"
-          isSubmitDisabled={disabled || !text.trim() || send.isPending}
+          isSubmitDisabled={
+            disabled || (!text.trim() && pictures.length === 0) || send.isPending || saving
+          }
           isSubmitLoading={send.isPending}
-          // The text stays until the host accepts it, so a failed send can be retried as is.
+          // The message stays until the host accepts it, so a failed send can be retried as is.
           preserveHeightOnSubmit
-          attachments={NO_ATTACHMENTS}
+          {...inputProps}
+          attachmentSlot={
+            pictures.length > 0 ? (
+              <BotPictureTray
+                pictures={pictures}
+                disabled={send.isPending}
+                onRemove={removePictures}
+              />
+            ) : null
+          }
           cwd={cwd}
-          attachmentMenuItems={NO_ATTACHMENTS}
           client={client}
           placeholder={t("bots.message")}
           disabled={disabled || send.isPending}
@@ -807,7 +872,10 @@ export function BotChat({
   );
   return (
     <View style={styles.root} testID="bot-chat">
-      <ComposerDock>{[content, composer]}</ComposerDock>
+      <FileDropZone style={styles.root} disabled={!picturesSupported || !showInput}>
+        <BotPictureDrop disabled={disabled || send.isPending} onAdd={add} />
+        <ComposerDock>{[content, composer]}</ComposerDock>
+      </FileDropZone>
     </View>
   );
 }

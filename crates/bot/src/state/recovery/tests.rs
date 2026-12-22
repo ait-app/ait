@@ -26,6 +26,7 @@ fn active(fixture: &Fixture) -> (State, ChannelId) {
 
 fn input(channel: ChannelId, peer: &str, message: &str) -> Incoming {
     Incoming {
+        images: Vec::new(),
         channel_id: channel,
         peer: peer.into(),
         sender: "alert-bot".into(),

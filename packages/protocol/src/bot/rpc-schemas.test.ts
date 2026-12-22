@@ -16,6 +16,7 @@ import {
   BotTicketSummarySchema,
   BotTurnSchema,
   BotWakeStatusSchema,
+  MAX_BOT_INPUT_IMAGES,
 } from "./types.js";
 import { SessionInboundMessageSchema, SessionOutboundMessageSchema } from "../messages.js";
 import { StoredScheduleSchema } from "../schedule/types.js";
@@ -130,6 +131,67 @@ describe("Bot wire contract", () => {
       }).messages.map((message) => message.id),
     ).toEqual(["first", "second"]);
     expect(BotTurnSchema.parse(turn).messages).toEqual([]);
+  });
+
+  it("accepts pictures with or without text and requires text without them", () => {
+    const send = {
+      type: "bot.message.send.request",
+      requestId: "r",
+      workspaceId: "workspace",
+      conversationId: crypto.randomUUID(),
+      messageId: "input",
+      text: "",
+    } as const;
+    const image = { data: "aW1hZ2U=", mimeType: "image/png" };
+    for (const request of [
+      { ...send, text: "hello" },
+      { ...send, text: "what is this?", images: [image] },
+      { ...send, images: Array.from({ length: MAX_BOT_INPUT_IMAGES }, () => image) },
+    ]) {
+      expect(SessionInboundMessageSchema.parse(request)).toEqual(request);
+    }
+    for (const request of [
+      send,
+      { ...send, images: [] },
+      { ...send, images: Array.from({ length: MAX_BOT_INPUT_IMAGES + 1 }, () => image) },
+      { ...send, images: [{ ...image, data: "" }] },
+    ]) {
+      expect(BotRequestSchema.safeParse(request).success).toBe(false);
+    }
+  });
+
+  it("reads a turn's pictures and defaults turns without them to none", () => {
+    const turn = {
+      id: crypto.randomUUID(),
+      conversationId: crypto.randomUUID(),
+      messageId: "input",
+      sequence: 1,
+      generation: 0,
+      text: "",
+      replyTo: null,
+      reply: null,
+      status: "queued",
+      delivery: "pending",
+      error: null,
+      createdAt: "2026-12-22T00:00:00Z",
+    } as const;
+    const images = [{ path: "/data/agents/provider-images/a.png", mimeType: "image/png" }];
+    const read = (value: object) =>
+      validateWSOutboundMessage({
+        type: "session",
+        message: {
+          type: "bot.turn.get.response",
+          payload: { requestId: "r", turn: value },
+        },
+      });
+    expect(read({ ...turn, images })).toMatchObject({
+      success: true,
+      data: { message: { payload: { turn: { images } } } },
+    });
+    expect(read(turn)).toMatchObject({
+      success: true,
+      data: { message: { payload: { turn: { images: [] } } } },
+    });
   });
 
   it("keeps WeChat and QQ setup optional and parses their channels", () => {
@@ -444,7 +506,7 @@ describe("Bot wire contract", () => {
       createdAt: "2026-11-12T00:00:00Z",
     } as const;
     const legacy = BotTurnSchema.parse(base);
-    expect(legacy).toEqual(base);
+    expect(legacy).toEqual({ ...base, images: [] });
     expect("wake" in legacy || "silent" in legacy || "notificationCursor" in legacy).toBe(false);
     const notification = {
       id: "agent:a1:2026-11-12T00:00:00Z",

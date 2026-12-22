@@ -495,14 +495,14 @@ impl Reading<'_> {
                 .map(notification_fields)
                 .collect::<Vec<_>>()
         });
-        Ok(
-            json!({"id":turn.id,"conversation":format!("conversation/{}", turn.conversation_id),
+        let mut page = json!({"id":turn.id,"conversation":format!("conversation/{}", turn.conversation_id),
             "sequence":turn.sequence,"generation":turn.generation,"createdAt":turn.created_at,
             "status":turn.status,"delivery":turn.delivery,"error":turn.error,
             "silent":turn.silent,
             "input":spill(&turn.text, DETAIL, || format!("turn/{id}/input")),
-            "messages":messages,"wake":wake}),
-        )
+            "messages":messages,"wake":wake});
+        note_pictures(&mut page, &turn);
+        Ok(page)
     }
 
     /// `notifications`: the log entries the viewer may read, newest first.
@@ -669,11 +669,25 @@ fn turn_item(turn: &Turn) -> Value {
     let reply = replies
         .last()
         .map(|(index, text, _)| spill(text, PREVIEW, || format!("turn/{id}/message/{index}")));
-    json!({"id":id,"sequence":turn.sequence,"generation":turn.generation,
+    let mut item = json!({"id":id,"sequence":turn.sequence,"generation":turn.generation,
         "createdAt":turn.created_at,"status":turn.status,"delivery":turn.delivery,
         "wake":turn.wake.as_ref().map(|wake| wake.notifications.len()),"silent":turn.silent,
         "input":spill(&turn.text, PREVIEW, || format!("turn/{id}/input")),"reply":reply,
-        "read":format!("turn/{id}")})
+        "read":format!("turn/{id}")});
+    note_pictures(&mut item, turn);
+    item
+}
+
+/// Add the paths of the pictures `turn` carried to its page, so that an input that was only a
+/// picture does not read as an empty message.
+fn note_pictures(page: &mut Value, turn: &Turn) {
+    if !turn.images.is_empty() {
+        page["images"] = turn
+            .images
+            .iter()
+            .map(|image| image.path.as_str())
+            .collect();
+    }
 }
 
 /// The assistant messages of `turn` with their index, text and status; a turn stored before

@@ -276,6 +276,7 @@ async fn validates_dynamic_efforts_and_rejects_invalid_resume_and_images() {
         }],
         ..provider_core::protocol::prompt::AgentPrompt::default()
     };
+    assert!(!session.accepts_images());
     assert!(session.start_input(&prompt, &spec.config).await.is_err());
     session.close().await.unwrap();
 }
@@ -379,6 +380,7 @@ async fn image_input_is_capability_gated_and_foreign_session_updates_fail() {
         }],
         ..provider_core::protocol::prompt::AgentPrompt::default()
     };
+    assert!(session.accepts_images());
     let turn = session.start_input(&prompt, &spec.config).await.unwrap();
     session.cancel_turn(&turn).await.unwrap();
     while event(session.as_mut()).await != AgentTurnEvent::Cancelled {}

@@ -750,3 +750,418 @@ async fn all_group_senders_receive_replies_without_mentions() {
     )
     .await;
 }
+
+/// The bytes a test download returns for `name`: a PNG header, then the name.
+fn png(name: &str) -> Vec<u8> {
+    [b"\x89PNG\r\n\x1a\n", name.as_bytes()].concat()
+}
+
+fn picture(url: &str) -> Value {
+    json!({"content_type":"image/png","url":url,"filename":"a.png"})
+}
+
+/// Dispatch one event whose pictures `fetch` downloads, and return the admitted turns.
+async fn dispatch_pictures<F, Fut>(
+    allow_groups: bool,
+    event: &str,
+    data: Value,
+    images: &std::path::Path,
+    fetch: F,
+) -> Vec<Turn>
+where
+    F: Fn(String, usize) -> Fut,
+    Fut: Future<Output = Result<Vec<u8>, ErrorCode>>,
+{
+    let fixture = Fixture::new();
+    fixture
+        .native
+        .hold
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let bots = fixture.bots();
+    let mut channel = registered_channel(&fixture, &bots, json!([])).await;
+    let ChannelConfig::Qq {
+        allow_groups: groups,
+        ..
+    } = &mut channel.config
+    else {
+        panic!("expected QQ channel");
+    };
+    *groups = allow_groups;
+    let client = plain_client();
+    let secret = SecretString::from("offline-secret".to_owned());
+    let connection = Connection {
+        bots: &bots,
+        channel: &channel,
+        client: &client,
+        app_id: "app-1",
+        secret: &secret,
+        hosts: Hosts {
+            token: "http://127.0.0.1:0/token",
+            api: "http://127.0.0.1:0",
+        },
+        token: Mutex::new(None),
+        image_directory: Some(images.to_owned()),
+    };
+    connection
+        .dispatch_with(&json!({"t":event,"d":data}), fetch)
+        .await
+        .unwrap();
+    let turns = fixture
+        .store
+        .conversations()
+        .unwrap()
+        .into_iter()
+        .filter(|conversation| conversation.channel_id == channel.id)
+        .flat_map(|conversation| fixture.store.turns(conversation.id).unwrap())
+        .collect();
+    bots.shutdown().await.unwrap();
+    turns
+}
+
+#[tokio::test]
+async fn pictures_are_admitted_with_the_text_or_alone_in_message_order() {
+    for (event, mut data, content, text) in [
+        (PRIVATE_MESSAGE, private_event(), " look ", "look"),
+        (PRIVATE_MESSAGE, private_event(), " ", ""),
+        (GROUP_AT_MESSAGE, group_event(), "<@!bot> ", ""),
+    ] {
+        data["content"] = json!(content);
+        data["attachments"] = json!([
+            picture("https://multimedia.example/b"),
+            {"content_type":"voice","url":"https://multimedia.example/voice"},
+            picture("gchat.example/a?next=http://x"),
+        ]);
+        let images = tempfile::tempdir().unwrap();
+
+        let turns = dispatch_pictures(true, event, data, images.path(), |url, _| async move {
+            Ok(png(&url))
+        })
+        .await;
+
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0].text, text);
+        let stored: Vec<_> = turns[0]
+            .images
+            .iter()
+            .map(|image| std::fs::read(&image.path).unwrap())
+            .collect();
+        assert_eq!(
+            stored,
+            [
+                png("https://multimedia.example/b"),
+                png("https://gchat.example/a?next=http://x")
+            ]
+        );
+    }
+}
+
+#[tokio::test]
+async fn unreadable_pictures_are_admitted_with_a_note() {
+    let images = tempfile::tempdir().unwrap();
+    let mut data = private_event();
+    data["attachments"] = json!([
+        picture("https://a.example/gone"),
+        picture("https://a.example/ok")
+    ]);
+    let turns = dispatch_pictures(
+        true,
+        PRIVATE_MESSAGE,
+        data,
+        images.path(),
+        |url, _| async move {
+            if url.ends_with("gone") {
+                Err(ErrorCode::BotIo)
+            } else {
+                Ok(png(&url))
+            }
+        },
+    )
+    .await;
+    assert_eq!(turns[0].images.len(), 1);
+    assert_eq!(
+        turns[0].text,
+        "hello\n\n[1 attached picture could not be read]"
+    );
+
+    // The production download refuses an address that is not public.
+    let mut data = private_event();
+    data["content"] = json!("");
+    data["attachments"] = json!([picture("http://127.0.0.1/a.png")]);
+    let turns = dispatch_pictures(
+        true,
+        PRIVATE_MESSAGE,
+        data,
+        images.path(),
+        |url, limit| async move { media::fetch_public(&url, limit).await },
+    )
+    .await;
+    assert!(turns[0].images.is_empty());
+    assert_eq!(turns[0].text, "[1 attached picture could not be read]");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stalled_picture_download_does_not_hold_the_message_back() {
+    let images = tempfile::tempdir().unwrap();
+    let mut data = private_event();
+    data["attachments"] = json!([picture("https://a.example/slow")]);
+
+    let turns = dispatch_pictures(true, PRIVATE_MESSAGE, data, images.path(), |_, _| {
+        std::future::pending()
+    })
+    .await;
+
+    assert_eq!(
+        turns[0].text,
+        "hello\n\n[1 attached picture could not be read]"
+    );
+}
+
+#[tokio::test]
+async fn ignored_messages_never_download_their_attachments() {
+    let images = tempfile::tempdir().unwrap();
+    let mut disabled_group = group_event();
+    disabled_group["attachments"] = json!([picture("https://a.example/a")]);
+    let mut only_a_file = private_event();
+    only_a_file["content"] = json!("");
+    only_a_file["attachments"] = json!([{"content_type":"file","url":"https://a.example/f"}]);
+    for (event, data) in [
+        (GROUP_AT_MESSAGE, disabled_group),
+        (PRIVATE_MESSAGE, only_a_file),
+    ] {
+        let turns = dispatch_pictures(false, event, data, images.path(), |url, _| async move {
+            panic!("downloaded {url}")
+        })
+        .await;
+        assert!(turns.is_empty(), "{event}");
+    }
+}
+
+#[tokio::test]
+async fn pictures_beyond_the_input_limit_are_counted_without_a_download() {
+    let images = tempfile::tempdir().unwrap();
+    let mut data = private_event();
+    data["attachments"] = (0..10)
+        .map(|index| picture(&format!("https://a.example/{index}")))
+        .collect();
+    let fetched = std::sync::atomic::AtomicUsize::new(0);
+
+    let turns = dispatch_pictures(true, PRIVATE_MESSAGE, data, images.path(), |url, _| {
+        fetched.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        async move { Ok(png(&url)) }
+    })
+    .await;
+
+    assert_eq!(fetched.into_inner(), media::MAX_INPUT_IMAGES);
+    assert_eq!(turns[0].images.len(), media::MAX_INPUT_IMAGES);
+    assert!(
+        turns[0]
+            .text
+            .ends_with("[2 attached pictures could not be read]")
+    );
+}
+
+#[test]
+fn the_missing_note_fits_inside_the_text_limit() {
+    let text = "\u{6d4b}".repeat(MAX_TEXT_BYTES / 3);
+
+    let noted = noted_text(&text, 1);
+
+    assert!(noted.len() <= MAX_TEXT_BYTES);
+    assert!(noted.len() > MAX_TEXT_BYTES - 3);
+    assert!(noted.ends_with("[1 attached picture could not be read]"));
+    assert_eq!(noted_text(&text, 0), text);
+}
+
+/// A Bot whose turns never finish, with one QQ channel.
+async fn held_channel(fixture: &Fixture) -> (Bots, Channel) {
+    fixture
+        .native
+        .hold
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let bots = fixture.bots();
+    let channel = registered_channel(fixture, &bots, json!([])).await;
+    (bots, channel)
+}
+
+/// A connection with no platform behind it.
+fn offline_connection<'a>(
+    bots: &'a Bots,
+    channel: &'a Channel,
+    client: &'a reqwest::Client,
+    secret: &'a SecretString,
+    images: &std::path::Path,
+) -> Connection<'a> {
+    Connection {
+        bots,
+        channel,
+        client,
+        app_id: "app-1",
+        secret,
+        hosts: Hosts {
+            token: "http://127.0.0.1:0/token",
+            api: "http://127.0.0.1:0",
+        },
+        token: Mutex::new(None),
+        image_directory: Some(images.to_owned()),
+    }
+}
+
+fn channel_turns(fixture: &Fixture, channel: &Channel) -> Vec<Turn> {
+    fixture
+        .store
+        .conversations()
+        .unwrap()
+        .into_iter()
+        .filter(|conversation| conversation.channel_id == channel.id)
+        .flat_map(|conversation| fixture.store.turns(conversation.id).unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_repeated_message_is_not_downloaded_again() {
+    let images = tempfile::tempdir().unwrap();
+    let fixture = Fixture::new();
+    let (bots, channel) = held_channel(&fixture).await;
+    let (client, secret) = (
+        plain_client(),
+        SecretString::from("offline-secret".to_owned()),
+    );
+    let connection = offline_connection(&bots, &channel, &client, &secret, images.path());
+    let mut data = private_event();
+    data["attachments"] = json!([picture("https://a.example/a")]);
+    let frame = json!({"t":PRIVATE_MESSAGE,"d":data});
+    let fetched = std::sync::atomic::AtomicUsize::new(0);
+
+    for _ in 0..2 {
+        connection
+            .dispatch_with(&frame, |url, _| {
+                fetched.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async move { Ok(png(&url)) }
+            })
+            .await
+            .unwrap();
+    }
+
+    assert_eq!(fetched.into_inner(), 1);
+    assert_eq!(channel_turns(&fixture, &channel).len(), 1);
+    bots.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn pictures_for_a_full_conversation_are_noted_instead_of_downloaded() {
+    let images = tempfile::tempdir().unwrap();
+    let fixture = Fixture::new();
+    let (bots, channel) = held_channel(&fixture).await;
+    let (client, secret) = (
+        plain_client(),
+        SecretString::from("offline-secret".to_owned()),
+    );
+    let connection = offline_connection(&bots, &channel, &client, &secret, images.path());
+    // One turn runs and 32 wait; the queue has room again once the first one has started.
+    let mut admitted = 0;
+    while admitted < 33 {
+        let mut data = private_event();
+        data["id"] = json!(format!("text-{admitted}"));
+        let message = inbound(&channel, PRIVATE_MESSAGE, &data).unwrap().unwrap();
+        if bots.accept(message).await.is_ok() {
+            admitted += 1;
+        }
+    }
+    let mut data = private_event();
+    data["attachments"] = json!([
+        picture("https://a.example/a"),
+        picture("https://a.example/b")
+    ]);
+    let mut late = inbound(&channel, PRIVATE_MESSAGE, &data).unwrap().unwrap();
+
+    let admit = connection
+        .attach(&mut late, &data, |url, _| async move {
+            panic!("downloaded {url}")
+        })
+        .await;
+
+    assert!(admit);
+    assert!(late.images.is_empty());
+    assert_eq!(
+        late.text,
+        "hello\n\n[2 attached pictures could not be read]"
+    );
+    bots.shutdown().await.unwrap();
+}
+
+/// A client socket that is already closing, so that every further send fails.
+async fn closed_socket() -> Socket {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
+        while socket.next().await.is_some() {}
+    });
+    let mut socket = connect_socket(format!("ws://{address}")).await.unwrap();
+    socket.close(None).await.unwrap();
+    socket
+}
+
+#[tokio::test]
+async fn a_message_in_hand_is_admitted_when_a_heartbeat_fails_during_its_download() {
+    let images = tempfile::tempdir().unwrap();
+    let fixture = Fixture::new();
+    let (bots, channel) = held_channel(&fixture).await;
+    let (client, secret) = (
+        plain_client(),
+        SecretString::from("offline-secret".to_owned()),
+    );
+    let connection = offline_connection(&bots, &channel, &client, &secret, images.path());
+    let mut data = private_event();
+    data["attachments"] = json!([picture("https://a.example/a")]);
+    let frame = json!({"t":PRIVATE_MESSAGE,"d":data});
+    let mut socket = closed_socket().await;
+    let period = Duration::from_secs(1);
+    // Already due, and the download gives way several times, so the heartbeat fails first.
+    let mut heartbeat = tokio::time::interval_at(
+        tokio::time::Instant::now().checked_sub(period).unwrap(),
+        period,
+    );
+
+    let ended = keep_alive(
+        &mut socket,
+        &mut heartbeat,
+        Some(4),
+        connection.dispatch_with(&frame, |url, _| async move {
+            for _ in 0..5 {
+                tokio::task::yield_now().await;
+            }
+            Ok(png(&url))
+        }),
+    )
+    .await;
+
+    assert_eq!(ended, Err(ErrorCode::BotIo));
+    let turns = channel_turns(&fixture, &channel);
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0].images.len(), 1);
+    bots.shutdown().await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lost_connection_does_not_wait_for_its_message_without_bound() {
+    let mut socket = closed_socket().await;
+    let mut heartbeat = tokio::time::interval(Duration::from_secs(1));
+    let started = tokio::time::Instant::now();
+
+    let ended = tokio::time::timeout(
+        Duration::from_secs(3600),
+        keep_alive(
+            &mut socket,
+            &mut heartbeat,
+            None,
+            std::future::pending::<()>(),
+        ),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(ended, Err(ErrorCode::BotIo));
+    assert!(started.elapsed() >= FINISH_TIMEOUT);
+}

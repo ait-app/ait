@@ -366,11 +366,7 @@ impl Session {
         if configured && self.configure(config, Synchronization::Prompt).await? {
             return Err(AgentSessionError::Busy);
         }
-        if !images.is_empty()
-            && !self.state["model"]["input"]
-                .as_array()
-                .is_some_and(|types| types.iter().any(|kind| kind == "image"))
-        {
+        if !images.is_empty() && !self.accepts_images() {
             return Err(AgentSessionError::Rejected);
         }
         let turn = Uuid::new_v4().to_string();
@@ -836,6 +832,15 @@ impl AgentSession for Session {
         self.start(&AgentPrompt::text(text), config).await
     }
 
+    /// Answers for the model Pi last reported; a different model in the next input's
+    /// configuration is applied, and checked, only by `start_input`.
+    fn accepts_images(&self) -> bool {
+        !self.closed
+            && self.state["model"]["input"]
+                .as_array()
+                .is_some_and(|types| types.iter().any(|kind| kind == "image"))
+    }
+
     async fn start_input(
         &mut self,
         prompt: &AgentPrompt,
@@ -859,11 +864,7 @@ impl AgentSession for Session {
             return Err(AgentSessionError::Rejected);
         }
         let (text, images) = prompt_blocks::split(prompt.blocks()?);
-        if !images.is_empty()
-            && !self.state["model"]["input"]
-                .as_array()
-                .is_some_and(|types| types.iter().any(|kind| kind == "image"))
-        {
+        if !images.is_empty() && !self.accepts_images() {
             return Err(AgentSessionError::Rejected);
         }
         let sources = streaming::image_sources(&self.images, prompt)?;

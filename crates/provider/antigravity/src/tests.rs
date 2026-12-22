@@ -211,6 +211,7 @@ async fn rejects_foreign_handles_models_and_invalid_images_before_admission() {
         }],
         ..Default::default()
     };
+    assert!(session.accepts_images());
     assert!(session.start_input(&image, &spec.config).await.is_err());
     let schema = AgentPrompt {
         text: "schema".to_owned(),

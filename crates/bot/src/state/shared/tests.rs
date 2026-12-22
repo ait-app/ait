@@ -15,6 +15,7 @@ fn channel(state: &mut State) -> ChannelId {
 
 fn input(channel: ChannelId, peer: &str, message: &str) -> Incoming {
     Incoming {
+        images: Vec::new(),
         channel_id: channel,
         peer: peer.into(),
         sender: "user".into(),

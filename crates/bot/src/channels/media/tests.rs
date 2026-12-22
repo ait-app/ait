@@ -5,6 +5,8 @@ use domain::{BotTurnId, ConversationId};
 
 use super::*;
 
+mod input;
+
 fn turn(text: &str) -> Turn {
     Turn {
         id: BotTurnId::generate(),
@@ -13,6 +15,7 @@ fn turn(text: &str) -> Turn {
         sequence: 0,
         generation: 0,
         text: "input".into(),
+        images: Vec::new(),
         reply_to: None,
         reply: Some(text.into()),
         messages: Vec::new(),
@@ -195,10 +198,16 @@ async fn remote_images_from_local_addresses_are_refused() {
 #[tokio::test]
 async fn chunked_bodies_stop_at_the_image_limit() {
     let small = chunked_response(vec![b"im".to_vec(), b"age".to_vec()]).await;
-    assert_eq!(bounded_body(small).await.unwrap(), b"image");
+    assert_eq!(
+        bounded_bytes(small, MAX_IMAGE_BYTES).await.unwrap(),
+        b"image"
+    );
     let chunk = vec![0; 1024 * 1024];
     let oversized = chunked_response(vec![chunk; 11]).await;
-    assert_eq!(bounded_body(oversized).await.unwrap_err(), ErrorCode::BotIo);
+    assert_eq!(
+        bounded_bytes(oversized, MAX_IMAGE_BYTES).await.unwrap_err(),
+        ErrorCode::ResourceExhausted
+    );
 }
 
 #[test]

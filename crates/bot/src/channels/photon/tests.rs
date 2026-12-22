@@ -513,6 +513,7 @@ async fn long_replies_split_with_a_stable_key_for_each_part() {
 
 fn external(channel: ChannelId, sender: usize, index: usize) -> Incoming {
     Incoming {
+        images: Vec::new(),
         channel_id: channel,
         peer: format!("space-{sender}/agent"),
         sender: format!("sender-{sender}"),

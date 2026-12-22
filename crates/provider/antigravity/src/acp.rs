@@ -387,9 +387,7 @@ impl Session {
         let blocks = prompt.blocks().inspect_err(|_| {
             self.input_error = Some("AGY input is empty, invalid or too large.");
         })?;
-        if blocks.iter().any(|block| block["type"] == "image")
-            && self.capabilities["promptCapabilities"]["image"] != true
-        {
+        if !prompt.images.is_empty() && !self.accepts_images() {
             self.input_error = Some(
                 "This AGY version does not support image input over ACP. Upgrade agy to 1.5.15 or newer and reopen the session, or send text without images.",
             );
@@ -693,6 +691,10 @@ impl AgentSession for Session {
     ) -> Result<String, AgentSessionError> {
         self.start(&AgentPrompt::text(text), config).await
     }
+    fn accepts_images(&self) -> bool {
+        !self.closed && self.capabilities["promptCapabilities"]["image"] == true
+    }
+
     async fn start_input(
         &mut self,
         prompt: &AgentPrompt,

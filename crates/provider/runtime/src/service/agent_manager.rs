@@ -670,6 +670,20 @@ impl AgentManager {
             .ok_or_else(|| AgentManagerError::ProviderUnavailable(provider.to_owned()))
     }
 
+    /// Whether the session of `agent_id` takes pictures inline, resuming it first when it is
+    /// not live: only a live session knows its model.
+    ///
+    /// A session that cannot be resumed answers `false`. The input that follows is then
+    /// delivered without pictures and reports the failed start itself.
+    pub(crate) async fn accepts_images(&mut self, agent_id: &str) -> bool {
+        if !self.live.contains_key(agent_id) && self.resume(agent_id).await.is_err() {
+            return false;
+        }
+        self.live
+            .get(agent_id)
+            .is_some_and(|agent| agent.session.accepts_images())
+    }
+
     /// Working-directory spelling the `provider` adapter's native session lookup expects;
     /// `Canonical` when no adapter is registered for `provider`.
     pub(crate) fn cwd_lookup(&self, provider: &str) -> CwdLookup {

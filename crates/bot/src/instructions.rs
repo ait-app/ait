@@ -80,6 +80,16 @@ You can read every conversation of this Bot from every entry point. When asked a
 started in another chat, look it up with bot_read conversations and tickets before answering. \
 Keep the current reply separate from a task's original notification destination.";
 
+const PICTURES: &str = "People can send you pictures. The source metadata of such an input \
+lists them under images as file paths on this host, in the order they were sent. When your \
+model takes pictures you also see most of them directly. When you do not see a listed \
+picture, open its path with a tool that reads images if you have one; otherwise say that you \
+cannot view it instead of guessing what it shows. An agent you start cannot see what you see: \
+when its task needs a picture, put the picture's path in its prompt. To send a picture, write \
+a Markdown image in your reply, ![description](source), where the source is one of those \
+paths or an https URL, between angle brackets when it contains a space; Telegram, Feishu, Lark \
+and QQ deliver it as a real picture, and other channels show the text.";
+
 const CONFIRMATION: &str = "Ask the user and wait for a yes before a destructive or \
 outward-facing step they did not ask for, such as cancelling or archiving agents, deleting \
 schedules, merging a pull request, sending messages outside Ait or changing production. Work the \
@@ -149,6 +159,7 @@ pub(crate) fn compose(memory: &str, permissions: &BotPermissions) -> String {
         PULL_REQUESTS,
         NOTIFICATIONS,
         RECALL,
+        PICTURES,
         CONFIRMATION,
     ];
     if !permissions.groups.contains(&ToolGroup::CreateAgents) {

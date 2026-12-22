@@ -2,6 +2,7 @@ mod catalog;
 pub(crate) use catalog::{validate_channel, validate_github_setup};
 mod chats;
 mod conversations;
+pub(crate) use conversations::Reception;
 mod execution;
 mod follow;
 mod notifications;
@@ -717,6 +718,7 @@ fn queued_turn(
         sequence: conversation.next_sequence,
         generation: conversation.generation,
         text,
+        images: Vec::new(),
         reply_to: None,
         bot_sequence: None,
         sender_type: None,

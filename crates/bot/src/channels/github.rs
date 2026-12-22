@@ -499,6 +499,7 @@ fn incoming(
         head = context.head_sha,
     );
     Incoming {
+        images: Vec::new(),
         channel_id,
         peer: format!("repo:{repository_id}:pr:{}", context.pull_number),
         sender: "github-review".to_owned(),

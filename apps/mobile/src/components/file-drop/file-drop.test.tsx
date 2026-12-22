@@ -72,11 +72,15 @@ function transfer(input: { files?: File[]; workspaceFile?: string } = {}): Trans
 }
 
 /** jsdom has no DragEvent; the listeners only read `dataTransfer` off the event they get. */
-function drag(type: "dragenter" | "dragover" | "dragleave" | "drop", dataTransfer?: Transfer) {
+function drag(
+  type: "dragenter" | "dragover" | "dragleave" | "drop",
+  dataTransfer?: Transfer,
+  target: Element = screen.getByText("composer"),
+) {
   const event = new Event(type, { bubbles: true, cancelable: true });
   Object.assign(event, { dataTransfer: dataTransfer ?? null });
   act(() => {
-    screen.getByText("composer").dispatchEvent(event);
+    target.dispatchEvent(event);
   });
   return event;
 }
@@ -158,6 +162,40 @@ describe("file drop zone", () => {
     // A drag over with no data store (a synthetic event) is swallowed without advertising anything.
     expect(drag("dragover").defaultPrevented).toBe(true);
   });
+
+  it.each([false, true])(
+    "leaves text dragged into a text field to the browser (zone disabled: %s)",
+    (zoneDisabled) => {
+      const sink = { onFiles: vi.fn(), onGenericFiles: vi.fn(), onWorkspaceFile: vi.fn() };
+      render(
+        <FileDropZone disabled={zoneDisabled}>
+          <Consumer sink={sink} />
+          <textarea aria-label="message" />
+          <textarea aria-label="locked" readOnly />
+        </FileDropZone>,
+      );
+      const field = screen.getByLabelText("message");
+      const steps = ["dragenter", "dragover", "dragleave", "drop"] as const;
+      for (const step of steps) {
+        const selection = { ...transfer(), types: ["text/plain"] };
+        expect(drag(step, selection, field).defaultPrevented).toBe(false);
+        expect(selection.dropEffect).toBe("unset");
+        // A field that cannot take the text, like the rest of the page, still swallows the drag.
+        const locked = drag(step, selection, screen.getByLabelText("locked"));
+        expect(locked.defaultPrevented).toBe(true);
+      }
+      expect(backdropShown()).toBe(false);
+
+      // Files stay the zone's even over the field, so the browser never opens one.
+      for (const step of steps) {
+        const file = drag(step, transfer({ files: [text()] }), field);
+        expect(file.defaultPrevented).toBe(true);
+        const workspace = drag(step, transfer({ workspaceFile: "{}" }), field);
+        expect(workspace.defaultPrevented).toBe(true);
+      }
+      expect(sink.onGenericFiles).toHaveBeenCalledTimes(zoneDisabled ? 0 : 1);
+    },
+  );
 
   it("offers a copy only when the drop would be taken", () => {
     const view = mount({ onFiles: vi.fn() });

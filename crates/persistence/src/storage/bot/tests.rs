@@ -53,6 +53,7 @@ fn atomic_catalog_routes_receipts_and_bounded_memory_survive_reopening() {
         sequence: 1,
         generation: 0,
         text: "hello".into(),
+        images: Vec::new(),
         reply_to: None,
         context: None,
         reply: Some("world".into()),

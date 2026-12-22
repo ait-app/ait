@@ -381,6 +381,7 @@ async fn discovers_creates_streams_resumes_changes_settings_and_reads_history() 
         .resume_session(&handle, &spec, AgentResumePurpose::History)
         .await
         .unwrap();
+    assert!(!history_only.accepts_images());
     assert!(
         history_only
             .start_turn("forbidden", &spec.config)
@@ -722,6 +723,7 @@ async fn rich_input_preserves_images_attachments_identity_and_output_schema_at_n
         "attachments":[{"type":"text","mimeType":"text/plain","text":"Context"}],
         "outputSchema":{"type":"object","properties":{"answer":{"type":"string"}}}}))
     .unwrap();
+    assert!(session.accepts_images());
     assert_eq!(
         session.start_input(&prompt, &spec.config).await.unwrap(),
         identity

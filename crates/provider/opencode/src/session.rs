@@ -78,6 +78,9 @@ pub(super) struct Session {
     spec: AgentSessionSpec,
     id: String,
     connection: Option<Connection>,
+    /// ACP `promptCapabilities` of `connection`, kept here because a running turn holds the
+    /// connection while input queued behind that turn still asks about pictures.
+    prompt_capabilities: Value,
     info: StoredAgentRuntimeInfo,
     clients: BTreeMap<String, String>,
     pending: Pending,
@@ -248,6 +251,7 @@ pub(super) async fn open(
         id,
         info,
         clients: clients.clone(),
+        prompt_capabilities: capabilities["promptCapabilities"].clone(),
         connection: Some(Connection {
             transport,
             location,
@@ -408,6 +412,7 @@ impl Session {
             || self.turn.is_some()
             || prompt.output_schema.is_some()
             || selected.mcp_servers != self.spec.config.mcp_servers
+            || (!prompt.images.is_empty() && !self.accepts_images())
         {
             return Err(AgentSessionError::Rejected);
         }
@@ -417,13 +422,11 @@ impl Session {
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let submitted = Stream::submitted(self.client.images.clone(), &turn, &blocks)?;
         let mut connection = self.connection.take().ok_or(AgentSessionError::Failed)?;
-        if !prompt.images.is_empty()
-            && connection.capabilities["promptCapabilities"]["image"] != true
-        {
-            self.connection = Some(connection);
-            return Err(AgentSessionError::Rejected);
-        }
-        if let Err(error) = self.prepare(&mut connection, selected).await {
+        let prepared = self.prepare(&mut connection, selected).await;
+        // Preparation can replace the native process, even when it then fails.
+        self.prompt_capabilities
+            .clone_from(&connection.capabilities["promptCapabilities"]);
+        if let Err(error) = prepared {
             self.info = config::runtime(&self.id, &connection.options);
             self.connection = Some(connection);
             return Err(error);
@@ -1244,6 +1247,12 @@ impl AgentSession for Session {
         config: &StoredAgentConfig,
     ) -> Result<String, AgentSessionError> {
         self.start(&AgentPrompt::text(text), config).await
+    }
+    fn accepts_images(&self) -> bool {
+        !self.closed
+            && !self.failed
+            && !self.history_only
+            && self.prompt_capabilities["image"] == true
     }
     async fn start_input(
         &mut self,

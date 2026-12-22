@@ -453,6 +453,16 @@ pub struct TurnMessage {
     pub status: TurnMessageStatus,
 }
 
+/// A picture attached to a Bot input, stored as a file in the Host's provider image directory.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TurnImage {
+    /// Absolute path of the stored file, named by the SHA-256 of its bytes.
+    pub path: String,
+    /// Media type decided from the file's leading bytes.
+    pub mime_type: String,
+}
+
 /// Durable, idempotent user input and its final reply.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -467,8 +477,11 @@ pub struct Turn {
     pub sequence: u64,
     /// Conversation generation owning this input.
     pub generation: u64,
-    /// Original input text.
+    /// Original input text; may be empty when the input has pictures.
     pub text: String,
+    /// Pictures sent with the input, in the sender's order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<TurnImage>,
     /// Durable Bot-wide admission order; absent on legacy receipts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bot_sequence: Option<u64>,

@@ -230,6 +230,7 @@ async fn images_reach_text_only_models_too_and_provider_options_reach_the_launch
         .await
         .unwrap();
     let events = complete(session.as_mut()).await;
+    assert!(session.accepts_images());
     // OMP describes the image to a text-only model in a hidden message, which Ait omits.
     let rows: Vec<_> = events
         .iter()

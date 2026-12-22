@@ -1255,6 +1255,10 @@ impl AgentSession for CodexSession {
         .await
     }
 
+    fn accepts_images(&self) -> bool {
+        !self.history
+    }
+
     async fn start_input(
         &mut self,
         prompt: &provider_core::protocol::prompt::AgentPrompt,

@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use domain::ChannelId;
-use domain::bot::{Channel, ChannelConfig, DeliveryStatus, TurnContext};
+use domain::bot::{Channel, ChannelConfig, DeliveryStatus, TurnContext, TurnImage};
 use model::ErrorCode;
 use secrecy::SecretString;
 use serde_json::json;
@@ -136,7 +136,10 @@ pub(crate) struct Incoming {
     /// Root message of the platform topic this input replies in, when it is a topic message.
     pub(crate) root: Option<String>,
     pub(crate) message_id: String,
+    /// May be empty when `images` is not.
     pub(crate) text: String,
+    /// Pictures sent with the message, already stored by [`media::store_image`].
+    pub(crate) images: Vec<TurnImage>,
     pub(crate) reply_to: Option<String>,
     pub(crate) context: Option<TurnContext>,
 }

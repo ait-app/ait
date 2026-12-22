@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use super::agent_execution::AgentExecution;
 use provider_core::ports::bot_session::InstructionDelivery;
+use provider_core::protocol::prompt::PromptImage;
 
 /// An owner-checked operation on a hidden Agent.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,6 +37,10 @@ pub enum Action {
         message_id: String,
         /// Bounded input text.
         text: String,
+        /// Pictures of the input. They reach the native session only when it takes pictures
+        /// inline; the caller names them in `text` as well, so dropping them loses no input.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<PromptImage>,
         /// Optional provider-independent structured-output JSON Schema.
         #[serde(default)]
         output_schema: Option<Value>,

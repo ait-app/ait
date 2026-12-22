@@ -79,6 +79,7 @@ impl State {
         let bot = self.webhook_bot(&request.workspace_id)?;
         let channel = self.webhook_channel(bot, request.channel_id)?.id;
         self.accept_channel(Incoming {
+            images: Vec::new(),
             channel_id: channel,
             peer: request.peer,
             sender: request.sender,

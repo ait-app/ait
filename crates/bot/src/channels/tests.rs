@@ -23,6 +23,7 @@ fn outbox(fixture: &Fixture) -> (ChannelId, Vec<Turn>) {
     for message in ["first", "second"] {
         state
             .accept(Incoming {
+                images: Vec::new(),
                 channel_id: channel,
                 peer: "chat".into(),
                 sender: "alice".into(),
@@ -237,6 +238,7 @@ fn new_chat_channels_start_read_only_and_the_owner_can_change_their_access() {
     let channel: ChannelId = serde_json::from_value(id).unwrap();
     state
         .accept(Incoming {
+            images: Vec::new(),
             channel_id: channel,
             peer: "chat".into(),
             sender: "alice".into(),

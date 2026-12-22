@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { AttachmentMetadata, AttachmentStore } from "./types";
 import { __setAttachmentStoreForTests } from "./store";
 import { encodeAttachmentsForSend } from "./service";
-import { imagePromptBytes, MAX_IMAGE_PROMPT_BYTES } from "./image-send";
+import { ImageBudgetError, imagePromptBytes, MAX_IMAGE_PROMPT_BYTES } from "./image-send";
 import { openSendImage } from "./image-send-codec";
 
 vi.mock("./image-send", async (importOriginal) => ({
@@ -70,6 +70,19 @@ it("reprocesses an earlier original when later images consume the remaining requ
   expect(read.mock.calls.filter(([input]) => input.attachment.id === "0").length).toBeGreaterThan(
     1,
   );
+});
+
+it("fits a destination with tighter limits and names what cannot fit", async () => {
+  const { attachments } = fixture();
+  const limits = { maxImages: 3, maxImageBase64: 400, maxPromptBytes: 900 };
+  const result = await encodeAttachmentsForSend(attachments, {}, limits);
+  expect(result?.every((image) => image.data.length <= limits.maxImageBase64)).toBe(true);
+  expect(imagePromptBytes(result!, {})).toBeLessThanOrEqual(limits.maxPromptBytes);
+  for (const broken of [{ maxImages: 2 }, { maxImageBase64: 200 }, { maxPromptBytes: 500 }]) {
+    await expect(
+      encodeAttachmentsForSend(attachments, {}, { ...limits, ...broken }),
+    ).rejects.toBeInstanceOf(ImageBudgetError);
+  }
 });
 
 it("rejects context that cannot fit before reading image files", async () => {

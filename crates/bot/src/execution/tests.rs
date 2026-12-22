@@ -4,9 +4,13 @@ use domain::bot::{
 };
 use domain::{BotTurnId, ConversationId};
 
+use base64::Engine;
+use provider::service::bot_execution::Action;
+use provider_core::protocol::prompt::PromptImage;
+
 use super::{close_review, review_schema};
 use crate::ports::Executor;
-use crate::test_support::{Fixture, WORKSPACE};
+use crate::test_support::{Fixture, PNG, WORKSPACE, setup};
 
 fn turn(context: Option<TurnContext>) -> Turn {
     Turn {
@@ -16,6 +20,7 @@ fn turn(context: Option<TurnContext>) -> Turn {
         sequence: 1,
         generation: 0,
         text: "review".to_owned(),
+        images: Vec::new(),
         reply_to: None,
         bot_sequence: None,
         sender_type: None,
@@ -76,12 +81,9 @@ impl Executor for PendingClose {
     async fn execute(
         &self,
         _: AgentOwner,
-        action: provider::service::bot_execution::Action,
+        action: Action,
     ) -> Result<serde_json::Value, model::ErrorCode> {
-        assert!(matches!(
-            action,
-            provider::service::bot_execution::Action::Close { .. }
-        ));
+        assert!(matches!(action, Action::Close { .. }));
         self.0.notified().await;
         Ok(serde_json::Value::Null)
     }
@@ -461,4 +463,236 @@ async fn error_with_oversized_message_settles_failed_clears_draft_and_unblocks_n
         assert_eq!(completed["reply"], "reply:next");
         bots.shutdown().await.unwrap();
     }
+}
+
+/// The first input the fake Provider received whose text contains `marker`: its text and its
+/// inline pictures.
+fn sent_input(fixture: &Fixture, marker: &str) -> (String, Vec<PromptImage>) {
+    fixture
+        .native
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .find_map(|(_, action)| match action {
+            Action::Send { text, images, .. } if text.contains(marker) => {
+                Some((text.clone(), images.clone()))
+            }
+            _ => None,
+        })
+        .unwrap()
+}
+
+async fn open_conversation(bots: &crate::service::Bots) -> String {
+    bots.execute("bot.setup.request", setup(WORKSPACE))
+        .await
+        .unwrap();
+    bots.execute(
+        "bot.conversation.open.request",
+        serde_json::json!({"workspaceId": WORKSPACE}),
+    )
+    .await
+    .unwrap()["conversation"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[tokio::test]
+async fn a_picture_reaches_the_provider_inline_and_as_a_path_in_the_source_metadata() {
+    let fixture = Fixture::new();
+    let bots = fixture.bots();
+    let conversation = open_conversation(&bots).await;
+    let data = base64::engine::general_purpose::STANDARD.encode(PNG);
+
+    // A picture alone is a complete input, and the declared type is not believed.
+    let sent = bots
+        .execute(
+            "bot.message.send.request",
+            serde_json::json!({"workspaceId": WORKSPACE, "conversationId": conversation,
+                "messageId": "m1", "text": "",
+                "images": [{"data": data, "mimeType": "image/jpeg"}]}),
+        )
+        .await
+        .unwrap();
+    let image = &sent["turn"]["images"][0];
+    let path = image["path"].as_str().unwrap().to_owned();
+    assert_eq!(image["mimeType"], "image/png");
+    assert!(std::path::Path::new(&path).starts_with(fixture.image_directory()));
+    assert_eq!(std::fs::read(&path).unwrap(), PNG);
+
+    wait_turn(&bots, sent["turn"]["id"].as_str().unwrap(), |turn| {
+        turn["status"] == "completed"
+    })
+    .await;
+    let (text, images) = sent_input(&fixture, "");
+    assert_eq!(
+        images,
+        [PromptImage {
+            data,
+            mime_type: "image/png".to_owned()
+        }]
+    );
+    assert!(
+        text.contains(&format!("&quot;images&quot;:[&quot;{path}&quot;]")),
+        "{text}"
+    );
+    bots.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_picture_too_large_for_a_model_api_reaches_the_provider_only_as_a_path() {
+    let fixture = Fixture::new();
+    let bots = fixture.bots();
+    let conversation = open_conversation(&bots).await;
+    let mut large = PNG.to_vec();
+    large.resize(crate::channels::media::MAX_INLINE_IMAGE_BYTES + 1, 0);
+
+    let sent = bots
+        .execute(
+            "bot.message.send.request",
+            serde_json::json!({"workspaceId": WORKSPACE, "conversationId": conversation,
+            "messageId": "m1", "text": "look",
+            "images": [
+                {"data": base64::engine::general_purpose::STANDARD.encode(&large),
+                    "mimeType": "image/png"},
+                {"data": base64::engine::general_purpose::STANDARD.encode(PNG),
+                    "mimeType": "image/png"},
+            ]}),
+        )
+        .await
+        .unwrap();
+    wait_turn(&bots, sent["turn"]["id"].as_str().unwrap(), |turn| {
+        turn["status"] == "completed"
+    })
+    .await;
+
+    let (text, images) = sent_input(&fixture, "");
+    assert_eq!(images.len(), 1);
+    assert_eq!(
+        images[0].data,
+        base64::engine::general_purpose::STANDARD.encode(PNG)
+    );
+    for image in sent["turn"]["images"].as_array().unwrap() {
+        assert!(text.contains(image["path"].as_str().unwrap()), "{text}");
+    }
+    // The large picture can still be opened by its path, so nothing is reported as unreadable.
+    assert!(!text.contains("could not be read"), "{text}");
+    bots.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_picture_whose_file_is_gone_leaves_its_path_and_a_note_for_the_bot() {
+    let fixture = Fixture::new();
+    let bots = fixture.bots();
+    let conversation = open_conversation(&bots).await;
+    // Keep the first turn running so the second is still queued when its picture disappears.
+    fixture
+        .native
+        .hold
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let send = |message: &'static str, images: serde_json::Value| {
+        let (bots, conversation) = (bots.clone(), conversation.clone());
+        async move {
+            bots.execute(
+                "bot.message.send.request",
+                serde_json::json!({"workspaceId": WORKSPACE, "conversationId": conversation,
+                    "messageId": message, "text": message, "images": images}),
+            )
+            .await
+            .unwrap()["turn"]
+                .clone()
+        }
+    };
+    let first = send("first", serde_json::json!([])).await;
+    let data = base64::engine::general_purpose::STANDARD.encode(PNG);
+    let second = send(
+        "second",
+        serde_json::json!([{"data": data, "mimeType": "image/png"}]),
+    )
+    .await;
+    let path = second["images"][0]["path"].as_str().unwrap().to_owned();
+    std::fs::remove_file(&path).unwrap();
+
+    fixture
+        .native
+        .hold
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    for turn in [&first, &second] {
+        wait_turn(&bots, turn["id"].as_str().unwrap(), |turn| {
+            turn["status"] == "completed"
+        })
+        .await;
+    }
+    let (text, images) = sent_input(&fixture, "\nsecond\n");
+    assert!(images.is_empty());
+    assert!(text.contains(&path), "{text}");
+    assert!(
+        text.contains("\nsecond\n\n[1 attached picture could not be read]\n"),
+        "{text}"
+    );
+    bots.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn inline_pictures_are_refused_before_anything_is_admitted() {
+    let fixture = Fixture::new();
+    let bots = fixture.bots();
+    let conversation = open_conversation(&bots).await;
+    let png = base64::engine::general_purpose::STANDARD.encode(PNG);
+    let picture = |data: &str| serde_json::json!({"data": data, "mimeType": "image/png"});
+    let text = base64::engine::general_purpose::STANDARD.encode("not a picture");
+    let refused = [
+        // Not base64, not a picture, a stored record instead of a picture, too many.
+        serde_json::json!([picture("***")]),
+        serde_json::json!([picture(&text)]),
+        serde_json::json!([{"path": "/etc/hosts", "mimeType": "image/png"}]),
+        serde_json::Value::Array(vec![picture(&png); 9]),
+    ];
+    for (index, images) in refused.into_iter().enumerate() {
+        let result = bots
+            .execute(
+                "bot.message.send.request",
+                serde_json::json!({"workspaceId": WORKSPACE, "conversationId": conversation,
+                    "messageId": format!("m{index}"), "text": "look", "images": images}),
+            )
+            .await;
+        assert_eq!(
+            result.unwrap_err(),
+            model::ErrorCode::InvalidMessage,
+            "{index}"
+        );
+    }
+    let history = bots
+        .execute(
+            "bot.history.get.request",
+            serde_json::json!({"workspaceId": WORKSPACE, "conversationId": conversation}),
+        )
+        .await
+        .unwrap();
+    assert!(history["turns"].as_array().unwrap().is_empty());
+    bots.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn pictures_of_a_message_no_conversation_can_take_are_not_stored() {
+    let fixture = Fixture::new();
+    let bots = fixture.bots();
+    let conversation = open_conversation(&bots).await;
+    let png = base64::engine::general_purpose::STANDARD.encode(PNG);
+    let send = |workspace: &'static str, conversation: String| {
+        bots.execute(
+            "bot.message.send.request",
+            serde_json::json!({"workspaceId": workspace, "conversationId": conversation,
+                "messageId": "m", "text": "look",
+                "images": [{"data": png, "mimeType": "image/png"}]}),
+        )
+    };
+
+    let unknown = ConversationId::generate().to_string();
+    assert!(send(WORKSPACE, unknown).await.is_err());
+    assert!(send("wks_ffffffffffffffff", conversation).await.is_err());
+
+    assert!(!fixture.image_directory().exists());
+    bots.shutdown().await.unwrap();
 }

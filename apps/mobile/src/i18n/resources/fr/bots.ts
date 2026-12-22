@@ -123,6 +123,11 @@ export const bots = {
     "Le répertoire de l’espace de travail est introuvable, le Bot est donc en pause. Restaurez le répertoire, puis reprenez.",
   requestFailed: "Échec de la requête",
   tooLong: "Les messages ne doivent pas dépasser 16 Kio.",
+  tooManyPictures:
+    "Un message peut contenir au maximum 8 images. Retirez-en quelques-unes, puis renvoyez-le.",
+  picturesTooLarge:
+    "Chaque image ne doit pas dépasser 10 Mio ni 80 mégapixels, et l’ensemble 40 Mio. Envoyez des images plus petites ou moins nombreuses.",
+  picturesOnly: "Les Bots n’acceptent que des images.",
   memoryTooLong: "La mémoire ne doit pas dépasser 32 Kio.",
   channels: "Canaux",
   githubChannel: enBots.githubChannel,

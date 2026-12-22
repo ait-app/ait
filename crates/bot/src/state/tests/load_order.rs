@@ -129,6 +129,7 @@ fn load(fixture: &Fixture, newest_first: bool) -> Result<State, ErrorCode> {
 /// [`MESSAGE`] as Feishu delivers it, and delivers it again until it is acknowledged.
 fn delivery(channel: ChannelId) -> Incoming {
     Incoming {
+        images: Vec::new(),
         channel_id: channel,
         peer: "oc_chat".into(),
         sender: "ou_alice".into(),

@@ -369,6 +369,7 @@ fn reply_references_may_exceed_the_identifier_limit_but_stay_bounded() {
         .unwrap();
     let channel_id = fixture.channel(&channel["channel"]).id;
     let incoming = |message: &str, reply_to: String| Incoming {
+        images: Vec::new(),
         sender_type: None,
         passive: false,
         channel_id,

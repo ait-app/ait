@@ -15,6 +15,7 @@ impl State {
         }
         let builtin = self.bot(bot)?.builtin_channel_id;
         let mut context = self.route(&Incoming {
+            images: Vec::new(),
             channel_id: builtin,
             peer: "owner".into(),
             sender: "owner".into(),

@@ -307,3 +307,18 @@ fn compose_shows_the_exact_settings_to_pass_to_agent_create() {
     }
     assert!(!instructions.contains("No provider may start agents"));
 }
+
+#[test]
+fn compose_tells_the_bot_how_pictures_arrive_and_how_to_send_one() {
+    let text = compose("", &BotPermissions::default());
+    for phrase in [
+        "lists them under images as file paths on this host",
+        "open its path with a tool that reads images if you have one",
+        "otherwise say that you cannot view it instead of guessing",
+        "put the picture's path in its prompt",
+        "![description](source)",
+        "Telegram, Feishu, Lark and QQ deliver it as a real picture",
+    ] {
+        assert!(text.contains(phrase), "missing: {phrase}");
+    }
+}

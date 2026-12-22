@@ -167,6 +167,7 @@ fn incoming(channel: &Channel, event: &Value) -> Option<Incoming> {
         return None;
     };
     Some(Incoming {
+        images: Vec::new(),
         channel_id: channel.id,
         peer: format!("{space}/{agent}"),
         sender: sender.to_owned(),

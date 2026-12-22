@@ -13,6 +13,7 @@ function turn(sequence: number, status: BotTurn["status"]): BotTurn {
     sequence,
     generation: 1,
     text: `input ${sequence}`,
+    images: [],
     replyTo: null,
     reply: status === "completed" ? "reply" : null,
     messages:

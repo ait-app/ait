@@ -2,6 +2,7 @@ import { collectRetainedAttachmentIds } from "@/attachments/gc-retention";
 import { getAttachmentStore } from "@/attachments/store";
 import type { AttachmentMetadata, SaveAttachmentInput } from "@/attachments/types";
 import {
+  ImageBudgetError,
   imagePromptBytes,
   isAnimatedSendImage,
   MAX_IMAGE_PROMPT_BYTES,
@@ -11,6 +12,7 @@ import {
   supportsSendImage,
   type EncodedSendImage,
   type ImageSendContext,
+  type ImageSendLimits,
 } from "./image-send";
 
 const activePersistence = new Set<Promise<AttachmentMetadata>>();
@@ -106,22 +108,30 @@ export async function persistAttachmentFromFileUri(input: {
 export async function encodeAttachmentsForSend(
   attachments: readonly AttachmentMetadata[] | undefined,
   context: ImageSendContext = {},
+  {
+    maxImages = MAX_SEND_IMAGES,
+    maxImageBase64 = MAX_ORIGINAL_IMAGE_BASE64,
+    maxStillBase64 = maxImageBase64,
+    maxPromptBytes = MAX_IMAGE_PROMPT_BYTES,
+  }: ImageSendLimits = {},
 ): Promise<EncodedSendImage[] | undefined> {
   if (!attachments || attachments.length === 0) {
     return undefined;
   }
 
-  if (attachments.length > MAX_SEND_IMAGES) {
-    throw new Error(`A message can contain at most ${MAX_SEND_IMAGES} images. Send fewer images.`);
+  if (attachments.length > maxImages) {
+    throw new ImageBudgetError(
+      `A message can contain at most ${maxImages} images. Send fewer images.`,
+    );
   }
-  if (imagePromptBytes([], context) >= MAX_IMAGE_PROMPT_BYTES) {
+  if (imagePromptBytes([], context) >= maxPromptBytes) {
     throw new Error("The message context is too large. Shorten the text or remove attachments.");
   }
   const store = await getAttachmentStore();
   const images: EncodedSendImage[] = [];
   const animated = new Set<number>();
   const fitRequest = async (freshIndex: number, freshOriginal: EncodedSendImage) => {
-    let excess = imagePromptBytes(images, context) - MAX_IMAGE_PROMPT_BYTES;
+    let excess = imagePromptBytes(images, context) - maxPromptBytes;
     while (excess > 0) {
       let largest = -1;
       let reducibleBytes = 0;
@@ -132,12 +142,14 @@ export async function encodeAttachmentsForSend(
         }
       }
       if (largest < 0 || reducibleBytes <= excess) {
-        throw new Error("These images are too large to send together. Send fewer images.");
+        throw new ImageBudgetError(
+          "These images are too large to send together. Send fewer images.",
+        );
       }
       const current = images[largest];
       // Share a large deficit across images instead of demanding a near-zero-byte image.
       const byteLimit = Math.min(
-        MAX_ORIGINAL_IMAGE_BASE64,
+        maxStillBase64,
         Math.max(Math.floor(current.data.length / 2), current.data.length - excess),
       );
       // Re-read an earlier original only when needed, avoiding accumulated lossy re-encoding.
@@ -149,7 +161,7 @@ export async function encodeAttachmentsForSend(
               mimeType: attachments[largest].mimeType,
             };
       images[largest] = await prepareImageForSend(original, undefined, byteLimit);
-      excess = imagePromptBytes(images, context) - MAX_IMAGE_PROMPT_BYTES;
+      excess = imagePromptBytes(images, context) - maxPromptBytes;
     }
   };
   // Read sequentially and decode only one bitmap at a time. Byte limits alone
@@ -158,13 +170,13 @@ export async function encodeAttachmentsForSend(
     const data = await store.encodeBase64({ attachment });
     const original = { data, mimeType: attachment.mimeType };
     if (isAnimatedSendImage(original)) animated.add(index);
+    const byteLimit = animated.has(index) ? maxImageBase64 : maxStillBase64;
     images.push(
-      data.length > MAX_ORIGINAL_IMAGE_BASE64 || !supportsSendImage(original.mimeType)
-        ? await prepareImageForSend(original)
+      data.length > byteLimit || !supportsSendImage(original.mimeType)
+        ? await prepareImageForSend(original, undefined, byteLimit)
         : original,
     );
-    if (imagePromptBytes(images, context) > MAX_IMAGE_PROMPT_BYTES)
-      await fitRequest(index, original);
+    if (imagePromptBytes(images, context) > maxPromptBytes) await fitRequest(index, original);
   }
   return images;
 }

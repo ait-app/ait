@@ -39,6 +39,8 @@ const FEATURES: &[&str] = &[
     "workspace-bot-agent-configs-v1",
     // Channels carry `access`, which narrows the Bot's grant for their turns (ADR-1076).
     "workspace-bot-channel-access-v1",
+    // `bot.message.send` takes inline pictures and Bot turns carry `images`.
+    "workspace-bot-images-v1",
     "workspace-setup-events-v1",
     // Checkout diffs accept the `all` comparison: the merge base against the working tree.
     "checkout-diff-all-v1",

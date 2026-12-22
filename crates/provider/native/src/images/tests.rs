@@ -160,3 +160,35 @@ fn symlink_and_public_artifact_directories_are_rejected() {
             .is_err()
     );
 }
+
+#[test]
+fn a_picture_the_host_keeps_for_a_bot_input_is_named_there_and_not_copied() {
+    let root = tempfile::tempdir().unwrap();
+    let directory = root.path().join("images");
+    let store = ImageStore::new(directory.clone());
+    store.prepare().unwrap();
+    let inputs = directory.join(BOT_INPUT_IMAGES);
+    std::fs::create_dir(&inputs).unwrap();
+    let kept = inputs.join(format!("{:x}.png", Sha256::digest(b"hello")));
+    std::fs::write(&kept, b"hello").unwrap();
+    let block = json!({"data":"aGVsbG8="});
+
+    assert_eq!(store.source(&block).unwrap(), kept.to_str().unwrap());
+    let entries: Vec<_> = std::fs::read_dir(&directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(entries, vec![inputs.clone()]);
+
+    // Other bytes under that name are not the picture, so it gets its own artifact.
+    std::fs::write(&kept, b"other").unwrap();
+    let copied = store.source(&block).unwrap().into_owned();
+    assert_eq!(Path::new(&copied).parent(), Some(directory.as_path()));
+    assert_eq!(std::fs::read(&copied).unwrap(), b"hello");
+    assert_eq!(std::fs::read(&kept).unwrap(), b"other");
+
+    // Once the Host has dropped its file, the picture is kept here as before.
+    std::fs::remove_file(&copied).unwrap();
+    std::fs::remove_file(&kept).unwrap();
+    assert_eq!(store.source(&block).unwrap(), copied);
+}

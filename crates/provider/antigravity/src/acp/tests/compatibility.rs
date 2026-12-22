@@ -22,6 +22,7 @@ async fn missing_image_support_rejects_only_images_before_native_admission() {
         }],
         ..Default::default()
     };
+    assert!(!session.accepts_images());
     assert_eq!(
         session.start_input(&prompt, &spec.config).await,
         Err(AgentSessionError::Rejected)

@@ -22,19 +22,21 @@ use tokio::sync::{Mutex, OwnedMutexGuard, mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::channels::Incoming;
 use crate::channels::feishu::onboarding::Onboarding as FeishuOnboarding;
 use crate::channels::photon::onboarding::Onboarding as ImessageOnboarding;
 use crate::channels::qq::onboarding::Onboarding as QqOnboarding;
 use crate::channels::telegram::onboarding::Onboarding as TelegramOnboarding;
 use crate::channels::weixin::onboarding::Onboarding as WeixinOnboarding;
+use crate::channels::{Incoming, media};
 use crate::follow::{FollowTarget, Ports, PullRead, Targets};
 use crate::mcp::Scopes;
 use crate::ports::{Credentials, Executor};
 use crate::protocol::TicketAnswer;
-use crate::protocol::{ChannelCreate, decode};
+use crate::protocol::{ChannelCreate, InlineImage, decode};
 use crate::recall::{Origin, Read, Sight};
-use crate::state::{GithubSave, ReviewPreparation, ReviewPublication, State, StoredChannel};
+use crate::state::{
+    GithubSave, Reception, ReviewPreparation, ReviewPublication, State, StoredChannel,
+};
 use crate::tickets::{AssignTicket, OpenTicket, OpenedTicket, WorkerReport};
 use domain::bot::follow::Delivery;
 use domain::forge::PullSnapshot;
@@ -140,6 +142,10 @@ pub struct Bots(Arc<Worker>);
 
 enum Operation {
     Rpc(Method, Value),
+    /// Whether a client message may be sent to this built-in conversation of a Workspace.
+    Sendable(String, ConversationId),
+    /// What a Channel should do about the pictures of this message before admitting it.
+    Reception(Box<Incoming>),
     Accept(Box<Incoming>),
     Cursor(ChannelId, i64),
     ChannelCursor(ChannelId),
@@ -306,6 +312,7 @@ impl Bots {
         let (resource, path) = split(path);
         match (resource, split(path)) {
             ("ticket", ("answer", "")) => self.answer(decode(params)?).await,
+            ("message", ("send", "")) => self.send_message(method, params).await,
             ("github", ("webhook", "receive")) => self.github_webhook(decode(params)?).await,
             (
                 "channel",
@@ -317,6 +324,35 @@ impl Bots {
             ) => self.channel(platform, action, params).await,
             _ => self.call(Operation::Rpc(method, params)).await,
         }
+    }
+
+    /// Admit a built-in message, first storing its inline pictures so that the worker and the
+    /// turn record only ever hold file records.
+    ///
+    /// A client cannot name a stored file itself: whatever `images` it sends is decoded as
+    /// inline pictures here before the worker sees the request.
+    async fn send_message(&self, method: Method, mut params: Value) -> Result<Value, ErrorCode> {
+        let images = params
+            .as_object_mut()
+            .and_then(|request| request.remove("images"));
+        if let Some(images) = images {
+            let inline: Vec<InlineImage> = decode(images)?;
+            // Nothing is written for a message the worker would not take: a stored picture
+            // stays until the store's budget pushes it out.
+            let request: crate::protocol::Send = decode(params.clone())?;
+            self.call(Operation::Sendable(
+                request.workspace_id,
+                request.conversation_id,
+            ))
+            .await?;
+            let stored = media::store_inline(
+                self.0.image_directory.as_deref(),
+                inline.into_iter().map(|image| image.data),
+            )
+            .await?;
+            params["images"] = serde_json::to_value(stored).map_err(|_| ErrorCode::BotIo)?;
+        }
+        self.call(Operation::Rpc(method, params)).await
     }
 
     /// Run a platform-specific Channel operation; `action` follows `bot.channel.<platform>`.
@@ -1027,6 +1063,16 @@ impl Bots {
             Admission::Backlogged
         })
     }
+    /// Decide what a Channel should do about the pictures of `incoming` before admitting it.
+    ///
+    /// A worker that cannot answer counts as [`Reception::Fetch`]; admission then reports why.
+    pub(crate) async fn reception(&self, incoming: &Incoming) -> Reception {
+        self.call(Operation::Reception(Box::new(incoming.clone())))
+            .await
+            .ok()
+            .and_then(|reception| serde_json::from_value(reception).ok())
+            .unwrap_or(Reception::Fetch)
+    }
     /// Hold exclusive access to GitHub Channel provisioning.
     pub(crate) async fn github_setup(&self) -> tokio::sync::MutexGuard<'_, ()> {
         self.0.github_setup.lock().await
@@ -1449,7 +1495,9 @@ fn apply(
 ) -> Result<Value, ErrorCode> {
     match operation {
         Operation::Rpc(method, params) => state.execute(method, params),
+        Operation::Sendable(workspace, conversation) => state.sendable(&workspace, conversation),
         Operation::Accept(incoming) => state.accept_channel(*incoming),
+        Operation::Reception(incoming) => Ok(json!(state.reception(&incoming))),
         Operation::SyncToken(channel, token) => {
             state.advance_sync(channel, token).map(|()| Value::Null)
         }

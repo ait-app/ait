@@ -379,6 +379,15 @@ pub trait AgentSession: Debug + Send + Sync {
         Err(AgentSessionError::Unavailable)
     }
 
+    /// Whether this session's current model takes pictures inline in a prompt.
+    ///
+    /// A caller that can name a picture another way, such as the Bot with a file path, asks
+    /// before sending so it need not rely on [`Self::start_input`] rejecting the whole input.
+    /// The default is `false`, matching the text-only [`Self::start_input`] default.
+    fn accepts_images(&self) -> bool {
+        false
+    }
+
     /// Submit one validated rich input, preserving attachment order and output constraints.
     /// # Errors
     /// Legacy implementations reject non-text input instead of silently dropping it.

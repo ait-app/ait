@@ -338,6 +338,10 @@ export const BotTurnMessageSchema = z.object({
   text: z.string(),
   status: z.enum(["streaming", "completed"]),
 });
+/** How many pictures one Bot input can carry. */
+export const MAX_BOT_INPUT_IMAGES = 8;
+/** A picture attached to a Bot input, as an absolute path on the host. */
+export const BotTurnImageSchema = z.object({ path: z.string(), mimeType: z.string() });
 export const BotTurnSchema = z.object({
   id: z.guid(),
   conversationId: z.guid(),
@@ -345,6 +349,8 @@ export const BotTurnSchema = z.object({
   sequence: z.number().int().nonnegative(),
   generation: z.number().int().nonnegative(),
   text: z.string(),
+  // Absent for turns without pictures and on hosts that predate Bot pictures.
+  images: z.array(BotTurnImageSchema).default([]),
   replyTo: z.string().nullable(),
   reply: z.string().nullable(),
   messages: z.array(BotTurnMessageSchema).default([]),

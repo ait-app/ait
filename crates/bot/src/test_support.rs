@@ -213,6 +213,10 @@ impl Fixture {
     pub(crate) fn bots(&self) -> Bots {
         self.bots_with(Arc::new(NoCredentials))
     }
+    /// Where the fixture's Bots store and read pictures; nothing creates it until one is stored.
+    pub(crate) fn image_directory(&self) -> std::path::PathBuf {
+        self.root.path().join("agents/provider-images")
+    }
     pub(crate) fn bots_with(&self, credentials: Arc<dyn Credentials>) -> Bots {
         Bots::spawn(Dependencies {
             store: self.store.clone(),
@@ -221,7 +225,7 @@ impl Fixture {
             executor: self.native.clone(),
             credentials,
             scopes: self.scopes.clone(),
-            image_directory: None,
+            image_directory: Some(self.image_directory()),
             worktrees: Arc::new(NoWorktrees),
         })
         .unwrap()
@@ -235,6 +239,14 @@ pub(crate) const OTHER_WORKSPACE: &str = "wks_fedcba9876543210";
 pub(crate) fn setup(workspace: &str) -> Value {
     json!({"workspaceId":workspace,"execution":{"provider":"test","model":null,"modeId":null,"thinking":null}})
 }
+
+/// A complete one-pixel PNG, for tests that store or send a picture.
+pub(crate) const PNG: &[u8] = &[
+    0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', 0, 0, 0, 13, b'I', b'H', b'D', b'R', 0, 0,
+    0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1f, 0x15, 0xc4, 0x89, 0, 0, 0, 13, b'I', b'D', b'A', b'T',
+    0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0, 0x1f, 0, 5, 0, 1, 0xff, 0x89, 0x99, 0x3d, 0x1d, 0, 0,
+    0, 0, b'I', b'E', b'N', b'D', 0xae, 0x42, 0x60, 0x82,
+];
 
 /// The fake provider echoes user content, excluding the daemon's trusted delivery envelope.
 pub(crate) fn input_body(text: &str) -> String {

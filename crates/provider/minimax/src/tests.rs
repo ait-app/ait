@@ -115,7 +115,7 @@ async fn discovers_native_models_modes_and_confirmed_configuration() {
 
 #[tokio::test]
 async fn image_input_has_durable_sources_and_rejects_live_launch_changes() {
-    let (_root, client, spec) = fixture();
+    let (root, client, spec) = fixture();
     let mut session = client.create_session(&spec).await.unwrap();
     let prompt = AgentPrompt {
         images: vec![provider_core::protocol::prompt::PromptImage {
@@ -125,6 +125,7 @@ async fn image_input_has_durable_sources_and_rejects_live_launch_changes() {
         client_message_id: Some("client-message".into()),
         ..Default::default()
     };
+    assert!(session.accepts_images());
     session.start_input(&prompt, &spec.config).await.unwrap();
     let events = finish(session.as_mut()).await;
     assert!(events.iter().any(|event| matches!(
@@ -140,6 +141,15 @@ async fn image_input_has_durable_sources_and_rejects_live_launch_changes() {
     };
     assert!(session.validate_config_update(&changed).is_err());
     assert!(session.start_turn("hello", &changed).await.is_err());
+    session.close().await.unwrap();
+
+    std::fs::write(root.path().join("scenario"), "no-images").unwrap();
+    let mut session = client.create_session(&spec).await.unwrap();
+    assert!(!session.accepts_images());
+    assert_eq!(
+        session.start_input(&prompt, &spec.config).await,
+        Err(AgentSessionError::Rejected)
+    );
     session.close().await.unwrap();
 }
 

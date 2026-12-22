@@ -411,6 +411,8 @@ impl Session {
     }
 }
 
+// `accepts_images` keeps its `false` default. The Host refuses pictures for a text-only model,
+// which costs `start` the session, and `session/modelCatalog` does not say which models those are.
 #[async_trait::async_trait]
 impl AgentSession for Session {
     fn validate_config_update(&self, config: &StoredAgentConfig) -> Result<(), AgentSessionError> {

@@ -438,6 +438,7 @@ async fn rich_input_preserves_images_and_unicode_framing_without_persisting_envi
         }],
         ..AgentPrompt::text("line one\nline two\u{2028}end")
     };
+    assert!(session.accepts_images());
     session.start_input(&prompt, &spec.config).await.unwrap();
     terminal(session.as_mut()).await;
     assert!(
@@ -454,6 +455,15 @@ async fn rich_input_preserves_images_and_unicode_framing_without_persisting_envi
         .unwrap();
     assert_eq!(command["message"], prompt.text);
     assert_eq!(command["images"][0]["data"], "aGVsbG8=");
+
+    let (_directory, client, spec) = fixture("text-only-model");
+    let mut session = client.create_session(&spec).await.unwrap();
+    assert!(!session.accepts_images());
+    assert_eq!(
+        session.start_input(&prompt, &spec.config).await,
+        Err(AgentSessionError::Rejected)
+    );
+    session.close().await.unwrap();
 }
 
 #[tokio::test]

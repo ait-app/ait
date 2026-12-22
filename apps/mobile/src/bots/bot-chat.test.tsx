@@ -5,6 +5,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { FlatListProps } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BotTurn, BotView } from "@ait/protocol/bot/types";
+import { garbageCollectAttachments } from "@/attachments/service";
+import { __setAttachmentStoreForTests } from "@/attachments/store";
+import type { AttachmentMetadata, AttachmentStore } from "@/attachments/types";
+import type { FileDropSink } from "@/components/file-drop/types";
 import { RetainedPanelActivity } from "@/components/retained-panel";
 import { BotChat, resetBotChatScrollMemory } from "./bot-chat";
 import { botKeys } from "./queries";
@@ -17,6 +21,13 @@ const { botRequest, closeBotSessionTab, openPreferredWorkspaceTarget, tickets, s
     closeBotSessionTab: vi.fn(),
     openPreferredWorkspaceTarget: vi.fn(),
   }));
+const pictures = vi.hoisted(() => ({
+  supported: false,
+  sink: null as unknown,
+  dropDisabled: false,
+  pick: vi.fn(),
+  toastError: vi.fn(),
+}));
 // The Bot's list is a FlatList whose scroll position the chat has to remember across tab
 // switches and remounts; this stand-in renders its turns and records the calls it receives.
 const scrollHarness = vi.hoisted(() => ({
@@ -63,7 +74,58 @@ vi.mock("react-native", async (importOriginal) => {
 });
 vi.mock("@/runtime/host-features", () => ({
   useHostFeature: (_serverId: string, feature: string) =>
-    feature === "workspaceBotSharedContext" && sharedContext.current,
+    (feature === "workspaceBotSharedContext" && sharedContext.current) ||
+    (feature === "workspaceBotImages" && pictures.supported),
+}));
+// Stands in for the platform's bitmap codec: half a byte of base64 a pixel, whatever the format.
+vi.mock("@/attachments/image-send-codec", () => ({
+  openSendImage: vi.fn(async () => ({
+    width: 4000,
+    height: 3000,
+    encode: async ({ width, height }: { width: number; height: number }, mimeType: string) => ({
+      data: "R".repeat(Math.floor((width * height) / 8) * 4),
+      mimeType,
+    }),
+    release: () => undefined,
+  })),
+}));
+vi.mock("@/contexts/toast-context", () => ({ useToast: () => ({ error: pictures.toastError }) }));
+vi.mock("@/hooks/use-image-attachment-picker", () => ({
+  useImageAttachmentPicker: () => ({ pickImages: pictures.pick, takePhoto: vi.fn() }),
+}));
+vi.mock("@/components/attachment-lightbox", () => ({ AttachmentLightbox: () => null }));
+vi.mock("@/components/attachment-pill", () => ({
+  AttachmentPill: ({
+    children,
+    onRemove,
+    disabled,
+    testID,
+  }: {
+    children: React.ReactNode;
+    onRemove: () => void;
+    disabled?: boolean;
+    testID?: string;
+  }) => (
+    <button data-testid={testID} disabled={disabled} onClick={onRemove}>
+      {children}
+    </button>
+  ),
+  AttachmentThumbnail: ({ metadata }: { metadata: AttachmentMetadata }) => (
+    <span>{metadata.id}</span>
+  ),
+}));
+vi.mock("@/components/file-drop/file-drop-zone", () => ({
+  FileDropZone: ({ children, disabled }: { children: React.ReactNode; disabled?: boolean }) => (
+    <div data-testid="bot-drop-zone" data-disabled={disabled}>
+      {children}
+    </div>
+  ),
+}));
+vi.mock("@/components/file-drop/use-file-drop", () => ({
+  useFileDrop: (sink: FileDropSink, options?: { disabled?: boolean }) => {
+    pictures.sink = sink;
+    pictures.dropDisabled = options?.disabled ?? false;
+  },
 }));
 vi.mock("@/runtime/host-runtime", () => ({ useHostRuntimeClient: () => ({ botRequest }) }));
 vi.mock("react-i18next", () => ({
@@ -204,7 +266,11 @@ vi.mock("@/components/ui/button", () => ({
   ),
 }));
 vi.mock("@/components/message", () => ({
-  UserMessage: ({ message }: { message: string }) => <p data-testid="user-message">{message}</p>,
+  UserMessage: ({ message, imageSources }: { message: string; imageSources: string[] }) => (
+    <p data-testid="user-message" data-images={imageSources.join(",")}>
+      {message}
+    </p>
+  ),
   AssistantMessage: ({ message }: { message: string }) => (
     <p data-testid="assistant-message">{message}</p>
   ),
@@ -268,6 +334,7 @@ vi.mock("@/subagents/track", () => ({
 vi.mock("@/composer/input/input", () => ({
   MessageInput: React.forwardRef(function MessageInput(
     {
+      value,
       onChangeText,
       onSubmit,
       disabled,
@@ -276,9 +343,18 @@ vi.mock("@/composer/input/input", () => ({
       leftContent,
       beforeVoiceContent,
       activeActionContent,
+      attachments,
+      attachmentMenuItems,
+      attachmentSlot,
+      onAddImages,
     }: {
+      value: string;
+      attachments: unknown[];
+      attachmentMenuItems: { id: string; onSelect: () => void }[];
+      attachmentSlot?: React.ReactNode;
+      onAddImages?: (images: AttachmentMetadata[]) => void;
       onChangeText: (text: string) => void;
-      onSubmit: (payload: { text: string; attachments: never[]; cwd: string }) => void;
+      onSubmit: (payload: { text: string; attachments: unknown[]; cwd: string }) => void;
       disabled?: boolean;
       isSubmitDisabled?: boolean;
       submitButtonTestID: string;
@@ -299,14 +375,20 @@ vi.mock("@/composer/input/input", () => ({
         <textarea
           ref={area}
           data-testid="bot-message-input"
+          defaultValue={value}
           disabled={disabled}
           onChange={(event) => onChangeText(event.target.value)}
         />
         <button
           data-testid={submitButtonTestID}
           disabled={isSubmitDisabled}
-          onClick={() => onSubmit({ text: area.current?.value ?? "", attachments: [], cwd: "/w" })}
+          onClick={() => onSubmit({ text: area.current?.value ?? "", attachments, cwd: "/w" })}
         />
+        {attachmentSlot}
+        {attachmentMenuItems.map((item) => (
+          <button key={item.id} data-testid={`attach-${item.id}`} onClick={item.onSelect} />
+        ))}
+        {onAddImages ? <i data-testid="bot-accepts-paste" /> : null}
         {leftContent}
         {beforeVoiceContent}
         {activeActionContent}
@@ -343,6 +425,7 @@ const receipt: BotTurn = {
   sequence: 1,
   generation: 1,
   text: "hello",
+  images: [],
   replyTo: null,
   reply: "reply",
   messages: [{ id: "reply", text: "reply", status: "completed" }],
@@ -428,9 +511,14 @@ beforeEach(() => {
   scrollHarness.scrollToOffset.mockClear();
   tickets.current = false;
   sharedContext.current = false;
+  pictures.supported = false;
+  pictures.sink = null;
+  pictures.pick.mockReset();
+  pictures.toastError.mockReset();
 });
 afterEach(() => {
   cleanup();
+  __setAttachmentStoreForTests(null);
   queryClient.clear();
 });
 
@@ -575,6 +663,362 @@ describe("Bot input receipts", () => {
         text: "hello",
       }),
     );
+  });
+});
+
+describe("Bot pictures", () => {
+  const MIB = 1024 * 1024;
+  let encoded: Map<string, string>;
+  let deleted: string[];
+  let store: AttachmentStore;
+
+  function picture(id: string, data = `${id}Data`, mimeType = "image/png"): AttachmentMetadata {
+    encoded.set(id, data);
+    return { id, mimeType, storageType: "web-indexeddb", storageKey: id, createdAt: 1 };
+  }
+
+  function drop(...added: AttachmentMetadata[]) {
+    act(() => (pictures.sink as FileDropSink).onFiles(added));
+  }
+
+  function sends() {
+    return botRequest.mock.calls
+      .filter(([method]) => method === "bot.message.send.request")
+      .map(([, params]) => params);
+  }
+
+  async function openChat(send: () => Promise<unknown> = async () => ({ turn: receipt })) {
+    botRequest.mockImplementation(async (method: string) => {
+      if (method === "bot.conversation.open.request") return { conversation };
+      if (method === "bot.history.get.request") return { turns: [], nextSequence: null };
+      if (method === "bot.message.send.request") return send();
+      throw new Error(`Unexpected ${method}`);
+    });
+    renderChat({});
+    await waitFor(() =>
+      expect(screen.getByTestId("bot-message-input")).toHaveProperty("disabled", false),
+    );
+  }
+
+  beforeEach(() => {
+    pictures.supported = true;
+    encoded = new Map();
+    deleted = [];
+    store = {
+      storageType: "web-indexeddb",
+      save: async ({ fileName, mimeType }) => picture(fileName ?? "saved", undefined, mimeType),
+      encodeBase64: async ({ attachment }) => encoded.get(attachment.id) ?? "",
+      resolvePreviewUrl: async ({ attachment }) => `blob:${attachment.id}`,
+      delete: async ({ attachment }) => {
+        deleted.push(attachment.id);
+      },
+      garbageCollect: async () => undefined,
+    };
+    __setAttachmentStoreForTests(store);
+  });
+
+  it("sends pictures alone and clears them once the host accepts the message", async () => {
+    await openChat();
+    expect(screen.getByTestId("bot-message-send")).toHaveProperty("disabled", true);
+    pictures.pick.mockResolvedValue([
+      { source: { kind: "blob", blob: new Blob(["a"]) }, mimeType: "image/png", fileName: "a" },
+    ]);
+    fireEvent.click(screen.getByTestId("attach-image"));
+    expect((await screen.findByTestId("bot-picture")).textContent).toBe("a");
+    await waitFor(() =>
+      expect(screen.getByTestId("bot-message-send")).toHaveProperty("disabled", false),
+    );
+    fireEvent.click(screen.getByTestId("bot-message-send"));
+    await waitFor(() => expect(screen.queryByTestId("bot-pictures")).toBeNull());
+    expect(sends()).toEqual([
+      {
+        workspaceId: "workspace",
+        conversationId: conversation.id,
+        messageId: expect.any(String),
+        text: "",
+        images: [{ data: "aData", mimeType: "image/png" }],
+      },
+    ]);
+    expect(deleted).toEqual(["a"]);
+  });
+
+  it("keeps the message after a failure, and changes its identity only with its pictures", async () => {
+    await openChat(async () => {
+      throw new Error("Response lost");
+    });
+    drop(picture("a"), picture("b"));
+    const input = screen.getByTestId("bot-message-input") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "hello" } });
+    const send = async (count: number) => {
+      fireEvent.click(screen.getByTestId("bot-message-send"));
+      await waitFor(() => expect(sends()).toHaveLength(count));
+      await screen.findByText("Response lost");
+    };
+    await send(1);
+    // Encoding again would send these bytes, which the host refuses under the same identity.
+    encoded.set("a", "aEncodedAgain");
+    expect(input.value).toBe("hello");
+    expect(screen.getAllByTestId("bot-picture")).toHaveLength(2);
+    await send(2);
+    fireEvent.click(screen.getAllByTestId("bot-picture")[0]);
+    await send(3);
+    const [first, retry, changed] = sends();
+    expect(first.images).toEqual([
+      { data: "aData", mimeType: "image/png" },
+      { data: "bData", mimeType: "image/png" },
+    ]);
+    expect(retry).toEqual(first);
+    expect(changed.images).toEqual([{ data: "bData", mimeType: "image/png" }]);
+    expect(changed.messageId).not.toBe(first.messageId);
+  });
+
+  /** The header of a PNG with more pixels than the encoder may decode. */
+  function hugePng(): string {
+    // Image data right after the header marks it as a still rather than an animation.
+    const png = Buffer.alloc(42);
+    png.write("89504e470d0a1a0a0000000d49484452", 0, "hex");
+    png.writeUInt32BE(12_000, 16);
+    png.writeUInt32BE(9_000, 20);
+    png.write("IDAT", 37, "ascii");
+    return png.toString("base64");
+  }
+  const base64 = (mib: number, head = "") =>
+    head + "A".repeat(Math.ceil((mib * MIB) / 3) * 4 - head.length);
+
+  it.each([
+    [
+      "too many",
+      "bots.tooManyPictures",
+      () => Array.from({ length: 9 }, (_, index) => picture(`p${index}`)),
+    ],
+    // An animated picture is never recompressed, so one over 10 MiB cannot be sent.
+    [
+      "an animation that is too large",
+      "bots.picturesTooLarge",
+      () => [picture("gif", base64(11), "image/gif")],
+    ],
+    // A still too large to show the model is recompressed, unless decoding it is unsafe.
+    [
+      "a still with too many pixels",
+      "bots.picturesTooLarge",
+      () => [picture("huge", base64(6, hugePng()))],
+    ],
+    // Each fits on its own, but together they pass 40 MiB.
+    [
+      "too much together",
+      "bots.picturesTooLarge",
+      () => {
+        const data = base64(9);
+        return Array.from({ length: 5 }, (_, index) => picture(`g${index}`, data, "image/gif"));
+      },
+    ],
+  ])("explains a broken limit instead of sending: %s", async (_case, message, attached) => {
+    await openChat();
+    const added = attached();
+    drop(...added);
+    fireEvent.click(screen.getByTestId("bot-message-send"));
+    await screen.findByText(message);
+    expect(screen.getAllByTestId("bot-picture")).toHaveLength(added.length);
+    expect(sends()).toEqual([]);
+  });
+
+  it("recompresses a still too large to show the model and leaves other pictures alone", async () => {
+    await openChat();
+    // 3,932,160 bytes are 5 MiB in base64, the most the host passes to a model inline.
+    const inline = 5 * MIB;
+    const fits = "F".repeat(inline);
+    const animation = base64(6);
+    drop(
+      picture("fits", fits),
+      picture("still", base64(6)),
+      picture("photo", base64(6), "image/jpeg"),
+      picture("animation", animation, "image/gif"),
+    );
+    fireEvent.click(screen.getByTestId("bot-message-send"));
+    await waitFor(() => expect(sends()).toHaveLength(1));
+    const sent: string[] = sends()[0].images.map((image: { data: string }) => image.data);
+    // Compared as booleans, so a failure does not print megabytes.
+    expect(sent[0] === fits).toBe(true);
+    expect(sent[3] === animation).toBe(true);
+    for (const still of sent.slice(1, 3)) {
+      expect(still.startsWith("R")).toBe(true);
+      expect(still.length).toBeLessThanOrEqual(inline);
+    }
+  });
+
+  it("sends one message when submitted again before the first is on its way", async () => {
+    await openChat();
+    drop(picture("a"));
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const encode = vi.spyOn(store, "encodeBase64").mockImplementation(async () => {
+      await gate;
+      return "aData";
+    });
+    const button = screen.getByTestId("bot-message-send");
+    // Outside `act` and within one task, so the second press comes before the pending state renders.
+    button.click();
+    for (let turn = 0; turn < 50; turn += 1) await Promise.resolve();
+    expect(encode).toHaveBeenCalledTimes(1);
+    expect(button).toHaveProperty("disabled", false);
+    button.click();
+    await waitFor(() => expect(button).toHaveProperty("disabled", true));
+    expect(pictures.dropDisabled).toBe(true);
+    release();
+    await waitFor(() => expect(screen.queryByTestId("bot-pictures")).toBeNull());
+    expect(encode).toHaveBeenCalledTimes(1);
+    expect(sends()).toHaveLength(1);
+    // The next message goes out as usual.
+    fireEvent.change(screen.getByTestId("bot-message-input"), { target: { value: "next" } });
+    await waitFor(() => expect(button).toHaveProperty("disabled", false));
+    fireEvent.click(button);
+    await waitFor(() => expect(sends()).toHaveLength(2));
+  });
+
+  it("forgets a failed message once one of its pictures is removed", async () => {
+    await openChat(async () => {
+      throw new Error("Response lost");
+    });
+    const send = async (count: number) => {
+      fireEvent.click(screen.getByTestId("bot-message-send"));
+      await waitFor(() => expect(sends()).toHaveLength(count));
+      await screen.findByText("Response lost");
+    };
+    drop(picture("a"));
+    await send(1);
+    // A picture that was never in the failed message leaves it alone.
+    drop(picture("b"));
+    fireEvent.click(screen.getAllByTestId("bot-picture")[1]);
+    await send(2);
+    expect(sends()[1]).toEqual(sends()[0]);
+    fireEvent.click(screen.getByTestId("bot-picture"));
+    drop(picture("a"));
+    await send(3);
+    expect(sends()[2].messageId).not.toBe(sends()[0].messageId);
+  });
+
+  it("holds sending while a picked picture is being saved", async () => {
+    await openChat();
+    const button = screen.getByTestId("bot-message-send");
+    fireEvent.change(screen.getByTestId("bot-message-input"), { target: { value: "hello" } });
+    expect(button).toHaveProperty("disabled", false);
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.spyOn(store, "save").mockImplementation(async () => {
+      await gate;
+      return picture("a");
+    });
+    pictures.pick.mockResolvedValue([
+      { source: { kind: "blob", blob: new Blob(["a"]) }, mimeType: "image/png", fileName: "a" },
+    ]);
+    fireEvent.click(screen.getByTestId("attach-image"));
+    await waitFor(() => expect(button).toHaveProperty("disabled", true));
+    release();
+    await screen.findByTestId("bot-picture");
+    await waitFor(() => expect(button).toHaveProperty("disabled", false));
+  });
+
+  it("keeps attached pictures out of garbage collection until they are removed", async () => {
+    await openChat();
+    const collect = vi.spyOn(store, "garbageCollect");
+    drop(picture("a"));
+    await garbageCollectAttachments({ referencedIds: new Set() });
+    expect(collect).toHaveBeenLastCalledWith({ referencedIds: new Set(["a"]) });
+    fireEvent.click(screen.getByTestId("bot-picture"));
+    await garbageCollectAttachments({ referencedIds: new Set() });
+    expect(collect).toHaveBeenLastCalledWith({ referencedIds: new Set() });
+  });
+
+  it("keeps the text with the pictures across a conversation switch", async () => {
+    const other = {
+      ...conversation,
+      id: "99999999-9999-4999-8999-999999999999",
+      channelId: "telegram",
+      peer: "chat-7",
+      sender: "alice",
+    };
+    botRequest.mockImplementation(async (method: string) => {
+      if (method === "bot.conversation.open.request") return { conversation };
+      if (method === "bot.conversation.list.request")
+        return { conversations: [conversation, other] };
+      if (method === "bot.history.get.request") return { turns: [], nextSequence: null };
+      if (method === "bot.message.send.request") return { turn: receipt };
+      throw new Error(`Unexpected ${method}`);
+    });
+    renderChat({});
+    await waitFor(() =>
+      expect(screen.getByTestId("bot-message-input")).toHaveProperty("disabled", false),
+    );
+    drop(picture("a"));
+    fireEvent.change(screen.getByTestId("bot-message-input"), {
+      target: { value: "what is this?" },
+    });
+    const pick = async (id: string) =>
+      fireEvent.change(await screen.findByTestId("bot-conversation-options"), {
+        target: { value: id },
+      });
+    await pick(other.id);
+    await waitFor(() => expect(screen.queryByTestId("bot-message-input")).toBeNull());
+    await pick("");
+    await screen.findByTestId("bot-message-input");
+    fireEvent.click(screen.getByTestId("bot-message-send"));
+    await waitFor(() => expect(sends()).toHaveLength(1));
+    expect(sends()[0]).toMatchObject({ text: "what is this?", images: [{ data: "aData" }] });
+  });
+
+  it("refuses dropped files that are not pictures", async () => {
+    await openChat();
+    const sink = pictures.sink as FileDropSink;
+    sink.onGenericFiles?.([
+      { kind: "web-file", file: new File(["a"], "a.png", { type: "image/png" }) },
+    ]);
+    expect(pictures.toastError).not.toHaveBeenCalled();
+    sink.onGenericFiles?.([
+      { kind: "web-file", file: new File(["a"], "a.pdf", { type: "application/pdf" }) },
+    ]);
+    expect(pictures.toastError).toHaveBeenCalledWith("bots.picturesOnly");
+  });
+
+  it("offers no way to attach on a host without the feature", async () => {
+    pictures.supported = false;
+    await openChat();
+    expect(screen.queryByTestId("attach-image")).toBeNull();
+    expect(screen.queryByTestId("bot-accepts-paste")).toBeNull();
+    expect(screen.getByTestId("bot-drop-zone").getAttribute("data-disabled")).toBe("true");
+    fireEvent.change(screen.getByTestId("bot-message-input"), { target: { value: "hello" } });
+    fireEvent.click(screen.getByTestId("bot-message-send"));
+    await waitFor(() => expect(sends()).toHaveLength(1));
+    expect(sends()[0]).not.toHaveProperty("images");
+  });
+
+  it("shows a turn's pictures with its text, but only files of the host", async () => {
+    botRequest.mockImplementation(async (method: string) => {
+      if (method === "bot.conversation.open.request") return { conversation };
+      if (method === "bot.history.get.request")
+        return {
+          turns: [
+            {
+              ...receipt,
+              images: [
+                "https://example.test/a.png",
+                "data:image/png;base64,AA==",
+                "/data/a.png",
+                "C:\\data\\b.png",
+              ].map((path) => ({ path, mimeType: "image/png" })),
+            },
+          ],
+          nextSequence: null,
+        };
+      throw new Error(`Unexpected ${method}`);
+    });
+    renderChat({});
+    const message = await screen.findByTestId("user-message");
+    expect(message.textContent).toBe("hello");
+    expect(message.getAttribute("data-images")).toBe("/data/a.png,C:\\data\\b.png");
   });
 });
 

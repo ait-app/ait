@@ -136,6 +136,7 @@ fn review_turn(status: TurnStatus) -> Turn {
         sequence: 1,
         generation: 0,
         text: "review".to_owned(),
+        images: Vec::new(),
         bot_sequence: None,
         sender_type: None,
         passive: false,

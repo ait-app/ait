@@ -86,8 +86,7 @@ impl Session {
             || !self.permissions.is_empty()
             || config.mcp_servers != self.initial_config.mcp_servers
             || prompt.output_schema.is_some()
-            || (!prompt.images.is_empty()
-                && self.capabilities["promptCapabilities"]["image"] != true)
+            || (!prompt.images.is_empty() && !self.accepts_images())
         {
             return Err(AgentSessionError::Rejected);
         }
@@ -236,6 +235,10 @@ impl AgentSession for Session {
         config: &StoredAgentConfig,
     ) -> Result<String, AgentSessionError> {
         self.start(&AgentPrompt::text(text), config).await
+    }
+
+    fn accepts_images(&self) -> bool {
+        !self.closed && self.capabilities["promptCapabilities"]["image"] == true
     }
 
     async fn start_input(

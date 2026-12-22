@@ -38,6 +38,21 @@ interface UseDropListenersOptions {
 }
 
 /**
+ * Whether the browser should handle this drag: something other than a file, such as selected text,
+ * over a text field that takes it. Anywhere else a dropped link could navigate the page away.
+ */
+function isTextFieldDrag(e: DragEvent): boolean {
+  const types = e.dataTransfer?.types;
+  return (
+    types !== undefined &&
+    !types.includes("Files") &&
+    !types.includes(WORKSPACE_FILE_DRAG_MIME) &&
+    e.target instanceof Element &&
+    e.target.closest(":read-write") !== null
+  );
+}
+
+/**
  * Attaches web/desktop drag-and-drop listeners to the returned element ref. Drag state is
  * written to a shared value (no React renders); dropped files are routed to the active sink.
  */
@@ -71,6 +86,7 @@ export function useDropListeners({
       }
 
       function handleDragEnter(e: DragEvent) {
+        if (isTextFieldDrag(e)) return;
         e.preventDefault();
         e.stopPropagation();
 
@@ -87,6 +103,7 @@ export function useDropListeners({
       }
 
       function handleDragOver(e: DragEvent) {
+        if (isTextFieldDrag(e)) return;
         e.preventDefault();
         e.stopPropagation();
 
@@ -102,6 +119,7 @@ export function useDropListeners({
       }
 
       function handleDragLeave(e: DragEvent) {
+        if (isTextFieldDrag(e)) return;
         e.preventDefault();
         e.stopPropagation();
 
@@ -114,6 +132,7 @@ export function useDropListeners({
       }
 
       async function handleDrop(e: DragEvent) {
+        if (isTextFieldDrag(e)) return;
         e.preventDefault();
         e.stopPropagation();
 

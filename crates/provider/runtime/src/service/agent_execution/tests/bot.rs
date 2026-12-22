@@ -3,6 +3,7 @@ use crate::service::bot_execution::Action;
 use domain::bot::{AgentOwner, ExecutionConfig};
 use domain::{BotId, ConversationId};
 
+mod pictures;
 mod profile;
 
 #[tokio::test]
@@ -106,6 +107,7 @@ async fn assert_bot_reply(
                 agent_id: id.into(),
                 message_id: uuid::Uuid::new_v4().to_string(),
                 text: prompt.into(),
+                images: Vec::new(),
                 output_schema: None,
             },
         )
@@ -176,6 +178,7 @@ async fn bot_session_is_hidden_from_birth_owner_checked_and_idempotent() {
                     agent_id: id.clone(),
                     message_id: "message-1".into(),
                     text: "intrusion".into(),
+                    images: Vec::new(),
                     output_schema: None,
                 }
             )
@@ -280,6 +283,7 @@ async fn assert_execution_and_close(
         agent_id: id.to_owned(),
         message_id: "message-1".into(),
         text: "hello".into(),
+        images: Vec::new(),
         output_schema: None,
     };
     execution.bot(owner, send.clone()).await.unwrap();
@@ -413,6 +417,7 @@ async fn assert_release_and_resume(
                 agent_id: id.into(),
                 message_id: "message-2".into(),
                 text: "resumed".into(),
+                images: Vec::new(),
                 output_schema: None,
             },
         )

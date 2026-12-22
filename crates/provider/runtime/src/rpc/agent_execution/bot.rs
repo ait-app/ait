@@ -44,16 +44,17 @@ impl ExecutionState {
                 agent_id,
                 message_id,
                 text,
+                images,
                 output_schema,
             } => {
-                self.send_bot(
-                    existing.is_some(),
-                    agent_id,
-                    message_id,
+                let prompt = AgentPrompt {
                     text,
+                    images,
+                    client_message_id: Some(message_id),
                     output_schema,
-                )
-                .await
+                    ..AgentPrompt::default()
+                };
+                self.send_bot(existing.is_some(), agent_id, prompt).await
             }
             Action::Poll { agent_id, after } => {
                 if existing.is_none() {
@@ -260,16 +261,21 @@ impl ExecutionState {
         Ok(())
     }
 
+    /// Admit one Bot input as its own turn and return the cursor its output follows.
+    ///
+    /// Pictures stay in `prompt` only when the session takes them inline: an adapter that
+    /// cannot would reject the whole input, and the Bot has already named them in the text.
     async fn send_bot(
         &mut self,
         exists: bool,
         agent_id: String,
-        message_id: String,
-        text: String,
-        output_schema: Option<Value>,
+        mut prompt: AgentPrompt,
     ) -> Result<Value, ErrorCode> {
         if !exists {
             return Err(ErrorCode::AgentNotFound);
+        }
+        if !prompt.images.is_empty() && !self.manager.accepts_images(&agent_id).await {
+            prompt.images.clear();
         }
         // Finish any required replacement before capturing the Bot's polling cursor.
         if self.manager.timeline().is_some() {
@@ -282,19 +288,14 @@ impl ExecutionState {
                 timeline.tip(&agent_id).map(|(epoch, seq)| TimelineCursor {
                     epoch,
                     seq,
-                    client_message_id: Some(message_id.clone()),
+                    client_message_id: prompt.client_message_id.clone(),
                 })
             })
             .transpose()?;
         self.manager
             .deliver(
                 &agent_id,
-                &AgentPrompt {
-                    text,
-                    client_message_id: Some(message_id),
-                    output_schema,
-                    ..AgentPrompt::default()
-                },
+                &prompt,
                 // A Bot input runs as its own turn: steering would merge it into another turn and
                 // drop its output schema, and interrupting would discard work still in flight.
                 ActiveTurnBehavior::Queue,

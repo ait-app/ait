@@ -373,6 +373,20 @@ afterEach(() => {
 });
 
 describe("MessageInput sending", () => {
+  it("starts from its value and leaves the text to the editor afterwards", () => {
+    const harness = mount({ value: "kept" });
+    expect(harness.textarea().value).toBe("kept");
+    expect(sendButton()).toBeTruthy();
+    type(harness, "kept and edited");
+    // A host that echoes the text back late must not undo what was typed since.
+    harness.rerender({ value: "kept and" });
+    expect(harness.textarea().value).toBe("kept and edited");
+    fireEvent.click(sendButton());
+    expect(harness.onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "kept and edited" }),
+    );
+  });
+
   it("shows the send button once there is text and submits the trimmed message", () => {
     const harness = mount();
     expect(screen.queryByRole("button", { name: "Send message" })).toBeNull();

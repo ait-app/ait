@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use provider_core::ports::agent_session::AgentSessionError;
+use provider_core::protocol::prompt::BOT_INPUT_IMAGES;
 
 /// Display text for a native image whose source is missing or can no longer be read.
 pub const UNAVAILABLE_IMAGE: &str = "[Image attachment]";
@@ -95,51 +96,51 @@ impl ImageStore {
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(data)
             .map_err(|_| AgentSessionError::Failed)?;
-        self.prepare()?;
-        let path = self
-            .directory
-            .join(format!("{:x}.{extension}", Sha256::digest(&bytes)));
+        let name = format!("{:x}.{extension}", Sha256::digest(&bytes));
+        // The Host already keeps the picture of a Bot input, within a budget. Naming that file
+        // keeps the same picture from also filling this directory, which nothing empties.
+        let kept = self.directory.join(BOT_INPUT_IMAGES).join(&name);
+        let path = if holds(&kept, &bytes) {
+            kept
+        } else {
+            self.prepare()?;
+            let path = self.directory.join(name);
+            self.publish(&path, &bytes)?;
+            path
+        };
+        path.into_os_string()
+            .into_string()
+            .map(Cow::Owned)
+            .map_err(|_| AgentSessionError::Failed)
+    }
+
+    /// Keep `bytes` at `path` unless a complete copy is already there.
+    fn publish(&self, path: &Path, bytes: &[u8]) -> Result<(), AgentSessionError> {
         match path.symlink_metadata() {
-            Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => {
-                if metadata.len() != bytes.len() as u64
-                    || std::fs::read(&path).map_err(|_| AgentSessionError::Failed)? != bytes
-                {
-                    return Err(AgentSessionError::Failed);
-                }
-            }
+            Ok(_) if holds(path, bytes) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 let mut temporary = tempfile::NamedTempFile::new_in(&self.directory)
                     .map_err(|_| AgentSessionError::Failed)?;
                 temporary
-                    .write_all(&bytes)
+                    .write_all(bytes)
                     .map_err(|_| AgentSessionError::Failed)?;
                 temporary
                     .as_file()
                     .sync_all()
                     .map_err(|_| AgentSessionError::Failed)?;
-                match temporary.persist_noclobber(&path) {
-                    Ok(_) => {}
-                    Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
-                        let metadata = path
-                            .symlink_metadata()
-                            .map_err(|_| AgentSessionError::Failed)?;
-                        if !metadata.is_file()
-                            || metadata.file_type().is_symlink()
-                            || metadata.len() != bytes.len() as u64
-                            || std::fs::read(&path).map_err(|_| AgentSessionError::Failed)? != bytes
-                        {
-                            return Err(AgentSessionError::Failed);
-                        }
+                match temporary.persist_noclobber(path) {
+                    Ok(_) => Ok(()),
+                    Err(error)
+                        if error.error.kind() == std::io::ErrorKind::AlreadyExists
+                            && holds(path, bytes) =>
+                    {
+                        Ok(())
                     }
-                    Err(_) => return Err(AgentSessionError::Failed),
+                    Err(_) => Err(AgentSessionError::Failed),
                 }
             }
-            Ok(_) | Err(_) => return Err(AgentSessionError::Failed),
+            Ok(_) | Err(_) => Err(AgentSessionError::Failed),
         }
-        path.into_os_string()
-            .into_string()
-            .map(Cow::Owned)
-            .map_err(|_| AgentSessionError::Failed)
     }
 
     fn prepare(&self) -> Result<(), AgentSessionError> {
@@ -204,6 +205,15 @@ impl ImageStore {
         }
         Ok((output, images))
     }
+}
+
+/// Whether `path` is a regular file that holds exactly `bytes`.
+fn holds(path: &Path, bytes: &[u8]) -> bool {
+    path.symlink_metadata().is_ok_and(|metadata| {
+        metadata.is_file()
+            && !metadata.file_type().is_symlink()
+            && metadata.len() == bytes.len() as u64
+    }) && std::fs::read(path).is_ok_and(|stored| stored == bytes)
 }
 
 fn encode_source(source: &str) -> String {

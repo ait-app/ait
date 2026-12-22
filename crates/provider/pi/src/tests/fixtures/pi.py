@@ -54,6 +54,8 @@ thinking_rejected = False
 control_conflict = False
 model = {'provider': 'fixture', 'id': 'model', 'name': 'Fixture Model', 'input': ['text', 'image'],
          'reasoning': scenario != 'no-reasoning'}
+if scenario == 'text-only-model':
+    model['input'] = ['text']
 thinking = 'medium'
 if scenario == 'low-thinking':
     thinking = 'low'

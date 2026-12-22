@@ -32,6 +32,48 @@ async fn replacing_the_native_process_cancels_its_observed_background_children()
     session.close().await.unwrap();
 }
 
+async fn complete(session: &mut Session) {
+    loop {
+        match event(session).await {
+            AgentTurnEvent::Completed(_) => break,
+            AgentTurnEvent::Cancelled | AgentTurnEvent::Failed => panic!("turn did not complete"),
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test]
+async fn image_support_is_known_during_a_turn_and_follows_a_replaced_native_process() {
+    let (_root, client, mut spec) = fixture("normal");
+    let mut session = open(&client, &spec, None).await.unwrap();
+    let prompt = AgentPrompt {
+        images: vec![provider_core::protocol::prompt::PromptImage {
+            data: "aGVsbG8=".into(),
+            mime_type: "image/png".into(),
+        }],
+        ..AgentPrompt::text("look")
+    };
+    session.start_input(&prompt, &spec.config).await.unwrap();
+    assert!(session.connection.is_none());
+    assert!(session.accepts_images());
+    complete(&mut session).await;
+
+    // A changed system prompt relaunches OpenCode, here as a build without image prompts.
+    session
+        .client
+        .environment
+        .insert("AIT_ACP_SCENARIO".into(), "no-images".into());
+    spec.config.system_prompt = Some("Replacement configuration".into());
+    session.start_turn("text", &spec.config).await.unwrap();
+    assert!(!session.accepts_images());
+    complete(&mut session).await;
+    assert_eq!(
+        session.start_input(&prompt, &spec.config).await,
+        Err(AgentSessionError::Rejected)
+    );
+    session.close().await.unwrap();
+}
+
 #[tokio::test]
 async fn delayed_host_polling_keeps_an_already_settled_native_outcome() {
     let (_root, client, spec) = fixture("normal");

@@ -105,6 +105,10 @@ export const bots = {
   directoryMissing: "Workspace 目录缺失，Bot 已暂停。请恢复目录后重新启用 Bot。",
   requestFailed: "请求失败",
   tooLong: "消息不能超过 16 KiB。",
+  tooManyPictures: "一条消息最多附带 8 张图片，请移除一些后重新发送。",
+  picturesTooLarge:
+    "每张图片不能超过 10 MiB 和 8000 万像素，全部图片合计不能超过 40 MiB。请换成更小的图片或减少数量。",
+  picturesOnly: "Bot 只接受图片。",
   memoryTooLong: "记忆不能超过 32 KiB。",
   channels: "外部 Channel",
   githubChannel: {

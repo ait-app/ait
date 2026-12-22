@@ -257,7 +257,7 @@ for line in sys.stdin:
         if not os.environ.get("AIT_ACP_VERSION", "2.0.25").startswith("1.") and scenario != "no-delete":
             capabilities["delete"] = {}
         reply(identity, {"protocolVersion": 1, "agentCapabilities": {"loadSession": scenario != "no-history",
-            "promptCapabilities": {"image": True}, "sessionCapabilities": capabilities,
+            "promptCapabilities": {"image": scenario != "no-images"}, "sessionCapabilities": capabilities,
             "mcpCapabilities": {"http": scenario != "no-http-mcp", "sse": False}}})
     elif method in ["session/new", "session/resume", "session/load"]:
         assert pathlib.Path(params["cwd"]).is_absolute()

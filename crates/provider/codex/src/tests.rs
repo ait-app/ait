@@ -297,6 +297,7 @@ async fn native_create_text_turn_cancel_resume_and_history_are_distinct() {
         .await
         .unwrap();
     assert_eq!(resumed.persistence(), Some(handle.clone()));
+    assert!(resumed.accepts_images());
     resumed
         .start_turn("again", &fixture.spec().config)
         .await
@@ -310,6 +311,7 @@ async fn native_create_text_turn_cancel_resume_and_history_are_distinct() {
         .resume_session(&handle, &spec, AgentResumePurpose::History)
         .await
         .unwrap();
+    assert!(!history.accepts_images());
     assert!(
         history
             .start_turn("forbidden", &fixture.spec().config)

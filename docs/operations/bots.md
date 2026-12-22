@@ -390,7 +390,8 @@ Bot 运行或恢复会新建 Agent 的任务时，保存的会话配置也必须
 ```
 
 Telegram 使用 getUpdates 长轮询。已有 webhook 会报告冲突，不会自动删除；
-入站仍只处理文本。出站回复支持 Markdown 图片，图片来源可以是 HTTPS URL、data URL，或 Provider 图片目录中的文件。
+入站接收文本与图片（照片，以及以文件形式发送的图片），图片的说明文字作为正文。相册作为一条消息接纳，使用其中的说明文字，合计超过 16 KiB 时截断；Telegram 分两批送达的相册会被拆成两条。群聊中没有提及机器人的图片按原有规则忽略。出站回复支持 Markdown 图片，图片来源可以是 HTTPS URL、data URL，或 Provider 图片目录中的文件。
+图片的限制与 Provider 不支持图片时的行为见下文“图片”。
 
 ```json
 {
@@ -400,6 +401,25 @@ Telegram 使用 getUpdates 长轮询。已有 webhook 会报告冲突，不会�
   "allowGroups": false
 }
 ```
+
+### 图片
+
+在 Bot 标签页的输入框中可以附加、粘贴或拖入图片，也可以只发图片；Host 需支持 `workspace-bot-images-v1`，否则不显示入口。
+Telegram、飞书、Lark 与 QQ 收到的图片随消息一同交给 Bot；微信、iMessage 与 Webhook 只处理文本。
+
+- 一条消息至多 8 张图片，单张不超过 10 MiB，合计不超过 40 MiB，支持 PNG、JPEG、GIF 与 WebP。Bot 标签页在发送时提示超限，
+  静态图片会先压缩到模型可以直接查看的大小（约 3.9 MiB），超过约 8000 万像素而无法压缩的会被拒绝，动图不压缩；外部 Channel 中下载失败、格式不支持或超限的图片不影响消息本身，Bot 会被告知有几张图片未能读取。
+  外部 Channel 一条消息的全部图片须在 20 秒内下载完，期间该 Channel 不接收其他消息。
+- 图片保存在 `<data>/agents/provider-images/bot`，以内容的 SHA-256 命名，合计不超过 1 GiB，超过时从最旧的开始删除；
+  被删除的图片在历史与 Bot 会话的 timeline 中显示为无法读取，仍在排队的消息轮到时，Bot 会被告知有图片未能读取。移除 Bot 不会删除它们。
+  这个上限只约束该目录：Bot 实际处理过的图片还会留在 Provider 自己的会话记录中，由 Provider 管理，Ait 不清理；
+  图片被删除后重新加载该会话的历史，会在 `provider-images` 根目录下再存一份，那里没有上限。
+  对任意发送者开放的外部 Channel 请留意这部分磁盘占用，必要时限制可以发消息的人。
+- 模型支持图片输入时，Bot 直接看到图片；不支持时只收到图片在 Host 上的文件路径，可以用自己的工具打开，或把路径交给它启动的 Agent。
+  各 Provider 是否支持由当前会话决定，无法判断时按不支持处理（例如原生 Host 上的 DeepSeek Harness）。
+  编码后超过 5 MiB 的图片（约 3.9 MiB 的文件）同样只给路径，因为部分模型接口拒绝更大的内联图片。
+- Bot 在回复中使用 Markdown 图片语法时，Telegram、飞书、Lark 与 QQ 发送原生图片，其他 Channel 显示文本。
+- 带图片的轮次写入后，回退到不支持图片的旧版 daemon 会使 Bot 存储无法加载。
 
 ### Telegram 接入
 
@@ -421,6 +441,7 @@ Telegram 使用 getUpdates 长轮询。已有 webhook 会报告冲突，不会�
 QQ 只接受带原消息 `msg_id` 的被动回复；每条入站消息最多回复 5 次，窗口过期后无法补发，投递会记为 `uncertain`。
 QQ 返回的长消息 ID 会转换为有界的内部去重键，回复仍携带完整原消息 ID。
 出站回复支持 Markdown 图片。HTTPS URL 由 QQ 直接拉取，data URL 或 Provider 图片目录中的文件会先上传到 QQ 文件接口，再作为被动图片消息发送。
+入站接收消息中的图片附件，私聊与群聊相同。
 如果群主开启了“接收群内全部消息”，QQ 会用 `GROUP_MESSAGE_CREATE` 推送群内消息，任意成员的普通文字也会被接纳。未开启时使用 `GROUP_AT_MESSAGE_CREATE`，接收 @ 机器人的消息。
 
 ### iMessage 接入
@@ -448,7 +469,11 @@ Ait 的会话开关只决定处理规则，不能补回平台未推送的事件�
 同一用户运行的进程可以读取此文件，边界见 [ADR-224](../decisions/bot/adr-224-feishu-scan-onboarding-and-stored-secrets.md)。
 
 飞书使用自建应用机器人，配置 IM 接收/发送权限，订阅 `im.message.receive_v1` 并选择长连接。
-私聊接纳任意发送者；群聊需显式开启并提及机器人。入站仍只处理文本，出站回复支持 Markdown 图片，发送前上传到飞书图片接口；卡片流式回复仍未实现。
+私聊接纳任意发送者；群聊需显式开启并提及机器人。入站接收文本，以及图片消息和富文本中的图片；卡片中的图片不下载。出站回复支持 Markdown 图片，发送前上传到飞书图片接口；卡片流式回复仍未实现。
+按飞书官方文档，[下载消息中的图片](https://open.feishu.cn/document/server-docs/im-v1/message/get-2.md)需要 `im:message:readonly`（或 `im:message`、`im:message.history:readonly`），
+[上传图片](https://open.feishu.cn/document/server-docs/im-v1/image/create.md)需要 `im:resource`（或 `im:resource:upload`）。扫码创建的应用和下文的手动步骤都没有申请这两项权限，
+需要收发图片时在开发者后台添加并发布应用版本。缺少下载权限时消息照常接纳，Bot 会被告知有图片未能读取；缺少上传权限时带图片的回复投递失败。
+这两项权限尚未用真实账号验证。
 群聊回复以话题形式发在被回复的消息下，话题内的后续消息继续原会话；不支持话题回复的群或聚合消息改回普通回复，私聊保持直接回复。
 同一 daemon 内限制平台账号独占，无法阻止其他服务使用同一账号。
 实际平台凭据和应用权限需要单独验收，历史模拟服务测试不能证明真实账号已验证。
@@ -479,7 +504,7 @@ Channel；凭据存储与清理沿用飞书规则。Lark 入口要求主机支�
 Lark 与飞书配置分别连接各自区域，不能通过修改已有 Channel 的类型切换；请新建对应类型。
 Lark 接入目前仅以本地模拟服务验证，真实账号和区域长连接可用性仍需验收；应用必须能启用长连接，
 尚未提供 Lark 平台事件的 Webhook 接收方式。飞书二维码不用于创建 Lark 应用。
-Lark 与飞书共用出站图片发送路径，支持 Markdown 图片；入站可读取人员及其他机器人的文本、富文本与卡片正文。
+Lark 与飞书共用图片收发路径，出站支持 Markdown 图片，入站接收图片消息和富文本中的图片，所需权限与飞书相同；入站还可读取人员及其他机器人的文本、富文本与卡片正文。
 新增类型的升级与降级限制见 [ADR-272](../decisions/bot/adr-272-lark-channel.md)。
 
 ### Webhook Channel

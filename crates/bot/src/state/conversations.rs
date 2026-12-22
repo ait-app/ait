@@ -1,11 +1,11 @@
 use domain::bot::review_status::ReviewStatusKey;
-use domain::bot::{ChannelConfig, Conversation, Turn, TurnContext, TurnStatus};
+use domain::bot::{ChannelConfig, Conversation, Turn, TurnContext, TurnImage, TurnStatus};
 use domain::{BotTurnId, ChannelId, ConversationId};
 use model::ErrorCode;
 use serde_json::{Value, json};
 
 use super::State;
-use crate::channels::Incoming;
+use crate::channels::{Incoming, media};
 use crate::protocol::{ConversationRequest, History, MemoryUpdate, Send, WorkspaceRequest};
 
 /// Queued and running turns admitted across all Bots before channel input must wait.
@@ -22,11 +22,36 @@ fn valid_reply_reference(reference: &str) -> bool {
         && !reference.chars().any(char::is_control)
 }
 
+/// Most queued inputs one conversation may hold.
+const CONVERSATION_BACKLOG: usize = 32;
+
+/// What a Channel should do about a message's pictures before admitting it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) enum Reception {
+    /// Not seen before, and nothing known speaks against it: fetch its pictures, then admit it.
+    Fetch,
+    /// Already admitted under this message id: acknowledge it and do nothing else.
+    Duplicate,
+    /// Admission will ignore or refuse it: admit it without fetching anything, so that the
+    /// usual handling of such a message applies.
+    Refused,
+}
+
+/// Whether `images` are records the picture store can have produced for one input.
+fn valid_images(images: &[TurnImage]) -> bool {
+    images.len() <= media::MAX_INPUT_IMAGES
+        && images.iter().all(|image| {
+            valid_reply_reference(&image.path)
+                && media::INPUT_MIME_TYPES.contains(&image.mime_type.as_str())
+        })
+}
+
 impl State {
     pub(super) fn open(&mut self, request: &WorkspaceRequest) -> Result<Value, ErrorCode> {
         let bot = self.current(&request.workspace_id)?;
         self.workspace(bot)?;
         let incoming = Incoming {
+            images: Vec::new(),
             channel_id: bot.builtin_channel_id,
             peer: "owner".into(),
             sender: "owner".into(),
@@ -42,6 +67,28 @@ impl State {
         let conversation = self.route(&incoming)?;
         Ok(json!({"conversation":self.project_conversation(&conversation)}))
     }
+    /// The conversation `incoming` continues, if its source already has one.
+    fn routed(&self, incoming: &Incoming) -> Option<&Conversation> {
+        let same_source = self.conversations.values().find(|conversation| {
+            conversation.channel_id == incoming.channel_id
+                && conversation.peer == incoming.peer
+                && conversation.sender == incoming.sender
+                && conversation.thread == incoming.thread
+        });
+        // A platform topic carries its own thread identity, so input inside a topic continues
+        // the conversation that owns the topic's root message instead of starting a second one
+        // for the same sender.
+        same_source.or_else(|| {
+            let root = incoming.root.as_ref()?;
+            self.inputs
+                .get(&(incoming.channel_id, root.clone()))
+                .and_then(|turn| self.receipts.get(turn))
+                .and_then(|receipt| self.conversations.get(&receipt.conversation))
+                .filter(|conversation| {
+                    conversation.peer == incoming.peer && conversation.sender == incoming.sender
+                })
+        })
+    }
     pub(crate) fn route(&mut self, incoming: &Incoming) -> Result<Conversation, ErrorCode> {
         let channel = self
             .catalog
@@ -53,27 +100,7 @@ impl State {
         if !channel.enabled {
             return Err(ErrorCode::BotConflict);
         }
-        if let Some(conversation) = self.conversations.values().find(|conversation| {
-            conversation.channel_id == incoming.channel_id
-                && conversation.peer == incoming.peer
-                && conversation.sender == incoming.sender
-                && conversation.thread == incoming.thread
-        }) {
-            return Ok(conversation.clone());
-        }
-        // A platform topic carries its own thread identity, so input inside a topic continues
-        // the conversation that owns the topic's root message instead of starting a second one
-        // for the same sender.
-        if let Some(root) = &incoming.root
-            && let Some(conversation) = self
-                .inputs
-                .get(&(incoming.channel_id, root.clone()))
-                .and_then(|turn| self.receipts.get(turn))
-                .and_then(|receipt| self.conversations.get(&receipt.conversation))
-                .filter(|conversation| {
-                    conversation.peer == incoming.peer && conversation.sender == incoming.sender
-                })
-        {
+        if let Some(conversation) = self.routed(incoming) {
             return Ok(conversation.clone());
         }
         if self.conversations.len() >= 4096 {
@@ -97,16 +124,44 @@ impl State {
         self.save_conversation(conversation.clone())?;
         Ok(conversation)
     }
-    pub(super) fn send(&mut self, request: Send) -> Result<Value, ErrorCode> {
-        let bot = self.current(&request.workspace_id)?.id;
-        let conversation = self.conversation(bot, request.conversation_id)?.clone();
+    /// The conversation of the built-in Channel that a client may send a message to.
+    ///
+    /// # Errors
+    /// Returns the lookup failures of the Bot and the conversation, and `BotConflict` for a
+    /// conversation of an external Channel, which is read-only to clients.
+    fn builtin_conversation(
+        &self,
+        workspace_id: &str,
+        id: ConversationId,
+    ) -> Result<Conversation, ErrorCode> {
+        let bot = self.current(workspace_id)?.id;
+        let conversation = self.conversation(bot, id)?.clone();
         if !matches!(
             self.channel(bot, conversation.channel_id)?.config,
             ChannelConfig::Builtin
         ) {
             return Err(ErrorCode::BotConflict);
         }
+        Ok(conversation)
+    }
+    /// Check that a client message may be sent to this conversation, before its pictures
+    /// are stored.
+    ///
+    /// # Errors
+    /// Returns what [`Self::builtin_conversation`] returns.
+    pub(crate) fn sendable(
+        &self,
+        workspace_id: &str,
+        id: ConversationId,
+    ) -> Result<Value, ErrorCode> {
+        self.builtin_conversation(workspace_id, id)
+            .map(|_| Value::Null)
+    }
+    pub(super) fn send(&mut self, request: Send) -> Result<Value, ErrorCode> {
+        let conversation =
+            self.builtin_conversation(&request.workspace_id, request.conversation_id)?;
         self.accept(Incoming {
+            images: request.images,
             channel_id: conversation.channel_id,
             peer: conversation.peer,
             sender: conversation.sender,
@@ -120,6 +175,37 @@ impl State {
             context: None,
         })
     }
+    /// Whether the reception policy of the message's chat leaves it out.
+    fn chat_ignores(&self, incoming: &Incoming) -> bool {
+        self.catalog.chats.iter().any(|chat| {
+            chat.channel_id == incoming.channel_id
+                && chat.peer == incoming.peer
+                && (!chat.enabled || (incoming.passive && !chat.listen_all_messages))
+        })
+    }
+    /// What a Channel should do about the pictures of `incoming` before it admits the message.
+    ///
+    /// This only saves work: admission decides again. A full global backlog is not reported,
+    /// because Telegram and QQ wait it out with the message in hand; Feishu has the event
+    /// delivered again instead and then fetches its pictures a second time.
+    pub(crate) fn reception(&self, incoming: &Incoming) -> Reception {
+        let key = (incoming.channel_id, incoming.message_id.clone());
+        if self.inputs.contains_key(&key) {
+            return Reception::Duplicate;
+        }
+        let full = self.routed(incoming).is_some_and(|conversation| {
+            self.pending
+                .range((conversation.id, 0)..=(conversation.id, u64::MAX))
+                .take(CONVERSATION_BACKLOG)
+                .count()
+                >= CONVERSATION_BACKLOG
+        });
+        if full || self.chat_ignores(incoming) {
+            Reception::Refused
+        } else {
+            Reception::Fetch
+        }
+    }
     /// Whether queued and running turns across all Bots reached the global admission limit.
     pub(crate) fn backlog_full(&self) -> bool {
         self.pending.len() + self.running.len() >= MAX_BACKLOG
@@ -128,11 +214,7 @@ impl State {
     /// `{"accepted":false}` so the channel retries later instead of dropping the message.
     /// A conversation's own backlog still refuses with `ResourceExhausted`.
     pub(crate) fn accept_channel(&mut self, incoming: Incoming) -> Result<Value, ErrorCode> {
-        if self.catalog.chats.iter().any(|chat| {
-            chat.channel_id == incoming.channel_id
-                && chat.peer == incoming.peer
-                && (!chat.enabled || (incoming.passive && !chat.listen_all_messages))
-        }) {
+        if self.chat_ignores(&incoming) {
             return Ok(json!({"accepted":true,"ignored":true}));
         }
         match self.accept(incoming) {
@@ -168,9 +250,10 @@ impl State {
     pub(crate) fn accept(&mut self, mut incoming: Incoming) -> Result<Value, ErrorCode> {
         self.ensure_writable()?;
         if !model::valid_id(&incoming.message_id)
-            || incoming.text.trim().is_empty()
+            || (incoming.text.trim().is_empty() && incoming.images.is_empty())
             || incoming.text.len() > 16 * 1024
             || incoming.text.contains('\0')
+            || !valid_images(&incoming.images)
             || !model::valid_id(&incoming.peer)
             || !model::valid_id(&incoming.sender)
             || incoming
@@ -204,6 +287,7 @@ impl State {
                 || conversation.thread != incoming.thread
                 || (!same_review
                     && (turn.text != incoming.text
+                        || turn.images != incoming.images
                         || turn.passive != incoming.passive
                         || turn.reply_to != incoming.reply_to
                         || turn.context != incoming.context))
@@ -242,9 +326,9 @@ impl State {
             || self
                 .pending
                 .range((conversation.id, 0)..=(conversation.id, u64::MAX))
-                .take(32)
+                .take(CONVERSATION_BACKLOG)
                 .count()
-                >= 32
+                >= CONVERSATION_BACKLOG
         {
             return Err(ErrorCode::ResourceExhausted);
         }
@@ -254,6 +338,7 @@ impl State {
             incoming.text,
             chrono::Utc::now(),
         );
+        turn.images = incoming.images;
         turn.reply_to = incoming.reply_to;
         turn.passive = incoming.passive;
         turn.sender_type = incoming.sender_type;

@@ -8,6 +8,14 @@
   just like a bare URL, and the card no longer waits for the Git panel to have been opened.
   Update the Host daemon to tell drafts from ready pull requests.
 
+- You can now send pictures to a workspace Bot. Attach, paste or drop them in the Bot tab, with
+  or without text, and the Bot also receives pictures sent to it on Telegram, Feishu, Lark and
+  QQ. A message can carry up to 8 pictures of 10 MiB each. When the Bot's model cannot take
+  pictures, the Bot gets each picture's file path on the Host instead and can hand it to an
+  agent it starts. Feishu and Lark apps need the `im:message:readonly` permission to download
+  pictures. Update the Host daemon to use this; once a Bot has received a picture, an older
+  daemon can no longer load that Bot's history.
+
 ## 0.3.25 - 2026-12-22
 
 - Hover over or click the context indicator in a chat or on the desktop status bar to see

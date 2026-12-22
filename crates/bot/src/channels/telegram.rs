@@ -1,4 +1,5 @@
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use domain::bot::{Channel, ChannelConfig};
@@ -12,12 +13,17 @@ use super::{
     supervise,
 };
 use crate::service::Bots;
+use crate::state::Reception;
 
 mod format;
 pub(crate) mod onboarding;
 
 const API: &str = "https://api.telegram.org";
 const INPUT_TEXT_LIMIT: usize = 16 * 1024;
+/// Room a picture message keeps free for the note that its picture could not be read.
+const MISSING_NOTE_BYTES: usize = 64;
+/// Ends a text that was cut to fit one input.
+const TRUNCATED: &str = "\n[truncated]";
 /// Longest wait between admission attempts while the Bot's global backlog is full.
 const MAX_BACKLOG_RETRY: Duration = Duration::from_secs(30);
 const PROCESSING_REACTION: &str = "\u{1f440}";
@@ -61,8 +67,9 @@ async fn run_at(
         identity,
         username,
         api,
+        image_directory: bots.image_directory(),
     };
-    let image_directory = bots.image_directory();
+    let image_directory = receiver.image_directory.clone();
     let receiving = receiver.receive(cancel);
     let stop = cancel.child_token();
     let sending = Box::pin(deliver(bots, channel.id, &stop, |turn, conversation| {
@@ -260,6 +267,7 @@ struct Receiver<'a> {
     identity: i64,
     username: &'a str,
     api: &'a str,
+    image_directory: Option<PathBuf>,
 }
 impl Receiver<'_> {
     async fn receive(&self, cancel: &CancellationToken) -> Result<(), ErrorCode> {
@@ -269,21 +277,79 @@ impl Receiver<'_> {
                 () = cancel.cancelled() => return Ok(()),
                 result = call_at(self.client, self.token, "getUpdates", json!({"offset":cursor,"timeout":30,"limit":50,"allowed_updates":["message"]}), self.api) => result?,
             };
-            for update in updates.as_array().ok_or(ErrorCode::BotIo)? {
-                let id = update["update_id"].as_i64().ok_or(ErrorCode::BotIo)?;
-                if id < cursor {
-                    continue;
-                }
-                if let Some(incoming) =
-                    incoming(self.channel, update, self.identity, self.username)?
+            let inputs = inputs(updates.as_array().ok_or(ErrorCode::BotIo)?, cursor)?;
+            let mut settled = cursor;
+            for (index, input) in inputs.iter().enumerate() {
+                if let Some(mut incoming) =
+                    incoming(self.channel, &input.members, self.identity, self.username)?
+                    && self.attach(&mut incoming, &pictures(&input.members)).await
                     && !self.admit(incoming, cancel).await?
                 {
                     return Ok(());
                 }
-                cursor = id.checked_add(1).ok_or(ErrorCode::BotIo)?;
-                self.bots.cursor(self.channel.id, cursor).await?;
+                settled = settled.max(input.last.checked_add(1).ok_or(ErrorCode::BotIo)?);
+                // An album can enclose another message. The offset waits for that one too: a
+                // restart in between then repeats both, which are recognised by their ids.
+                if inputs
+                    .get(index + 1)
+                    .is_none_or(|next| next.first >= settled)
+                {
+                    cursor = settled;
+                    self.bots.cursor(self.channel.id, cursor).await?;
+                }
             }
         }
+    }
+
+    /// Download the input's pictures into `incoming`, noting in its text how many are missing.
+    /// Returns `false` when the message is already admitted and only its offset is left to pass.
+    async fn attach(&self, incoming: &mut Incoming, file_ids: &[&str]) -> bool {
+        if file_ids.is_empty() {
+            return true;
+        }
+        let downloads = match self.bots.reception(incoming).await {
+            Reception::Duplicate => return false,
+            Reception::Refused => vec![Err(ErrorCode::ResourceExhausted); file_ids.len()],
+            Reception::Fetch => {
+                media::download_each(file_ids, |file_id, limit| self.download(file_id, limit)).await
+            }
+        };
+        let (images, missing) =
+            media::receive_images(self.image_directory.as_deref(), downloads).await;
+        if missing > 0 {
+            tracing::warn!(channel = %self.channel.id, message = incoming.message_id, missing, "Telegram pictures were left out");
+        }
+        incoming.images = images;
+        incoming.text = media::with_missing_note(&incoming.text, missing);
+        true
+    }
+
+    /// Fetch one file by its identifier. Its URL holds the bot token, so transport errors, which
+    /// quote the URL, are discarded.
+    async fn download(&self, file_id: &str, limit: usize) -> Result<Vec<u8>, ErrorCode> {
+        let file = call_at(
+            self.client,
+            self.token,
+            "getFile",
+            json!({"file_id":file_id}),
+            self.api,
+        )
+        .await?;
+        let path = file["file_path"].as_str().ok_or(ErrorCode::BotIo)?;
+        let response = self
+            .client
+            .get(format!(
+                "{}/file/bot{}/{path}",
+                self.api,
+                expose(self.token)
+            ))
+            .send()
+            .await
+            .map_err(|_| ErrorCode::BotIo)?;
+        if !response.status().is_success() {
+            return Err(ErrorCode::BotIo);
+        }
+        media::bounded_bytes(response, limit).await
     }
 
     /// Admit one update before its offset is committed; returns `false` when cancelled first.
@@ -400,15 +466,94 @@ async fn react(
     .map(|_| ())
 }
 
+/// The file identifier of the picture a message carries: a photo, or a document sent as an
+/// uncompressed picture.
+///
+/// A photo lists the same picture in several sizes; the largest one within the input limit is
+/// taken. When none fits, the largest is returned and its download fails the limit.
+fn picture(message: &Value) -> Option<&str> {
+    let photo = message["photo"].as_array().and_then(|sizes| {
+        sizes.iter().max_by_key(|size| {
+            let fits = size["file_size"]
+                .as_u64()
+                .is_none_or(|bytes| bytes <= media::MAX_IMAGE_BYTES as u64);
+            let side = |name: &str| size[name].as_u64().unwrap_or(0);
+            let pixels = side("width").saturating_mul(side("height"));
+            (fits, pixels)
+        })
+    });
+    let document = &message["document"];
+    photo
+        .or_else(|| {
+            document["mime_type"]
+                .as_str()
+                .is_some_and(|mime| mime.starts_with("image/"))
+                .then_some(document)
+        })
+        .and_then(|file| file["file_id"].as_str())
+}
+
+/// The pictures of one input in message order, by file identifier.
+fn pictures<'a>(members: &[&'a Value]) -> Vec<&'a str> {
+    members
+        .iter()
+        .filter_map(|update| picture(&update["message"]))
+        .collect()
+}
+
+/// The updates that make up one input: a single message, or every member of an album.
+struct Input<'a> {
+    first: i64,
+    last: i64,
+    members: Vec<&'a Value>,
+}
+
+/// Group the updates from offset `cursor` on into inputs, in the order of their first update.
+///
+/// Telegram sends an album as one update per picture, joined only by `media_group_id`. Nothing
+/// says how many there will be, so an album that is split across two `getUpdates` batches
+/// becomes two inputs.
+fn inputs(updates: &[Value], cursor: i64) -> Result<Vec<Input<'_>>, ErrorCode> {
+    let mut inputs: Vec<Input<'_>> = Vec::with_capacity(updates.len());
+    let mut albums = HashMap::new();
+    for update in updates {
+        let id = update["update_id"].as_i64().ok_or(ErrorCode::BotIo)?;
+        if id < cursor {
+            continue;
+        }
+        let message = &update["message"];
+        if let (Some(chat), Some(album)) = (
+            message["chat"]["id"].as_i64(),
+            message["media_group_id"].as_str(),
+        ) {
+            let index = *albums.entry((chat, album)).or_insert(inputs.len());
+            if let Some(input) = inputs.get_mut(index) {
+                input.last = input.last.max(id);
+                input.members.push(update);
+                continue;
+            }
+        }
+        inputs.push(Input {
+            first: id,
+            last: id,
+            members: vec![update],
+        });
+    }
+    Ok(inputs)
+}
+
+/// Parse the updates of one input. An album counts as one message: its first member gives the
+/// identity, and captions, quotes and the replied-to message are taken from any member.
 fn incoming(
     channel: &Channel,
-    update: &Value,
+    members: &[&Value],
     identity: i64,
     username: &str,
 ) -> Result<Option<Incoming>, ErrorCode> {
     let ChannelConfig::Telegram { allow_groups, .. } = &channel.config else {
         return Err(ErrorCode::InvalidMessage);
     };
+    let update = *members.first().ok_or(ErrorCode::InvalidMessage)?;
     let message = &update["message"];
     let Some(sender) = message["from"]["id"].as_i64() else {
         return Ok(None);
@@ -417,21 +562,37 @@ fn incoming(
     if message["from"]["is_bot"] == true {
         return Ok(None);
     }
-    let Some(text) = message["text"].as_str().filter(|text| {
-        !text.trim().is_empty()
-            && text.len() <= INPUT_TEXT_LIMIT
-            && !onboarding::is_pairing_start(text)
-    }) else {
+    let has_picture = !pictures(members).is_empty();
+    let text = if has_picture {
+        &captions(members)
+    } else {
+        message["text"].as_str().unwrap_or_default()
+    };
+    let quoting = members
+        .iter()
+        .map(|member| &member["message"])
+        .find(|member| !member["reply_to_message"].is_null() || !member["quote"].is_null())
+        .unwrap_or(message);
+    if (text.trim().is_empty() && !has_picture)
+        || text.len() > INPUT_TEXT_LIMIT
+        || onboarding::is_pairing_start(text)
+    {
         return Ok(None);
+    }
+    let text_limit = if has_picture {
+        INPUT_TEXT_LIMIT - MISSING_NOTE_BYTES
+    } else {
+        INPUT_TEXT_LIMIT
     };
     if message["chat"]["type"] != "private"
         && (!allow_groups
             || (!mentioned(text, username)
-                && message["reply_to_message"]["from"]["id"].as_i64() != Some(identity)))
+                && quoting["reply_to_message"]["from"]["id"].as_i64() != Some(identity)))
     {
         return Ok(None);
     }
     Ok(Some(Incoming {
+        images: Vec::new(),
         channel_id: channel.id,
         peer: message["chat"]["id"]
             .as_i64()
@@ -446,7 +607,7 @@ fn incoming(
             .as_i64()
             .ok_or(ErrorCode::BotIo)?
             .to_string(),
-        text: text_with_reply(text, message),
+        text: text_with_reply(text, quoting, text_limit),
         reply_to: message["message_id"].as_i64().map(|id| id.to_string()),
         sender_type: None,
         passive: false,
@@ -454,9 +615,26 @@ fn incoming(
     }))
 }
 
-fn text_with_reply(text: &str, message: &Value) -> String {
+/// The captions of a picture message, one per line. Those of an album can together pass what
+/// one input may carry, and are then cut: the pictures are the message, so it is not ignored.
+fn captions(members: &[&Value]) -> String {
+    const LIMIT: usize = INPUT_TEXT_LIMIT - MISSING_NOTE_BYTES;
+
+    let captions: Vec<&str> = members
+        .iter()
+        .filter_map(|member| member["message"]["caption"].as_str())
+        .collect();
+    let joined = captions.join("\n");
+    if joined.len() <= LIMIT {
+        return joined;
+    }
+    let end = joined.floor_char_boundary(LIMIT - TRUNCATED.len());
+    format!("{}{TRUNCATED}", &joined[..end])
+}
+
+/// `text` followed by what the message quotes, cut so that both fit in `limit` bytes.
+fn text_with_reply(text: &str, message: &Value, limit: usize) -> String {
     const HEADER: &str = "\n\n[Quoted Telegram message]\n";
-    const TRUNCATED: &str = "\n[truncated]";
 
     // A selected quote is more specific than the full replied-to message.
     let quoted = [
@@ -470,7 +648,7 @@ fn text_with_reply(text: &str, message: &Value) -> String {
     let Some(quoted) = quoted else {
         return text.to_owned();
     };
-    let remaining = INPUT_TEXT_LIMIT.saturating_sub(text.len() + HEADER.len());
+    let remaining = limit.saturating_sub(text.len() + HEADER.len());
     if remaining <= TRUNCATED.len() {
         return text.to_owned();
     }
@@ -480,7 +658,12 @@ fn text_with_reply(text: &str, message: &Value) -> String {
     } else {
         (quoted, "")
     };
-    format!("{text}{HEADER}{quoted}{suffix}")
+    let header = if text.is_empty() {
+        HEADER.trim_start()
+    } else {
+        HEADER
+    };
+    format!("{text}{header}{quoted}{suffix}")
 }
 
 fn mentioned(text: &str, username: &str) -> bool {

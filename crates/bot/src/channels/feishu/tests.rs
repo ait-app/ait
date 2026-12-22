@@ -26,7 +26,7 @@ fn feishu_and_lark_scope_user_group_and_thread_before_admission() {
         let mut channel = configured_channel(kind);
         let mut event = json!({"header":{"event_type":"im.message.receive_v1","event_id":"event-1"},"event":{"sender":{"sender_type":"user","sender_id":{"open_id":"ou_alice"}},"message":{"chat_type":"group","chat_id":"oc_group","message_type":"text","content":"{\"text\":\"hello\"}","thread_id":"thread-1","root_id":"om_root","mentions":[{"id":{"open_id":"ou_bot"}}]}}});
         event["event"]["message"]["message_id"] = json!("om_original");
-        let routed = incoming(&channel, &event, "ou_bot").unwrap().unwrap();
+        let (routed, _) = incoming(&channel, &event, "ou_bot").unwrap().unwrap();
         assert_eq!(routed.sender, "ou_alice");
         assert_eq!(routed.peer, "oc_group");
         assert_eq!(routed.thread.as_deref(), Some("thread-1"));
@@ -37,7 +37,7 @@ fn feishu_and_lark_scope_user_group_and_thread_before_admission() {
             .as_object_mut()
             .unwrap()
             .remove("thread_id");
-        let quoted = incoming(&channel, &event, "ou_bot").unwrap().unwrap();
+        let (quoted, _) = incoming(&channel, &event, "ou_bot").unwrap().unwrap();
         assert_eq!(quoted.thread.as_deref(), Some("om_root"));
         assert_eq!(quoted.root, None);
         event["event"]["message"]["mentions"] = json!([]);
@@ -45,6 +45,7 @@ fn feishu_and_lark_scope_user_group_and_thread_before_admission() {
             incoming(&channel, &event, "ou_bot")
                 .unwrap()
                 .unwrap()
+                .0
                 .passive
         );
         event["event"]["message"]["chat_type"] = json!("p2p");
@@ -54,6 +55,7 @@ fn feishu_and_lark_scope_user_group_and_thread_before_admission() {
             incoming(&channel, &event, "ou_bot")
                 .unwrap()
                 .unwrap()
+                .0
                 .sender,
             "ou_stranger"
         );
@@ -63,6 +65,7 @@ fn feishu_and_lark_scope_user_group_and_thread_before_admission() {
             incoming(&channel, &event, "ou_bot")
                 .unwrap()
                 .unwrap()
+                .0
                 .sender,
             "ou_stranger"
         );
@@ -128,7 +131,9 @@ fn user_and_bot_sender_ids_fall_back_without_accepting_our_own_messages() {
                         "content":"{\"text\":\"service unavailable\"}"}
                 }
             });
-            let incoming = incoming(&channel, &event, "ou_bot").unwrap();
+            let incoming = incoming(&channel, &event, "ou_bot")
+                .unwrap()
+                .map(|(incoming, _)| incoming);
             assert_eq!(
                 incoming.as_ref().map(|input| input.sender.as_str()),
                 expected

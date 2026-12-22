@@ -1873,6 +1873,10 @@ impl AgentSession for Session {
     ) -> Result<String, AgentSessionError> {
         self.start(&AgentPrompt::text(text), config).await
     }
+    /// OMP takes pictures whatever the model accepts ([`Payload::new`]).
+    fn accepts_images(&self) -> bool {
+        !self.closed
+    }
     async fn start_input(
         &mut self,
         prompt: &AgentPrompt,

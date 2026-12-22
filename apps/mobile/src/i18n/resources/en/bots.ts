@@ -113,6 +113,10 @@ export const bots = {
     "The workspace directory is missing, so the Bot is paused. Restore the directory, then resume.",
   requestFailed: "Request failed",
   tooLong: "Messages must be at most 16 KiB.",
+  tooManyPictures: "A message can carry at most 8 pictures. Remove some and send again.",
+  picturesTooLarge:
+    "Each picture must be at most 10 MiB and 80 megapixels, and all of them together at most 40 MiB. Send smaller or fewer pictures.",
+  picturesOnly: "Bots accept only pictures.",
   memoryTooLong: "Memory must be at most 32 KiB.",
   channels: "Channels",
   githubChannel: {

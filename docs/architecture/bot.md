@@ -58,6 +58,7 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
 
 执行完成不等于回复已送达，所以两者分开记录。`messages` 保存这一轮产生的每条助手消息，`reply` 是最新一条的兼容字段。
 `wake` 表示这一轮是由通知而不是用户输入发起的。
+`images` 是输入携带的图片记录（`path`、`mimeType`）；文件存于 Provider 图片目录，轮次只保存路径。
 
 **`Ticket`**：Bot 委派出去的一件工作。`status` 为 `open`、`waiting` 或三种关闭状态（`done`、`failed`、
 `cancelled`）。`assignments` 把工单连到正在处理它的 Agent；Agent 的实时状态从 Agent 目录读，
@@ -151,6 +152,25 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
   轮次落盘后才返回接纳；外部消息在持久接纳后才确认或推进游标，全局积压时不确认、等待重投，
   单个 Conversation 积压时确认并丢弃该条
   （[ADR-139](../decisions/bot/adr-139-workspace-bots-and-owned-channels.md)）。
+- 输入可携带图片：至多 8 张，单张不超过 10 MiB，合计不超过 40 MiB；类型按文件头判断，只接受 PNG、JPEG、GIF 与 WebP，
+  不采信发送方或平台声明的类型。图片在接纳前写入 `<data>/agents/provider-images/bot`（目录权限 0700），以内容的 SHA-256 命名，
+  相同内容只存一份。它位于 Provider 图片目录之内，因此客户端预览、沙箱内的 Agent 与出站投递都能读取；单独的子目录只存放 Bot 的输入。
+  Provider 适配器把内联图片投影到 timeline 时，先在该子目录
+  （`provider_core::protocol::prompt::BOT_INPUT_IMAGES`）中查找内容相同的同名文件并直接引用，不在 Provider 图片目录根下再存一份；
+  没有该文件时才按原有方式存入根目录。图片库按内容查找，不区分会话：Bot 的会话，以及读到同一张图片的其他 Agent
+  （例如 Bot 把路径交给它、它用读图工具打开），timeline 都引用这份文件。该目录合计不超过 1 GiB，写入新图片前从最旧的开始删除，
+  再次收到的图片按新图片计；被删除后，旧轮次的路径不再指向文件，引用它的 timeline 预览也随之失效，
+  直到重新投影历史时在根目录下存入一份。轮次只保存 `{path, mimeType}`，有图片时正文可以为空；去重时图片记录与正文一同比较。
+  内置对话的请求先确认目标对话可以发送，再写入图片。
+- 执行时图片路径总是写入输入信封中受信任的 `source.images`，图片内容另以内联形式随 `Send` 交给 Provider 运行时；
+  编码后超过 5 MiB 的图片不内联，只给路径，这是各 Provider 背后模型接口中最小的单图限制。
+  运行时在投递前询问会话的 `AgentSession::accepts_images`（未存活的会话先恢复）：会话不接受图片时去掉内联图片，只保留带路径的正文，
+  轮次不会因图片被 Provider 拒绝。各适配器的回答与自身 `start_input` 的判断一致，无法判断的会话回答否。
+  已读不到的文件（例如排队期间被上限淘汰）只跳过内联，不使轮次失败，正文末尾注明有几张图片未能读取。
+  内置指令说明图片列在 `source.images`、没有直接看到时用能读图片的工具打开路径、
+  仍看不到时如实说明、交给子 Agent 时把路径写进提示词，以及用 Markdown 图片在回复中发送图片（路径含空格时放在尖括号内）。
+  出站解析接受尖括号内带空格的来源；本地来源先按字面路径读取，读不到再按百分号编码的路径读取，
+  因此数据目录中的空格、`#`、`?` 与 `%` 不妨碍 Bot 把收到的图片原样发回。`bot_read` 的轮次页面带图片路径。
 - daemon 重启时，`sending`、`running`、`needs_approval` 轮次改为 `uncertain`，正在发送的投递也改为 `uncertain`；
   启动时为当前 generation 有执行不确定记录的 Bot 换用新共享原生上下文，保留旧记录与去重，不重做不确定输入。
   未执行的排队输入按原顺序继续；排队记录的 generation 在启动时与来源对齐，允许恢复中途再次崩溃。
@@ -471,7 +491,16 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
 - Provider 回复中的 Markdown 图片会在 Telegram、飞书、Lark 与 QQ 走各自的原生图片发送接口；图片来源支持 HTTPS URL、data URL，
   以及 daemon 数据目录下的 `agents/provider-images` 文件。daemon 自行下载的远程图片（目前只有飞书与 Lark）不跟随重定向、
   不走代理，只连接公网地址，拒绝回环、私有、链路本地和保留地址；响应体边读边计数，超过 10 MiB 即中止，
-  data URL 与本地文件同样在解码或读取前限制大小。上述 Channel 的入站图片仍按文本消息处理，微信、iMessage 与 Webhook 保持文本投递（[ADR-292](../decisions/bot/adr-292-rich-media-channel-delivery.md)）。
+  data URL 与本地文件同样在解码或读取前限制大小（[ADR-292](../decisions/bot/adr-292-rich-media-channel-delivery.md)）。
+- Telegram、飞书、Lark 与 QQ 在消息通过原有接纳规则后下载入站图片，随消息一同接纳：Telegram 取 `photo` 中不超过限制的最大尺寸
+  与类型为 `image/*` 的 `document`，说明文字作为正文，同一批更新中同一会话、相同 `media_group_id` 的相册合并为一条输入，
+  各张的说明文字逐行拼接，超过单条输入的正文上限时截断并以 `[truncated]` 结尾；
+  飞书与 Lark 取 `image` 消息与富文本 `post` 中的 `img`，经消息资源接口下载；QQ 取 `content_type` 为 `image/*` 的附件，
+  按出站图片相同的公网地址规则下载。下载发生在 Channel 的接收循环内，因此受到约束：下载前先询问 Bot，
+  已接纳的消息（平台重投）直接确认，对话队列已满或会话策略不接收的消息不下载；一条消息的图片依次下载，
+  共用 20 秒期限与输入的数量、字节限制。下载失败、格式不支持或超出限制的图片不阻止消息，
+  正文末尾注明有几张图片未能读取。被引用或被回复消息中的图片不下载。确认与游标仍在接纳之后推进。
+  微信、iMessage 与 Webhook 只收发文本。
 
 ### 中心托管的 Webhook
 
@@ -490,6 +519,9 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
   `silent`、`notificationCursor` 在默认值时不写入，非默认值会使旧 daemon 拒绝加载 Bot 存储。日志非空后几乎每个轮次都会写入
   `notificationCursor`，因此有活动的 Workspace 降级实际上需要删除 `<data>/workspace-bots/`
   （[ADR-271](../decisions/bot/adr-271-bot-notification-inbox-and-wake-turns.md) 第 12 节）。
+- 轮次的 `images` 为空时不写入；带图片的轮次会使旧 daemon 拒绝加载 Bot 存储。图片文件位于
+  `<data>/agents/provider-images/bot`，不在 Bot 存储根内，移除 Bot 或删除 `<data>/workspace-bots/` 不会删除它们；
+  它们只因该目录 1 GiB 的上限而被淘汰。
 - 工单位于 `tickets/<botId>/<ticketId>.json`，每个工单一个原子文件；内存只保留索引（每个工单只带最新一条汇报），修改时读写该文件。
   旧 daemon 忽略该目录与通知的 `ticketId`、`ticketTitle`、`turnStartedAt`，但无法解析 `ticket_*` 通知类型与跳过原因 `reported`，含有它们的通知日志或唤醒轮次会使 Bot 存储加载失败
   （[ADR-274](../decisions/bot/adr-274-bot-tickets-assignments-and-reports.md) 第 3、13 节）。
@@ -521,6 +553,12 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
   向导只问级别和启动配置，选“自定义”才展开分组开关。
 - Host 宣告 `workspace-bot-channel-access-v1`（客户端特性 `workspaceBotChannelAccess`）时，每个非 GitHub 外部 Channel 卡片多一行“权限”：
   与 Ait 相同、只查看、只对话，改动以 `bot.channel.update.request` 携带 `access` 立即保存（[ADR-1076](../decisions/bot/adr-1076-bot-channel-access.md)）。
+- Host 宣告 `workspace-bot-images-v1`（客户端特性 `workspaceBotImages`）时，内置对话的输入框可以附加、粘贴或拖入图片，
+  可以只发图片。`bot.message.send.request` 带可选的 `images`（`{data, mimeType}`，`data` 为 base64），有图片时 `text` 可为空；
+  Host 在请求进入 Bot 之前把它们存为文件，客户端不能指定 Host 上的路径。超过数量或大小限制时在发送处提示，
+  静态图片先重新压缩，动图无法压缩时拒绝。发送失败保留正文与图片，重试沿用同一 `messageId` 与同一份已编码的字节，
+  避免重新压缩造成 `IdempotencyConflict`。轮次的 `images`（`{path, mimeType}`，缺省为空）通过现有的 Host 文件读取显示，
+  只读的外部对话相同。Host 未宣告时不显示入口，请求中也不带 `images`。
 - `workspaceBotChatReception` 与 `workspaceBotSharedContext` 由完整方法集合协商；共享上下文重置使所有来源会话的列表与历史缓存失效。SDK 单连接保持一个 socket，兼容分拆模式将新增配置方法放在独立连接，所有 hello 均不超过 64 capability。
 - 客户端只在 Host 声明 `workspace-bots-v2` 且完整 Bot 方法可用时启用 Bot，权限设置另要求
   `bot.permissions.update.request`；整个功能仍受 `experimentalFeatures` 开关控制。每个 Workspace 至多一个 Bot 标签页，

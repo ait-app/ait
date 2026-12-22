@@ -143,6 +143,8 @@ export const botChatStyles = StyleSheet.create((theme) => ({
   },
   turnStatusText: { fontSize: theme.fontSize.sm, color: theme.colors.foregroundMuted },
   turnFooter: { paddingBottom: theme.spacing[4] },
+  // Pictures attached to the next message, inside the input surface above its text.
+  pictures: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2] },
   // A wake turn's source sits where a user message would, styled as a notice, not a bubble.
   wake: {
     gap: theme.spacing[2],

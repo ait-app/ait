@@ -61,6 +61,7 @@ fn world(fixture: &Fixture) -> World {
 fn said(state: &mut State, channel: ChannelId, sender: &str, message: &str) -> ConversationId {
     let accepted = state
         .accept(Incoming {
+            images: Vec::new(),
             channel_id: channel,
             peer: "chat-7".into(),
             sender: sender.into(),
@@ -931,4 +932,47 @@ fn the_conversation_list_names_each_channel_kind_and_last_activity() {
         .find(|row| row["channelKind"] == "builtin")
         .unwrap();
     assert!(owner_row["lastActivityAt"].is_null());
+}
+
+#[test]
+fn a_turn_that_was_only_a_picture_names_it_on_its_pages() {
+    let fixture = Fixture::new();
+    let World {
+        mut state,
+        owner,
+        alice,
+        ..
+    } = world(&fixture);
+    let me = Reader::Conversation(owner);
+    let path = "/data/agents/provider-images/bot/picture.png";
+    let accepted = state
+        .accept(Incoming {
+            images: vec![domain::bot::TurnImage {
+                path: path.into(),
+                mime_type: "image/png".into(),
+            }],
+            channel_id: state.conversations[&alice].channel_id,
+            peer: "chat-7".into(),
+            sender: "alice".into(),
+            thread: None,
+            root: None,
+            message_id: "alice-2".into(),
+            text: String::new(),
+            reply_to: None,
+            sender_type: None,
+            passive: false,
+            context: None,
+        })
+        .unwrap();
+    let id = accepted["turn"]["id"].as_str().unwrap();
+
+    let history = read(&state, me, &format!("conversation/{alice}")).unwrap();
+    let items = history["turns"]["items"].as_array().unwrap();
+    let (pictured, plain): (Vec<_>, Vec<_>) = items.iter().partition(|item| item["id"] == id);
+
+    assert_eq!(pictured[0]["input"], "");
+    assert_eq!(pictured[0]["images"], json!([path]));
+    assert!(plain[0].get("images").is_none());
+    let one = read(&state, me, &format!("turn/{id}")).unwrap();
+    assert_eq!(one["images"], json!([path]));
 }

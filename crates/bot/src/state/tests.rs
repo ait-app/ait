@@ -14,6 +14,7 @@ mod catalog_validation;
 mod lifecycle;
 mod load_order;
 mod permissions;
+mod pictures;
 mod webhook;
 
 #[test]
@@ -171,6 +172,7 @@ fn channel_capabilities_status_and_conversations_are_scoped_to_the_bot() {
 
 fn external(channel: ChannelId, sender: &str, message: &str) -> Incoming {
     Incoming {
+        images: Vec::new(),
         channel_id: channel,
         peer: "group".into(),
         sender: sender.into(),
@@ -230,6 +232,7 @@ fn review_input(
     workspace: &str,
 ) -> Incoming {
     Incoming {
+        images: Vec::new(),
         channel_id: channel,
         peer: "repo:5:pr:7".to_owned(),
         sender: "github-review".to_owned(),

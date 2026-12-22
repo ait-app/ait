@@ -117,6 +117,11 @@ export const bots = {
     "ワークスペースのディレクトリが見つからないため、Bot は一時停止中です。ディレクトリを復元してから再開してください。",
   requestFailed: "リクエストに失敗しました",
   tooLong: "メッセージは 16 KiB 以内にしてください。",
+  tooManyPictures:
+    "1 件のメッセージに添付できる画像は 8 枚までです。減らしてから送信し直してください。",
+  picturesTooLarge:
+    "画像は 1 枚あたり 10 MiB・8,000 万画素、合計 40 MiB 以内にしてください。小さい画像にするか、枚数を減らしてください。",
+  picturesOnly: "Bot が受け取れるのは画像だけです。",
   memoryTooLong: "メモリは 32 KiB 以内にしてください。",
   channels: "チャンネル",
   githubChannel: enBots.githubChannel,

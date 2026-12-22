@@ -22,6 +22,33 @@ pub(super) fn text(kind: &str, content: &Value) -> Option<String> {
     Some(text.replace('\0', ""))
 }
 
+/// The keys of the pictures a message carries, in message order.
+///
+/// A post written in Markdown keeps its pictures inside the text of `content_v2`, while
+/// `content` always lists them as `img` elements, so the keys are read from `content`.
+pub(super) fn image_keys<'a>(kind: &str, content: &'a Value) -> Vec<&'a str> {
+    match kind {
+        "image" => content["image_key"].as_str().into_iter().collect(),
+        "post" => {
+            let post = content
+                .get("zh_cn")
+                .or_else(|| content.get("en_us"))
+                .unwrap_or(content);
+            post.get("content")
+                .or_else(|| post.get("content_v2"))
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_array)
+                .flatten()
+                .filter(|element| element["tag"] == "img")
+                .filter_map(|element| element["image_key"].as_str())
+                .collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
 fn collect(value: &Value, parts: &mut Vec<String>, depth: usize) {
     if depth > 32 || parts.len() >= 4096 {
         return;
