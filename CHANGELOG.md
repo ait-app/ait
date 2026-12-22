@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.26 - 2026-12-23
 
 - An automatic switch between the dark and light system themes no longer rebuilds open panels on
   desktop and web: chats and files keep their scroll position, and the command palette keeps what
