@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 type PinMap = BTreeMap<(String, u64), Pin>;
 
-/// Short-lived evidence from gh pr view. Only immutable blob/diff reads use it.
+/// Short-lived evidence from the latest PR detail. Only immutable blob/diff reads use it.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Pins(Arc<Mutex<PinMap>>);
 #[derive(Debug)]
@@ -84,7 +84,10 @@ pub(super) fn reviewers(pr: &Value) -> BTreeMap<String, &str> {
     };
     let mut reviewers = BTreeMap::new();
     for review in entries("latestReviews") {
-        if let Some(login) = review["author"]["login"].as_str() {
+        if let Some(login) = review["author"]["login"]
+            .as_str()
+            .filter(|name| !name.is_empty())
+        {
             reviewers.insert(
                 login.to_owned(),
                 review["state"].as_str().unwrap_or("COMMENTED"),
@@ -246,14 +249,30 @@ pub(super) fn review_content(
         .and_then(|dir| forge.github_scope(dir))
         .is_some_and(|scope| forge.pins.matches(scope, target, base))
     {
-        let pr = view_pr(
-            forge,
-            &cwd,
-            &context,
-            target.number,
-            "number,url,headRefOid,baseRefOid",
-        )?;
-        if pr["url"] != target.url || pr["headRefOid"] != head || pr["baseRefOid"] != base {
+        let fields = "number,url,headRefOid,baseRefOid";
+        let branch;
+        let selection = match target.number {
+            Some(0) => return Err(invalid()),
+            Some(number) => super::read::Target::Number(number),
+            None => {
+                let local = git_required(&cwd, &["symbolic-ref", "--short", "HEAD"], READ_TIMEOUT)?;
+                branch = renamed_upstream(&cwd, &local)?.unwrap_or(local);
+                super::read::Target::Branch(&branch)
+            }
+        };
+        let request = super::read::Request::Items(super::read::Items {
+            kind: "pr",
+            fields,
+            target: selection,
+        });
+        let pr = parse_json(&forge.fetch(&cwd, &context, request, || {
+            view_pr(forge, &cwd, &context, target.number, fields).map(|v| v.to_string())
+        })?)?;
+        if target.number.is_some_and(|n| pr["number"] != n)
+            || pr["url"] != target.url
+            || pr["headRefOid"] != head
+            || pr["baseRefOid"] != base
+        {
             return Err(invalid());
         }
     }
@@ -296,7 +315,12 @@ pub(super) fn review_content(
         let path = format!("{repo}/compare/{base}...{head}");
         let args = strings(&["api", &path, "-H", "Accept: application/vnd.github.diff"]);
         (
-            forge.gh(&cwd, &context, &args, READ_TIMEOUT)?,
+            forge.fetch_gh(
+                &cwd,
+                &context,
+                super::read::Request::Rest(&path, "application/vnd.github.diff"),
+                &args,
+            )?,
             base.to_owned(),
         )
     };
@@ -329,11 +353,11 @@ fn head_source(
         }
     }
     let url = format!("{repo}/contents/{encoded}?ref={head}");
-    forge.gh(
+    forge.fetch_gh(
         cwd,
         context,
+        super::read::Request::Rest(&url, "application/vnd.github.raw+json"),
         &strings(&["api", &url, "-H", "Accept: application/vnd.github.raw+json"]),
-        READ_TIMEOUT,
     )
 }
 
@@ -351,7 +375,7 @@ pub(super) fn rerun_check(
         let pr = view_pr(forge, &cwd, &context, target.number, super::STATUS_FIELDS)?;
         super::parse_status(&pr, "", &context)
     } else {
-        forge.status_with_context(&cwd, &context)?.status
+        forge.status_with_context(true, &cwd, &context)?.status
     };
     let status = status
         .filter(|pr| {
@@ -443,11 +467,11 @@ pub(super) fn download_log(
 ) -> Option<(String, bool)> {
     let endpoint = format!("{repo}/actions/jobs/{job_id}/logs");
     // gh rejects colored logs even with piped stdout. Older versions have no flag.
-    let result = forge.gh(
+    let result = forge.fetch_gh(
         cwd,
         context,
+        super::read::Request::Rest(&endpoint, "application/vnd.github+json"),
         &strings(&["api", &endpoint, "--allow-escape-sequences"]),
-        READ_TIMEOUT,
     );
     let log = match result {
         Err(error)

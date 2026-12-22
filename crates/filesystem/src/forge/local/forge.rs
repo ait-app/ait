@@ -1,8 +1,9 @@
-//! Bounded GitHub and GitLab CLI adapters for forge operations.
+//! Bounded forge adapters for GitHub, GitLab and CNB.
 
 mod events;
 mod follow;
 mod jobs;
+mod read;
 
 mod worktree_checkout;
 
@@ -21,10 +22,10 @@ use serde_json::{Value, json};
 use crate::forge::ports::{
     ChangeRequestDiffStat, CheckAnnotation, CheckDetails, CheckFailedJob, CheckOutput,
     ForgeAuthState, ForgeFailureKind, ForgeRuntime, ForgeRuntimeError, ForgeSearch,
-    ForgeSearchItem, ForgeSearchKind, ForgeSearchStates, PullRequestAction, PullRequestCheck,
-    PullRequestCreated, PullRequestMergeMethod, PullRequestStatus, PullRequestStatusRead,
-    PullRequestTimeline, PullRequestTimelineItem, ReviewContent, ReviewTarget,
-    TimelineCommentLocation, TimelineError, TimelineErrorKind, TimelineReviewState,
+    ForgeSearchItem, ForgeSearchKind, ForgeSearchStates, GithubAccount, PullRequestAction,
+    PullRequestCheck, PullRequestCreated, PullRequestMergeMethod, PullRequestStatus,
+    PullRequestStatusRead, PullRequestTimeline, PullRequestTimelineItem, ReviewContent,
+    ReviewTarget, TimelineCommentLocation, TimelineError, TimelineErrorKind, TimelineReviewState,
 };
 use crate::support::checkout_base;
 use crate::support::process::{self, Bounds, RunError, StderrTap};
@@ -132,7 +133,8 @@ pub struct LocalForge {
     cnb_executable: PathBuf,
     ssh_executable: PathBuf,
     hosts: Arc<Mutex<HostCache>>,
-    limits: github::Limits,
+    reads: read::Reader,
+    limits: github::limits::Limits,
     pins: review::Pins,
     jobs: jobs::RunCache,
     streams: events::Streams,
@@ -162,12 +164,13 @@ impl LocalForge {
     #[must_use]
     pub fn new() -> Self {
         Self {
+            reads: read::Reader::shared(),
             executable: PathBuf::from("gh"),
             gitlab_executable: PathBuf::from("glab"),
             cnb_executable: PathBuf::from("cnb"),
             ssh_executable: PathBuf::from("ssh"),
             hosts: Arc::default(),
-            limits: github::Limits::default(),
+            limits: github::limits::Limits::default(),
             pins: review::Pins::default(),
             jobs: jobs::RunCache::default(),
             streams: events::Streams::default(),
@@ -177,12 +180,13 @@ impl LocalForge {
     #[cfg(test)]
     pub(crate) fn with_executable(executable: PathBuf) -> Self {
         Self {
+            reads: read::Reader::cli(),
             gitlab_executable: executable.with_file_name("glab"),
             cnb_executable: executable.with_file_name("cnb"),
             ssh_executable: executable.with_file_name("ssh"),
             executable,
             hosts: Arc::default(),
-            limits: github::Limits::default(),
+            limits: github::limits::Limits::default(),
             pins: review::Pins::default(),
             jobs: jobs::RunCache::default(),
             streams: events::Streams::default(),
@@ -236,7 +240,12 @@ impl LocalForge {
             format!("name={name}"),
         ];
         let output = self
-            .gh(cwd, context, &arguments, Duration::from_secs(5))
+            .fetch(
+                cwd,
+                context,
+                read::Request::Graph(MERGE_METHODS_QUERY, json!({"owner":owner,"name":name})),
+                || self.gh(cwd, context, &arguments, Duration::from_secs(5)),
+            )
             .ok()?;
         let value = parse_json(&output).ok()?;
         let repository = value.pointer("/data/repository")?;
@@ -249,6 +258,7 @@ impl LocalForge {
 
     fn status_with_context(
         &self,
+        preflight: bool,
         cwd: &Path,
         context: &ForgeContext,
     ) -> Result<PullRequestStatusRead, ForgeRuntimeError> {
@@ -275,9 +285,25 @@ impl LocalForge {
             });
         };
         let mut arguments = strings(&["pr", "view"]);
-        arguments.extend(renamed_upstream(cwd, &branch)?);
+        let upstream = renamed_upstream(cwd, &branch)?;
+        arguments.extend(upstream.clone());
         arguments.extend(strings(&["--json", STATUS_FIELDS]));
-        match self.gh(cwd, context, &arguments, READ_TIMEOUT) {
+        let result = if preflight {
+            self.gh(cwd, context, &arguments, READ_TIMEOUT)
+        } else {
+            let target = read::Target::Branch(upstream.as_deref().unwrap_or(&branch));
+            self.fetch_gh(
+                cwd,
+                context,
+                read::Request::Items(read::Items {
+                    kind: "pr",
+                    fields: STATUS_FIELDS,
+                    target,
+                }),
+                &arguments,
+            )
+        };
+        match result {
             Ok(output) => {
                 let value = parse_json(&output)?;
                 let reset_at = workspace_reset_at(cwd, &branch)?;
@@ -343,43 +369,26 @@ impl ForgeRuntime for LocalForge {
             GithubWatch::Busy
         }
     }
-    fn reader(&self) -> Option<Box<dyn ForgeRuntime>> {
-        Some(Box::new(self.clone()))
+    fn reader(&self, account: Option<&GithubAccount>) -> Option<Box<dyn ForgeRuntime>> {
+        let mut reader = self.clone();
+        reader.reads.account = account.cloned();
+        Some(Box::new(reader))
     }
-    fn github_scope(&self, cwd: &str) -> Option<String> {
-        // Configured account names do not identify environment credential overrides.
-        if [
-            "GH_TOKEN",
-            "GITHUB_TOKEN",
-            "GH_ENTERPRISE_TOKEN",
-            "GITHUB_ENTERPRISE_TOKEN",
-        ]
-        .iter()
-        .any(|name| std::env::var_os(name).is_some())
-        {
-            return None;
+
+    fn github_account(&self, cwd: &str) -> Option<GithubAccount> {
+        if let Some(account) = &self.reads.account {
+            return Some(account.clone());
         }
         let cwd = require_git_directory(cwd).ok()?;
         let context = self.forge_context(&cwd).ok()?;
         if context.kind != ForgeKind::Github {
             return None;
         }
-        let mut command = Command::new(&self.executable);
-        command
-            .current_dir(&cwd)
-            .args(["config", "get", "user", "--host", &context.host]);
-        let login = run_command(command, READ_TIMEOUT, CommandFamily::Forge)
-            .ok()?
-            .stdout;
-        let login = login.trim();
-        if login.is_empty() {
-            return None;
-        }
-        let remotes = git_required(&cwd, &["remote", "-v"], READ_TIMEOUT).ok()?;
-        Some(crate::forge::cache::digest(&format!(
-            "{}\n{login}\n{}\n{remotes}",
-            context.host, context.project_path
-        )))
+        let login = read::auth::login(&self.executable, &cwd, &context.host)?;
+        Some(GithubAccount {
+            scope: read::scope(&cwd, &context, &login)?,
+            login,
+        })
     }
 
     fn github(
@@ -469,7 +478,20 @@ impl ForgeRuntime for LocalForge {
                 arguments.extend(strings(&["--state", "all"]));
             }
             arguments.extend(strings(&["--limit", &limit.to_string()]));
-            (kind, self.gh(&cwd, &context, &arguments, READ_TIMEOUT))
+            let target = read::Target::Search(query, states == ForgeSearchStates::All, limit);
+            (
+                kind,
+                self.fetch_gh(
+                    &cwd,
+                    &context,
+                    read::Request::Items(read::Items {
+                        kind: command,
+                        fields,
+                        target,
+                    }),
+                    &arguments,
+                ),
+            )
         })
         .collect();
         let requested = attempts.len();
@@ -584,7 +606,7 @@ impl ForgeRuntime for LocalForge {
             }
             Err(error) => return Err(error),
         };
-        let mut read = self.status_with_context(&cwd, &context)?;
+        let mut read = self.status_with_context(false, &cwd, &context)?;
         if let Some(status) = &mut read.status
             && let Some(facts) = &mut status.github
         {
@@ -609,7 +631,7 @@ impl ForgeRuntime for LocalForge {
     ) -> Result<(), ForgeRuntimeError> {
         let cwd = require_git_directory(cwd)?;
         let context = self.forge_context(&cwd)?;
-        let read = self.status_with_context(&cwd, &context)?;
+        let read = self.status_with_context(true, &cwd, &context)?;
         let target = pull_request_target(&read, expected_url, action)?;
         match context.kind {
             ForgeKind::Gitlab => gitlab::update(self, &cwd, &context, target, action),
@@ -653,7 +675,7 @@ impl ForgeRuntime for LocalForge {
     ) -> Result<(), ForgeRuntimeError> {
         let cwd = require_git_directory(cwd)?;
         let context = self.forge_context(&cwd)?;
-        let status = self.status_with_context(&cwd, &context)?;
+        let status = self.status_with_context(true, &cwd, &context)?;
         if context.kind == ForgeKind::Gitlab {
             return gitlab::auto_merge(self, &cwd, &context, &status, (enabled, merge_method));
         }
@@ -709,7 +731,14 @@ impl ForgeRuntime for LocalForge {
             "-F".to_owned(),
             format!("number={pr_number}"),
         ];
-        match self.gh(&cwd, &context, &arguments, READ_TIMEOUT) {
+        let query = TIMELINE_QUERY.replace("MERGE_FIELDS", github::merge::FIELDS);
+        let variables = json!({"owner":repo_owner,"name":repo_name,"number":pr_number});
+        match self.fetch_gh(
+            &cwd,
+            &context,
+            read::Request::Graph(&query, variables),
+            &arguments,
+        ) {
             Ok(output) => parse_timeline(&output, pr_number),
             Err(error)
                 if matches!(

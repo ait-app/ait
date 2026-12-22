@@ -1,11 +1,11 @@
 //! GitHub operations outside the forge-neutral change request contract.
+pub(super) mod limits;
 pub(super) mod merge;
 mod pages;
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
-use std::sync::{Arc, Mutex};
 
+use super::read::{Items, Request, Target};
 use super::{
     Bounds, CommandFamily, ForgeContext, ForgeFailureKind, ForgeKind, ForgeRuntimeError,
     LocalForge, OUTPUT_LIMIT, READ_TIMEOUT, ReviewContent, ReviewTarget, STDERR_LIMIT,
@@ -45,46 +45,6 @@ fn number(input: &Value) -> Result<u64> {
         .ok_or_else(invalid)
 }
 
-/// Shared by background and foreground clones. Stored timestamps use GitHub's Unix seconds.
-#[derive(Debug, Default, Clone)]
-pub(super) struct Limits(Arc<Mutex<BTreeMap<String, i64>>>);
-
-impl Limits {
-    pub(super) fn check(&self, host: &str) -> Result<()> {
-        if let Some(reset) = self.0.lock().ok().and_then(|m| m.get(host).copied())
-            && reset > chrono::Utc::now().timestamp()
-        {
-            return Err(forge_error(
-                ForgeFailureKind::Unknown,
-                format!("GitHub rate limit until {reset}"),
-            ));
-        }
-        Ok(())
-    }
-    fn record(&self, host: &str, resources: &Value, fallback: bool) {
-        let now = chrono::Utc::now().timestamp();
-        let reset = ["core", "graphql", "search"]
-            .iter()
-            .filter_map(|key| {
-                let limit = &resources[*key];
-                if limit["remaining"] == 0 {
-                    limit["reset"].as_i64().filter(|t| *t > now)
-                } else {
-                    None
-                }
-            })
-            .max()
-            .or_else(|| fallback.then_some(now + 60));
-        if let Ok(mut map) = self.0.lock() {
-            if let Some(reset) = reset {
-                map.insert(host.to_owned(), reset);
-            } else if !resources.is_null() {
-                map.remove(host);
-            }
-        }
-    }
-}
-
 impl LocalForge {
     fn quota(&self, cwd: &Path, host: &str) -> Result<Value> {
         let mut command = Command::new(&self.executable);
@@ -94,7 +54,17 @@ impl LocalForge {
             .env_remove("GH_REPO")
             .env("GH_PROMPT_DISABLED", "1")
             .args(["api", "rate_limit"]);
-        let data = parse_json(&run_command(command, READ_TIMEOUT, CommandFamily::Forge)?.stdout)?;
+        let context = ForgeContext {
+            host: host.to_owned(),
+            kind: ForgeKind::Github,
+            project_path: String::new(),
+        };
+        let data = parse_json(&self.fetch(
+            cwd,
+            &context,
+            Request::Rest("rate_limit", "application/vnd.github+json"),
+            || run_command(command, READ_TIMEOUT, CommandFamily::Forge).map(|o| o.stdout),
+        )?)?;
         Ok(data["resources"].clone())
     }
 
@@ -178,6 +148,12 @@ impl LocalForge {
             return api.choices(input).map(Into::into);
         }
         if action == "budget" {
+            if let Some(login) = super::read::auth::login(&self.executable, &cwd, &context.host)
+                && context.host == "github.com"
+                && let Some(allow) = self.limits.allow(&login)
+            {
+                return Ok(json!({"allow":allow}).into());
+            }
             let quota = self.quota(&cwd, &context.host)?;
             let rate = &quota["graphql"];
             return Ok(json!({"allow":rate["limit"].as_u64().zip(rate["remaining"].as_u64()).is_some_and(|(total,left)|total>0&&left.saturating_mul(5)>=total)}).into());
@@ -187,7 +163,7 @@ impl LocalForge {
                 "{},baseRefOid,author,body,labels,assignees,updatedAt,comments",
                 super::STATUS_FIELDS
             );
-            let mut data = review::view_pr(self, &cwd, &context, Some(number(input)?), &fields)?;
+            let mut data = api.view("pr", number(input)?, &fields)?;
             let status = super::parse_status(&data, "", &context).ok_or_else(invalid)?;
             if let Some(scope) = cwd
                 .to_str()
@@ -229,6 +205,24 @@ fn summarize_pull(item: &mut Value) -> Result<()> {
 }
 
 impl Github<'_> {
+    fn view(&self, kind: &str, n: u64, fields: &str) -> Result<Value> {
+        let args = strings(&[kind, "view", &n.to_string(), "--json", fields]);
+        let request = Request::Items(Items {
+            kind,
+            fields,
+            target: Target::Number(n),
+        });
+        let item = parse_json(
+            &self
+                .forge
+                .fetch_gh(self.cwd, self.context, request, &args)?,
+        )?;
+        if item["number"] != n {
+            return Err(invalid());
+        }
+        Ok(item)
+    }
+
     fn read(&self, args: &[String]) -> Result<Value> {
         parse_json(&self.forge.gh(self.cwd, self.context, args, READ_TIMEOUT)?)
     }
@@ -305,7 +299,7 @@ impl Github<'_> {
                     ));
                 }
                 let mut args = strings(&[
-                    kind, "list", "--state", "open", "--limit", "100", "--json", &columns,
+                    kind, "list", "--state", "open", "--limit", "1000", "--json", &columns,
                 ]);
                 match input["filter"].as_str().unwrap_or("all") {
                     "assigned" => args.extend(strings(&["--assignee", "@me"])),
@@ -319,7 +313,17 @@ impl Github<'_> {
                 if let Some(label) = input["label"].as_str().filter(|s| !s.is_empty()) {
                     args.push(format!("--label={label}"));
                 }
-                let mut items = self.read(&args)?;
+                let request = Request::Items(Items {
+                    kind,
+                    fields: &columns,
+                    target: Target::List(input),
+                });
+                let mut items = parse_json(&self.forge.fetch_gh(
+                    self.cwd,
+                    self.context,
+                    request,
+                    &args,
+                )?)?;
                 if kind == "pr" {
                     for item in items.as_array_mut().ok_or_else(invalid)? {
                         summarize_pull(item)?;
@@ -327,13 +331,7 @@ impl Github<'_> {
                 }
                 Ok(json!({"items":items,"repository":self.context.project_path}))
             }
-            "detail" => self.read(&strings(&[
-                kind,
-                "view",
-                &number(input)?.to_string(),
-                "--json",
-                fields,
-            ])),
+            "detail" => self.view(kind, number(input)?, fields),
             _ => Err(invalid()),
         }
     }

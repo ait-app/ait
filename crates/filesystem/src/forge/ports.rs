@@ -531,6 +531,15 @@ pub enum GithubWatch {
     /// The installed CLI lacks this command.
     Unsupported,
 }
+/// Private snapshot identity. Only the preexisting opaque scope goes over the wire.
+#[derive(Debug, Clone)]
+pub struct GithubAccount {
+    /// gh account pinned for this request.
+    pub(crate) login: String,
+    /// Hash of the exact host, account, project and remote configuration.
+    pub(crate) scope: String,
+}
+
 /// Blocking forge runtime.
 pub trait ForgeRuntime: std::fmt::Debug + Send {
     /// Refresh the lease of a connection viewing an authorized pull.
@@ -538,11 +547,16 @@ pub trait ForgeRuntime: std::fmt::Debug + Send {
         GithubWatch::Unsupported
     }
     /// Clone the adapter for parallel reads when its runtime permits it.
-    fn reader(&self) -> Option<Box<dyn ForgeRuntime>> {
+    fn reader(&self, _account: Option<&GithubAccount>) -> Option<Box<dyn ForgeRuntime>> {
         None
     }
     /// Resolve the account and checkout for this read. Unknown credentials disable caching.
-    fn github_scope(&self, _cwd: &str) -> Option<String> {
+    fn github_scope(&self, cwd: &str) -> Option<String> {
+        self.github_account(cwd).map(|user| user.scope)
+    }
+
+    /// Pin the local login and scope together before looking up any snapshot.
+    fn github_account(&self, _cwd: &str) -> Option<GithubAccount> {
         None
     }
 

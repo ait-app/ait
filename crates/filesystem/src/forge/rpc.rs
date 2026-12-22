@@ -56,7 +56,8 @@ fn read_snapshot(
     params: Value,
 ) -> Result<Value, ErrorCode> {
     let cwd = params["cwd"].as_str().ok_or(ErrorCode::InvalidMessage)?;
-    let scope = forge.cache.as_ref().and_then(|_| forge.github_scope(cwd));
+    let account = forge.cache.as_ref().and_then(|_| forge.github_account(cwd));
+    let scope = account.as_ref().map(|a| a.scope.clone());
     let browse = split(path) == ("github", "browse");
     if browse && params["action"] == "identity" {
         let mut identity = serde_json::json!({"data":{"scope":scope},"error":null});
@@ -92,11 +93,14 @@ fn read_snapshot(
     }
     let should_store = browse || files || split(path) == ("pr", "timeline");
     let directory = cwd.to_owned();
-    let data = execute_live(forge, method, params)?;
+    let reader = account.as_ref().and_then(|a| forge.scoped_reader(Some(a)));
+    let data = execute_live(reader.as_ref().unwrap_or(forge), method, params)?;
+    if scope.is_some() && forge.github_scope(&directory) != scope {
+        return Err(ErrorCode::ProjectIo);
+    }
     if should_store
         && data["error"].is_null()
         && let (Some(cache), Some(key)) = (&forge.cache, key)
-        && forge.github_scope(&directory) == scope
     {
         let _ = cache.store(&key, &data);
     }
@@ -505,9 +509,10 @@ fn check_details(
     {
         return Err(ErrorCode::InvalidMessage);
     }
-    let scope = part
+    let account = part
         .and(forge.cache.as_ref())
-        .and_then(|_| forge.github_scope(&request.cwd));
+        .and_then(|_| forge.github_account(&request.cwd));
+    let scope = account.as_ref().map(|a| a.scope.clone());
     let entry = scope.as_ref().and_then(|id| {
         let key = serde_json::json!([
             id,
@@ -527,7 +532,8 @@ fn check_details(
         cached["cwd"] = Value::String(request.cwd);
         return Ok(cached);
     }
-    let result = forge.check_details(
+    let reader = account.as_ref().and_then(|a| forge.scoped_reader(Some(a)));
+    let result = reader.as_ref().unwrap_or(forge).check_details(
         &request.cwd,
         crate::forge::ports::CheckDetailsQuery {
             part,
@@ -560,12 +566,14 @@ fn check_details(
             ErrorCode::ProjectIo,
         ),
     }?;
+    if scope.is_some() && forge.github_scope(&cwd) != scope {
+        return Err(ErrorCode::ProjectIo);
+    }
     let detail = &response["details"];
     if let Some((cache, key)) = entry
         && detail["checkRunId"].as_u64() == request.check_run_id
         && detail["status"] == "completed"
         && (part != Some("log") || detail["logTail"].is_string())
-        && forge.github_scope(&cwd) == scope
     {
         let _ = cache.store(&key, &response);
     }

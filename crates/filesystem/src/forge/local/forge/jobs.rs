@@ -1,8 +1,7 @@
 //! Independent Actions metadata and log reads. Only completed jobs may be reused.
 use super::{
     CHECK_ANNOTATION_LIMIT, CHECK_JOB_LIMIT, CheckAnnotation, CheckDetails, ForgeContext,
-    ForgeRuntimeError, LocalForge, READ_TIMEOUT, malformed, parse_annotations, parse_json, review,
-    strings,
+    ForgeRuntimeError, LocalForge, malformed, parse_annotations, parse_json, review, strings,
 };
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -69,11 +68,13 @@ pub(super) struct Actions<'a> {
 
 impl Actions<'_> {
     fn fetch(&self, path: &str) -> Result<Value> {
-        parse_json(&self.forge.gh(
+        let endpoint = format!("{}/{path}", self.repo);
+        let req = super::read::Request::Rest(&endpoint, "application/vnd.github+json");
+        parse_json(&self.forge.fetch_gh(
             self.cwd,
             self.context,
-            &strings(&["api", &format!("{}/{path}", self.repo)]),
-            READ_TIMEOUT,
+            req,
+            &strings(&["api", &endpoint]),
         )?)
     }
 

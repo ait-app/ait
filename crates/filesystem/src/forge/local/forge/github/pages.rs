@@ -1,8 +1,16 @@
 //! Cursor-based GitHub review reads. Values are GraphQL variables, never query text.
-use super::{Github, Result, field, invalid, number, parse_repo_from_pull_url, review};
+use super::{Github, Result, field, invalid, number, parse_repo_from_pull_url};
 use serde_json::{Value, json};
 
 impl Github<'_> {
+    fn page(&self, query: &str, vars: &Value) -> Result<Value> {
+        let request = super::Request::Graph(query, vars.clone());
+        let output = self.forge.fetch(self.cwd, self.context, request, || {
+            self.graphql(query, vars).map(|v| v.to_string())
+        })?;
+        super::parse_json(&output)
+    }
+
     fn page_variables(&self, input: &Value) -> Result<Value> {
         let url = field(input, "url")?;
         let id = number(input)?;
@@ -11,7 +19,7 @@ impl Github<'_> {
             return Err(invalid());
         }
         if !format!("{owner}/{name}").eq_ignore_ascii_case(&self.context.project_path) {
-            let pr = review::view_pr(self.forge, self.cwd, self.context, Some(id), "url,number")?;
+            let pr = self.view("pr", id, "url,number")?;
             if pr["url"] != url || pr["number"] != id {
                 return Err(invalid());
             }
@@ -43,7 +51,7 @@ impl Github<'_> {
         }
         vars["q"] = json!(term);
         let query="query($owner:String!,$name:String!,$q:String!,$cursor:String){repository(owner:$owner,name:$name){page:SELECTION}}".replace("SELECTION",selection);
-        let data = self.graphql(&query, &vars)?;
+        let data = self.page(&query, &vars)?;
         let page = &data["data"]["repository"]["page"];
         let items = page["nodes"].as_array().ok_or_else(invalid)?;
         Ok(json!({"items":items,"next":next(page)}))
@@ -60,7 +68,7 @@ impl Github<'_> {
     pub(super) fn commits(&self, input: &Value) -> Result<Value> {
         let mut vars = self.page_variables(input)?;
         vars["number"] = json!(number(input)?);
-        let data=self.graphql(r"query($owner:String!,$name:String!,$number:Int!,$cursor:String){
+        let data=self.page(r"query($owner:String!,$name:String!,$number:Int!,$cursor:String){
    repository(owner:$owner,name:$name){pullRequest(number:$number){
      headRefOid url
      commits(first:50,after:$cursor){

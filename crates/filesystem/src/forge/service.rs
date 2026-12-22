@@ -39,9 +39,17 @@ impl Forge {
 
     /// A separate read-only dispatch lane shares the CLI adapter and snapshot store.
     pub(crate) fn reader(&self) -> Option<Self> {
+        self.scoped_reader(None)
+    }
+
+    /// Keep concurrent live reads tied to the same account as their snapshot key.
+    pub(super) fn scoped_reader(
+        &self,
+        account: Option<&super::ports::GithubAccount>,
+    ) -> Option<Self> {
         Some(Self {
             reads: self.reads.clone(),
-            runtime: self.runtime.reader()?,
+            runtime: self.runtime.reader(account)?,
             cache: self.cache.clone(),
             workspaces: None,
             observations: None,
@@ -73,6 +81,11 @@ impl Forge {
             return None;
         }
         Some(self.runtime.watch_github(url, watcher, notify))
+    }
+
+    /// Capture one identity for all calls that contribute to this read.
+    pub(super) fn github_account(&self, cwd: &str) -> Option<super::ports::GithubAccount> {
+        self.runtime.github_account(cwd)
     }
 
     pub(super) fn github_scope(&self, cwd: &str) -> Option<String> {
