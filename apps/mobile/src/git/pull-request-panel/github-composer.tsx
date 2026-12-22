@@ -1,12 +1,12 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { Bold, Italic, Code, Link2, List, TextQuote } from "lucide-react-native";
 import { GithubMarkdown } from "./review-markdown";
-import { MarkdownRenderer } from "@/components/markdown/renderer";
+
 import { Button } from "@/components/ui/button";
 import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
-import { ui, followLink, useGithubText } from "./review-ui";
+import { ui, useGithubText } from "./review-ui";
 
 import { useCommentDraft } from "./review-drafts";
 interface ComposerProps {
@@ -19,18 +19,91 @@ interface ComposerProps {
 
 export function GithubComposer({ scope, id, disabled, onCancel, submit }: ComposerProps) {
   const tr = useGithubText();
-  const review = id !== "github-issue";
-  const { theme } = useUnistyles();
+
   const { body: draft, write: setDraft } = useCommentDraft(scope, id);
-  const [preview, setPreview] = useState(false);
-  const [focused, setFocused] = useState(false);
+  const [revision, reset] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const lock = useRef(false);
+  const busy = pending || disabled;
+  const send = async () => {
+    if (lock.current || busy || !draft.trim()) return;
+    lock.current = true;
+    setPending(true);
+    setError(undefined);
+    try {
+      if (await submit(draft)) {
+        setDraft("", draft);
+        reset((v) => v + 1);
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setPending(false);
+      lock.current = false;
+    }
+  };
+
+  return (
+    <MarkdownEditor
+      key={revision}
+      id={id}
+      draft={draft}
+      setDraft={setDraft}
+      busy={busy}
+      reply={!!onCancel}
+    >
+      <View style={styles.footer}>
+        {!error ? <Text style={styles.markdown}>M↓</Text> : null}
+        <Text style={[ui.fill, error ? ui.danger : styles.hint]}>
+          {error ?? tr("Markdown supported", "支持 Markdown")}
+        </Text>
+        {onCancel ? (
+          <Button variant="ghost" size="xs" onPress={onCancel} disabled={busy}>
+            {tr("Cancel", "取消")}
+          </Button>
+        ) : null}
+        <Button
+          testID={id + "-send"}
+          size="xs"
+          variant="default"
+          loading={pending}
+          disabled={busy || !draft.trim()}
+          onPress={send}
+        >
+          {onCancel ? tr("Reply", "回复") : tr("Comment", "评论")}
+        </Button>
+      </View>
+    </MarkdownEditor>
+  );
+}
+export function MarkdownEditor({
+  id,
+  draft,
+  setDraft,
+  busy,
+  reply,
+  tools,
+  children,
+  inputId,
+}: {
+  id: string;
+  draft: string;
+  setDraft: (text: string) => void;
+  busy?: boolean;
+  reply?: boolean;
+  tools?: ReactNode;
+  children?: ReactNode;
+  inputId?: string;
+}) {
+  const tr = useGithubText();
+  const { theme } = useUnistyles();
+  const [preview, setPreview] = useState(false);
+  const [focused, setFocused] = useState(false);
   const input = useRef<TextInput>(null);
   const range = useRef({ start: 0, end: 0 });
   const [selection, setSelection] = useState<{ start: number; end: number }>();
-  const busy = pending || disabled;
+
   const formats = [
     [Bold, tr("Bold", "粗体"), "**", "**"],
     [Italic, tr("Italic", "斜体"), "_", "_"],
@@ -52,30 +125,10 @@ export function GithubComposer({ scope, id, disabled, onCancel, submit }: Compos
     setSelection(range.current);
     input.current?.focus();
   };
-  const send = async () => {
-    if (lock.current || busy || !draft.trim()) return;
-    lock.current = true;
-    setPending(true);
-    setError(undefined);
-    try {
-      if (await submit(draft)) {
-        setDraft("", draft);
-        setPreview(false);
-        setSelection(undefined);
-        range.current = { start: 0, end: 0 };
-      }
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setPending(false);
-      lock.current = false;
-    }
-  };
-
   return (
     <View style={[styles.box, focused && styles.focused]} testID={id}>
       <View style={styles.toolbar}>
-        <View style={[styles.tabs, review && styles.folders]}>
+        <View style={[styles.tabs, styles.folders]}>
           {[tr("Write", "撰写"), tr("Preview", "预览")].map((label, i) => {
             const active = preview === (i === 1);
             return (
@@ -86,9 +139,9 @@ export function GithubComposer({ scope, id, disabled, onCancel, submit }: Compos
                 testID={id + (i === 0 ? "-write" : "-preview")}
                 style={[
                   styles.tab,
-                  active && styles.active,
-                  review && styles.folder,
-                  review && active && styles.selected,
+
+                  styles.folder,
+                  active && styles.selected,
                 ]}
                 onPress={() => setPreview(i === 1)}
               >
@@ -99,6 +152,7 @@ export function GithubComposer({ scope, id, disabled, onCancel, submit }: Compos
         </View>
         {!preview ? (
           <View style={styles.tools}>
+            {tools}
             {formats.map(([Icon, label, before, after]) => (
               <ToolbarButton
                 key={label}
@@ -117,11 +171,7 @@ export function GithubComposer({ scope, id, disabled, onCancel, submit }: Compos
       {preview ? (
         <View style={styles.area}>
           {draft.trim() ? (
-            review ? (
-              <GithubMarkdown text={draft} />
-            ) : (
-              <MarkdownRenderer compact text={draft} onLinkPress={followLink} />
-            )
+            <GithubMarkdown text={draft} />
           ) : (
             <Text style={ui.muted}>{tr("Nothing to preview", "暂无预览内容")}</Text>
           )}
@@ -130,10 +180,10 @@ export function GithubComposer({ scope, id, disabled, onCancel, submit }: Compos
         <TextInput
           ref={input}
           multiline
-          autoFocus={!!onCancel}
-          testID={id + "-input"}
+          autoFocus={reply}
+          testID={inputId ?? id + "-input"}
           value={draft}
-          accessibilityLabel={onCancel ? tr("Reply", "回复") : tr("Add a comment", "添加评论")}
+          accessibilityLabel={reply ? tr("Reply", "回复") : tr("Add a comment", "添加评论")}
           onSelectionChange={(event) => {
             range.current = event.nativeEvent.selection;
           }}
@@ -148,37 +198,11 @@ export function GithubComposer({ scope, id, disabled, onCancel, submit }: Compos
           style={[styles.area, styles.input]}
           placeholderTextColor={theme.colors.foregroundMuted}
           placeholder={
-            onCancel ? tr("Write a reply…", "回复这条讨论…") : tr("Leave a comment…", "添加评论…")
+            reply ? tr("Write a reply…", "回复这条讨论…") : tr("Leave a comment…", "添加评论…")
           }
         />
       )}
-      <View style={styles.footer}>
-        {review && !error ? <Text style={styles.markdown}>M↓</Text> : null}
-        <Text style={[ui.fill, error ? ui.danger : styles.hint]}>
-          {error ?? tr("Markdown supported", "支持 Markdown")}
-        </Text>
-        {onCancel ? (
-          <Button variant="ghost" size="xs" onPress={onCancel} disabled={busy}>
-            {tr("Cancel", "取消")}
-          </Button>
-        ) : null}
-        <Button
-          testID={id + "-send"}
-          size="xs"
-          variant="default"
-          loading={pending}
-          disabled={busy || !draft.trim()}
-          onPress={send}
-        >
-          {review
-            ? onCancel
-              ? tr("Reply", "回复")
-              : tr("Comment", "评论")
-            : onCancel
-              ? tr("Reply on GitHub", "回复到 GitHub")
-              : tr("Comment on GitHub", "发布到 GitHub")}
-        </Button>
-      </View>
+      {children}
     </View>
   );
 }
@@ -237,7 +261,7 @@ const styles = StyleSheet.create((theme) => ({
     borderBottomColor: "transparent",
   },
   active: { borderBottomColor: theme.colors.link },
-  tools: { flexDirection: "row", alignItems: "center", minHeight: 32 },
+  tools: { flexWrap: "wrap", flexDirection: "row", alignItems: "center", minHeight: 32 },
   area: { paddingHorizontal: 14, paddingVertical: 12, minHeight: 88 },
   input: {
     maxHeight: 340,

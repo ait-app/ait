@@ -1262,7 +1262,7 @@ describe("GitHub review snapshot", () => {
     fireEvent.change(screen.getByTestId("pr-line-draft"), { target: { value: "right only" } });
     fireEvent.click(left);
     expect(screen.getByDisplayValue("left only")).toBeTruthy();
-    fireEvent.click(screen.getByText("Add to review"));
+    fireEvent.click(screen.getByText("Start a review"));
     expect(checkoutGithubChange).not.toHaveBeenCalled();
     cleanup();
     renderReview(2, true);
@@ -1271,7 +1271,8 @@ describe("GitHub review snapshot", () => {
     expect(screen.getByDisplayValue("right only")).toBeTruthy();
     fireEvent.change(screen.getByTestId("pr-line-draft"), { target: { value: "" } });
     fireEvent.click(screen.getByText(/Review changes.*1/));
-    expect(screen.getByText("left only")).toBeTruthy();
+    expect(await screen.findByText("left only")).toBeTruthy();
+    expect(screen.getByText("Finish your review")).toBeTruthy();
     fireEvent.click(screen.getByText("Remove"));
   });
   it("keeps a comment local through editing and writes against the displayed head", async () => {

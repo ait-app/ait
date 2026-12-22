@@ -2,9 +2,17 @@ import { useReviewDraft } from "./review-drafts";
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import { Avatar } from "./review-shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { Pressable, Modal, View, Text, ScrollView, TextInput } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
-import { GithubComposer } from "./github-composer";
+import {
+  useWindowDimensions,
+  Pressable,
+  Modal,
+  View,
+  Text,
+  ScrollView,
+  TextInput,
+} from "react-native";
+import { StyleSheet, useUnistyles } from "react-native-unistyles";
+import { GithubComposer, MarkdownEditor } from "./github-composer";
 import type { CheckoutGithubChangeRequest } from "@ait/protocol/messages";
 import { Settings, SmilePlus } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
@@ -14,7 +22,7 @@ import { useSessionStore } from "@/stores/session-store";
 import { useToast } from "@/contexts/toast-context";
 import type { Summary } from "./review-model";
 import type { PrTimelineEntry } from "./timeline";
-import { Choice, ui, followLink, useGithubText } from "./review-ui";
+import { ui, followLink, useGithubText } from "./review-ui";
 export { useGithubText } from "./review-ui";
 
 type Change = Omit<
@@ -23,12 +31,13 @@ type Change = Omit<
 >;
 type Inline = NonNullable<Change["comments"]>[number];
 type Editor = "description" | "labels" | "assignees" | "reviewers" | "review";
-type Edit = { action: Editor; body: string };
+type Anchor = { right: number; top: number };
+type Edit = { anchor?: Anchor; action: Editor; body: string };
 type Writer = {
   scope: string;
   busy: boolean;
   send: (change: Change) => Promise<boolean>;
-  edit: (action: Editor) => void;
+  edit: (action: Editor, anchor?: Anchor) => void;
   stage: (comment: Inline) => void;
   count: number;
 };
@@ -41,17 +50,38 @@ export function GithubDialog({
   close,
   children,
   footer,
+  anchor,
 }: {
+  anchor?: Anchor;
   title: string;
   close: () => void;
   children: ReactNode;
   footer?: ReactNode;
 }) {
   const tr = useGithubText();
+  const { width, height } = useWindowDimensions();
+  const { theme } = useUnistyles();
+  const floating = anchor && width > 740 && anchor.top < height - 295;
   return (
     <Modal visible transparent animationType="fade" onRequestClose={close}>
-      <View style={styles.backdrop}>
-        <View style={[ui.card, styles.dialog]}>
+      <View style={[styles.backdrop, !!floating && { backgroundColor: "transparent" }]}>
+        <Pressable style={StyleSheet.absoluteFillObject} onPress={close} />
+        <View
+          testID={floating ? "pr-review-popover" : undefined}
+          style={[
+            ui.card,
+            styles.dialog,
+            floating && {
+              position: "absolute",
+              top: anchor.top + 5,
+              right: Math.min(width - 536, Math.max(10, width - anchor.right)),
+              width: 520,
+              maxHeight: height - anchor.top - 18,
+              backgroundColor: theme.colors.surface0,
+              boxShadow: "0 8px 26px rgba(0,0,0,.24)",
+            },
+          ]}
+        >
           <View style={ui.bar}>
             <Text style={[ui.strong, ui.fill]}>{title}</Text>
             <Button
@@ -111,7 +141,7 @@ export function GithubWriter({
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [draft, setDraft] = useState<Edit>();
-  const [preview, setPreview] = useState(false);
+
   const [event, setEvent] = useState<NonNullable<Change["event"]>>("COMMENT");
   const { scope, current, previous, update, discard } = useReviewDraft(serverId, summary);
   const { queue } = current;
@@ -143,7 +173,7 @@ export function GithubWriter({
       lock.current = false;
     }
   };
-  const edit = (action: Editor) => {
+  const edit = (action: Editor, anchor?: Anchor) => {
     const values = {
       description: summary.body ?? "",
       assignees: summary.assignees.join(", "),
@@ -154,9 +184,9 @@ export function GithubWriter({
         .join(", "),
       review: current.body,
     };
-    setPreview(false);
+
     setEvent("COMMENT");
-    setDraft({ action, body: values[action] });
+    setDraft({ action, anchor, body: values[action] });
   };
   const list = draft && ["labels", "assignees", "reviewers"].includes(draft.action);
   const review = draft?.action === "review";
@@ -259,7 +289,8 @@ export function GithubWriter({
       {children}
       {draft ? (
         <GithubDialog
-          title={labels[draft.action] + " · GitHub"}
+          anchor={draft.anchor}
+          title={review ? tr("Finish your review", "完成评审") : labels[draft.action] + " · GitHub"}
           close={() => {
             if (!busy) setDraft(undefined);
           }}
@@ -273,35 +304,11 @@ export function GithubWriter({
                 disabled={busy || (!!required && !draft.body.trim())}
                 onPress={() => void submit()}
               >
-                {tr("Publish to GitHub", "发布到 GitHub")}
+                {review ? labels.review : tr("Publish to GitHub", "发布到 GitHub")}
               </Button>
             </>
           }
         >
-          {review ? (
-            <View style={ui.wrap}>
-              {(["COMMENT", "APPROVE", "REQUEST_CHANGES"] as const).map((value, index) => (
-                <Pressable
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: event === value }}
-                  style={ui.row}
-                  key={value}
-                  onPress={() => setEvent(value)}
-                >
-                  <View style={[styles.circle, event === value && styles.checked]} />
-                  <Text style={event === value ? ui.strong : ui.text}>
-                    {
-                      [
-                        tr("Comment", "评论"),
-                        tr("Approve", "批准"),
-                        tr("Request changes", "请求修改"),
-                      ][index]
-                    }
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          ) : null}
           {review
             ? queue.map((item, i) => (
                 <View key={i} style={[ui.card, ui.pad]}>
@@ -323,41 +330,71 @@ export function GithubWriter({
               ))
             : null}
           {list ? (
-            <Text style={ui.muted}>
-              {tr(
-                "Separate names with commas. Clear to remove all.",
-                "用英文逗号分隔名称，留空将全部移除。",
-              )}
-            </Text>
-          ) : (
-            <View style={ui.wrap}>
-              <Choice
-                label={tr("Write", "编辑")}
-                active={!preview}
-                onPress={() => setPreview(false)}
+            <>
+              <Text style={ui.muted}>
+                {tr(
+                  "Separate names with commas. Clear to remove all.",
+                  "用英文逗号分隔名称，留空将全部移除。",
+                )}
+              </Text>
+              <TextInput
+                testID="pr-write-body"
+                style={ui.input}
+                value={draft.body}
+                editable={!busy}
+                onChangeText={(body) => setDraft({ ...draft, body })}
               />
-              <Choice
-                label={tr("Preview", "预览")}
-                active={preview}
-                onPress={() => setPreview(true)}
-              />
-            </View>
-          )}
-          {preview ? (
-            <MarkdownRenderer compact text={draft.body} onLinkPress={followLink} />
+            </>
           ) : (
-            <TextInput
-              testID="pr-write-body"
-              style={[ui.input, !list && styles.body]}
-              multiline={!list}
-              value={draft.body}
-              editable={!busy}
-              onChangeText={(body) => {
+            <MarkdownEditor
+              id="pr-write"
+              inputId="pr-write-body"
+              draft={draft.body}
+              busy={busy}
+              setDraft={(body) => {
                 if (review) update((value) => ({ ...value, body }));
                 setDraft({ ...draft, body });
               }}
             />
           )}
+          {review ? (
+            <View style={ui.column}>
+              {(["COMMENT", "APPROVE", "REQUEST_CHANGES"] as const).map((value, index) => (
+                <Pressable
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: event === value }}
+                  style={ui.row}
+                  key={value}
+                  onPress={() => setEvent(value)}
+                >
+                  <View style={[styles.circle, event === value && styles.checked]} />
+                  <View style={ui.fill}>
+                    <Text style={event === value ? ui.strong : ui.text}>
+                      {
+                        [
+                          tr("Comment", "评论"),
+                          tr("Approve", "批准"),
+                          tr("Request changes", "请求修改"),
+                        ][index]
+                      }
+                    </Text>
+                    <Text style={ui.muted}>
+                      {
+                        [
+                          tr(
+                            "Submit feedback without approving or requesting changes.",
+                            "仅提交反馈，不批准或请求修改。",
+                          ),
+                          tr("Approve merging these changes.", "同意合并这些更改。"),
+                          tr("Ask for revisions before merging.", "请作者修改后再合并。"),
+                        ][index]
+                      }
+                    </Text>
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
         </GithubDialog>
       ) : null}
     </Context.Provider>
@@ -411,11 +448,24 @@ export function ReviewField({
 export function SubmitReview() {
   const writer = useWriter();
   const tr = useGithubText();
+  const ref = useRef<View>(null);
   return writer ? (
-    <Button size="xs" variant="default" onPress={() => writer.edit("review")}>
-      {tr("Review changes", "评审更改")}
-      {writer.count ? " (" + writer.count + ")" : ""} ▾
-    </Button>
+    <View ref={ref} collapsable={false}>
+      <Button
+        testID="pr-review-changes"
+        size="xs"
+        variant="default"
+        onPress={() => {
+          if (!ref.current?.measureInWindow) return writer.edit("review");
+          ref.current.measureInWindow((x, y, w, h) =>
+            writer.edit("review", { right: x + w, top: y + h }),
+          );
+        }}
+      >
+        {tr("Review changes", "评审更改")}
+        {writer.count ? " (" + writer.count + ")" : ""} ▾
+      </Button>
+    </View>
   ) : null;
 }
 export function ThreadActions({
@@ -526,7 +576,13 @@ export function InlineActions({
   code,
   update,
   clear,
+  cancel,
+  delegate,
+  writable,
 }: {
+  writable: boolean;
+  cancel: () => void;
+  delegate: () => void;
   line: number;
   side: "LEFT" | "RIGHT";
   path: string;
@@ -537,77 +593,104 @@ export function InlineActions({
   update: (value: string) => void;
   clear: () => void;
 }) {
-  const writer = useWriter();
+  const context = useWriter();
+  const writer = writable ? context : null;
   const tr = useGithubText();
 
-  const [preview, setPreview] = useState(false);
-  if (!writer) return null;
+  const [extra, more] = useState(false);
   const comment = { line, side, path, body: note, startLine: start ? Number(start) : undefined };
   const disabled =
-    writer.busy ||
+    writer?.busy ||
     !note.trim() ||
     (!!start && (!Number.isInteger(Number(start)) || Number(start) < 1 || Number(start) > line));
   return (
-    <>
-      <View style={ui.wrap}>
-        <Text style={ui.muted}>{tr("Start line", "起始行")}</Text>
-        <TextInput
-          value={start}
-          style={[ui.input, styles.line]}
-          keyboardType="number-pad"
-          placeholder={String(line)}
-          onChangeText={setStart}
-        />
-        {side === "RIGHT" ? (
+    <MarkdownEditor
+      id="pr-inline"
+      inputId="pr-line-draft"
+      draft={note}
+      setDraft={update}
+      busy={writer?.busy}
+      tools={
+        side === "RIGHT" && writer ? (
           <Button
-            variant="ghost"
             size="xs"
-            onPress={() =>
-              update(
-                note +
-                  "\n\n" +
-                  String.fromCharCode(96).repeat(3) +
-                  "suggestion\n" +
-                  code +
-                  "\n" +
-                  String.fromCharCode(96).repeat(3),
-              )
-            }
+            variant="ghost"
+            onPress={() => {
+              const fence = String.fromCharCode(96).repeat(3);
+              update([note, fence + "suggestion", code, fence].filter((s, i) => i || s).join("\n"));
+            }}
           >
             {tr("Suggest change", "建议修改")}
           </Button>
+        ) : null
+      }
+    >
+      <View style={[ui.wrap, { padding: 8 }]}>
+        {writer ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            accessibilityLabel={tr("More options", "更多选项")}
+            onPress={() => more(!extra)}
+          >
+            ⋯
+          </Button>
         ) : null}
-        <Button size="xs" variant="ghost" onPress={() => setPreview(!preview)}>
-          {tr("Preview", "预览")}
+        {extra || !writer ? (
+          <>
+            {writer ? (
+              <>
+                <Text style={ui.muted}>{tr("Start line", "起始行")}</Text>
+                <TextInput
+                  value={start}
+                  style={[ui.input, styles.line]}
+                  keyboardType="number-pad"
+                  placeholder={String(line)}
+                  onChangeText={setStart}
+                />
+              </>
+            ) : null}
+            <Button size="xs" variant="ghost" disabled={!note.trim()} onPress={delegate}>
+              {tr("Send to Agent", "交给 Agent")}
+            </Button>
+          </>
+        ) : null}
+        <View style={ui.fill} />
+        <Button size="xs" variant="ghost" disabled={writer?.busy} onPress={cancel}>
+          {tr("Cancel", "取消")}
         </Button>
-        <Button
-          variant="outline"
-          size="xs"
-          disabled={disabled}
-          onPress={() =>
-            void writer.send({ action: "inline", comments: [comment] }).then((ok) => {
-              if (ok) clear();
-            })
-          }
-        >
-          {tr("Post now", "立即评论")}
-        </Button>
-        <Button
-          size="xs"
-          disabled={disabled || writer.count >= 50}
-          onPress={() => {
-            writer.stage(comment);
-            clear();
-          }}
-        >
-          {tr("Add to review", "加入评审")}
-        </Button>
+        {writer ? (
+          <>
+            <Button
+              variant="outline"
+              size="xs"
+              disabled={disabled}
+              onPress={() =>
+                void writer.send({ action: "inline", comments: [comment] }).then((ok) => {
+                  if (ok) clear();
+                })
+              }
+            >
+              {tr("Add single comment", "添加单条评论")}
+            </Button>
+            <Button
+              size="xs"
+              disabled={disabled || writer.count >= 50}
+              onPress={() => {
+                writer.stage(comment);
+                clear();
+              }}
+            >
+              {writer.count
+                ? tr("Add review comment", "添加评审评论")
+                : tr("Start a review", "开始评审")}
+            </Button>
+          </>
+        ) : null}
       </View>
-      {preview ? <MarkdownRenderer compact text={note} onLinkPress={followLink} /> : null}
-    </>
+    </MarkdownEditor>
   );
 }
-
 const styles = StyleSheet.create((theme) => ({
   circle: {
     height: 15,

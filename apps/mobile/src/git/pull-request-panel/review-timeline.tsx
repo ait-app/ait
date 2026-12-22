@@ -28,7 +28,7 @@ import { GithubMarkdown } from "./review-markdown";
 import { ui, useGithubText, followLink } from "./review-ui";
 import { ThreadActions, useWriter } from "./review-write";
 
-function CommentCard({
+export function CommentCard({
   name,
   author,
   body,
@@ -252,28 +252,49 @@ export function TimelineItem({
       {open ? (
         <>
           {patch ? <ThreadPatch path={location?.path} patch={patch} /> : null}
-          {entry.comments.map((a) => (
-            <View key={a.id} style={s.reply}>
-              <Avatar login={a.author} uri={a.avatarUrl} size={27} />
-              <View style={[ui.fill, s.comment]}>
-                <View style={ui.row}>
-                  <Text style={[ui.strong, ui.prose]}>{a.author}</Text>
-                  <Text style={ui.muted}>{<ActivityAge activity={a} />}</Text>
-                  {a.author === author ? <Text style={s.role}>{tr("Author", "作者")}</Text> : null}
-                </View>
-                <GithubMarkdown text={a.body} />
-              </View>
-            </View>
-          ))}
-          {attach ? (
-            <Button size="xs" variant="ghost" onPress={attach}>
-              {tr("Add thread to chat", "附加讨论到对话")}
-            </Button>
-          ) : null}
-          {footer}
+          <ThreadBody entry={entry} author={author} attach={attach}>
+            {children}
+          </ThreadBody>
         </>
       ) : null}
     </View>
+  );
+}
+
+export function ThreadBody({
+  entry,
+  author,
+  attach,
+  children,
+}: {
+  entry: Extract<Discussion["entry"], { kind: "thread" }>;
+  author?: string | null;
+  attach?: () => void;
+  children?: ReactNode;
+}) {
+  const tr = useGithubText();
+  return (
+    <>
+      {entry.comments.map((a) => (
+        <View key={a.id} style={s.reply}>
+          <Avatar login={a.author} uri={a.avatarUrl} size={27} />
+          <View style={[ui.fill, s.comment]}>
+            <View style={ui.row}>
+              <Text style={[ui.strong, ui.prose]}>{a.author}</Text>
+              <Text style={ui.muted}>{<ActivityAge activity={a} />}</Text>
+              {a.author === author ? <Text style={s.role}>{tr("Author", "作者")}</Text> : null}
+            </View>
+            <GithubMarkdown text={a.body} />
+          </View>
+        </View>
+      ))}
+      {attach ? (
+        <Button size="xs" variant="ghost" onPress={attach}>
+          {tr("Add thread to chat", "附加讨论到对话")}
+        </Button>
+      ) : null}
+      <ThreadActions entry={entry}>{children}</ThreadActions>
+    </>
   );
 }
 export const s = StyleSheet.create((theme) => ({

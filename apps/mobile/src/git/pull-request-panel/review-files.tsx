@@ -1,6 +1,6 @@
 import { useLineDraft } from "./review-drafts";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { FlatList, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -13,7 +13,6 @@ import {
   Square,
   ChevronRight,
   ChevronDown,
-  ExternalLink,
 } from "lucide-react-native";
 import type { ParsedDiffFile } from "@ait/protocol/messages";
 import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
@@ -38,7 +37,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ReviewTree, FilePath } from "./review-tree";
 import { CopyValue, DiffStat } from "./review-shared";
-import { Choice, ui, followLink, useGithubText } from "./review-ui";
+import { ui, followLink, useGithubText } from "./review-ui";
 import {
   containsHiddenLine,
   diffRows,
@@ -101,7 +100,7 @@ export function ReviewFiles(props: FilesProps) {
   const tr = useGithubText();
   const [discussionPath, setDiscussionPath] = useState<string>();
   const [comments, setComments] = useState(false);
-  const [settings, setSettings] = useState(false);
+
   const [states, setStates] = useState(new Map<string, FileState>());
   const [loading, setLoading] = useState(
     new Map<string, { index: number; direction: Direction }>(),
@@ -418,19 +417,17 @@ export function ReviewFiles(props: FilesProps) {
             <Text dataSet={CODE_SURFACE_DATASET} style={ui.mono}>
               {path}:{target.line}
             </Text>
-            <TextInput
-              testID="pr-line-draft"
-              key={lineDraft.key}
-              editable={!writer?.busy}
-              multiline
-              value={note}
-              onChangeText={setNote}
-              style={ui.input}
-              placeholder={t("review.comment.placeholder")}
-            />
-            {anchor && anchor.hunkIndex >= 0 && target.line ? (
+            {anchor && target.line ? (
               <InlineActions
-                key={path + target.side + target.line}
+                key={lineDraft.key}
+                writable={anchor.hunkIndex >= 0}
+                cancel={() => setTarget(undefined)}
+                delegate={() =>
+                  dispatch({
+                    kind: "review",
+                    items: [{ ...target, body: note, code: anchor.content }],
+                  })
+                }
                 line={target.line}
                 side={target.side === "LEFT" ? "LEFT" : "RIGHT"}
                 path={path}
@@ -442,35 +439,6 @@ export function ReviewFiles(props: FilesProps) {
                 clear={lineDraft.clear}
               />
             ) : null}
-            <View style={ui.wrap}>
-              <Button
-                size="xs"
-                variant="ghost"
-                onPress={() => {
-                  setTarget(undefined);
-                }}
-              >
-                {t("common.actions.cancel")}
-              </Button>
-              <Button
-                size="xs"
-                disabled={!note.trim()}
-                onPress={() =>
-                  dispatch({
-                    kind: "review",
-                    items: [
-                      {
-                        ...target,
-                        body: note,
-                        code: (target.side === "LEFT" ? row.left : row.right)?.content,
-                      },
-                    ],
-                  })
-                }
-              >
-                {t(`${labels}.delegate`)}
-              </Button>
-            </View>
           </View>
         ) : null}
       </View>
@@ -540,63 +508,43 @@ export function ReviewFiles(props: FilesProps) {
             {tr("File discussions", "文件讨论")} {threads.length}
           </Button>
         ) : null}{" "}
-        <Button
-          size="xs"
-          variant="outline"
-          leftIcon={Settings}
-          testID="github-file-settings"
-          accessibilityLabel={tr("File settings", "文件设置")}
-          onPress={() => setSettings(!settings)}
-        />
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            accessibilityRole="button"
+            testID="github-file-settings"
+            accessibilityLabel={tr("File settings", "文件设置")}
+            style={() => ({ padding: 7 })}
+          >
+            <Settings size={16} color={theme.colors.foregroundMuted} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" width={240}>
+            {(["unified", "split"] as const).map((layout) => (
+              <DropdownMenuItem key={layout} onSelect={() => void updatePreferences({ layout })}>
+                {(preferences.layout === layout ? "✓  " : "　 ") + t(`${labels}.${layout}`)}
+              </DropdownMenuItem>
+            ))}
+            {[
+              t("workspace.git.diff.showWhitespace"),
+              t("workspace.git.diff.hideWhitespace"),
+              t(`${labels}.whitespacePr`),
+            ].map((text, i) => (
+              <DropdownMenuItem
+                key={text}
+                onSelect={() => {
+                  setLocalHide(i === 2);
+                  if (i !== 2) void updatePreferences({ hideWhitespace: i === 1 });
+                }}
+              >
+                {((localHide ? 2 : hideWhitespace ? 1 : 0) === i ? "✓  " : "　 ") + text}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuItem onSelect={open}>
+              {tr("Open on GitHub", "在 GitHub 上打开")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <SubmitReview />
       </View>
-      {settings ? (
-        <View style={ui.bar}>
-          <Button
-            variant="ghost"
-            size="xs"
-            leftIcon={ExternalLink}
-            accessibilityLabel={t("workspace.git.pr.actions.openOn", { brand: "GitHub" })}
-            onPress={open}
-          />
-          <View style={ui.choices}>
-            {(["unified", "split"] as const).map((layout) => (
-              <Choice
-                key={layout}
-                active={preferences.layout === layout}
-                onPress={() => {
-                  void updatePreferences({ layout });
-                  if (layout === "split") setTree(false);
-                }}
-                label={t(`${labels}.${layout}`)}
-              />
-            ))}
-          </View>
-          <View style={ui.choices}>
-            <Choice
-              active={!hideWhitespace}
-              label={t("workspace.git.diff.showWhitespace")}
-              onPress={() => {
-                setLocalHide(false);
-                void updatePreferences({ hideWhitespace: false });
-              }}
-            />
-            <Choice
-              active={preferences.hideWhitespace && !localHide}
-              label={t("workspace.git.diff.hideWhitespace")}
-              onPress={() => {
-                setLocalHide(false);
-                void updatePreferences({ hideWhitespace: true });
-              }}
-            />
-            <Choice
-              active={localHide}
-              label={t(`${labels}.whitespacePr`)}
-              onPress={() => setLocalHide(true)}
-            />
-          </View>
-        </View>
-      ) : null}
       {result.data?.diffTooLarge ? (
         <Text style={ui.warning}>{t(`${labels}.truncated`)}</Text>
       ) : null}
@@ -655,7 +603,8 @@ export function ReviewFiles(props: FilesProps) {
             </View>
             {visibleThreads.map(({ entry, location, side }) => (
               <View key={entry.id} style={ui.column}>
-                {renderEntry(entry)}
+                <Text style={ui.mono}>{location.path}</Text>
+                <View style={ui.card}>{renderEntry(entry)}</View>
                 {!location.isOutdated ? (
                   <Button
                     size="xs"

@@ -17,7 +17,7 @@ import {
   CircleDot,
   Check,
 } from "lucide-react-native";
-import { Description, TimelineItem, s as timelineStyles } from "./review-timeline";
+import { Description, ThreadBody, TimelineItem, s as timelineStyles } from "./review-timeline";
 import { Button } from "@/components/ui/button";
 
 import type { PrPaneCheck, PrPaneData } from "./data";
@@ -41,7 +41,6 @@ import {
   GithubDialog,
   ReviewField,
   ReviewActions,
-  ThreadActions,
   SubmitReview,
 } from "./review-write";
 
@@ -59,7 +58,7 @@ interface PageProps {
   actions: ReactNode;
   extraActions?: ReactNode;
   attach?: (entry: Discussion["entry"]) => void;
-  renderEntry: (entry: PrTimelineEntry) => ReactNode;
+
   addCheck?: (check: PrPaneCheck) => void;
   addAll?: () => void;
 }
@@ -113,12 +112,14 @@ export function ReviewPage(props: PageProps) {
     setFocus({ path, line, side });
     setTab("files");
   };
-  const renderEntry = (entry: PrTimelineEntry) => (
-    <View style={ui.card}>
-      {props.renderEntry(entry)}
-      <ThreadActions entry={entry} />
-    </View>
-  );
+  const renderEntry = (entry: PrTimelineEntry) =>
+    entry.kind === "thread" ? (
+      <ThreadBody
+        entry={entry}
+        author={summary.author}
+        attach={props.attach ? () => props.attach?.(entry) : undefined}
+      />
+    ) : null;
   const items = useMemo(() => discussions(props.entries, summary), [props.entries, summary]);
   const workspaceAction = props.navigation ? props.actions : null;
   const base = data.baseRefName;
@@ -156,15 +157,7 @@ export function ReviewPage(props: PageProps) {
       >
         <View style={[styles.header, !wide && styles.tight]}>
           <View style={ui.row}>
-            <Text
-              testID="pr-pane-title"
-              style={[styles.title, ui.fill, !wide && styles.smallTitle]}
-              numberOfLines={short ? 1 : 3}
-            >
-              {data.title}
-              {"\u00a0"}
-              <Text style={styles.number}>#{data.number}</Text>
-            </Text>
+            <ReviewTitle title={data.title} number={data.number} wide={wide} short={short} />
             {showActions ? workspaceAction : null}
             <Button
               size="xs"
@@ -425,31 +418,7 @@ function ReviewInfo({ summary }: { summary: Summary }) {
           <Text style={ui.muted}>{tr("No reviews", "暂无评审")}</Text>
         )}
       </View>
-      <View style={styles.section}>
-        <ReviewField field="assignees" title={t(`${labels}.assignees`)} />
-        {summary.assignees.length ? (
-          summary.assignees.map((name) => (
-            <View key={name} style={ui.row}>
-              <Avatar login={name} size={22} />
-              <Text style={ui.strong}>{name}</Text>
-            </View>
-          ))
-        ) : (
-          <Text style={ui.muted}>{tr("No one assigned", "无人负责")}</Text>
-        )}
-      </View>
-      <View style={styles.section}>
-        <ReviewField field="labels" title={t(`${labels}.labels`)} />
-        {summary.labels.length ? (
-          <View style={ui.wrap}>
-            {summary.labels.map((label) => (
-              <Label key={label.name} {...label} />
-            ))}
-          </View>
-        ) : (
-          <Text style={ui.muted}>{tr("None", "暂无")}</Text>
-        )}
-      </View>
+      <PeopleLabels summary={summary} />
       <View style={styles.section}>
         <Text style={[ui.muted, styles.caption]}>{tr("Development", "关联 Issue")}</Text>
         {summary.issues.length ? (
@@ -658,3 +627,64 @@ const styles = StyleSheet.create((theme) => ({
   columns: { flexDirection: "row", gap: 18 },
   hidden: { display: "none" },
 }));
+
+export function PeopleLabels({
+  summary,
+}: {
+  summary: { labels: { name: string; color?: string }[]; assignees: string[] };
+}) {
+  const { t } = useTranslation();
+  const tr = useGithubText();
+  return (
+    <>
+      <View style={styles.section}>
+        <ReviewField field="assignees" title={t(`${labels}.assignees`)} />
+        {summary.assignees.length ? (
+          summary.assignees.map((name) => (
+            <View key={name} style={ui.row}>
+              <Avatar login={name} size={22} />
+              <Text style={ui.strong}>{name}</Text>
+            </View>
+          ))
+        ) : (
+          <Text style={ui.muted}>{tr("No one assigned", "无人负责")}</Text>
+        )}
+      </View>
+      <View style={styles.section}>
+        <ReviewField field="labels" title={t(`${labels}.labels`)} />
+        {summary.labels.length ? (
+          <View style={ui.wrap}>
+            {summary.labels.map((label) => (
+              <Label key={label.name} {...label} />
+            ))}
+          </View>
+        ) : (
+          <Text style={ui.muted}>{tr("None", "暂无")}</Text>
+        )}
+      </View>
+    </>
+  );
+}
+export function ReviewTitle({
+  title,
+  number,
+  wide,
+  short,
+}: {
+  title: string;
+  number: number;
+  wide: boolean;
+  short?: boolean;
+}) {
+  return (
+    <Text
+      testID="pr-pane-title"
+      style={[styles.title, ui.fill, !wide && styles.smallTitle]}
+      numberOfLines={short ? 1 : 3}
+    >
+      {title}
+      {"\u00a0"}
+      <Text style={styles.number}>#{number}</Text>
+    </Text>
+  );
+}

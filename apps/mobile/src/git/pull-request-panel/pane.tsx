@@ -502,19 +502,6 @@ export function PullRequestPane({
             : undefined
         }
         addAll={attachEnabled ? handleAddAllToChat : undefined}
-        renderEntry={(entry) => (
-          <TimelineEntryCard
-            embedded
-            entry={entry}
-            collapsed={collapsedEntryIds.has(entry.id)}
-            collapsedEntryIds={collapsedEntryIds}
-            attachEnabled={attachEnabled}
-            brandLabel={forgePresentation.brandLabel}
-            onAddToChat={handleAddActivityToChat}
-            onAddThreadToChat={handleAddThreadToChat}
-            onToggleCollapsed={handleToggleEntryCollapsed}
-          />
-        )}
       />
     );
   }

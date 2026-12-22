@@ -19,7 +19,7 @@ export type GithubItem = {
   body?: string;
   labels?: { name: string; color?: string }[];
   assignees?: { login: string }[];
-  comments?: { author?: { login: string }; body: string; url: string }[];
+  comments?: { createdAt?: string; author?: { login: string }; body: string; url: string }[];
 };
 
 export function issueBranch(item: Pick<GithubItem, "title" | "number">) {

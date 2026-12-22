@@ -653,7 +653,6 @@ function Repository(
                 item={item ?? active}
                 loaded={!!item}
                 refresh={refresh}
-                tags={<Tags item={item ?? active} />}
                 actions={
                   <WorkActions
                     {...props}
@@ -741,25 +740,6 @@ function WorkList({
   );
 }
 
-function Tags({ item }: { item: GithubItem }) {
-  return (
-    <>
-      {item.labels?.map((tag) => (
-        <Text
-          key={tag.name}
-          style={[
-            work.tag,
-            tag.color && /^[a-fA-F0-9]{6}$/.test(tag.color)
-              ? { borderColor: "#" + tag.color + "70" }
-              : null,
-          ]}
-        >
-          {tag.name}
-        </Text>
-      ))}
-    </>
-  );
-}
 type DetailProps = Scope & { item: GithubItem; kind: GithubKind };
 type WorkActionsProps = DetailProps & {
   linked: boolean;

@@ -5,6 +5,7 @@ import { Image, Pressable, Text, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import {
   CircleUserRound,
+  CircleDot,
   Copy,
   GitPullRequest,
   GitPullRequestClosed,
@@ -78,16 +79,26 @@ export function Label({ name, color }: { name: string; color?: string }) {
   );
 }
 
-export function StateBadge({ state, label }: { state: PrState; label: string }) {
+export function StateBadge({
+  state,
+  label,
+  issue,
+}: {
+  issue?: boolean;
+  state: PrState;
+  label: string;
+}) {
   const {
     theme: { colors },
   } = useUnistyles();
-  const Icon = {
-    open: GitPullRequest,
-    draft: GitPullRequestDraft,
-    merged: GitMerge,
-    closed: GitPullRequestClosed,
-  }[state];
+  const Icon = issue
+    ? CircleDot
+    : {
+        open: GitPullRequest,
+        draft: GitPullRequestDraft,
+        merged: GitMerge,
+        closed: GitPullRequestClosed,
+      }[state];
   const backgroundColor = badgeColor(colors, state);
   return (
     <View style={[s.badge, { backgroundColor }]}>
