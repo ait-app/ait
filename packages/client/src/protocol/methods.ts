@@ -1238,6 +1238,13 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     channel: 3,
     response: "schedule.run_once.response",
   },
+  // The original split connections already use the legacy 64-capability budget.
+  "schedule.run_once.start.request": {
+    method: "schedule.run_once.start.request",
+    kind: "request",
+    channel: 4,
+    response: "schedule.run_once.start.response",
+  },
   "voice.mode.set.request": {
     method: "voice.mode.set.request",
     kind: "request",

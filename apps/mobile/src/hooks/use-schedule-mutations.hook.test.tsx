@@ -13,7 +13,10 @@ import { schedulesQueryBaseKey } from "@/schedules/aggregated-schedules";
 import { useSessionStore } from "@/stores/session-store";
 import { useScheduleMutations, type CreateScheduleInput } from "./use-schedule-mutations";
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  initReactI18next: { type: "3rdParty", init: () => {} },
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
 
 const SERVER_ID = "host-a";
 const LIST_KEY = [...schedulesQueryBaseKey, "all"];
@@ -26,7 +29,8 @@ const client = {
   schedulePause: vi.fn(),
   scheduleResume: vi.fn(),
   scheduleDelete: vi.fn(),
-  scheduleRunOnce: vi.fn(),
+  scheduleStartRun: vi.fn(),
+  scheduleInspect: vi.fn(),
 };
 
 function summary(overrides: Partial<ScheduleSummary> = {}): ScheduleSummary {
@@ -258,15 +262,45 @@ describe("useScheduleMutations create, update and run", () => {
     await act(async () => {
       await view.result.current.runScheduleNow("schedule-1");
     });
-    expect(client.scheduleRunOnce).toHaveBeenCalledWith({ id: "schedule-1" });
+    expect(client.scheduleStartRun).toHaveBeenCalledWith({ id: "schedule-1" });
     expect(listed()).toEqual([schedule(), sameIdElsewhere]);
 
-    client.scheduleRunOnce.mockResolvedValue({ error: "already running" });
+    client.scheduleStartRun.mockResolvedValue({ error: "already running" });
     await act(async () => {
       await expect(view.result.current.runScheduleNow("schedule-1")).rejects.toThrow(
         "already running",
       );
     });
+  });
+
+  it("follows a started run and refreshes the lists when it ends", async () => {
+    const run = {
+      id: "run-1",
+      scheduledFor: "2026-07-01T00:00:00.000Z",
+      startedAt: "2026-07-01T00:00:00.000Z",
+      endedAt: null,
+      status: "running" as const,
+      agentId: null,
+      output: null,
+      error: null,
+    };
+    const running = { ...summary(), runs: [run] };
+    const ended = { ...summary(), runs: [{ ...run, status: "succeeded" as const }] };
+    const inspected = Promise.withResolvers<{ schedule: typeof ended; error: null }>();
+    client.scheduleStartRun.mockResolvedValue({ schedule: running, error: null });
+    client.scheduleInspect.mockReturnValue(inspected.promise);
+    const { view, queryClient, isInvalidated } = mount();
+
+    await act(async () => {
+      await view.result.current.runScheduleNow("schedule-1");
+    });
+    expect(queryClient.getQueryData(DETAIL_KEY)).toEqual(running);
+    expect(view.result.current.isRunningNow).toBe(false);
+
+    queryClient.setQueryData(WORKSPACE_KEY, []);
+    expect(isInvalidated(WORKSPACE_KEY)).toBe(false);
+    await act(async () => inspected.resolve({ schedule: ended, error: null }));
+    await waitFor(() => expect(isInvalidated(WORKSPACE_KEY)).toBe(true));
   });
 
   it("fails every mutation while the host is disconnected", async () => {

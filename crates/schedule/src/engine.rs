@@ -106,7 +106,8 @@ impl Engine {
     /// Execute one admitted schedule operation against the persisted records.
     ///
     /// # Arguments
-    /// * `operation` - The decoded request; `RunOnce` belongs to the worker and is rejected here.
+    /// * `operation` - The decoded request; `RunOnce` and `StartRun` belong to the worker and are
+    ///   rejected here.
     /// * `params` - Request parameters, with any Agent target already resolved.
     /// * `now` - Admission time.
     ///
@@ -131,7 +132,7 @@ impl Engine {
             Operation::Delete => self.delete(scheduled(&params)?),
             Operation::Pause => self.set_paused(scheduled(&params)?, true, now),
             Operation::Resume => self.set_paused(scheduled(&params)?, false, now),
-            Operation::RunOnce => Err(Error::Invalid),
+            Operation::RunOnce | Operation::StartRun => Err(Error::Invalid),
         }
     }
     fn list(&self, params: &Value) -> Result<Value, Error> {

@@ -272,3 +272,45 @@ async fn shutdown_drains_checkpoint_acknowledgments_needed_by_runner_cleanup() {
     );
     assert_eq!(store.0.lock().unwrap().0[0].runs.len(), 1);
 }
+
+#[tokio::test]
+async fn starting_a_run_answers_while_it_is_still_running_and_refuses_an_overlap() {
+    let (runner, mut receive) = Controlled::new();
+    let service = Schedules::spawn(Box::new(Memory::default()), runner).unwrap();
+    let id = create(&service).await;
+
+    // The runner has not been told to complete, so only an answer on start can arrive.
+    let answer = tokio::time::timeout(
+        Duration::from_secs(5),
+        service.execute(Operation::StartRun, json!({"scheduleId":id})),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(answer["error"], Value::Null);
+    assert_eq!(answer["schedule"]["runs"][0]["status"], "running");
+    let accepted = started(&mut receive).await;
+    assert_eq!(
+        service
+            .execute(Operation::StartRun, json!({"scheduleId":id}))
+            .await,
+        Err(Error::Conflict)
+    );
+
+    accepted.complete.send(Outcome::default()).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let saved = service
+                .execute(Operation::Inspect, json!({"scheduleId":id}))
+                .await
+                .unwrap();
+            if saved["schedule"]["runs"][0]["status"] == "succeeded" {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    service.shutdown().await.unwrap();
+}

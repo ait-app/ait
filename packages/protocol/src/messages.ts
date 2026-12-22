@@ -48,6 +48,7 @@ import {
   ScheduleResumeRequestSchema,
   ScheduleDeleteRequestSchema,
   ScheduleRunOnceRequestSchema,
+  ScheduleRunOnceStartRequestSchema,
   ScheduleUpdateRequestSchema,
   ScheduleCreateResponseSchema,
   ScheduleListResponseSchema,
@@ -57,6 +58,7 @@ import {
   ScheduleResumeResponseSchema,
   ScheduleDeleteResponseSchema,
   ScheduleRunOnceResponseSchema,
+  ScheduleRunOnceStartResponseSchema,
   ScheduleUpdateResponseSchema,
 } from "./schedule/rpc-schemas.js";
 import {
@@ -3990,6 +3992,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   ScheduleResumeRequestSchema,
   ScheduleDeleteRequestSchema,
   ScheduleRunOnceRequestSchema,
+  ScheduleRunOnceStartRequestSchema,
   ScheduleUpdateRequestSchema,
 ]);
 
@@ -4407,6 +4410,9 @@ export const ServerInfoStatusPayloadSchema = z
         // the supported daemon floor advertises the typed BTW methods.
         sideQuestions: z.boolean().optional(),
         agentInputQueue: z.boolean().optional(),
+        // COMPAT(scheduleRunStart): added in v0.3.27, remove gate after 2027-06-22.
+        // An older daemon answers a manual schedule run only when the run ends.
+        scheduleRunStart: z.boolean().optional(),
       })
       .optional(),
   })
@@ -7882,6 +7888,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   ScheduleResumeResponseSchema,
   ScheduleDeleteResponseSchema,
   ScheduleRunOnceResponseSchema,
+  ScheduleRunOnceStartResponseSchema,
   ScheduleUpdateResponseSchema,
   DaemonUpdateProgressMessageSchema,
   DaemonUpdateResponseSchema,
