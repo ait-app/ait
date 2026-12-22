@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use model::methods::Method;
 use model::peer::{Error, Host, HostState, Request};
 use provider::service::agent_mcp::GUEST_SHARE_LABEL;
 use serde_json::{Value, json};
@@ -301,7 +302,7 @@ async fn confined(state: &Shared, agent: &Value) -> bool {
     };
     match rpc::execute(
         state,
-        "workspace.get.request",
+        Method::from("workspace.get.request"),
         json!({"workspaceId":workspace}),
     )
     .await

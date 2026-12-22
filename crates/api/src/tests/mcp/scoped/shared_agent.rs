@@ -75,7 +75,7 @@ async fn a_live_owner_thread_reopens_without_mcp_before_single_agent_guest_input
         let page = policy::private::execute(
             &session,
             state,
-            "agent.timeline.get.request",
+            model::methods::Method::from("agent.timeline.get.request"),
             json!({"agentId":id,"limit":10}),
             policy::private::Private::AgentTimeline,
         )
@@ -94,15 +94,10 @@ async fn a_live_owner_thread_reopens_without_mcp_before_single_agent_guest_input
     let policy::Decision::Forward(request) = policy::request(&session, state, send()).await else {
         panic!("single conversation text should be forwarded");
     };
-    let result = rpc::execute_observed(
-        state,
-        request.method.as_str(),
-        request.params,
-        session.actor(),
-        None,
-    )
-    .await
-    .unwrap();
+    let result =
+        rpc::execute_observed(state, request.method, request.params, session.actor(), None)
+            .await
+            .unwrap();
     assert_eq!(result["accepted"], true, "{result}");
     scoped
         .rpc(
@@ -113,7 +108,7 @@ async fn a_live_owner_thread_reopens_without_mcp_before_single_agent_guest_input
     let page = policy::private::execute(
         &session,
         state,
-        "agent.timeline.get.request",
+        model::methods::Method::from("agent.timeline.get.request"),
         json!({"agentId":id,"limit":10}),
         policy::private::Private::AgentTimeline,
     )

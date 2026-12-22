@@ -12,6 +12,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use bot::mcp::{Caller, CallerKind};
 use domain::bot::BOT_SCOPE_LABEL;
+use model::methods::Method;
 use serde_json::{Value, json};
 use tokio::time::{Instant, timeout_at};
 
@@ -648,7 +649,7 @@ fn claimed<'a>(
 async fn context(state: &Shared, id: &str) -> Result<Value, model::ErrorCode> {
     let mut value = rpc::execute(
         state,
-        "agent.get.request",
+        Method::from("agent.get.request"),
         json!({"agentId":id,"publicOnly":true}),
     )
     .await?;

@@ -7,6 +7,7 @@ use bot::recall::Sight;
 use chrono::{DateTime, Utc};
 use model::ErrorCode;
 use model::agent_wait::Observed;
+use model::methods::Method;
 use model::share::Actor;
 use serde_json::{Value, json};
 
@@ -201,9 +202,14 @@ async fn dispatch(
         "workspace_create" => {
             let project = arguments.get("projectId").cloned();
             let params = creation::workspace(arguments, caller)?;
-            let created =
-                rpc::execute_observed(state, "workspace.create.request", params, actor, None)
-                    .await?;
+            let created = rpc::execute_observed(
+                state,
+                Method::from("workspace.create.request"),
+                params,
+                actor,
+                None,
+            )
+            .await?;
             if let Some(scope) = scope {
                 scope::adopt(state, scope, project.as_ref(), &created).await?;
             }
@@ -211,11 +217,18 @@ async fn dispatch(
         }
         "terminal_create" => {
             creation::directory(state, &mut arguments, caller).await?;
-            rpc::execute(state, "terminal.create.request", arguments).await
+            rpc::execute(state, Method::from("terminal.create.request"), arguments).await
         }
         "agent_prompt" => {
             let params = prompt_arguments(arguments, waiter)?;
-            rpc::execute_observed(state, "agent.message.send.request", params, actor, None).await
+            rpc::execute_observed(
+                state,
+                Method::from("agent.message.send.request"),
+                params,
+                actor,
+                None,
+            )
+            .await
         }
         "agent_get" => queries::status(state, arguments).await,
         "agent_list" => {
@@ -236,7 +249,8 @@ async fn dispatch(
         "agent_update" => update_agent(state, arguments).await,
         "agent_wait" => {
             let params = wait_arguments(arguments, waiter);
-            let result = rpc::execute(state, "agent.finish.wait.request", params).await?;
+            let result =
+                rpc::execute(state, Method::from("agent.finish.wait.request"), params).await?;
             Ok(queries::waited(result))
         }
         "workspace_rename" => {
@@ -246,13 +260,18 @@ async fn dispatch(
                     .cloned()
                     .ok_or(ErrorCode::InvalidMessage)?;
             }
-            rpc::execute(state, "workspace.title.set.request", arguments).await
+            rpc::execute(
+                state,
+                Method::from("workspace.title.set.request"),
+                arguments,
+            )
+            .await
         }
         "terminal_capture" => {
             if take(&mut arguments, "scrollback")? == Some(json!(true)) {
                 arguments["start"] = json!(0);
             }
-            rpc::execute(state, "terminal.capture.request", arguments).await
+            rpc::execute(state, Method::from("terminal.capture.request"), arguments).await
         }
         "terminal_send" => terminal_keys(state, &arguments).await,
         "schedule_create" | "heartbeat_create" => {
@@ -267,7 +286,7 @@ async fn dispatch(
         | "schedule_log_read" | "schedule_run" | "schedule_update" | "heartbeat_delete" => {
             schedules::operate(state, tool, arguments, caller).await
         }
-        _ => rpc::execute(state, &tool.methods[0], arguments).await,
+        _ => rpc::execute(state, Method::from(tool.methods[0].as_str()), arguments).await,
     }
 }
 
@@ -308,7 +327,7 @@ async fn update_agent(state: &Shared, mut arguments: Value) -> Result<Value, Err
         Some(
             rpc::execute(
                 state,
-                "agent.config.apply.request",
+                Method::from("agent.config.apply.request"),
                 json!({"agentId":id,"config":settings}),
             )
             .await?,
@@ -322,7 +341,8 @@ async fn update_agent(state: &Shared, mut arguments: Value) -> Result<Value, Err
     if arguments.get("name").is_none() && arguments.get("labels").is_none() {
         return settings_result.ok_or(ErrorCode::InvalidMessage);
     }
-    let metadata_result = rpc::execute(state, "agent.update.request", arguments).await;
+    let metadata_result =
+        rpc::execute(state, Method::from("agent.update.request"), arguments).await;
     match settings_result {
         Some(configuration) => Ok(with_configuration(metadata_result, configuration)),
         None => metadata_result,

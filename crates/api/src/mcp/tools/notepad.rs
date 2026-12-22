@@ -3,6 +3,7 @@
 
 use bot::mcp::CallerKind;
 use model::ErrorCode;
+use model::methods::Method;
 use serde_json::{Value, json};
 
 use crate::Shared;
@@ -36,10 +37,10 @@ pub(super) async fn execute(
             .ok_or(ErrorCode::InvalidMessage)?;
     }
     if tool.name == "notepad_read" {
-        return read(state, &tool.methods[0], arguments).await;
+        return read(state, Method::from(tool.methods[0].as_str()), arguments).await;
     }
     arguments["author"] = author(scope, caller);
-    rpc::execute(state, &tool.methods[0], arguments).await
+    rpc::execute(state, Method::from(tool.methods[0].as_str()), arguments).await
 }
 
 /// Who writes: the Bot session or Agent a scoped credential belongs to, the Agent an Agent
@@ -67,7 +68,7 @@ fn author(scope: Option<&Scope>, caller: Option<&Value>) -> Value {
 }
 
 /// Return one page of the notepad's text with its revision and the path of its file.
-async fn read(state: &Shared, method: &str, mut arguments: Value) -> Result<Value, ErrorCode> {
+async fn read(state: &Shared, method: Method, mut arguments: Value) -> Result<Value, ErrorCode> {
     let offset = take(&mut arguments, "offset")?
         .as_ref()
         .and_then(Value::as_u64)

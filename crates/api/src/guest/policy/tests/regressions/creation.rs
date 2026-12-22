@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
+use model::methods::Method;
 use persistence::storage::registry::{FileBackedProjectRegistry, FileBackedWorkspaceRegistry};
 use terminal::ports::{Launch, Observation, Process, Runtime};
 use terminal::protocol::{Input, Restore};
@@ -130,7 +131,7 @@ async fn terminal_creation_keeps_tracking_after_the_request_is_dropped() {
             let creation = private::execute(
                 &guest.session,
                 state,
-                "terminal.create.request",
+                Method::from("terminal.create.request"),
                 json!({"cwd": guest.root(), "workspaceId": guest.fixture.shared,
                     "size": {"rows": 24, "cols": 80}}),
                 Private::TerminalCreate,
@@ -201,7 +202,7 @@ async fn already_revoked_creation_never_starts_a_process() {
         private::execute(
             &guest.session,
             state,
-            "terminal.create.request",
+            Method::from("terminal.create.request"),
             json!({}),
             Private::TerminalCreate
         )
@@ -235,7 +236,7 @@ async fn guest_terminal_reports_the_authenticated_creator_and_rejects_a_second_w
     assert_eq!(created["terminal"]["createdBy"], creator);
     let listed = crate::connection::rpc::execute(
         state,
-        "terminal.list.request",
+        Method::from("terminal.list.request"),
         json!({"workspaceId": alice.fixture.shared}),
     )
     .await

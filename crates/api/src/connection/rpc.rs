@@ -9,13 +9,14 @@ use tokio::sync::mpsc;
 use super::ConnectionSubscriptions;
 use crate::Shared;
 
-/// Dispatch `method` and `params` against `state`, returning its correlated business result.
+/// Dispatch `method` from its first segment with `params` against `state`, returning its
+/// correlated business result.
 /// Subscriptions are unavailable and the private output channel is cancelled on completion.
 /// # Errors
 /// Returns existing RPC errors, malformed replies or exhausted output admission.
 pub(crate) async fn execute(
     state: &Shared,
-    method: &str,
+    method: Method,
     params: Value,
 ) -> Result<Value, ErrorCode> {
     execute_observed(state, method, params, model::share::Actor::Internal, None).await
@@ -27,7 +28,7 @@ pub(crate) async fn execute(
 /// Returns the same dispatch and decoding failures as [`execute`].
 pub(crate) async fn execute_observed(
     state: &Shared,
-    method: &str,
+    method: Method,
     params: Value,
     actor: model::share::Actor,
     observer: Option<(Outbound, usize)>,
@@ -41,7 +42,7 @@ pub(crate) async fn execute_observed(
     };
     let mut subscriptions = ConnectionSubscriptions::default();
     let dispatch = super::dispatch::request(
-        Method::from(method),
+        method,
         Context {
             actor,
             request,

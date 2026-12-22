@@ -267,9 +267,13 @@ impl Scoped {
     }
 
     pub(super) async fn rpc(&self, method: &str, params: Value) -> Value {
-        rpc::execute(&self.fixture.api.shared, method, params)
-            .await
-            .unwrap_or_else(|error| panic!("{method}: {error:?}"))
+        rpc::execute(
+            &self.fixture.api.shared,
+            model::methods::Method::from(method),
+            params,
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{method}: {error:?}"))
     }
 
     /// Set up the Workspace Bot with `permissions` (`null` keeps the defaults).

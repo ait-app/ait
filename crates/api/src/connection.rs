@@ -719,7 +719,7 @@ async fn process_request(
                             policy::private::execute(
                                 guest,
                                 state,
-                                request.method.as_str(),
+                                request.method,
                                 request.params,
                                 private,
                             )

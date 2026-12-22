@@ -13,6 +13,7 @@ use domain::bot::ticket::{
 };
 use domain::{ConversationId, TicketId};
 use model::ErrorCode;
+use model::methods::Method;
 use serde_json::{Value, json};
 
 use crate::Shared;
@@ -84,7 +85,8 @@ pub(super) async fn execute(
         "bot_ticket_list" => {
             let params = json!({"workspaceId":root,
                 "includeClosed":arguments.get("includeClosed").unwrap_or(&json!(false))});
-            let mut listed = rpc::execute(state, "bot.ticket.list.request", params).await?;
+            let mut listed =
+                rpc::execute(state, Method::from("bot.ticket.list.request"), params).await?;
             recall::restrict_tickets(
                 &mut listed,
                 recall::sight(state, scope, context).await?.as_ref(),
@@ -257,7 +259,7 @@ async fn open(
 async fn free_open_slots(state: &Shared, bots: &Bots, root: &str) -> bool {
     let listed = rpc::execute(
         state,
-        "bot.ticket.list.request",
+        Method::from("bot.ticket.list.request"),
         json!({"workspaceId":root}),
     )
     .await;
@@ -324,7 +326,7 @@ fn leftover(ticket: &Value, now: DateTime<Utc>) -> Option<(TicketId, Leftover)> 
 async fn unlabelled(state: &Shared, ticket: TicketId, archived: bool) -> bool {
     let page = rpc::execute(
         state,
-        "agent.list.request",
+        Method::from("agent.list.request"),
         json!({"filter":{"labels":{BOT_TICKET_LABEL:ticket},"includeArchived":archived},
             "page":{"limit":1}}),
     )
@@ -346,7 +348,7 @@ async fn named(state: &Shared, scope: &Scope, ticket: &Value) -> Result<TicketId
         .ok_or(Failure::Refused(UNKNOWN_TICKET))?;
     let found = rpc::execute(
         state,
-        "bot.ticket.get.request",
+        Method::from("bot.ticket.get.request"),
         json!({"workspaceId":scope.caller.root,"ticketId":id}),
     )
     .await;
@@ -383,7 +385,7 @@ async fn originated(state: &Shared, scope: &Scope, ticket: &Value) -> Result<(),
     }
     let found = rpc::execute(
         state,
-        "bot.ticket.get.request",
+        Method::from("bot.ticket.get.request"),
         json!({"workspaceId":scope.caller.root,"ticketId":ticket}),
     )
     .await;
@@ -521,7 +523,12 @@ pub(super) async fn reopen_for_prompt(
     };
     let bots = &state.bot.bots;
     let agent = arguments["agentId"].as_str()?;
-    let record = rpc::execute(state, "agent.get.request", json!({"agentId":agent})).await;
+    let record = rpc::execute(
+        state,
+        Method::from("agent.get.request"),
+        json!({"agentId":agent}),
+    )
+    .await;
     let ticket = record.ok().and_then(|record| {
         record["agent"]["labels"][BOT_TICKET_LABEL]
             .as_str()

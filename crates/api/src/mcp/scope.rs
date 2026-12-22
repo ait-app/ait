@@ -11,6 +11,7 @@ use domain::ConversationId;
 use domain::bot::permissions::{BotPermissions, ManageScope, ToolAccess, ToolGroup, tool_access};
 use domain::bot::{BOT_CONVERSATION_LABEL, BOT_SCOPE_LABEL, BOT_WORKSPACES};
 use model::ErrorCode;
+use model::methods::Method;
 use serde_json::{Map, Value, json};
 
 use crate::Shared;
@@ -694,7 +695,7 @@ async fn schedule(
 ) -> Result<Value, ErrorCode> {
     let mut snapshot = rpc::execute(
         state,
-        "schedule.inspect.request",
+        Method::from("schedule.inspect.request"),
         json!({"scheduleId":arguments["scheduleId"]}),
     )
     .await?;
@@ -746,8 +747,12 @@ async fn notepad(
 /// # Errors
 /// Returns `Forbidden` for a missing or archived Workspace and propagates lookup failures.
 async fn active(state: &Shared, id: &str) -> Result<Value, ErrorCode> {
-    let mut target =
-        rpc::execute(state, "workspace.get.request", json!({"workspaceId":id})).await?;
+    let mut target = rpc::execute(
+        state,
+        Method::from("workspace.get.request"),
+        json!({"workspaceId":id}),
+    )
+    .await?;
     match target.get_mut("workspace").map(Value::take) {
         Some(workspace) if target["state"] == "ready" && workspace.is_object() => Ok(workspace),
         _ => Err(ErrorCode::Forbidden),

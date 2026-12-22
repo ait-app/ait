@@ -2,6 +2,7 @@
 
 use domain::workspace::sandbox::WorkspaceSandbox;
 use model::ErrorCode;
+use model::methods::Method;
 use serde_json::{Value, json};
 
 use crate::Shared;
@@ -50,8 +51,12 @@ pub(in crate::mcp) async fn workspace_directory(
     state: &Shared,
     id: &Value,
 ) -> Result<Value, ErrorCode> {
-    let mut workspace =
-        rpc::execute(state, "workspace.get.request", json!({"workspaceId":id})).await?;
+    let mut workspace = rpc::execute(
+        state,
+        Method::from("workspace.get.request"),
+        json!({"workspaceId":id}),
+    )
+    .await?;
     match workspace.pointer_mut("/workspace/workspaceDirectory") {
         Some(directory) if directory.is_string() => Ok(directory.take()),
         _ => Err(ErrorCode::InvalidMessage),
@@ -90,8 +95,14 @@ pub(super) async fn agent(
             arguments["notifyCaller"] = json!(true);
         }
     }
-    let reply =
-        rpc::execute_observed(state, "agent.create.request", arguments, actor, None).await?;
+    let reply = rpc::execute_observed(
+        state,
+        Method::from("agent.create.request"),
+        arguments,
+        actor,
+        None,
+    )
+    .await?;
     Ok(created(reply))
 }
 
@@ -242,7 +253,12 @@ pub(in crate::mcp) async fn require_success(
     state: &Shared,
     id: &Value,
 ) -> Result<Value, ErrorCode> {
-    let value = rpc::execute(state, "agent.get.request", json!({"agentId":id})).await?;
+    let value = rpc::execute(
+        state,
+        Method::from("agent.get.request"),
+        json!({"agentId":id}),
+    )
+    .await?;
     if queries::failed(&value) || !value["agent"].is_object() {
         return Err(ErrorCode::InvalidMessage);
     }

@@ -1,6 +1,7 @@
 //! A write-only grant accepts plain tasks. No creation progress, directory or Agent
 //! payload is sent back. Status is derived from durable, Host-assigned labels.
 use model::ErrorCode;
+use model::methods::Method;
 use provider::service::agent_mcp::{GUEST_SHARE_LABEL, GUEST_USER_LABEL};
 use serde_json::{Value, json};
 
@@ -66,7 +67,7 @@ pub(super) async fn list(session: &Session, state: &Shared) -> Result<Value, Err
     let filter = json!({"labels":{(GUEST_SHARE_LABEL): share,(GUEST_USER_LABEL):user}});
     let reply = crate::connection::rpc::execute_observed(
         state,
-        "agent.list.request",
+        Method::from("agent.list.request"),
         json!({"filter":filter}),
         session.actor(),
         None,

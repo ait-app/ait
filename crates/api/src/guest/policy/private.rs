@@ -3,6 +3,7 @@
 use std::future::Future;
 use std::sync::Arc;
 
+use model::methods::Method;
 use model::outbound::Outbound;
 use model::{ErrorCode, Request};
 use serde_json::{Value, json};
@@ -125,7 +126,7 @@ pub(super) fn filter_workspaces(listing: &Value, keep: Keep<'_>) -> Value {
 /// Read the directory page by page until the shared workspace appears.
 async fn find_workspace(
     state: &Shared,
-    method: &str,
+    method: Method,
     mut params: Value,
     id: &str,
     actor: model::share::Actor,
@@ -133,7 +134,7 @@ async fn find_workspace(
     for _ in 1..MAX_WORKSPACE_PAGES {
         let reply = crate::connection::rpc::execute_observed(
             state,
-            method,
+            method.clone(),
             params.clone(),
             actor.clone(),
             None,
@@ -170,7 +171,7 @@ fn matching<'a>(items: &'a Value, field: &str, id: &str) -> Vec<&'a Value> {
 pub(crate) async fn execute(
     session: &Session,
     state: &Arc<Shared>,
-    method: &str,
+    method: Method,
     params: Value,
     private: Private,
 ) -> Result<Value, ErrorCode> {
@@ -187,7 +188,7 @@ pub(crate) async fn execute(
             session,
             state,
             Creation {
-                method: "agent.create.request".into(),
+                method: Method::from("agent.create.request"),
                 params,
                 private: Private::AgentCreate,
                 observer: None,
@@ -208,7 +209,7 @@ pub(crate) async fn execute(
             session,
             state,
             Creation {
-                method: method.to_owned(),
+                method,
                 params,
                 private,
                 observer: None,
@@ -285,7 +286,7 @@ fn guest_timeline(mut reply: Value) -> Value {
 }
 
 struct Creation {
-    method: String,
+    method: Method,
     params: Value,
     private: Private,
     observer: Option<(Outbound, usize)>,
@@ -304,7 +305,7 @@ pub(crate) async fn create_observed(
         session,
         state,
         Creation {
-            method: request.method.into_string(),
+            method: request.method,
             params: request.params,
             private: Private::AgentCreate,
             observer: Some(observer),
@@ -333,7 +334,7 @@ async fn create(
             }
             let reply = crate::connection::rpc::execute_observed(
                 &state,
-                &creation.method,
+                creation.method,
                 creation.params,
                 actor,
                 creation.observer,
@@ -359,7 +360,7 @@ async fn create(
                         |id| async move {
                             crate::connection::rpc::execute(
                                 &state,
-                                "agent.cancel.request",
+                                Method::from("agent.cancel.request"),
                                 json!({"agentId": id}),
                             )
                             .await
@@ -389,7 +390,8 @@ async fn create(
 async fn prune_terminals(state: &Shared) {
     let recorded = state.shares.terminal_ids();
     let Ok(listed) =
-        crate::connection::rpc::execute(state, "terminal.list.request", json!({})).await
+        crate::connection::rpc::execute(state, Method::from("terminal.list.request"), json!({}))
+            .await
     else {
         return;
     };

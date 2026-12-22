@@ -2,6 +2,7 @@
 //! and a whole-node visitor may manage all of them. Narrower grants drive only their own
 //! terminals: another shell may run outside the scope or hold cached credentials.
 
+use model::methods::Method;
 use serde_json::{Value, json};
 
 use super::super::Reach;
@@ -83,9 +84,10 @@ pub(super) async fn check(session: &Session, state: &Shared, id: &str) -> Result
         Reach::Workspace { id, .. } => json!({"workspaceId": id}),
         Reach::Project { .. } | Reach::Node => json!({}),
     };
-    let listed = crate::connection::rpc::execute(state, "terminal.list.request", filter)
-        .await
-        .map_err(conceal)?;
+    let listed =
+        crate::connection::rpc::execute(state, Method::from("terminal.list.request"), filter)
+            .await
+            .map_err(conceal)?;
     let workspace = listed["terminals"]
         .as_array()
         .and_then(|terminals| terminals.iter().find(|terminal| terminal["id"] == id))

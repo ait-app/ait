@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use bot::recall::Sight;
 use domain::agent_runtime::labels::{LEGACY_PARENT_AGENT_ID, PARENT_AGENT_ID};
 use model::ErrorCode;
+use model::methods::Method;
 use serde_json::{Map, Value, json};
 
 use crate::Shared;
@@ -27,7 +28,7 @@ pub(super) fn failed(value: &Value) -> bool {
 /// # Errors
 /// Propagates existing Agent lookup failures.
 pub(super) async fn status(state: &Shared, arguments: Value) -> Result<Value, ErrorCode> {
-    let value = rpc::execute(state, "agent.get.request", arguments).await?;
+    let value = rpc::execute(state, Method::from("agent.get.request"), arguments).await?;
     if failed(&value) {
         return Ok(value);
     }
@@ -67,7 +68,7 @@ fn level<'a>(arguments: &Value, caller: Option<&'a Value>) -> Result<Level<'a>, 
 async fn project_key(state: &Shared, workspace: &str) -> Result<Value, ErrorCode> {
     let params = json!({"filter":{"workspaceIds":[workspace],"includeArchived":true},
         "page":{"limit":1}});
-    let mut value = rpc::execute(state, "agent.list.request", params).await?;
+    let mut value = rpc::execute(state, Method::from("agent.list.request"), params).await?;
     value
         .pointer_mut("/entries/0/project/projectKey")
         .filter(|key| key.is_string())
@@ -118,7 +119,7 @@ pub(super) async fn agents(
         }
         Level::Host => {}
     }
-    let value = rpc::execute(state, "agent.list.request", params).await?;
+    let value = rpc::execute(state, Method::from("agent.list.request"), params).await?;
     let entries = value["entries"]
         .as_array()
         .ok_or(ErrorCode::InvalidMessage)?;
@@ -207,7 +208,7 @@ pub(super) async fn workspaces(state: &Shared, arguments: &Value) -> Result<Valu
     if let Some(cursor) = arguments.get("cursor") {
         params["page"]["cursor"] = cursor.clone();
     }
-    let value = rpc::execute(state, "workspace.list.request", params).await?;
+    let value = rpc::execute(state, Method::from("workspace.list.request"), params).await?;
     Ok(json!({"workspaces":value["entries"],"nextCursor":value["pageInfo"]["nextCursor"]}))
 }
 
@@ -225,7 +226,7 @@ pub(super) async fn permissions(
     within(&mut params, workspaces);
     let mut permissions = Vec::new();
     loop {
-        let value = rpc::execute(state, "agent.list.request", params.clone()).await?;
+        let value = rpc::execute(state, Method::from("agent.list.request"), params.clone()).await?;
         let entries = value["entries"]
             .as_array()
             .ok_or(ErrorCode::InvalidMessage)?;
@@ -276,7 +277,7 @@ fn within(params: &mut Value, workspaces: Option<&BTreeSet<String>>) {
 /// # Errors
 /// Propagates existing daemon configuration failures.
 pub(super) async fn profiles(state: &Shared) -> Result<Value, ErrorCode> {
-    let value = rpc::execute(state, "daemon.config.get.request", json!({})).await?;
+    let value = rpc::execute(state, Method::from("daemon.config.get.request"), json!({})).await?;
     let profiles = value["config"]["agentProfiles"]
         .as_array()
         .cloned()
@@ -293,7 +294,7 @@ pub(super) async fn activity(state: &Shared, arguments: Value) -> Result<Value, 
     let agent = creation::require_success(state, &arguments["agentId"]).await?;
     let params = json!({"agentId":agent["id"],"direction":"tail",
         "limit":arguments["limit"].as_u64().unwrap_or(20)});
-    let value = rpc::execute(state, "agent.timeline.get.request", params).await?;
+    let value = rpc::execute(state, Method::from("agent.timeline.get.request"), params).await?;
     let items = value["entries"]
         .as_array()
         .or_else(|| value["items"].as_array())
@@ -314,7 +315,12 @@ pub(super) async fn activity(state: &Shared, arguments: Value) -> Result<Value, 
 /// # Errors
 /// Propagates existing discovery failures.
 pub(super) async fn models(state: &Shared, arguments: Value) -> Result<Value, ErrorCode> {
-    let mut value = rpc::execute(state, "provider.models.list.request", arguments).await?;
+    let mut value = rpc::execute(
+        state,
+        Method::from("provider.models.list.request"),
+        arguments,
+    )
+    .await?;
     pair_models(&mut value);
     Ok(value)
 }
@@ -330,7 +336,7 @@ pub(super) async fn usage(
 ) -> Result<Value, ErrorCode> {
     rpc::execute(
         state,
-        "provider.usage.get.request",
+        Method::from("provider.usage.get.request"),
         usage_arguments(arguments, caller)?,
     )
     .await
@@ -389,7 +395,7 @@ pub(super) async fn provider(
     creation::directory(state, &mut arguments, caller).await?;
     let available_modes = rpc::execute(
         state,
-        "provider.modes.list.request",
+        Method::from("provider.modes.list.request"),
         json!({"provider":provider,"cwd":arguments["cwd"]}),
     )
     .await?;
@@ -407,7 +413,7 @@ pub(super) async fn provider(
     draft["cwd"] = arguments["cwd"].clone();
     let features = rpc::execute(
         state,
-        "provider.features.list.request",
+        Method::from("provider.features.list.request"),
         json!({"draftConfig":draft}),
     )
     .await?;

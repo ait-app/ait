@@ -2,6 +2,7 @@
 
 use chrono::{TimeDelta, Utc};
 use model::ErrorCode;
+use model::methods::Method;
 use serde_json::{Value, json};
 
 use crate::Shared;
@@ -70,14 +71,14 @@ pub(super) async fn create(
     }
     arguments["cadence"] = cadence;
     arguments["target"] = target;
-    rpc::execute(state, "schedule.create.request", arguments).await
+    rpc::execute(state, Method::from("schedule.create.request"), arguments).await
 }
 
 /// Return new-Agent schedules from `state`, excluding heartbeat targets.
 /// # Errors
 /// Propagates existing scheduler read failures.
 pub(super) async fn list(state: &Shared) -> Result<Value, ErrorCode> {
-    let mut value = rpc::execute(state, "schedule.list.request", json!({})).await?;
+    let mut value = rpc::execute(state, Method::from("schedule.list.request"), json!({})).await?;
     if let Some(schedules) = value["schedules"].as_array_mut() {
         schedules.retain(|schedule| schedule["target"]["type"] == "new-agent");
     }
@@ -88,7 +89,7 @@ pub(super) async fn list(state: &Shared) -> Result<Value, ErrorCode> {
 /// # Errors
 /// Propagates existing scheduler read failures.
 pub(super) async fn heartbeats(state: &Shared, caller: Option<&Value>) -> Result<Value, ErrorCode> {
-    let mut value = rpc::execute(state, "schedule.list.request", json!({})).await?;
+    let mut value = rpc::execute(state, Method::from("schedule.list.request"), json!({})).await?;
     let mut heartbeats = value["schedules"].take();
     if let Some(heartbeats) = heartbeats.as_array_mut() {
         heartbeats.retain(|schedule| {
@@ -110,7 +111,7 @@ pub(super) async fn operate(
 ) -> Result<Value, ErrorCode> {
     let snapshot = rpc::execute(
         state,
-        "schedule.inspect.request",
+        Method::from("schedule.inspect.request"),
         json!({"scheduleId":arguments["scheduleId"]}),
     )
     .await?;
@@ -131,11 +132,11 @@ pub(super) async fn operate(
         arguments = update(arguments)?;
     }
     let limit = take(&mut arguments, "limit")?;
-    let method = if tool.name == "heartbeat_delete" {
+    let method = Method::from(if tool.name == "heartbeat_delete" {
         "schedule.delete.request"
     } else {
-        &tool.methods[0]
-    };
+        tool.methods[0].as_str()
+    });
     let mut result = rpc::execute(state, method, arguments).await?;
     if tool.name == "schedule_log_read"
         && let Some(runs) = result["runs"].as_array_mut()

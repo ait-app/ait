@@ -1,4 +1,5 @@
 use model::ErrorCode;
+use model::methods::Method;
 use model::share::ResourceKind;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -22,7 +23,7 @@ async fn owner_methods_validate_and_report_settings() {
     let state = &fixture.api.shared;
     let stored = execute(
         state,
-        "share.set.request",
+        Method::from("share.set.request"),
         share(&fixture, "workspace", &fixture.shared),
     )
     .await
@@ -34,7 +35,7 @@ async fn owner_methods_validate_and_report_settings() {
     assert_eq!(
         execute(
             state,
-            "share.set.request",
+            Method::from("share.set.request"),
             share(&fixture, "workspace", "missing")
         )
         .await,
@@ -43,20 +44,20 @@ async fn owner_methods_validate_and_report_settings() {
     let mut chosen = share(&fixture, "workspace", &fixture.shared);
     chosen["settingId"] = json!(Uuid::nil());
     assert_eq!(
-        execute(state, "share.set.request", chosen).await,
+        execute(state, Method::from("share.set.request"), chosen).await,
         Err(ErrorCode::InvalidMessage)
     );
     fixture.archive(&fixture.other);
     assert_eq!(
         execute(
             state,
-            "share.set.request",
+            Method::from("share.set.request"),
             share(&fixture, "workspace", &fixture.other)
         )
         .await,
         Err(ErrorCode::WorkspaceNotFound)
     );
-    let listed = execute(state, "share.list.request", json!({}))
+    let listed = execute(state, Method::from("share.list.request"), json!({}))
         .await
         .unwrap();
     assert_eq!(listed["shares"].as_array().unwrap().len(), 1);
@@ -65,24 +66,24 @@ async fn owner_methods_validate_and_report_settings() {
     let mut restricted = share(&fixture, "workspace", &fixture.shared);
     restricted["requiredDeviceId"] = json!(Uuid::new_v4());
     assert_eq!(
-        execute(state, "share.set.request", restricted.clone()).await,
+        execute(state, Method::from("share.set.request"), restricted.clone()).await,
         Err(ErrorCode::UnsupportedCapability)
     );
     restricted["requiredDeviceId"] = Value::Null;
     assert!(
-        execute(state, "share.set.request", restricted)
+        execute(state, Method::from("share.set.request"), restricted)
             .await
             .is_ok()
     );
     assert_eq!(
-        execute(state, "share.groups.list.request", json!({}))
+        execute(state, Method::from("share.groups.list.request"), json!({}))
             .await
             .unwrap(),
         json!({"groups": []})
     );
     let removed = execute(
         state,
-        "share.remove.request",
+        Method::from("share.remove.request"),
         json!({"resourceKind": "workspace", "resourceKey": fixture.shared,
             "groupId": fixture.group}),
     )
@@ -92,7 +93,7 @@ async fn owner_methods_validate_and_report_settings() {
     assert_eq!(
         execute(
             state,
-            "share.remove.request",
+            Method::from("share.remove.request"),
             json!({"resourceKind": "workspace", "resourceKey": fixture.shared,
                 "groupId": Uuid::nil(), "x": 1}),
         )
@@ -107,15 +108,19 @@ async fn set_validates_each_resource_kind() {
     let state = &fixture.api.shared;
     let project = execute(
         state,
-        "share.set.request",
+        Method::from("share.set.request"),
         share(&fixture, "project", &fixture.project),
     )
     .await
     .unwrap();
     assert_eq!(project["share"]["resourceKind"], "project");
-    let node = execute(state, "share.set.request", share(&fixture, "node", ""))
-        .await
-        .unwrap();
+    let node = execute(
+        state,
+        Method::from("share.set.request"),
+        share(&fixture, "node", ""),
+    )
+    .await
+    .unwrap();
     assert_eq!(node["share"]["resourceKey"], "");
     for (params, code) in [
         (
@@ -141,12 +146,12 @@ async fn set_validates_each_resource_kind() {
         ),
     ] {
         assert_eq!(
-            execute(state, "share.set.request", params.clone()).await,
+            execute(state, Method::from("share.set.request"), params.clone()).await,
             Err(code),
             "{params}"
         );
     }
-    let listed = execute(state, "share.list.request", json!({}))
+    let listed = execute(state, Method::from("share.list.request"), json!({}))
         .await
         .unwrap();
     assert_eq!(listed["shares"].as_array().unwrap().len(), 2);
@@ -159,7 +164,7 @@ async fn archiving_a_workspace_removes_its_shares() {
     let registration = fixture.api.shared.shares.admit(&visitor).unwrap();
     let result = execute(
         &fixture.api.shared,
-        "workspace.archive.request",
+        Method::from("workspace.archive.request"),
         json!({"workspaceId": fixture.shared}),
     )
     .await
@@ -184,7 +189,7 @@ async fn removing_a_project_removes_its_project_and_workspace_shares() {
     let registration = fixture.api.shared.shares.admit(&project).unwrap();
     let result = execute(
         &fixture.api.shared,
-        "project.remove.request",
+        Method::from("project.remove.request"),
         json!({"projectId": fixture.project}),
     )
     .await

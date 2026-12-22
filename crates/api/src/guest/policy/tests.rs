@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use model::methods::Method;
 use serde_json::json;
 
 use super::*;
@@ -50,7 +51,7 @@ impl Guest {
         private::execute(
             &self.session,
             &self.fixture.api.shared,
-            method,
+            Method::from(method),
             request.params,
             private,
         )
@@ -447,7 +448,7 @@ async fn workspace_lists_are_private_and_filtered() {
         let listed = private::execute(
             &guest.session,
             &guest.fixture.api.shared,
-            "workspace.list.request",
+            Method::from("workspace.list.request"),
             request.params,
             private,
         )
@@ -564,7 +565,7 @@ async fn guest_download_tokens_are_bound_to_their_visitor() {
     let reply = private::execute(
         &guest.session,
         &guest.fixture.api.shared,
-        "fs.file.download_token.request",
+        Method::from("fs.file.download_token.request"),
         request.params,
         Private::Download,
     )
