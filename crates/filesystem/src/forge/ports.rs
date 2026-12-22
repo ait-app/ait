@@ -521,6 +521,15 @@ pub enum ReviewContent {
 
 /// Blocking forge runtime.
 pub trait ForgeRuntime: std::fmt::Debug + Send {
+    /// Clone the adapter for parallel reads when its runtime permits it.
+    fn reader(&self) -> Option<Box<dyn ForgeRuntime>> {
+        None
+    }
+    /// Resolve the account and checkout for this read. Unknown credentials disable caching.
+    fn github_scope(&self, _cwd: &str) -> Option<String> {
+        None
+    }
+
     /// Run a GitHub-specific operation in the checkout selected by `cwd`.
     /// The route supplies `write` independently of the tagged operation in `input`.
     /// # Errors

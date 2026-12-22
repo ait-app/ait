@@ -177,6 +177,8 @@ export function PullRequestPane({
   workspaceAttachmentScopeKey?: string;
   workspaceId?: string | null;
   repositoryReview?: {
+    scope?: string;
+    stale?: boolean;
     createdAt?: string;
     actions: ReactNode;
     refresh: () => void;
@@ -468,11 +470,13 @@ export function PullRequestPane({
   if (data.forge === "github" && data.summary) {
     return (
       <ReviewPage
-        key={JSON.stringify([serverId, cwd, data.url, data.summary.headSha, data.summary.baseSha])}
+        key={JSON.stringify([serverId, cwd, data.url])}
         serverId={serverId}
         cwd={cwd}
         workspaceId={workspaceId}
         data={data}
+        scope={repositoryReview?.scope}
+        stale={repositoryReview?.stale}
         createdAt={repositoryReview?.createdAt}
         summary={data.summary}
         entries={timelineEntries}

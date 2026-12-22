@@ -18,6 +18,7 @@ import { GithubComposer } from "./github-composer";
 import { work } from "./github-work-styles";
 
 interface IssueProps {
+  stale?: boolean;
   serverId: string;
   cwd: string;
   item: GithubItem;
@@ -26,7 +27,15 @@ interface IssueProps {
   actions: ReactNode;
 }
 
-export function IssueConversation({ serverId, cwd, item, loaded, refresh, actions }: IssueProps) {
+export function IssueConversation({
+  stale,
+  serverId,
+  cwd,
+  item,
+  loaded,
+  refresh,
+  actions,
+}: IssueProps) {
   const tr = useGithubText();
   const { theme } = useUnistyles();
   const client = useHostRuntimeClient(serverId);
@@ -36,7 +45,7 @@ export function IssueConversation({ serverId, cwd, item, loaded, refresh, action
   const [wide, setWide] = useState(false);
   const comments = item.comments ?? [];
   const send = async (body: string) => {
-    if (!client || !writable) return false;
+    if (stale || !client || !writable) return false;
     const result = await client.checkoutGithubChange({
       cwd,
       action: "comment",
@@ -97,6 +106,7 @@ export function IssueConversation({ serverId, cwd, item, loaded, refresh, action
                   <View style={ui.fill}>
                     <GithubComposer
                       id="github-issue"
+                      disabled={stale}
                       scope={draftScope(serverId, item.url)}
                       submit={send}
                     />

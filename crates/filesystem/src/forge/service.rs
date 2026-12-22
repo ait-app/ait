@@ -12,12 +12,31 @@ use crate::forge::ports::{
 /// Thin application boundary over the blocking forge adapter.
 #[derive(Debug)]
 pub struct Forge {
+    pub(super) cache: Option<std::sync::Arc<super::cache::Cache>>,
     workspaces: Option<std::sync::Arc<dyn model::workspace::registry::WorkspaceRegistry>>,
     runtime: Box<dyn ForgeRuntime>,
     observations: Option<Box<dyn PullRequestObservations>>,
 }
 
 impl Forge {
+    /// Store bounded GitHub read snapshots below the configured host data directory.
+    #[must_use]
+    pub fn with_review_cache(mut self, data: &std::path::Path) -> Self {
+        self.cache = super::cache::Cache::open(data).map(std::sync::Arc::new);
+        self
+    }
+
+    /// A separate read-only dispatch lane shares the CLI adapter and snapshot store.
+    pub(crate) fn reader(&self) -> Option<Self> {
+        let mut child = Self::new(self.runtime.reader()?);
+        child.cache.clone_from(&self.cache);
+        Some(child)
+    }
+
+    pub(super) fn github_scope(&self, cwd: &str) -> Option<String> {
+        self.runtime.github_scope(cwd)
+    }
+
     /// Dispatch the GitHub extension in `cwd`, invalidating observations after a write.
     /// # Errors
     /// Rejects unsupported platforms, mismatched permissions, stale targets and CLI errors.
@@ -53,6 +72,7 @@ impl Forge {
     pub fn new(runtime: Box<dyn ForgeRuntime>) -> Self {
         Self {
             runtime,
+            cache: None,
             workspaces: None,
             observations: None,
         }

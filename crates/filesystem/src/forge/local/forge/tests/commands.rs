@@ -1365,3 +1365,39 @@ esac"#,
     fixture.payload("pr", &pr);
     assert!(apply(&request).is_err());
 }
+
+#[test]
+fn cached_browse_is_account_scoped_and_a_failed_refresh_preserves_the_saved_answer() {
+    let fixture = Fixture::new(
+        r#"
+case "$1" in
+config) cat "$root/login";;
+issue) cat "$root/list";;
+esac"#,
+    );
+    let run = |cached| {
+        let forge = crate::forge::service::Forge::new(Box::new(fixture.forge.clone()))
+            .with_review_cache(fixture.root.path());
+        crate::forge::rpc::execute(
+            &forge,
+            &model::methods::Method::from("checkout.github.browse.request"),
+            json!({"cwd":fixture.cwd(),"cacheOnly":cached,"action":"list","kind":"issue"}),
+        )
+        .unwrap()
+    };
+    let login = |name| fs::write(fixture.root.path().join("login"), name).unwrap();
+    login("alex");
+    fixture.payload("list", &json!([{"title":"saved"}]));
+    assert!(run(true)["data"].is_null());
+    assert_eq!(run(false)["data"]["items"][0]["title"], "saved");
+    login("sam");
+    assert!(run(true)["data"].is_null());
+    login("alex");
+    assert!(run(true)["cachedAt"].is_number());
+    fs::remove_file(fixture.root.path().join("list")).unwrap();
+    assert!(!run(false)["error"].is_null());
+    assert_eq!(run(true)["data"]["items"][0]["title"], "saved");
+    fixture.payload("list", &json!([{"title":"fresh"}]));
+    run(false);
+    assert_eq!(run(true)["data"]["items"][0]["title"], "fresh");
+}

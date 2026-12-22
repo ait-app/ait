@@ -32,10 +32,25 @@ pub(super) async fn forge(
     {
         return context.respond(Err(error));
     }
+    // A read must not wait behind a speculative network request. Writes and
+    // workspace status observations continue on the original serialized service.
+    let reader = matches!(
+        (root, split(path)),
+        (
+            "checkout",
+            ("github", "browse") | ("pr", "timeline" | "diff")
+        )
+    )
+    .then(|| state.forge.try_lock().ok()?.reader())
+    .flatten();
+    let service = reader.map_or_else(
+        || state.forge.clone(),
+        |reader| std::sync::Arc::new(std::sync::Mutex::new(reader)),
+    );
     context
         .rpc(
             method,
-            state.forge.clone(),
+            service,
             ErrorCode::ProjectIo,
             |service, method, params| crate::forge::rpc::execute(service, method, params),
         )

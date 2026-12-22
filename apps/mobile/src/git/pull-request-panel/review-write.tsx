@@ -32,7 +32,7 @@ type Change = Omit<
 type Inline = NonNullable<Change["comments"]>[number];
 type Editor = "description" | "labels" | "assignees" | "reviewers" | "review";
 type Anchor = { right: number; top: number };
-type Edit = { anchor?: Anchor; action: Editor; body: string };
+type Edit = { head: string; anchor?: Anchor; action: Editor; body: string };
 type Writer = {
   scope: string;
   busy: boolean;
@@ -115,6 +115,7 @@ function useLabels() {
 }
 
 export function GithubWriter({
+  stale,
   prNumber,
   serverId,
   cwd,
@@ -127,6 +128,7 @@ export function GithubWriter({
   cwd: string;
   summary: Summary;
   prNumber?: number;
+  stale?: boolean;
   open: boolean;
   refresh?: () => void;
   children: ReactNode;
@@ -150,7 +152,7 @@ export function GithubWriter({
     update((value) => ({ ...value, queue: change(value.queue) }));
   if (!enabled || !client || !open) return <>{children}</>;
   const send = async (input: Change) => {
-    if (lock.current) return false;
+    if (stale || lock.current) return false;
     setBusy(true);
     lock.current = true;
     try {
@@ -186,11 +188,12 @@ export function GithubWriter({
     };
 
     setEvent("COMMENT");
-    setDraft({ action, anchor, body: values[action] });
+    setDraft({ head: summary.headSha, action, anchor, body: values[action] });
   };
   const list = draft && ["labels", "assignees", "reviewers"].includes(draft.action);
   const review = draft?.action === "review";
   const submit = async () => {
+    if (stale || draft?.head !== summary.headSha) return;
     if (!draft) return;
     const change: Change = list
       ? {
@@ -223,7 +226,7 @@ export function GithubWriter({
     <Context.Provider
       value={{
         scope,
-        busy,
+        busy: busy || !!stale,
         send,
         edit,
         stage: (item) => setQueue((items) => [...items, item]),
@@ -301,7 +304,12 @@ export function GithubWriter({
                 size="sm"
                 testID="pr-write-submit"
                 loading={busy}
-                disabled={busy || (!!required && !draft.body.trim())}
+                disabled={
+                  draft.head !== summary.headSha ||
+                  stale ||
+                  busy ||
+                  (!!required && !draft.body.trim())
+                }
                 onPress={() => void submit()}
               >
                 {review ? labels.review : tr("Publish to GitHub", "发布到 GitHub")}
@@ -453,6 +461,7 @@ export function SubmitReview() {
     <View ref={ref} collapsable={false}>
       <Button
         testID="pr-review-changes"
+        disabled={writer.busy}
         size="xs"
         variant="default"
         onPress={() => {

@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { i18n } from "@/i18n/i18next";
 import { GithubWork } from "./github-work";
 const mock = vi.hoisted(() => ({
+  cache: false,
   push: vi.fn(),
   createWorkspace: vi.fn(),
   checkoutGithubBrowse: vi.fn(),
@@ -43,7 +44,13 @@ vi.mock("@/stores/session-store", () => ({
     select({
       sessions: {
         host: {
-          serverInfo: { features: { checkoutGithubBrowse: true, checkoutGithubChange: true } },
+          serverInfo: {
+            features: {
+              githubCache: mock.cache,
+              checkoutGithubBrowse: true,
+              checkoutGithubChange: true,
+            },
+          },
           projects: new Map([
             [
               "p",
@@ -70,6 +77,7 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
 }));
 afterEach(() => {
   cleanup();
+  mock.cache = false;
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
@@ -282,6 +290,39 @@ describe("GitHub work dashboard", () => {
     expect(screen.getByTestId("pr-tab-checks").getAttribute("aria-selected")).toBe("true");
     expect(mock.createWorkspace).not.toHaveBeenCalled();
     expect(mock.checkoutGithubChange).not.toHaveBeenCalled();
+  });
+  it("uses an account snapshot before the network, keeps it read only after a failed refresh", async () => {
+    mock.cache = true;
+    const item = {
+      number: 19,
+      title: "From disk",
+      state: "OPEN",
+      url: "https://github.com/a/b/issues/19",
+      body: "Offline description",
+    };
+    let fail!: () => void;
+    mock.checkoutGithubBrowse.mockImplementation(async ({ action, cacheOnly, kind }) => {
+      if (action === "identity") return { data: { scope: "account-a" } };
+      if (action === "list") return { data: { items: kind === "pr" ? [] : [item] } };
+      if (cacheOnly) return { data: item, cachedAt: 1 };
+      return new Promise((resolve) => {
+        fail = () => resolve({ error: { message: "offline" } });
+      });
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <GithubWork hosts={[{ serverId: "host", label: "Local" }]} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByTestId("github-tab-issue"));
+    expect(await screen.findByText("Offline description")).toBeTruthy();
+    const editor = screen.getByTestId("github-issue-input");
+    fireEvent.change(editor, { target: { value: "Keep draft" } });
+    fireEvent.click(screen.getByTestId("github-issue-send"));
+    expect(mock.checkoutGithubChange).not.toHaveBeenCalled();
+    await act(async () => fail());
+    expect(await screen.findByText(/showing saved data/)).toBeTruthy();
+    expect(screen.getByText("Offline description")).toBeTruthy();
   });
   it("keeps the issue conversation visible when empty and retains a failed comment for retry", async () => {
     const item = {

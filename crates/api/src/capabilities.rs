@@ -33,6 +33,7 @@ const FEATURES: &[&str] = &[
     "workspace-bots-v2",
     "github-app-slug-discovery-v1",
     "github-merge-v1",
+    "github-cache-v1",
     // Separate agent creation and management groups, and Workspace creation (ADR-1046).
     "workspace-bot-permission-groups-v1",
     // `manageScope` in Bot permissions limits management to the Bot's own Agents (ADR-1075).

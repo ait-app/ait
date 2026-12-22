@@ -27,6 +27,8 @@ import { useGithubText } from "./review-write";
 import { ui, followLink } from "./review-ui";
 
 export function useChecks({
+  stale,
+  scope,
   prNumber,
   serverId,
   cwd,
@@ -39,6 +41,8 @@ export function useChecks({
   cwd: string;
   data: PrPaneData;
   summary: Summary;
+  stale?: boolean;
+  scope?: string;
   prNumber?: number;
   onRefresh?: () => void;
   dispatch: (request: Handoff) => void;
@@ -54,7 +58,7 @@ export function useChecks({
   const [busy, setBusy] = useState(false);
   const checks = summarizeChecks(data.checks).groups.flatMap((group) => group.checks);
   const failed = checks.filter((check) => check.status === "failure");
-  const canRerun = supported && (data.state === "open" || data.state === "draft");
+  const canRerun = !stale && supported && (data.state === "open" || data.state === "draft");
   const options = (check: PrPaneCheck) => ({
     queryKey: [
       "pr-check",
@@ -62,6 +66,7 @@ export function useChecks({
       cwd,
       data.url,
       summary.headSha,
+      scope,
       getCheckIdentity(check),
       check.status,
     ],

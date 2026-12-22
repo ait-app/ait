@@ -655,7 +655,9 @@ fn compose_filesystem(
         &Arc<Mutex<Worktrees>>,
     ),
 ) -> filesystem::Service {
-    let forge = runtime.forge_service(Box::new(LocalForge::new()));
+    let forge = runtime
+        .forge_service(Box::new(LocalForge::new()))
+        .with_review_cache(&config.data_dir);
     pr_follow::Follower {
         config: config_store.clone(),
         workspaces: storage.workspaces.clone(),

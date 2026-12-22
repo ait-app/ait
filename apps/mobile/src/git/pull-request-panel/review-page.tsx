@@ -49,6 +49,8 @@ interface PageProps {
   serverId: string;
   cwd: string;
   workspaceId?: string | null;
+  scope?: string;
+  stale?: boolean;
   prNumber?: number;
   createdAt?: string;
   navigation?: ReviewNavigation;
@@ -100,6 +102,8 @@ export function ReviewPage(props: PageProps) {
     summary,
     onRefresh,
     dispatch,
+    stale: props.stale,
+    scope: props.scope,
     prNumber: props.prNumber,
   });
   const selected = model.checks.find((item) => getCheckIdentity(item) === job) ?? model.checks[0];
@@ -152,7 +156,7 @@ export function ReviewPage(props: PageProps) {
   return (
     <GithubWriter
       prNumber={props.prNumber}
-      key={summary.url + summary.headSha + summary.baseSha}
+      stale={props.stale}
       serverId={serverId}
       cwd={cwd}
       summary={summary}
@@ -337,6 +341,7 @@ export function ReviewPage(props: PageProps) {
                         serverId,
                         cwd,
                         refresh: onRefresh,
+                        disabled: props.stale,
                         local: !!workspaceId,
                         workspace: workspaceAction,
                       }
@@ -390,9 +395,11 @@ export function ReviewPage(props: PageProps) {
             </View>
           )
         ) : null}
-        {loadedFiles || tab === "files" ? (
+        {summary.baseSha && (loadedFiles || tab === "files") ? (
           <View style={[ui.fill, tab !== "files" && styles.hidden]}>
             <ReviewFiles
+              key={summary.baseSha + summary.headSha}
+              scope={props.scope}
               prNumber={props.prNumber}
               serverId={serverId}
               cwd={cwd}

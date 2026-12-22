@@ -276,6 +276,45 @@ impl LocalForge {
 }
 
 impl ForgeRuntime for LocalForge {
+    fn reader(&self) -> Option<Box<dyn ForgeRuntime>> {
+        Some(Box::new(self.clone()))
+    }
+    fn github_scope(&self, cwd: &str) -> Option<String> {
+        // Configured account names do not identify environment credential overrides.
+        if [
+            "GH_TOKEN",
+            "GITHUB_TOKEN",
+            "GH_ENTERPRISE_TOKEN",
+            "GITHUB_ENTERPRISE_TOKEN",
+        ]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some())
+        {
+            return None;
+        }
+        let cwd = require_git_directory(cwd).ok()?;
+        let context = self.forge_context(&cwd).ok()?;
+        if context.kind != ForgeKind::Github {
+            return None;
+        }
+        let mut command = Command::new(&self.executable);
+        command
+            .current_dir(&cwd)
+            .args(["config", "get", "user", "--host", &context.host]);
+        let login = run_command(command, READ_TIMEOUT, CommandFamily::Forge)
+            .ok()?
+            .stdout;
+        let login = login.trim();
+        if login.is_empty() {
+            return None;
+        }
+        let remotes = git_required(&cwd, &["remote", "-v"], READ_TIMEOUT).ok()?;
+        Some(crate::forge::cache::digest(&format!(
+            "{}\n{login}\n{}\n{remotes}",
+            context.host, context.project_path
+        )))
+    }
+
     fn github(
         &self,
         cwd: &str,

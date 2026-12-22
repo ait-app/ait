@@ -55,6 +55,7 @@ interface Destination {
   side?: string;
 }
 interface FilesProps {
+  scope?: string;
   prNumber?: number;
   serverId: string;
   cwd: string;
@@ -116,7 +117,7 @@ export function ReviewFiles(props: FilesProps) {
     headSha: summary.headSha,
     baseSha: summary.baseSha,
   };
-  const queryKey = ["pr-files", serverId, params];
+  const queryKey = ["pr-files", serverId, props.scope, params];
   const result = useQuery({
     queryKey,
     enabled: supported && !!client,

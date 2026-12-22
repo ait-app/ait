@@ -2,8 +2,14 @@ import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckoutPrStatusSchema } from "@ait/protocol/messages";
-import { mapPrPaneData } from "./data";
+import {
+  githubKey,
+  useGithubRead,
+  detailRead,
+  timelineRead,
+  displayReview,
+} from "./github-queries";
+
 import { PullRequestPane } from "./pane";
 import { router } from "expo-router";
 import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
@@ -44,7 +50,7 @@ import { useTimeAgo } from "@/hooks/use-time-ago";
 import { work } from "./github-work-styles";
 const TABLE_MIN_WIDTH = 840;
 type Host = { serverId: string; label: string };
-type Scope = { serverId: string; projectId: string; cwd: string };
+type Scope = { scope?: string; serverId: string; projectId: string; cwd: string };
 type Filter = "all" | "assigned" | "authored" | "review";
 type PickOption = { id: string; label: string };
 
@@ -168,29 +174,66 @@ function HostWork({ host, picker }: { host: Host; picker: ReactNode }) {
   );
 }
 
-function useWorkList({ serverId, cwd }: Scope, kind: GithubKind, filter: Filter) {
-  const client = useHostRuntimeClient(serverId);
-  return useQuery({
-    queryKey: ["github-work", serverId, cwd, kind, filter],
-    retry: false,
-    staleTime: 60000,
-    enabled: !!client,
-    queryFn: async () => {
-      const result = await client?.checkoutGithubBrowse({ cwd, kind, action: "list", filter });
+function useWorkList(source: Scope, kind: GithubKind, filter: Filter) {
+  const client = useHostRuntimeClient(source.serverId);
+  return useGithubRead(
+    githubKey(source, kind, "list", filter),
+    !!client,
+    !!source.scope,
+    async (snapshot) => {
+      const result = await client?.checkoutGithubBrowse({
+        cwd: source.cwd,
+        kind,
+        action: "list",
+        filter,
+        ...(snapshot ? { cacheOnly: true } : {}),
+      });
       if (!result || result.error) throw new Error(result?.error?.message ?? "gh");
-      return result.data as { items: GithubItem[]; repository?: string };
+      if (!result.data) return null;
+      return {
+        value: result.data as { items: GithubItem[]; repository?: string },
+        time: result.cachedAt ?? Date.now(),
+      };
     },
-  });
+  );
 }
 
-function Repository(
-  props: Scope & {
-    projects: PickOption[];
-    select: (id: string) => void;
-    hosts: ReactNode;
-    hostLabel: string;
-  },
-) {
+type RepositoryProps = Scope & {
+  projects: PickOption[];
+  select: (id: string) => void;
+  hosts: ReactNode;
+  hostLabel: string;
+};
+function Repository(props: RepositoryProps) {
+  const { theme } = useUnistyles();
+  const { serverId, cwd } = props;
+  const client = useHostRuntimeClient(serverId);
+  const enabled = useSessionStore(
+    (s) => s.sessions[serverId]?.serverInfo?.features?.githubCache === true,
+  );
+  const identity = useQuery({
+    queryKey: ["github-identity", serverId, cwd],
+    enabled: enabled && !!client,
+    gcTime: 0,
+    retry: false,
+    refetchOnMount: "always",
+    queryFn: async () => {
+      const result = await client?.checkoutGithubBrowse({ cwd, kind: "pr", action: "identity" });
+      return (result?.data as { scope?: string } | undefined)?.scope ?? null;
+    },
+  });
+  const [instance] = useState(() => Date.now().toString());
+  if (enabled && identity.isPending)
+    return (
+      <View style={ui.pad}>
+        <LoadingSpinner color={theme.colors.foregroundMuted} />
+      </View>
+    );
+  const scope = enabled ? (identity.data ?? instance) : undefined;
+  return <RepositoryView key={scope} {...props} scope={scope} />;
+}
+
+function RepositoryView(props: RepositoryProps) {
   const { serverId, projectId, cwd, projects, select, hosts } = props;
   const client = useHostRuntimeClient(serverId);
   const tr = useGithubText();
@@ -247,38 +290,38 @@ function Repository(
     if (!listExpanded && !narrow) clearFilters();
   }
   const cache = useQueryClient();
-  const detailKey = (url?: string) => ["github-work", serverId, cwd, kind, "detail", url];
-  const detail = useQuery({
-    queryKey: detailKey(active?.url),
-    retry: false,
-    staleTime: 60000,
-    enabled: !!client && !!active,
-    queryFn: async () => {
-      if (!client || !active) throw new Error(tr("Select a repository", "请选择仓库"));
-      const [, , , repoOwner, repoName] = active.url.split("/");
-      const [result, timeline] = await Promise.all([
-        client.checkoutGithubBrowse({ cwd, kind, action: "detail", number: active.number }),
-        kind === "pr"
-          ? client.pullRequestTimeline({ cwd, repoOwner, repoName, prNumber: active.number })
-          : null,
-      ]);
-      if (result.error) throw new Error(result.error.message);
-      const item = result.data as GithubItem;
-      const stale = tr(
-        "The selected item changed. Refresh to continue.",
-        "所选条目已更新，请刷新后继续。",
-      );
-      if (item.url !== active.url || item.number !== active.number) throw new Error(stale);
-      if (kind === "issue") return { item, review: null };
-      if (!item.prStatus) throw new Error(stale);
-      const status = CheckoutPrStatusSchema.parse(item.prStatus);
-      if (status.url !== active.url || status.number !== active.number) throw new Error(stale);
-      if (timeline?.error) throw new Error(timeline.error.message);
-      const review = mapPrPaneData(status, timeline);
-      if (!review?.summary) throw new Error(stale);
-      return { item, review };
-    },
-  });
+  const detail = useGithubRead(
+    githubKey(props, kind, "detail", active?.url),
+    !!client && !!active,
+    !!props.scope,
+    (snapshot) =>
+      client && active ? detailRead(client, props, kind, active, snapshot) : Promise.resolve(null),
+  );
+  const timeline = useGithubRead(
+    githubKey(props, kind, "timeline", active?.url),
+    !!client && !!active && kind === "pr",
+    !!props.scope,
+    (snapshot) =>
+      client && active ? timelineRead(client, props, active, snapshot) : Promise.resolve(null),
+  );
+  const item = detail.data;
+  const review = useMemo(
+    () => (active && kind === "pr" ? displayReview(active, item, timeline.data) : null),
+    [active, item, kind, timeline.data],
+  );
+  const mismatch = !!(
+    item?.prStatus?.headSha &&
+    timeline.data?.summary &&
+    item.prStatus.headSha !== timeline.data.summary.headSha
+  );
+  const stale = detail.stale || (kind === "pr" && (timeline.stale || mismatch));
+  const readError =
+    detail.error ??
+    timeline.error ??
+    (mismatch
+      ? new Error(tr("New commits. Refresh and review again.", "有新提交，请刷新后再看"))
+      : null);
+  const fetching = list.isFetching || detail.isFetching || timeline.isFetching;
   const workspaces = useSessionStore((s) => s.sessions[serverId]?.workspaces);
   const links = new Map<string, string>();
   for (const w of workspaces?.values() ?? []) {
@@ -345,18 +388,19 @@ function Repository(
     if (active) choose(active);
     void list.refetch();
     if (active) void detail.refetch();
+    if (active && kind === "pr") void timeline.refetch();
   };
   const time = useTimeAgo(list.dataUpdatedAt ? new Date(list.dataUpdatedAt) : null);
   const options = projects.map((p) => (p.id === projectId && repo ? { ...p, label: repo } : p));
   // List responses omit comment counts. Reuse only complete timelines we already loaded.
   function commentCount(row: GithubItem) {
     if (kind !== "pr") return;
-    const known = cache.getQueryData<typeof detail.data>(detailKey(row.url))?.review;
-    if (!known || known.truncated || known.url !== row.url) return;
-    return known.activity.filter((a) => a.kind === "comment").length;
+    const known = cache.getQueryData<{ value: typeof timeline.data }>(
+      githubKey(props, kind, "timeline", row.url),
+    )?.value;
+    if (!known || known.truncated || known.summary?.url !== row.url) return;
+    return known.items.filter((a) => a.kind === "comment").length;
   }
-  const item = detail.data?.item;
-  const review = detail.data?.review;
   const canShowTable = kind === "pr" && width >= TABLE_MIN_WIDTH;
   const fullTable = canShowTable && overview;
   const filtering = !!search.trim() || !!label || filter !== "all";
@@ -397,6 +441,11 @@ function Repository(
       <Header
         right={
           <View style={ui.row}>
+            {(list.error && list.data) || (readError && item) ? (
+              <Text style={ui.warning}>
+                {tr("Refresh failed · showing saved data", "刷新失败 · 当前为旧数据")}
+              </Text>
+            ) : null}
             {time && width > 800 ? (
               <Text style={ui.muted}>{tr("Updated " + time, time + "刷新")}</Text>
             ) : null}
@@ -405,7 +454,7 @@ function Repository(
               size="xs"
               leftIcon={RotateCw}
               accessibilityLabel={tr("Refresh", "刷新")}
-              loading={list.isFetching}
+              loading={fetching}
               onPress={refresh}
             />
           </View>
@@ -595,15 +644,15 @@ function Repository(
                 </Button>
               </View>
             ) : null}
-            {detail.error ? (
+            {readError ? (
               <View style={ui.bar}>
-                <Text style={[ui.warning, ui.fill]}>{detail.error.message}</Text>
+                <Text style={[ui.warning, ui.fill]}>{readError.message}</Text>
                 <Button size="xs" variant="outline" onPress={refresh}>
                   {tr("Retry", "重试")}
                 </Button>
               </View>
             ) : null}
-            {review && item ? (
+            {review ? (
               <PullRequestPane
                 serverId={serverId}
                 cwd={cwd}
@@ -611,21 +660,23 @@ function Repository(
                 data={review}
                 activityLoading={false}
                 repositoryReview={{
-                  createdAt: item.createdAt ?? active.createdAt,
+                  scope: props.scope,
+                  stale,
+                  createdAt: item?.createdAt ?? active.createdAt,
                   navigation: {
                     tab: reviewPage?.url === active.url ? reviewPage.tab : "conversation",
                     select: (tab) => setReviewPage({ url: active.url, tab }),
                   },
                   refresh,
-                  refreshing: detail.isFetching,
+                  refreshing: fetching,
                   actions: (
                     <WorkActions
                       {...props}
-                      item={item}
+                      item={item ?? active}
                       kind={kind}
                       linked={links.has(active.url)}
                       open={() => open(active)}
-                      loaded
+                      loaded={!!item && !stale}
                       embedded
                     />
                   ),
@@ -653,6 +704,7 @@ function Repository(
                 serverId={serverId}
                 cwd={cwd}
                 item={item ?? active}
+                stale={stale}
                 loaded={!!item}
                 refresh={refresh}
                 actions={

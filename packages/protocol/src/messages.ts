@@ -3027,7 +3027,8 @@ export const CheckoutGithubBrowseRequestSchema = z.object({
   type: z.literal("checkout.github.browse.request"),
   requestId: z.string(),
   cwd: z.string(),
-  action: z.enum(["list", "detail"]),
+  cacheOnly: z.boolean().optional(),
+  action: z.enum(["list", "detail", "identity"]),
   kind: z.enum(["issue", "pr"]),
   filter: z.enum(["all", "assigned", "authored", "review"]).optional(),
   label: z.string().optional(),
@@ -3111,6 +3112,7 @@ export const CheckoutPrRerunRequestSchema = ReviewTargetSchema.extend({
 
 export const PullRequestTimelineRequestSchema = z.object({
   type: z.literal("checkout.pr.timeline.request"),
+  cacheOnly: z.boolean().optional(),
   cwd: z.string(),
   prNumber: z.number(),
   repoOwner: z.string(),
@@ -4376,6 +4378,7 @@ export const ServerInfoStatusPayloadSchema = z
         checkoutPrUpdate: z.boolean().optional(),
         checkoutGithubBrowse: z.boolean().optional(),
         checkoutGithubChange: z.boolean().optional(),
+        githubCache: z.boolean().optional(),
         githubMerge: z.boolean().optional(),
         githubAccount: z.boolean().optional(),
         workspacePrFollowSet: z.boolean().optional(),
@@ -6802,6 +6805,7 @@ export const PullRequestTimelineItemSchema = z.preprocess(
 export const CheckoutGithubBrowseResponseSchema = z.object({
   type: z.literal("checkout.github.browse.response"),
   payload: z.object({
+    cachedAt: z.number().optional(),
     requestId: z.string(),
     data: z.unknown(),
     error: CheckoutErrorSchema.nullable(),

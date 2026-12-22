@@ -5089,13 +5089,20 @@ export class DaemonClient {
   }
 
   async pullRequestTimeline(
-    input: { cwd: string; prNumber: number; repoOwner: string; repoName: string },
+    input: {
+      cwd: string;
+      prNumber: number;
+      repoOwner: string;
+      repoName: string;
+      cacheOnly?: boolean;
+    },
     requestId?: string,
   ): Promise<PullRequestTimelinePayload> {
     return this.sendCorrelatedSessionRequest({
       requestId,
       message: {
         type: "checkout.pr.timeline.request",
+        ...(input.cacheOnly ? { cacheOnly: true } : {}),
         cwd: input.cwd,
         prNumber: input.prNumber,
         repoOwner: input.repoOwner,

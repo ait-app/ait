@@ -38,6 +38,62 @@ use model::rpc::{decode, encode};
 /// # Errors
 /// Rejects invalid parameters, unknown methods, or failed result encoding.
 pub(crate) fn execute(forge: &Forge, method: &Method, params: Value) -> Result<Value, ErrorCode> {
+    if let ("checkout", path) = method.split()
+        && matches!(
+            split(path),
+            ("github", "browse") | ("pr", "timeline" | "diff")
+        )
+    {
+        return read_snapshot(forge, method, path, params);
+    }
+    execute_live(forge, method, params)
+}
+
+fn read_snapshot(
+    forge: &Forge,
+    method: &Method,
+    path: &str,
+    params: Value,
+) -> Result<Value, ErrorCode> {
+    let cwd = params["cwd"].as_str().ok_or(ErrorCode::InvalidMessage)?;
+    let scope = forge.cache.as_ref().and_then(|_| forge.github_scope(cwd));
+    let browse = split(path) == ("github", "browse");
+    if browse && params["action"] == "identity" {
+        return Ok(serde_json::json!({"data":{"scope":scope},"error":null}));
+    }
+    let only = params["cacheOnly"] == true;
+    let files = split(path) == ("pr", "diff")
+        && params["prNumber"].is_u64()
+        && params.get("path").is_none();
+    let key = scope
+        .as_ref()
+        .map(|scope| super::cache::key(scope, path, &params));
+    if let (Some(cache), Some(key)) = (&forge.cache, &key)
+        && (only || files)
+        && let Some(mut data) = cache.read(key)
+    {
+        if data.get("cwd").is_some() {
+            data["cwd"] = Value::String(cwd.to_owned());
+        }
+        return Ok(data);
+    }
+    if only {
+        return Ok(serde_json::json!({"data":null,"error":null}));
+    }
+    let should_store = browse || files || split(path) == ("pr", "timeline");
+    let directory = cwd.to_owned();
+    let data = execute_live(forge, method, params)?;
+    if should_store
+        && data["error"].is_null()
+        && let (Some(cache), Some(key)) = (&forge.cache, key)
+        && forge.github_scope(&directory) == scope
+    {
+        let _ = cache.store(&key, &data);
+    }
+    Ok(data)
+}
+
+fn execute_live(forge: &Forge, method: &Method, params: Value) -> Result<Value, ErrorCode> {
     match method.split() {
         ("github", "account") => Ok(github(
             forge,
