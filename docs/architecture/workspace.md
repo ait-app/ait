@@ -279,6 +279,7 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
 - GitHub 列表空闲时准备前三个 PR，悬停 150 毫秒后提高对应 PR 的优先级，当前 PR 准备文件。队列最多两个任务，前台不排队。跳过一分钟内的快照。配额未知、低于 20% 或可能使用移动网络时停止。
 - `github-events-v1` 在 `checkout.github.browse` 续租，要求同一账号的详情记录和 URL、编号吻合。多个窗口共用监听，12 秒续租，30 秒无续租时停止。gh 负责断线重连，24 小时重建，退出时终止进程。首次连接、重连及六类事件按秒合并，`checkout.github.changed` 通知可见页面更新。评论只刷新会话，其他事件还刷新详情和列表。无支持或无名额时只轮询。页面可见时每 60 秒刷新，检查运行时为 20 秒。
 - PR 的 `createdAt`、`commitCount`、`headOwner`、`baseOwner`、`authorAssociation` 及 `associations` 均为可选字段。缺少时间时不显示更新时间作为创建时间。
+- `checkout.github.browse` 的 `choices` 用仓库、编号和 URL 约束目标，按 field、query 和 cursor 隔离缓存。旧宿主仍使用原有输入框。
 - 主机设置 `github.prFollow` 默认关闭，所有者可用 `workspace.pr_follow.set.request` 单独覆盖。
   跟进器复用当前 PR 的缓存、进行中的读取和退避时间。CI 结束、评审要求修改和合并按 PR、提交和事件类型去重，
   通过 Agent 时间线通知。仅自动修复模式会发送失败的检查和日志尾。接收方为用户指定的工作区 Agent 或有本次推送记录的

@@ -1132,6 +1132,7 @@ describe("GitHub review snapshot", () => {
     repository = false,
     merge?: NonNullable<PrPaneData["summary"]>["merge"],
     state: PrPaneData["state"] = "open",
+    pages = false,
   ) {
     seedSession({
       checkoutPrDiff: true,
@@ -1139,6 +1140,7 @@ describe("GitHub review snapshot", () => {
       forgeCheckDetails: true,
       checkoutGithubChange: writing,
       githubMerge: !!merge,
+      githubChoices: pages,
     });
     const checkoutPrDiff = vi.fn(async ({ path }: { path?: string }) =>
       path
@@ -1179,12 +1181,20 @@ describe("GitHub review snapshot", () => {
         steps: [{ name: "Run lint", status }],
       },
     }));
+    const checkoutGithubBrowse = vi.fn(async ({ action }: { action: string }) => ({
+      data:
+        action === "identity"
+          ? { scope: "test-user" }
+          : { items: [{ name: "bug,urgent", color: "af1030" }] },
+      error: null,
+    }));
     const checkoutGithubChange = vi.fn(async () => ({ error: null, data: { success: true } }));
     harness.client = {
       checkoutPrDiff,
       checkoutPrRerun,
       checkoutForgeGetCheckDetails,
       checkoutGithubChange,
+      checkoutGithubBrowse,
     };
     const data = paneData({
       state,
@@ -1230,8 +1240,36 @@ describe("GitHub review snapshot", () => {
         </ToastApiProvider>
       </QueryClientProvider>,
     );
-    return { checkoutPrDiff, checkoutPrRerun, checkoutForgeGetCheckDetails, checkoutGithubChange };
+    return {
+      checkoutPrDiff,
+      checkoutPrRerun,
+      checkoutForgeGetCheckDetails,
+      checkoutGithubChange,
+      checkoutGithubBrowse,
+    };
   }
+  it("loads choices only when opened and preserves commas in a label", async () => {
+    const { checkoutGithubBrowse, checkoutGithubChange } = renderReview(
+      2,
+      true,
+      "success",
+      true,
+      undefined,
+      "open",
+      true,
+    );
+    expect(checkoutGithubBrowse).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Details"));
+    fireEvent.click(screen.getByTestId("gh-edit-labels"));
+    fireEvent.click(await screen.findByText("bug,urgent"));
+    expect(checkoutGithubChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("gh-choices-save"));
+    await waitFor(() =>
+      expect(checkoutGithubChange).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "labels", names: ["bug,urgent"] }),
+      ),
+    );
+  });
   const policy = {
     allowed: ["SQUASH", "REBASE"],
     preferred: "SQUASH",

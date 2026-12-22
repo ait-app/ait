@@ -1,3 +1,4 @@
+import { ReviewOptions, type OptionField } from "./review-options";
 import { useReviewDraft } from "./review-drafts";
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import { Avatar } from "./review-shared";
@@ -46,12 +47,14 @@ export function useWriter() {
   return useContext(Context);
 }
 export function GithubDialog({
+  compact,
   title,
   close,
   children,
   footer,
   anchor,
 }: {
+  compact?: boolean;
   anchor?: Anchor;
   title: string;
   close: () => void;
@@ -61,7 +64,8 @@ export function GithubDialog({
   const tr = useGithubText();
   const { width, height } = useWindowDimensions();
   const { theme } = useUnistyles();
-  const floating = anchor && width > 740 && anchor.top < height - 295;
+  const floating = anchor && (compact ? width > 375 : width > 740 && anchor.top < height - 295);
+  const size = compact ? 332 : 520;
   return (
     <Modal visible transparent animationType="fade" onRequestClose={close}>
       <View style={[styles.backdrop, !!floating && { backgroundColor: "transparent" }]}>
@@ -73,10 +77,10 @@ export function GithubDialog({
             styles.dialog,
             floating && {
               position: "absolute",
-              top: anchor.top + 5,
-              right: Math.min(width - 536, Math.max(10, width - anchor.right)),
-              width: 520,
-              maxHeight: height - anchor.top - 18,
+              top: compact ? Math.max(8, Math.min(anchor.top + 4, height - 430)) : anchor.top + 5,
+              right: Math.min(width - size - 16, Math.max(10, width - anchor.right)),
+              width: size,
+              maxHeight: compact ? Math.min(418, height - 16) : height - anchor.top - 18,
               backgroundColor: theme.colors.surface0,
               boxShadow: "0 8px 26px rgba(0,0,0,.24)",
             },
@@ -115,6 +119,7 @@ function useLabels() {
 }
 
 export function GithubWriter({
+  accountScope,
   stale,
   prNumber,
   serverId,
@@ -124,6 +129,7 @@ export function GithubWriter({
   refresh,
   children,
 }: {
+  accountScope?: string;
   serverId: string;
   cwd: string;
   summary: Summary;
@@ -140,6 +146,7 @@ export function GithubWriter({
   const toast = useToast();
   const tr = useGithubText();
   const labels = useLabels();
+  const choices = useSessionStore((s) => s.sessions[serverId]?.serverInfo?.features?.githubChoices);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [draft, setDraft] = useState<Edit>();
@@ -290,7 +297,26 @@ export function GithubWriter({
         </GithubDialog>
       ) : null}
       {children}
-      {draft ? (
+      {draft && list && choices ? (
+        <GithubDialog
+          compact
+          title={labels[draft.action]}
+          anchor={draft.anchor}
+          close={() => {
+            if (!busy) setDraft(undefined);
+          }}
+        >
+          <ReviewOptions
+            source={{ serverId, cwd, scope: accountScope }}
+            field={draft.action as OptionField}
+            summary={summary}
+            disabled={busy || !!stale || draft.head !== summary.headSha}
+            save={async (names) => {
+              if (await send({ action: draft.action, names })) setDraft(undefined);
+            }}
+          />
+        </GithubDialog>
+      ) : draft ? (
         <GithubDialog
           anchor={draft.anchor}
           title={review ? tr("Finish your review", "完成评审") : labels[draft.action] + " · GitHub"}
@@ -436,18 +462,27 @@ export function ReviewField({
   title: string;
 }) {
   const writer = useWriter();
+  const ref = useRef<View>(null);
   const tr = useGithubText();
   return (
     <View style={ui.row}>
       <Text style={[ui.fill, ui.muted, { fontWeight: "600", fontSize: 12 }]}>{title}</Text>
       {writer ? (
-        <Button
-          size="xs"
-          variant="ghost"
-          accessibilityLabel={tr("Edit ", "编辑") + title}
-          leftIcon={Settings}
-          onPress={() => writer.edit(field)}
-        />
+        <View ref={ref} collapsable={false}>
+          <Button
+            testID={"gh-edit-" + field}
+            size="xs"
+            variant="ghost"
+            accessibilityLabel={tr("Edit ", "编辑") + title}
+            leftIcon={Settings}
+            onPress={() => {
+              if (!ref.current?.measureInWindow) return writer.edit(field);
+              ref.current.measureInWindow((x, y, w, h) =>
+                writer.edit(field, { right: x + w, top: y + h }),
+              );
+            }}
+          />
+        </View>
       ) : null}
     </View>
   );

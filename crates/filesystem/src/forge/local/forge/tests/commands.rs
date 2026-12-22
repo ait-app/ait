@@ -1424,3 +1424,26 @@ esac"#,
     run(false);
     assert_eq!(run(true)["data"]["items"][0]["title"], "fresh");
 }
+
+#[test]
+fn github_choices_use_bounded_cursor_variables_and_correct_connections() {
+    let fixture = Fixture::new(r#"cat > "$root/input";cat "$root/choices""#);
+    fixture.payload("choices",&json!({"data":{"repository":{"page":{"nodes":[{"name":"one"}],"pageInfo":{"hasNextPage":true,"endCursor":"two"}}}}}));
+    for (field, connection) in [
+        ("assignees", "assignableUsers"),
+        ("reviewers", "mentionableUsers"),
+        ("labels", "labels"),
+    ] {
+        let request = json!({"action":"choices","url":"https://github.com/acme/app/pull/2","number":2,"field":field,"query":"a,b","cursor":"one"});
+        fixture
+            .forge
+            .github(fixture.cwd(), &request, false)
+            .unwrap();
+        let input: Value =
+            serde_json::from_slice(&fs::read(fixture.root.path().join("input")).unwrap()).unwrap();
+        assert_eq!(input["variables"]["q"], "a,b");
+        assert_eq!(input["variables"]["cursor"], "one");
+        let query = input["query"].as_str().unwrap();
+        assert!(query.contains(connection) && !query.contains("a,b"));
+    }
+}

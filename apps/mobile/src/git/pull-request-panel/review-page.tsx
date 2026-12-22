@@ -160,6 +160,7 @@ export function ReviewPage(props: PageProps) {
   ) : null;
   return (
     <GithubWriter
+      accountScope={props.scope}
       prNumber={props.prNumber}
       stale={props.stale}
       serverId={serverId}

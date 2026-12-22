@@ -1,5 +1,6 @@
 //! GitHub operations outside the forge-neutral change request contract.
 pub(super) mod merge;
+mod pages;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
@@ -170,6 +171,9 @@ impl LocalForge {
             return Ok(json!({"success":true}).into());
         }
         self.limits.check(&context.host)?;
+        if action == "choices" {
+            return api.choices(input).map(Into::into);
+        }
         if action == "budget" {
             let quota = self.quota(&cwd, &context.host)?;
             let rate = &quota["graphql"];

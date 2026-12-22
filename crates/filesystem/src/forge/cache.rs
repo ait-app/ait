@@ -120,6 +120,7 @@ pub(super) fn key(scope: &str, kind: &str, params: &Value) -> String {
         "repoOwner",
         "repoName",
         "prNumber",
+        "url",
         "expectedUrl",
         "baseSha",
         "headSha",
