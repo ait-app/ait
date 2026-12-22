@@ -12,17 +12,27 @@ mod stream;
 use std::{io::Read, path::Path, sync::Arc, time::Duration};
 
 use provider_core::ports::agent_session::AgentSessionError;
-use reqwest::{Client as HttpClient, Response};
+use reqwest::{
+    Client as HttpClient, Response,
+    header::{HeaderMap, HeaderName, HeaderValue},
+};
 use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 
 const SERVICE: &str = "exa.language_server_pb.LanguageServerService";
 const MAX_BODY: usize = 16 * 1024 * 1024;
+/// AGY 1.6 rejects harness requests without its token and lets the launching process choose it.
+/// AGY withholds this variable from tool shells; older versions ignore it and the header.
+const TOKEN_VARIABLE: &str = "ANTIGRAVITY_SERVER_CSRF_TOKEN";
+const TOKEN_HEADER: &str = "x-codeium-csrf-token";
 
-/// Private native startup log, retained for the lifetime of the owning connection.
+/// Private native startup log, retained for the lifetime of the owning connection, and the
+/// request token shared only with the process that writes it.
 #[derive(Debug)]
 pub(super) struct Prepared {
     log: Arc<NamedTempFile>,
+    /// Marked sensitive, so debug output never contains it.
+    token: HeaderValue,
 }
 
 impl Prepared {
@@ -34,12 +44,21 @@ impl Prepared {
             .suffix(".log")
             .tempfile_in(directory)
             .map_err(|_| AgentSessionError::Unavailable)?;
-        Ok(Self { log: Arc::new(log) })
+        let mut token = HeaderValue::try_from(uuid::Uuid::new_v4().to_string())
+            .expect("UUID text is a valid header value");
+        token.set_sensitive(true);
+        Ok(Self {
+            log: Arc::new(log),
+            token,
+        })
     }
 
-    /// Configure only the process that will own this file, never a shared native setting.
+    /// Configure only the process that will own this file and token, never a shared native setting.
     pub(super) fn configure(&self, command: &mut tokio::process::Command) {
-        command.arg("--log-file").arg(self.log.path());
+        command.arg("--log-file").arg(self.log.path()).env(
+            TOKEN_VARIABLE,
+            self.token.to_str().expect("UUID text is visible ASCII"),
+        );
     }
 
     /// Bind after native session creation has completed and confirm the exact conversation.
@@ -69,6 +88,10 @@ impl Prepared {
         .map_err(|_| AgentSessionError::Failed)??;
         let http = HttpClient::builder()
             .no_proxy()
+            .default_headers(HeaderMap::from_iter([(
+                HeaderName::from_static(TOKEN_HEADER),
+                self.token,
+            )]))
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(5))
             .build()

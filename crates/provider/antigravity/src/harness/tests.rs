@@ -97,6 +97,25 @@ async fn stream_rejects_truncation_end_frames_and_oversized_envelopes() {
 
 const ROOT: &str = "55b9978a-459f-49b9-ae94-eb51bf4464d4";
 
+/// Consume one complete request and return its request line and headers.
+async fn read_headers(socket: &mut tokio::net::TcpStream) -> String {
+    let mut request = Vec::new();
+    while !request.ends_with(b"\r\n\r\n") {
+        request.push(socket.read_u8().await.unwrap());
+    }
+    let headers = String::from_utf8(request).unwrap();
+    let length: usize = headers
+        .lines()
+        .find_map(|line| {
+            line.to_ascii_lowercase()
+                .strip_prefix("content-length:")
+                .map(|value| value.trim().parse().unwrap())
+        })
+        .unwrap();
+    socket.read_exact(&mut vec![0; length]).await.unwrap();
+    headers
+}
+
 async fn metadata_server(
     replies: Vec<(&'static str, String)>,
 ) -> (u16, tokio::task::JoinHandle<()>) {
@@ -105,11 +124,7 @@ async fn metadata_server(
     let server = tokio::spawn(async move {
         for (status, body) in replies {
             let (mut socket, _) = listener.accept().await.unwrap();
-            let mut request = Vec::new();
-            while !request.ends_with(b"\r\n\r\n") {
-                request.push(socket.read_u8().await.unwrap());
-            }
-            let headers = String::from_utf8(request).unwrap();
+            let headers = read_headers(&mut socket).await;
             assert!(
                 headers
                     .lines()
@@ -117,16 +132,6 @@ async fn metadata_server(
                     .unwrap()
                     .contains("GetConversationMetadata")
             );
-            let length: usize = headers
-                .lines()
-                .find_map(|line| {
-                    line.to_ascii_lowercase()
-                        .strip_prefix("content-length:")
-                        .map(|value| value.trim().parse().unwrap())
-                })
-                .unwrap();
-            let mut payload = vec![0; length];
-            socket.read_exact(&mut payload).await.unwrap();
             let response = format!(
                 "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
@@ -159,6 +164,58 @@ async fn bind_connects_without_version_or_descriptor_gate_when_metadata_matches(
     );
     let client = prepared.bind(ROOT).await.unwrap();
     assert_eq!(client.root, ROOT);
+    server.await.unwrap();
+}
+
+/// AGY 1.6 answers 401 to every harness request without the token of its own process.
+#[tokio::test]
+async fn every_request_carries_the_token_given_to_the_owned_process() {
+    let directory = tempfile::tempdir().unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (prepared, _log) = prepare_with_log(
+        directory.path(),
+        &format!("Language server listening on random port at {port} for HTTP\n"),
+    );
+    let mut command = tokio::process::Command::new("agy");
+    prepared.configure(&mut command);
+    let token = command
+        .as_std()
+        .get_envs()
+        .find_map(|(name, value)| (name == "ANTIGRAVITY_SERVER_CSRF_TOKEN").then_some(value?))
+        .expect("the owned process receives a token")
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert!(!format!("{prepared:?}").contains(&token));
+    let expected = format!("x-codeium-csrf-token: {token}");
+    let server = tokio::spawn(async move {
+        for (method, content_type) in [
+            ("GetConversationMetadata", "application/json"),
+            ("SendUserCascadeMessage", "application/json"),
+            ("StreamAgentStateUpdates", "application/connect+json"),
+        ] {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let headers = read_headers(&mut socket).await;
+            assert!(headers.lines().next().unwrap().contains(method));
+            let status = if headers.lines().any(|line| line == expected) {
+                "200 OK"
+            } else {
+                "401 Unauthorized"
+            };
+            let body = json!({"metadata":{"rootConversationId":ROOT}}).to_string();
+            let response = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+        }
+    });
+
+    let client = prepared.bind(ROOT).await.unwrap();
+    client.steer_root("adjust plan", None).await.unwrap();
+    client.subscribe(ROOT).await.unwrap();
+
     server.await.unwrap();
 }
 

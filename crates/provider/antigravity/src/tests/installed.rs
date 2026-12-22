@@ -90,20 +90,80 @@ async fn authenticated_session_starts_in_a_sandboxed_worktree() {
     session.close().await.unwrap();
 }
 
+async fn next_event(session: &mut dyn AgentSession) -> AgentTurnEvent {
+    loop {
+        if let Some(event) = session.poll_turn().unwrap() {
+            return event;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 async fn answer(session: &mut dyn AgentSession) -> String {
     tokio::time::timeout(Duration::from_secs(90), async {
         loop {
-            match session.poll_turn().unwrap() {
-                Some(AgentTurnEvent::Completed(Some(text))) => return text,
-                Some(AgentTurnEvent::Failed | AgentTurnEvent::Cancelled) => {
+            match next_event(session).await {
+                AgentTurnEvent::Completed(Some(text)) => return text,
+                AgentTurnEvent::Failed | AgentTurnEvent::Cancelled => {
                     panic!("native turn failed")
                 }
-                _ => tokio::time::sleep(Duration::from_millis(10)).await,
+                _ => {}
             }
         }
     })
     .await
     .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires authenticated AGY and explicitly consumes one model turn"]
+async fn authenticated_turn_follows_a_message_steered_while_a_tool_runs() {
+    let client = AntigravityClient::installed();
+    let directory = tempfile::tempdir().unwrap();
+    let cwd = directory.path().canonicalize().unwrap();
+    let spec = AgentSessionSpec {
+        provider: PROVIDER.to_owned(),
+        cwd: cwd.to_str().unwrap().to_owned(),
+        config: StoredAgentConfig {
+            mode_id: Some("full-access".to_owned()),
+            ..Default::default()
+        },
+        confinement: None,
+        prompt_suggestions: false,
+        workspace_id: None,
+    };
+    let mut session = client.create_session(&spec).await.unwrap();
+    assert_eq!(
+        session.control_settings(&spec.config).unwrap()["capabilities"]["supportsSteer"],
+        json!(true)
+    );
+    let turn = session
+        .start_turn(
+            "Run the shell command `sleep 8`, wait for it, then reply with exactly ORIGINAL.",
+            &spec.config,
+        )
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            if let AgentTurnEvent::Timeline(entry) = next_event(session.as_mut()).await
+                && entry.item["type"] == "tool_call"
+            {
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    session
+        .steer_turn(
+            &turn,
+            "Change of plan: after the command, reply with exactly STEERED.",
+        )
+        .await
+        .unwrap();
+    assert!(answer(session.as_mut()).await.contains("STEERED"));
+    session.close().await.unwrap();
 }
 
 #[tokio::test]
