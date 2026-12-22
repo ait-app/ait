@@ -136,15 +136,18 @@ export function mapPrPaneData(
   const summary = timelineMatchesStatus ? timeline.summary : undefined;
   const provider = toProviderMetadata(forge);
   // GitHub can attach threads to a review without a top-level message.
-  const anchors = new Set(
-    forge === "github" && timelineMatchesStatus
-      ? timeline.items.flatMap((item) =>
-          item.kind === "comment" && item.reviewId && item.location?.threadId && item.body.trim()
-            ? [item.reviewId]
-            : [],
-        )
-      : [],
-  );
+  // Replies may have their own review id and must not create empty review events.
+  const anchors = new Set<string>();
+  if (forge === "github" && timelineMatchesStatus) {
+    const threads = new Set<string>();
+    for (const item of timeline.items) {
+      if (item.kind !== "comment" || !item.body.trim()) continue;
+      const id = item.threadId ?? item.location?.threadId;
+      if (!id || threads.has(id)) continue;
+      threads.add(id);
+      if (item.reviewId) anchors.add(item.reviewId);
+    }
+  }
   const forgeSpecific = parseClientForgeFacts(status.forgeSpecific);
 
   return {

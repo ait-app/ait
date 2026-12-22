@@ -252,7 +252,12 @@ export function TimelineItem({
           onPress={() => setExpanded(!open)}
         >
           <Chevron size={15} color={colors.foregroundMuted} />
-          <Text style={[ui.mono, ui.fill]} numberOfLines={1} ellipsizeMode="middle">
+          <Text
+            dataSet={CODE_SURFACE_DATASET}
+            style={[ui.mono, ui.fill]}
+            numberOfLines={1}
+            ellipsizeMode="middle"
+          >
             {location?.path ?? tr("Discussion", "讨论")}
           </Text>
           {location?.isOutdated ? <Text style={s.role}>{tr("Outdated", "已过时")}</Text> : null}

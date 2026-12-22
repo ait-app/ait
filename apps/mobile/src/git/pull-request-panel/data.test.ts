@@ -447,14 +447,35 @@ describe("mapPrPaneData", () => {
           createdAt: 2,
           url: "https://example.com/c",
         },
+        {
+          id: "reply-review",
+          kind: "review",
+          author: "ann",
+          reviewState: "commented",
+          body: "",
+          createdAt: 3,
+          url: "https://example.com/r2",
+        },
+        {
+          id: "reply",
+          kind: "comment",
+          author: "ann",
+          reviewId: "reply-review",
+          location: { threadId: "thread", path: "a", line: 5 },
+          body: "Done",
+          createdAt: 4,
+          url: "https://example.com/reply",
+        },
       ],
     });
     expect(mapPrPaneData(baseStatus, items)?.activity.map((a) => a.id)).toEqual([
       "review",
       "comment",
+      "reply",
     ]);
     expect(mapPrPaneData(baseStatus, items, 3, "gitlab")?.activity.map((a) => a.id)).toEqual([
       "comment",
+      "reply",
     ]);
   });
   it("filters empty commented reviews but keeps blocking review states", () => {

@@ -161,7 +161,9 @@ export function ReviewPage(props: PageProps) {
               style={[styles.title, ui.fill, !wide && styles.smallTitle]}
               numberOfLines={short ? 1 : 3}
             >
-              {data.title} <Text style={styles.number}>#{data.number}</Text>
+              {data.title}
+              {"\u00a0"}
+              <Text style={styles.number}>#{data.number}</Text>
             </Text>
             {showActions ? workspaceAction : null}
             <Button
@@ -655,6 +657,4 @@ const styles = StyleSheet.create((theme) => ({
   smallTab: { paddingVertical: 6, paddingHorizontal: 2, gap: 3 },
   columns: { flexDirection: "row", gap: 18 },
   hidden: { display: "none" },
-  snippet: { maxHeight: 300 },
-  code: { lineHeight: 18, paddingHorizontal: 10 },
 }));
