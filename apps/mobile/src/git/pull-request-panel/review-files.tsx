@@ -6,7 +6,8 @@ import { useTranslation } from "react-i18next";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   PanelLeft,
-  Settings2,
+  Settings,
+  Ellipsis,
   MessageSquare,
   CheckSquare,
   Square,
@@ -29,7 +30,15 @@ import type { PrTimelineEntry } from "./timeline";
 import type { useChecks } from "./review-checks";
 import { InlineActions, SubmitReview, useWriter } from "./review-write";
 import { ReviewGap, SPLIT_GUTTER, UNIFIED_GUTTER } from "./review-gap";
-import { Choice, ui, followLink } from "./review-ui";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { ReviewTree, FilePath } from "./review-tree";
+import { CopyValue, DiffStat } from "./review-shared";
+import { Choice, ui, followLink, useGithubText } from "./review-ui";
 import {
   containsHiddenLine,
   diffRows,
@@ -89,7 +98,8 @@ export function ReviewFiles(props: FilesProps) {
   const split = preferences.layout === "split";
   const hideWhitespace = localHide || preferences.hideWhitespace;
   const [tree, setTree] = useState(!split && wide);
-  const [search, setSearch] = useState("");
+  const tr = useGithubText();
+  const [discussionPath, setDiscussionPath] = useState<string>();
   const [comments, setComments] = useState(false);
   const [settings, setSettings] = useState(false);
   const [states, setStates] = useState(new Map<string, FileState>());
@@ -260,50 +270,23 @@ export function ReviewFiles(props: FilesProps) {
     if (!row)
       return (
         <View style={styles.file}>
-          <View style={ui.bar}>
+          <View style={[ui.bar, styles.fileBar]}>
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel={path}
               accessibilityState={{ expanded: !state?.collapsed }}
-              style={[ui.row, wide ? ui.fill : styles.fullWidth]}
+              style={[ui.row, ui.fill]}
               onPress={() => update(path, (s) => ({ ...s, collapsed: !s.collapsed }))}
             >
               {state?.collapsed ? (
-                <ChevronRight size={13} color={theme.colors.foregroundMuted} />
+                <ChevronRight size={14} color={theme.colors.foregroundMuted} />
               ) : (
-                <ChevronDown size={13} color={theme.colors.foregroundMuted} />
+                <ChevronDown size={14} color={theme.colors.foregroundMuted} />
               )}
-              <Text dataSet={CODE_SURFACE_DATASET} style={[ui.mono, styles.wrapCode]}>
-                {file.oldPath ? file.oldPath + " → " : ""}
-                {path}
-              </Text>
+              <DiffStat added={file.additions} removed={file.deletions} />
+              <FilePath path={file.oldPath ? file.oldPath + " → " + path : path} />
             </Pressable>
-            <Text style={ui.success}>+{file.additions}</Text>
-            <Text style={ui.danger}>−{file.deletions}</Text>
-            {wide && file.additions + file.deletions > 0 ? (
-              <View style={styles.stats}>
-                {Array.from({ length: 5 }, (_, i) => (
-                  <View
-                    key={i}
-                    style={[
-                      styles.block,
-                      i < Math.round((5 * file.additions) / (file.additions + file.deletions))
-                        ? styles.addBlock
-                        : styles.deleteBlock,
-                    ]}
-                  />
-                ))}
-              </View>
-            ) : null}
-            {!file.isDeleted && !file.isNew && file.hunks.length && !state?.all ? (
-              <Button
-                size="xs"
-                variant="ghost"
-                disabled={busy}
-                onPress={() => void expand(path, -1, "all")}
-              >
-                {t(`${labels}.allLines`)}
-              </Button>
-            ) : null}
+            <CopyValue value={path} label={tr("Copy path", "复制路径")} />
             <Pressable
               accessibilityRole="checkbox"
               accessibilityState={{ checked: isViewed(path) }}
@@ -316,9 +299,40 @@ export function ReviewFiles(props: FilesProps) {
                 ) : (
                   <Square size={14} color={theme.colors.foregroundMuted} />
                 )}
-                <Text style={ui.text}>{t(`${labels}.viewed`)}</Text>
+                <Text style={ui.muted}>{t(`${labels}.viewed`)}</Text>
               </View>
             </Pressable>
+            <Button
+              variant="ghost"
+              size="xs"
+              leftIcon={MessageSquare}
+              accessibilityLabel={tr("File discussions", "文件讨论") + " " + path}
+              onPress={() => {
+                const same = comments && discussionPath === path;
+                setDiscussionPath(same ? undefined : path);
+                setComments(!same);
+                if (!wide) setTree(false);
+              }}
+            />
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                accessibilityRole="button"
+                accessibilityLabel={tr("File actions", "文件操作")}
+                style={() => styles.menu}
+              >
+                <Ellipsis size={15} color={theme.colors.foregroundMuted} />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" width={213}>
+                {!file.isDeleted && !file.isNew && !!file.hunks.length && !state?.all && !busy ? (
+                  <DropdownMenuItem onSelect={() => void expand(path, -1, "all")}>
+                    {t(`${labels}.allLines`)}
+                  </DropdownMenuItem>
+                ) : null}
+                <DropdownMenuItem onSelect={open}>
+                  {tr("Open files on GitHub", "在 GitHub 上查看文件")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </View>
           {file.status === "binary" || file.status === "too_large" ? (
             <Text style={ui.muted}>{t(`${labels}.unavailable`)}</Text>
@@ -477,9 +491,9 @@ export function ReviewFiles(props: FilesProps) {
         </Button>
       </View>
     );
-  const visibleFiles = files.filter((f) =>
-    f.path.toLowerCase().includes(search.trim().toLowerCase()),
-  );
+  const visibleThreads = discussionPath
+    ? threads.filter((item) => item.location.path === discussionPath)
+    : threads;
   return (
     <View style={ui.fill}>
       <View style={ui.bar}>
@@ -511,47 +525,32 @@ export function ReviewFiles(props: FilesProps) {
             />
           </View>
         ) : null}
-        {wide ? (
+        {threads.length > 0 ? (
           <Button
             leftIcon={MessageSquare}
             variant={comments ? "secondary" : "outline"}
             size="xs"
             onPress={() => {
-              setComments(!comments);
+              setDiscussionPath(undefined);
+              setComments(!comments || !!discussionPath);
               if (!wide) setTree(false);
             }}
           >
-            {t(`${labels}.comments`)} {threads.length}
+            {tr("File discussions", "文件讨论")} {threads.length}
           </Button>
         ) : null}{" "}
         <Button
           size="xs"
           variant="outline"
-          leftIcon={Settings2}
-          accessibilityLabel={t("workspace.git.actions.moreActions")}
+          leftIcon={Settings}
+          testID="github-file-settings"
+          accessibilityLabel={tr("File settings", "文件设置")}
           onPress={() => setSettings(!settings)}
-        >
-          {wide
-            ? t(split ? "workspace.git.pr.reviewPage.split" : "workspace.git.pr.reviewPage.unified")
-            : null}
-        </Button>
+        />
         <SubmitReview />
       </View>
       {settings ? (
         <View style={ui.bar}>
-          {!wide ? (
-            <Button
-              leftIcon={MessageSquare}
-              variant={comments ? "secondary" : "outline"}
-              size="xs"
-              onPress={() => {
-                setComments(!comments);
-                if (!wide) setTree(false);
-              }}
-            >
-              {t(`${labels}.comments`)} {threads.length}
-            </Button>
-          ) : null}{" "}
           <Button
             variant="ghost"
             size="xs"
@@ -602,44 +601,22 @@ export function ReviewFiles(props: FilesProps) {
       ) : null}
       <View style={[ui.fill, styles.columns]}>
         {tree ? (
-          <ScrollView style={wide ? styles.tree : ui.fill} contentContainerStyle={ui.pad}>
-            <TextInput
-              style={ui.input}
-              value={search}
-              onChangeText={setSearch}
-              placeholder={t("common.placeholders.search")}
-            />
-            {visibleFiles.map((file, index) => {
-              const directory = file.path.slice(0, file.path.lastIndexOf("/") + 1);
-              const prev = visibleFiles[index - 1]?.path;
-              const count = threads.filter((item) => item.location.path === file.path).length;
-              const errors = markers.filter((item) => item.path === file.path).length;
-              return (
-                <View key={file.path} style={ui.column}>
-                  {directory &&
-                  (!prev || prev.slice(0, prev.lastIndexOf("/") + 1) !== directory) ? (
-                    <Text numberOfLines={1} ellipsizeMode="head" style={ui.muted}>
-                      {directory}
-                    </Text>
-                  ) : null}
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => jump({ path: file.path })}
-                    style={ui.row}
-                  >
-                    <Text style={file.isNew ? ui.success : file.isDeleted ? ui.danger : ui.muted}>
-                      {file.isNew ? "A" : file.isDeleted ? "D" : file.oldPath ? "R" : "M"}
-                    </Text>
-                    <Text numberOfLines={1} style={[ui.text, ui.fill]}>
-                      {file.path.slice(directory.length)}
-                    </Text>
+          <View style={wide ? styles.tree : ui.fill}>
+            <ReviewTree
+              files={files}
+              select={(path) => jump({ path })}
+              indicators={(path) => {
+                const count = threads.filter((item) => item.location.path === path).length;
+                const errors = markers.filter((item) => item.path === path).length;
+                return (
+                  <>
                     {errors ? <Text style={ui.danger}>× {errors}</Text> : null}
                     {count ? <Text style={ui.muted}>{count}</Text> : null}
-                  </Pressable>
-                </View>
-              );
-            })}
-          </ScrollView>
+                  </>
+                );
+              }}
+            />
+          </View>
         ) : null}
         <FlatList
           ref={list}
@@ -660,7 +637,22 @@ export function ReviewFiles(props: FilesProps) {
         />
         {comments ? (
           <ScrollView style={wide ? styles.comments : ui.fill} contentContainerStyle={ui.pad}>
-            {threads.map(({ entry, location, side }) => (
+            <View style={ui.row}>
+              <Text style={[ui.strong, ui.fill]} numberOfLines={1}>
+                {discussionPath ?? tr("File discussions", "文件讨论")}
+              </Text>
+              <Button
+                variant="ghost"
+                size="xs"
+                onPress={() => {
+                  setComments(false);
+                  setDiscussionPath(undefined);
+                }}
+              >
+                {tr("Close", "关闭")}
+              </Button>
+            </View>
+            {visibleThreads.map(({ entry, location, side }) => (
               <View key={entry.id} style={ui.column}>
                 {renderEntry(entry)}
                 {!location.isOutdated ? (
@@ -674,8 +666,13 @@ export function ReviewFiles(props: FilesProps) {
                 ) : null}
               </View>
             ))}
-            {!threads.length ? (
-              <Text style={ui.muted}>{t("workspace.git.pr.empty.noActivity")}</Text>
+            {!visibleThreads.length ? (
+              <Text style={ui.muted}>
+                {tr(
+                  "No discussions yet. Select a line number to comment.",
+                  "暂无讨论。点击行号可添加评论。",
+                )}
+              </Text>
             ) : null}
           </ScrollView>
         ) : null}
@@ -707,7 +704,12 @@ function CodeRow({
   const gutter = (cell: SplitDiffDisplayLine | null) => (
     <Pressable
       testID={cell?.lineNumber ? "pr-gutter-" + cell.side + "-" + cell.lineNumber : undefined}
-      style={[styles.gutter, split && styles.splitGutter]}
+      style={[
+        styles.gutter,
+        split && styles.splitGutter,
+        (cell ?? (!split ? (left ?? right) : null))?.type === "add" && styles.added,
+        (cell ?? (!split ? (left ?? right) : null))?.type === "remove" && styles.deleted,
+      ]}
       disabled={!cell?.lineNumber}
       accessibilityRole="button"
       accessibilityLabel={t("review.comment.add") + " " + (cell?.lineNumber ?? "")}
@@ -728,26 +730,28 @@ function CodeRow({
       minus = cell.type === "remove";
     const end = changed?.[minus ? 1 : 2] ?? 0;
     return (
-      <Text selectable style={[ui.mono, styles.code]}>
-        {plus ? "+ " : minus ? "− " : "  "}
-        {changed ? (
-          <>
-            {cell.content.slice(0, changed[0])}
-            <Text style={minus ? styles.deleted : styles.added}>
-              {cell.content.slice(changed[0], end)}
-            </Text>
-            {cell.content.slice(end)}
-          </>
-        ) : cell.tokens?.length ? (
-          cell.tokens.map(({ text, style }, i) => (
-            <Text key={i} style={{ color: style ? syntax[style] : theme.colors.foreground }}>
-              {text}
-            </Text>
-          ))
-        ) : (
-          cell.content
-        )}
-      </Text>
+      <>
+        <Text style={[ui.mono, styles.sign]}>{plus ? "+" : minus ? "−" : ""}</Text>
+        <Text selectable style={[ui.mono, styles.code]}>
+          {changed ? (
+            <>
+              {cell.content.slice(0, changed[0])}
+              <Text style={minus ? styles.deleted : styles.added}>
+                {cell.content.slice(changed[0], end)}
+              </Text>
+              {cell.content.slice(end)}
+            </>
+          ) : cell.tokens?.length ? (
+            cell.tokens.map(({ text, style }, i) => (
+              <Text key={i} style={{ color: style ? syntax[style] : theme.colors.foreground }}>
+                {text}
+              </Text>
+            ))
+          ) : (
+            cell.content
+          )}
+        </Text>
+      </>
     );
   };
   return (
@@ -778,17 +782,14 @@ const codeWrapping = isWeb
   ? { whiteSpace: "pre-wrap" as const, overflowWrap: "anywhere" as const }
   : {};
 const styles = StyleSheet.create((theme) => ({
-  fullWidth: { width: "100%" },
-  wrapCode: { minWidth: 0, ...codeWrapping },
+  sign: { width: 15, fontSize: 12, lineHeight: 20 },
+  fileBar: { flexWrap: "nowrap", gap: 5, paddingHorizontal: 8, paddingVertical: 5 },
+  menu: { padding: 6 },
   columns: { flexDirection: "row" },
   inline: { marginVertical: 6, marginHorizontal: 8 },
   editor: { borderColor: themeColorWithAlpha(theme.colors.link, 0.42) },
   leftNote: { marginRight: "50%" },
   rightNote: { marginLeft: "50%" },
-  stats: { flexDirection: "row", gap: 2 },
-  block: { width: 7, height: 7, borderRadius: 2 },
-  addBlock: { backgroundColor: theme.colors.statusSuccess },
-  deleteBlock: { backgroundColor: theme.colors.statusDanger },
   track: {
     height: 5,
     width: 72,
@@ -806,7 +807,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingVertical: 4,
     gap: 5,
   },
-  tree: { width: 220, flexGrow: 0, borderRightWidth: 1, borderColor: theme.colors.border },
+  tree: { width: 254, flexGrow: 0, borderRightWidth: 1, borderColor: theme.colors.border },
   comments: { width: 290, flexGrow: 0, borderLeftWidth: 1, borderColor: theme.colors.border },
   file: {
     backgroundColor: theme.colors.surface1,

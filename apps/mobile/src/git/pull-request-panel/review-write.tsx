@@ -412,11 +412,7 @@ export function SubmitReview() {
   const writer = useWriter();
   const tr = useGithubText();
   return writer ? (
-    <Button
-      size="xs"
-      variant="default"
-      onPress={() => writer.edit("review")}
-    >
+    <Button size="xs" variant="default" onPress={() => writer.edit("review")}>
       {tr("Review changes", "评审更改")}
       {writer.count ? " (" + writer.count + ")" : ""} ▾
     </Button>
