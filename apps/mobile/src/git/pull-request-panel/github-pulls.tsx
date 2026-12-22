@@ -204,7 +204,8 @@ function Title({
   );
 }
 
-export function CompactRow(props: RowProps & { issue: boolean }) {
+export function CompactRow(props: RowProps & { issue: boolean; commentCount?: number }) {
+  const count = props.commentCount ?? props.row.comments?.length;
   const { active, linked, open } = props;
   const tr = useGithubText();
   const { theme } = useUnistyles();
@@ -219,10 +220,12 @@ export function CompactRow(props: RowProps & { issue: boolean }) {
       {props.row.assignees?.slice(0, 2).map(({ login }) => (
         <Avatar key={login} login={login} size={21} />
       ))}
-      {props.row.comments?.length ? (
+      {count ? (
         <View style={styles.inline}>
           <MessageSquare size={13} color={theme.colors.foregroundMuted} />
-          <Text style={styles.meta}>{props.row.comments.length}</Text>
+          <Text testID={"github-comment-count-" + props.row.number} style={styles.meta}>
+            {count}
+          </Text>
         </View>
       ) : null}
       {linked ? (

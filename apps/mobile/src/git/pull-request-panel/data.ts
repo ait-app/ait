@@ -135,6 +135,16 @@ export function mapPrPaneData(
         (!status.headSha || timeline.summary.headSha === status.headSha)));
   const summary = timelineMatchesStatus ? timeline.summary : undefined;
   const provider = toProviderMetadata(forge);
+  // GitHub can attach threads to a review without a top-level message.
+  const anchors = new Set(
+    forge === "github" && timelineMatchesStatus
+      ? timeline.items.flatMap((item) =>
+          item.kind === "comment" && item.reviewId && item.location?.threadId && item.body.trim()
+            ? [item.reviewId]
+            : [],
+        )
+      : [],
+  );
   const forgeSpecific = parseClientForgeFacts(status.forgeSpecific);
 
   return {
@@ -164,7 +174,7 @@ export function mapPrPaneData(
     checks: mapChecks(status, forge),
     ...(forgeSpecific ? { forgeSpecific } : {}),
     activity: timelineMatchesStatus
-      ? timeline.items.flatMap((item) => mapActivity(item, nowMs, forge))
+      ? timeline.items.flatMap((item) => mapActivity(item, nowMs, forge, anchors.has(item.id)))
       : [],
   };
 }
@@ -256,7 +266,12 @@ function formatCheckTiming(duration: string | undefined, status: CheckStatus): s
   return status === "pending" ? `running ${duration}` : duration;
 }
 
-function mapActivity(item: PullRequestTimelineItem, nowMs: number, forge: Forge): PrPaneActivity[] {
+function mapActivity(
+  item: PullRequestTimelineItem,
+  nowMs: number,
+  forge: Forge,
+  anchorsThread: boolean,
+): PrPaneActivity[] {
   if (item.kind === "comment") {
     if (item.body.trim() === "") {
       return [];
@@ -282,7 +297,7 @@ function mapActivity(item: PullRequestTimelineItem, nowMs: number, forge: Forge)
     ];
   }
 
-  if (item.reviewState === "commented" && item.body.trim() === "") {
+  if (!anchorsThread && item.reviewState === "commented" && item.body.trim() === "") {
     return [];
   }
 

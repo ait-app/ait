@@ -228,7 +228,7 @@ export function TimelineItem({
               <ExternalLink size={14} color={colors.foregroundMuted} />
             </Pressable>
           </View>
-          {a.body ? (
+          {a.body.trim() ? (
             <View style={s.reviewBody}>
               <GithubMarkdown text={a.body} />
               {footer}

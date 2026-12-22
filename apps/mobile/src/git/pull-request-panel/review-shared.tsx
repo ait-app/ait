@@ -1,3 +1,4 @@
+import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
 import { useState } from "react";
 import { Image, Pressable, Text, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
@@ -181,7 +182,7 @@ export function CopyValue({
       style={({ hovered }) => [branch ? s.branch : s.icon, hovered && ui.active]}
     >
       {branch ? (
-        <Text numberOfLines={1} style={[ui.mono, s.branchText]}>
+        <Text dataSet={CODE_SURFACE_DATASET} numberOfLines={1} style={[ui.mono, s.branchText]}>
           {branch}
         </Text>
       ) : (

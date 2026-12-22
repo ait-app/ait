@@ -1,3 +1,4 @@
+import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
 import { useMemo, useState, type ReactNode } from "react";
 import { Text, View, Pressable, TextInput, ScrollView } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
@@ -11,7 +12,12 @@ export function FilePath({ path }: { path: string }) {
   const [width, setWidth] = useState(0);
   return (
     <View style={ui.fill} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-      <Text numberOfLines={1} accessibilityLabel={path} style={ui.mono}>
+      <Text
+        dataSet={CODE_SURFACE_DATASET}
+        numberOfLines={1}
+        accessibilityLabel={path}
+        style={ui.mono}
+      >
         {middlePath(path, Math.floor(width / 7.6))}
       </Text>
     </View>

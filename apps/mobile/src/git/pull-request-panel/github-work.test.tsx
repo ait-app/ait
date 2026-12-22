@@ -97,8 +97,17 @@ async function renderPulls() {
   }));
   mock.pullRequestTimeline.mockImplementation(async ({ prNumber }) => ({
     prNumber,
-    items: [],
-    truncated: false,
+    items: [
+      {
+        id: "one",
+        kind: "comment",
+        author: "sam",
+        body: "First comment",
+        url: "https://github.com/upstream/repo/pull/" + prNumber + "#issuecomment-1",
+        createdAt: 1,
+      },
+    ],
+    truncated: prNumber === 48,
     summary: {
       url: "https://github.com/upstream/repo/pull/" + prNumber,
       body: "Body for " + prNumber,
@@ -161,8 +170,11 @@ describe("GitHub work dashboard", () => {
     expect(screen.getByTestId("github-toggle-list").textContent).toBe("");
     expect(screen.getByRole("button", { name: "Show list" })).toBeTruthy();
     fireEvent.click(screen.getByTestId("github-toggle-list"));
+    expect(screen.getByTestId("github-comment-count-47").textContent).toBe("1");
+    expect(screen.queryByTestId("github-comment-count-48")).toBeNull();
     fireEvent.click(screen.getByTestId("github-row-48"));
     expect(await screen.findByText("Body for 48")).toBeTruthy();
+    expect(screen.queryByTestId("github-comment-count-48")).toBeNull();
     const review = screen.getByTestId("pr-pane");
     fireEvent.click(screen.getByTestId("pr-tab-checks"));
     fireEvent.click(screen.getByTestId("github-toggle-list"));

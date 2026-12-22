@@ -425,6 +425,38 @@ describe("mapPrPaneData", () => {
     expect(data?.activity[0].location).toBeUndefined();
   });
 
+  it("retains a message-less GitHub review that anchors an inline discussion", () => {
+    const items = timeline({
+      items: [
+        {
+          id: "review",
+          kind: "review",
+          author: "sam",
+          reviewState: "commented",
+          body: "",
+          createdAt: 1,
+          url: "https://example.com/r",
+        },
+        {
+          id: "comment",
+          kind: "comment",
+          author: "sam",
+          reviewId: "review",
+          location: { threadId: "thread", path: "a", line: 5 },
+          body: "Question",
+          createdAt: 2,
+          url: "https://example.com/c",
+        },
+      ],
+    });
+    expect(mapPrPaneData(baseStatus, items)?.activity.map((a) => a.id)).toEqual([
+      "review",
+      "comment",
+    ]);
+    expect(mapPrPaneData(baseStatus, items, 3, "gitlab")?.activity.map((a) => a.id)).toEqual([
+      "comment",
+    ]);
+  });
   it("filters empty commented reviews but keeps blocking review states", () => {
     const data = mapPrPaneData(
       baseStatus,

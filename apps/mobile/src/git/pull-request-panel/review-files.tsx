@@ -500,6 +500,7 @@ export function ReviewFiles(props: FilesProps) {
         <Button
           size="xs"
           variant={tree ? "secondary" : "ghost"}
+          testID="pr-file-tree"
           leftIcon={PanelLeft}
           accessibilityLabel={t(`${labels}.files`)}
           onPress={() => {

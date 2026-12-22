@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useTranslation } from "react-i18next";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckoutPrStatusSchema } from "@ait/protocol/messages";
 import { mapPrPaneData } from "./data";
 import { PullRequestPane } from "./pane";
@@ -246,8 +246,10 @@ function Repository(
     setMatching(false);
     if (!listExpanded && !narrow) clearFilters();
   }
+  const cache = useQueryClient();
+  const detailKey = (url?: string) => ["github-work", serverId, cwd, kind, "detail", url];
   const detail = useQuery({
-    queryKey: ["github-work", serverId, cwd, kind, "detail", active?.url],
+    queryKey: detailKey(active?.url),
     retry: false,
     staleTime: 60000,
     enabled: !!client && !!active,
@@ -345,6 +347,13 @@ function Repository(
   };
   const time = list.dataUpdatedAt ? formatTimeAgo(new Date(list.dataUpdatedAt)) : "";
   const options = projects.map((p) => (p.id === projectId && repo ? { ...p, label: repo } : p));
+  // List responses omit comment counts. Reuse only complete timelines we already loaded.
+  function commentCount(row: GithubItem) {
+    if (kind !== "pr") return;
+    const known = cache.getQueryData<typeof detail.data>(detailKey(row.url))?.review;
+    if (!known || known.truncated || known.url !== row.url) return;
+    return known.activity.filter((a) => a.kind === "comment").length;
+  }
   const item = detail.data?.item;
   const review = detail.data?.review;
   const canShowTable = kind === "pr" && width >= TABLE_MIN_WIDTH;
@@ -549,7 +558,12 @@ function Repository(
                   return table ? (
                     <PullRow key={row.url} {...props} />
                   ) : (
-                    <CompactRow key={row.url} {...props} issue={kind === "issue"} />
+                    <CompactRow
+                      key={row.url}
+                      {...props}
+                      issue={kind === "issue"}
+                      commentCount={commentCount(row)}
+                    />
                   );
                 })}
                 {list.data && (!filtering || !items.length) ? (
