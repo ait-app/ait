@@ -76,6 +76,20 @@ impl LocalForge {
         }
     }
 
+    /// Resolve a GitHub checkout for a read or a write. Keep write preflights scoped
+    /// to origin and reject a checkout belonging to another forge.
+    pub(super) fn github_context(&self, cwd: &Path, write: bool) -> Result<ForgeContext> {
+        let context = if write {
+            self.forge_context(cwd)?
+        } else {
+            self.read_context(cwd)?
+        };
+        if context.kind != ForgeKind::Github {
+            return Err(invalid());
+        }
+        Ok(context)
+    }
+
     pub(super) fn github_operation(
         &self,
         cwd: &str,
@@ -120,10 +134,7 @@ impl LocalForge {
             );
         }
         let cwd = require_git_directory(cwd)?;
-        let context = self.forge_context(&cwd)?;
-        if context.kind != ForgeKind::Github {
-            return Err(invalid());
-        }
+        let context = self.github_context(&cwd, write)?;
         let api = Github {
             forge: self,
             cwd: &cwd,

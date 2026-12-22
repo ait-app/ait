@@ -301,7 +301,10 @@ impl LocalForge {
         let result = if preflight {
             self.gh(cwd, context, &arguments, READ_TIMEOUT)
         } else {
-            let target = read::Target::Branch(upstream.as_deref().unwrap_or(&branch));
+            let target = read::Target::Branch {
+                name: upstream.as_deref().unwrap_or(&branch),
+                explicit: upstream.is_some(),
+            };
             self.fetch_gh(
                 cwd,
                 context,
@@ -390,7 +393,7 @@ impl ForgeRuntime for LocalForge {
             return Some(account.clone());
         }
         let cwd = require_git_directory(cwd).ok()?;
-        let context = self.forge_context(&cwd).ok()?;
+        let context = self.read_context(&cwd).ok()?;
         if context.kind != ForgeKind::Github {
             return None;
         }
@@ -457,7 +460,7 @@ impl ForgeRuntime for LocalForge {
         states: ForgeSearchStates,
     ) -> Result<ForgeSearch, ForgeRuntimeError> {
         let cwd = require_git_directory(cwd)?;
-        let context = match self.forge_context(&cwd) {
+        let context = match self.read_context(&cwd) {
             Ok(context) => context,
             Err(error) if error.kind == ForgeFailureKind::NoRemote => {
                 return Ok(unavailable_search(ForgeAuthState::NoRemote));
@@ -605,7 +608,7 @@ impl ForgeRuntime for LocalForge {
         cwd: &str,
     ) -> Result<PullRequestStatusRead, ForgeRuntimeError> {
         let cwd = require_git_directory(cwd)?;
-        let context = match self.forge_context(&cwd) {
+        let context = match self.read_context(&cwd) {
             Ok(context) => context,
             Err(error) if error.kind == ForgeFailureKind::NoRemote => {
                 return Ok(PullRequestStatusRead {
@@ -718,7 +721,7 @@ impl ForgeRuntime for LocalForge {
         repo_name: &str,
     ) -> Result<PullRequestTimeline, ForgeRuntimeError> {
         let cwd = require_git_directory(cwd)?;
-        let context = self.forge_context(&cwd)?;
+        let context = self.read_context(&cwd)?;
         if context.kind == ForgeKind::Gitlab {
             return gitlab::timeline::timeline(self, &cwd, &context, pr_number);
         }
@@ -821,7 +824,7 @@ impl ForgeRuntime for LocalForge {
         query: crate::forge::ports::CheckDetailsQuery<'_>,
     ) -> Result<CheckDetails, ForgeRuntimeError> {
         let cwd = require_git_directory(cwd)?;
-        let context = self.forge_context(&cwd)?;
+        let context = self.read_context(&cwd)?;
         if context.kind == ForgeKind::Gitlab {
             return gitlab::pipeline::check_details(self, &cwd, &context, query);
         }

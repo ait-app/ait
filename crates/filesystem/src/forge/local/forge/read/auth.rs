@@ -10,9 +10,9 @@ use tokio::time::{Instant, timeout};
 
 use super::super::{CommandFamily, READ_TIMEOUT, run_command};
 
-/// The same account lookup supplies both the disk scope and the explicit gh user.
-pub(in super::super) fn login(executable: &Path, cwd: &Path, host: &str) -> Option<String> {
-    if [
+/// Whether gh may use credentials that differ from the configured account.
+pub(super) fn environment_override() -> bool {
+    [
         "GH_TOKEN",
         "GITHUB_TOKEN",
         "GH_ENTERPRISE_TOKEN",
@@ -20,7 +20,11 @@ pub(in super::super) fn login(executable: &Path, cwd: &Path, host: &str) -> Opti
     ]
     .iter()
     .any(|name| std::env::var_os(name).is_some())
-    {
+}
+
+/// The same account lookup supplies both the disk scope and the explicit gh user.
+pub(in super::super) fn login(executable: &Path, cwd: &Path, host: &str) -> Option<String> {
+    if environment_override() {
         return None;
     }
     let mut command = Command::new(executable);
@@ -60,8 +64,18 @@ fn rotate(executable: &Path, login: &str) -> Option<SecretString> {
 }
 
 const LIFE: Duration = Duration::from_secs(60);
+const WAIT: Duration = Duration::from_millis(800);
 type Token = Arc<SecretString>;
 type Flight = Arc<OnceCell<Option<(Instant, Token)>>>;
+
+/// A timed-out caller leaves the rotation running for the next read.
+#[derive(Debug, thiserror::Error)]
+pub(super) enum TokenError {
+    #[error("GitHub credential rotation is still running")]
+    Pending,
+    #[error("GitHub credential unavailable")]
+    Missing,
+}
 
 #[derive(Default)]
 pub(super) struct Credentials {
@@ -82,8 +96,14 @@ impl Credentials {
         }
     }
 
-    /// Timeout detaches the wait only. The independent worker reaps gh even after cancellation.
-    pub(super) async fn get(self: &Arc<Self>, executable: PathBuf, login: String) -> Option<Token> {
+    /// Timeout detaches the wait only. Report a failed rotation to the pool even
+    /// when every reader has already timed out and fallen back to the CLI.
+    pub(super) async fn get(
+        self: &Arc<Self>,
+        executable: PathBuf,
+        login: String,
+        failed: impl FnOnce(&str) + Send + 'static,
+    ) -> Result<Token, TokenError> {
         let mut slot = self.slot.lock().await;
         let reusable = slot.as_ref().is_some_and(|(user, cell)| {
             user == &login
@@ -95,10 +115,13 @@ impl Credentials {
         if !reusable {
             *slot = Some((login.clone(), Arc::default()));
         }
-        let cell = slot.as_ref()?.1.clone();
+        let cell = slot.as_ref().ok_or(TokenError::Missing)?.1.clone();
         drop(slot);
         if let Some(value) = cell.get() {
-            return value.as_ref().map(|(_, t)| t.clone());
+            return value
+                .as_ref()
+                .map(|(_, t)| t.clone())
+                .ok_or(TokenError::Missing);
         }
         let owner = Arc::downgrade(self);
         let task = tokio::spawn(async move {
@@ -121,10 +144,15 @@ impl Credentials {
                     std::thread::Builder::new()
                         .name("github-credential".into())
                         .spawn(move || {
-                            let _ = tx.send(rotate(&executable, &login));
+                            let token = rotate(&executable, &login);
+                            let _ = tx.send((login, token));
                         })
                         .ok()?;
-                    let token = rx.await.ok()??;
+                    let (login, token) = rx.await.ok()?;
+                    let Some(token) = token else {
+                        failed(&login);
+                        return None;
+                    };
                     let expires = Instant::now() + LIFE;
                     let weak = Arc::downgrade(&cell);
                     tokio::spawn(async move {
@@ -144,6 +172,10 @@ impl Credentials {
                 .await;
             value.as_ref().map(|(_, t)| t.clone())
         });
-        timeout(Duration::from_millis(800), task).await.ok()?.ok()?
+        timeout(WAIT, task)
+            .await
+            .map_err(|_| TokenError::Pending)?
+            .map_err(|_| TokenError::Missing)?
+            .ok_or(TokenError::Missing)
     }
 }

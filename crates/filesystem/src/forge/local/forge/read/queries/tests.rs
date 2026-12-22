@@ -69,11 +69,31 @@ fn branch_lookup_prefers_open_pulls_from_the_checked_out_repository() {
         {"number":1,"headRefName":"fix","state":"OPEN",
          "headRepository":{"nameWithOwner":"me/proj"}}
     ]}});
-    let item = super::branch_item(&mut data, "me/proj").unwrap();
+    let item = super::branch_item(&mut data, "me/proj", true).unwrap();
     assert_eq!(item, json!({"number":2,"headRefName":"fix","state":"OPEN"}));
     let mut main = json!({"defaultBranchRef":{"name":"main"},"page":{"nodes":[
         {"headRefName":"main","state":"MERGED",
          "headRepository":{"nameWithOwner":"me/proj"}}
     ]}});
-    assert!(super::branch_item(&mut main, "me/proj").is_err());
+    assert!(super::branch_item(&mut main.clone(), "me/proj", true).is_err());
+    assert!(super::branch_item(&mut main, "me/proj", false).is_ok());
+}
+
+#[test]
+fn list_keeps_check_identity_and_outcome_while_details_also_request_links_and_timing() {
+    let list = super::selection("number,statusCheckRollup", true);
+    let detail = super::selection("number,statusCheckRollup", false);
+    for field in [
+        "context state",
+        "name checkSuite",
+        "workflow{name}",
+        "status conclusion",
+    ] {
+        assert!(list.contains(field));
+        assert!(detail.contains(field));
+    }
+    for field in ["targetUrl", "detailsUrl", "startedAt", "completedAt"] {
+        assert!(!list.contains(field));
+        assert!(detail.contains(field));
+    }
 }

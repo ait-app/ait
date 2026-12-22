@@ -39,7 +39,17 @@ pub(super) struct HostCache(BTreeMap<String, CachedHost>);
 pub(super) fn resolve(forge: &LocalForge, cwd: &Path) -> Result<ForgeContext, ForgeRuntimeError> {
     let remote = git_optional(cwd, &["config", "--get", "remote.origin.url"], READ_TIMEOUT)?
         .ok_or_else(|| forge_error(ForgeFailureKind::NoRemote, "No origin remote is configured"))?;
-    let location = parse_remote(&remote)
+    from_remote(forge, cwd, &remote)
+}
+
+/// Resolve a remote URL for this checkout using the same host and authentication rules
+/// as origin. Return `NoRemote` when the host cannot be identified.
+pub(super) fn from_remote(
+    forge: &LocalForge,
+    cwd: &Path,
+    remote: &str,
+) -> Result<ForgeContext, ForgeRuntimeError> {
+    let location = parse_remote(remote)
         .filter(|location| valid_host(&location.host))
         .ok_or_else(|| forge_error(ForgeFailureKind::NoRemote, "Unsupported forge remote"))?;
     let ssh = !remote.starts_with("https://") && !remote.starts_with("http://");
@@ -116,7 +126,11 @@ fn valid_host(host: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
 }
 
-fn ssh_hostname(forge: &LocalForge, host: &str) -> Option<String> {
+/// Return the effective SSH host, or None if the input or local SSH config is unavailable.
+pub(super) fn ssh_hostname(forge: &LocalForge, host: &str) -> Option<String> {
+    if !valid_host(host) {
+        return None;
+    }
     let mut command = Command::new(&forge.ssh_executable);
     command.args(["-G", "--", host]);
     let output = run_command(command, PROBE_TIMEOUT, CommandFamily::Git).ok()?;

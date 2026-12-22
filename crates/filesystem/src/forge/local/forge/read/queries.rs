@@ -2,14 +2,15 @@
 use std::path::Path;
 
 #[cfg(test)]
+mod remote_tests;
+mod remotes;
+#[cfg(test)]
 mod tests;
 
 use octocrab::Octocrab;
 use serde_json::{Value, json};
 
-use super::super::{
-    ForgeContext, ForgeFailureKind, OUTPUT_LIMIT, READ_TIMEOUT, git_optional, parse_remote,
-};
+use super::super::{ForgeFailureKind, LocalForge, OUTPUT_LIMIT};
 use super::api::{Failure, refused};
 use super::{Items, Target};
 
@@ -22,7 +23,15 @@ const CHECKS: &str = r"commits(last:1){nodes{commit{statusCheckRollup{contexts(f
  startedAt completedAt detailsUrl }
 }}}}}}";
 
-fn selection(fields: &str) -> String {
+// summarize_pull emits statuses only. Keep the workflow and name for deduplication
+// but avoid resolving a URL and timestamps for every job of every listed PR.
+const LIST_CHECKS: &str = r"commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{
+ __typename
+ ...on StatusContext { context state }
+ ...on CheckRun { name checkSuite{workflowRun{workflow{name}}} status conclusion }
+}}}}}}";
+
+fn selection(fields: &str, list: bool) -> String {
     fields
         .split(',')
         .map(|key| match key {
@@ -43,6 +52,7 @@ fn selection(fields: &str) -> String {
                 r"autoMergeRequest{authorEmail commitBody commitHeadline
             enabledAt enabledBy{login ...on User{id name}} mergeMethod}"
             }
+            "statusCheckRollup" if list => LIST_CHECKS,
             "statusCheckRollup" => CHECKS,
             plain => plain,
         })
@@ -64,53 +74,25 @@ pub(super) enum Shape {
     One,
     List(usize),
     Search(usize, String),
-    Branch(String),
+    Branch { source: String, same_repo: bool },
 }
 
 fn malformed() -> Failure {
     refused(ForgeFailureKind::Unknown)
 }
 
-/// gh persists the base remote on the checkout. Never derive a request host from its URL.
-fn repository(cwd: &Path, context: &ForgeContext) -> Option<String> {
-    let resolved = git_optional(
-        cwd,
-        &["config", "--get-regexp", r"^remote\..*\.gh-resolved$"],
-        READ_TIMEOUT,
-    )
-    .ok()?;
-    let Some(setting) = resolved else {
-        let remotes = git_optional(cwd, &["remote"], READ_TIMEOUT).ok()??;
-        return (remotes.lines().count() == 1).then(|| context.project_path.clone());
-    };
-    let mut settings = setting.lines();
-    let (remote, value) = settings.next()?.split_once(' ')?;
-    if settings.next().is_some() {
-        return None;
-    }
-    if value != "base" {
-        let name = value.strip_prefix("github.com/").unwrap_or(value);
-        return (name.split('/').count() == 2).then(|| name.to_owned());
-    }
-    let url = format!("{}.url", remote.strip_suffix(".gh-resolved")?);
-    let location =
-        parse_remote(&git_optional(cwd, &["config", "--get", &url], READ_TIMEOUT).ok()??)?;
-    (location.host == context.host).then_some(location.project_path)
-}
+pub(super) use remotes::repository;
 
-pub(super) fn prepare(cwd: &Path, context: &ForgeContext, items: Items<'_>) -> Option<Operation> {
-    let repo = repository(cwd, context)?;
+/// Build a projection for the resolved base. Return None for selectors that require gh.
+pub(super) fn prepare(
+    forge: &LocalForge,
+    cwd: &Path,
+    repo: String,
+    items: Items<'_>,
+) -> Option<Operation> {
     let (owner, name) = repo.split_once('/')?;
-    if ![owner, name].iter().all(|part| {
-        !part.is_empty()
-            && part
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b"_-.".contains(&c))
-    }) {
-        return None;
-    }
     let mut vars = json!({"owner":owner,"name":name});
-    let fields = selection(items.fields);
+    let fields = selection(items.fields, matches!(items.target, Target::List(_)));
     let pr = items.kind == "pr";
     let node = if pr { "pullRequest" } else { "issue" };
     let root = "repository(owner:$owner,name:$name)";
@@ -123,7 +105,8 @@ pub(super) fn prepare(cwd: &Path, context: &ForgeContext, items: Items<'_>) -> O
                 Shape::One,
             )
         }
-        Target::Branch(head) => {
+        Target::Branch { name, explicit } => {
+            let (head, source) = remotes::branch(forge, cwd, name, &repo, explicit)?;
             vars["head"] = json!(head);
             let query = format!(
                 "query({params},$head:String!){{{root}{{
@@ -134,7 +117,13 @@ pub(super) fn prepare(cwd: &Path, context: &ForgeContext, items: Items<'_>) -> O
               }}
             }}}}"
             );
-            (query, Shape::Branch(context.project_path.clone()))
+            (
+                query,
+                Shape::Branch {
+                    same_repo: source.eq_ignore_ascii_case(&repo),
+                    source,
+                },
+            )
         }
         Target::List(input) if input["filter"].as_str().unwrap_or("all") == "all" => {
             let labels = if let Some(label) = input["label"].as_str().filter(|s| !s.is_empty()) {
@@ -234,15 +223,15 @@ impl Operation {
                 }
                 return Ok(project(item).to_string());
             }
-            if let Shape::Branch(source) = result {
-                let item = branch_item(repo, source)?;
+            if let Shape::Branch { source, same_repo } = result {
+                let item = branch_item(repo, source, *same_repo)?;
                 return Ok(project(item).to_string());
             }
             let page = repo.get_mut("page").ok_or_else(malformed)?;
             let nodes = page["nodes"].as_array_mut().ok_or_else(malformed)?;
             let limit = match result {
                 Shape::List(limit) | Shape::Search(limit, _) => *limit,
-                Shape::One | Shape::Branch(_) => return Err(malformed()),
+                Shape::One | Shape::Branch { .. } => return Err(malformed()),
             };
             pages += 1;
             let count = nodes.len();
@@ -268,7 +257,7 @@ impl Operation {
 
 // gh prefers open PRs, preserving creation order. A closed PR on the default branch
 // must not be mistaken for the workspace's current pull request.
-fn branch_item(repo: &mut Value, source: &str) -> Result<Value> {
+fn branch_item(repo: &mut Value, source: &str, same_repo: bool) -> Result<Value> {
     let default = repo.pointer_mut("/defaultBranchRef/name").map(Value::take);
     let mut item = repo["page"]["nodes"]
         .as_array_mut()
@@ -278,7 +267,9 @@ fn branch_item(repo: &mut Value, source: &str) -> Result<Value> {
             row["headRepository"]["nameWithOwner"]
                 .as_str()
                 .is_some_and(|name| name.eq_ignore_ascii_case(source))
-                && (row["state"] == "OPEN" || row.get("headRefName") != default.as_ref())
+                && (!same_repo
+                    || row["state"] == "OPEN"
+                    || row.get("headRefName") != default.as_ref())
         })
         .min_by_key(|row| row["state"] != "OPEN")
         .ok_or_else(|| refused(ForgeFailureKind::NotFound))?

@@ -63,10 +63,10 @@ use domain::workspace::protocol::workspace::CheckStatus;
 use serde_json::{Value, json};
 
 use super::{
-    CommandFamily, ForgeContext, ForgeFailureKind, ForgeKind, ForgeRuntimeError, LocalForge,
-    READ_TIMEOUT, ReviewContent, ReviewTarget, WRITE_TIMEOUT, forge_error, git_command,
-    git_required, nodes, parse_json, parse_repo_from_pull_url, renamed_upstream,
-    require_git_directory, run_command, strings,
+    CommandFamily, ForgeContext, ForgeFailureKind, ForgeRuntimeError, LocalForge, READ_TIMEOUT,
+    ReviewContent, ReviewTarget, WRITE_TIMEOUT, forge_error, git_command, git_required, nodes,
+    parse_json, parse_repo_from_pull_url, renamed_upstream, require_git_directory, run_command,
+    strings,
 };
 use crate::forge::ports::CheckStep;
 
@@ -192,14 +192,6 @@ fn invalid() -> ForgeRuntimeError {
     )
 }
 
-fn github_context(forge: &LocalForge, cwd: &Path) -> Result<ForgeContext, ForgeRuntimeError> {
-    let context = forge.forge_context(cwd)?;
-    if context.kind != ForgeKind::Github {
-        return Err(invalid());
-    }
-    Ok(context)
-}
-
 fn valid_oid(value: &str) -> bool {
     value.len() == 40 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
@@ -239,7 +231,7 @@ pub(super) fn review_content(
     path: Option<&str>,
 ) -> Result<ReviewContent, ForgeRuntimeError> {
     let cwd = require_git_directory(cwd)?;
-    let context = github_context(forge, &cwd)?;
+    let context = forge.github_context(&cwd, false)?;
     let head = target.head;
     if !valid_oid(head) || !valid_oid(base) {
         return Err(invalid());
@@ -256,8 +248,13 @@ pub(super) fn review_content(
             Some(number) => super::read::Target::Number(number),
             None => {
                 let local = git_required(&cwd, &["symbolic-ref", "--short", "HEAD"], READ_TIMEOUT)?;
-                branch = renamed_upstream(&cwd, &local)?.unwrap_or(local);
-                super::read::Target::Branch(&branch)
+                let upstream = renamed_upstream(&cwd, &local)?;
+                let explicit = upstream.is_some();
+                branch = upstream.unwrap_or(local);
+                super::read::Target::Branch {
+                    name: &branch,
+                    explicit,
+                }
             }
         };
         let request = super::read::Request::Items(super::read::Items {
@@ -370,7 +367,7 @@ pub(super) fn rerun_check(
     job: Option<u64>,
 ) -> Result<(), ForgeRuntimeError> {
     let cwd = require_git_directory(cwd)?;
-    let context = github_context(forge, &cwd)?;
+    let context = forge.github_context(&cwd, true)?;
     let status = if target.number.is_some() {
         let pr = view_pr(forge, &cwd, &context, target.number, super::STATUS_FIELDS)?;
         super::parse_status(&pr, "", &context)

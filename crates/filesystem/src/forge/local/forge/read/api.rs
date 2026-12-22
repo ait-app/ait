@@ -20,7 +20,8 @@ use tokio::time::Instant;
 use super::super::{
     ForgeFailureKind, ForgeRuntimeError, OUTPUT_LIMIT, forge_error, github::limits::Limits,
 };
-use super::{auth::Credentials, queries::Operation};
+use super::auth::{Credentials, TokenError};
+use super::queries::Operation;
 
 const API: &str = "https://api.github.com";
 const COOLDOWN: Duration = Duration::from_secs(180);
@@ -28,9 +29,43 @@ type Result<T> = std::result::Result<T, Failure>;
 
 #[derive(Debug)]
 pub(super) enum Failure {
-    Unavailable,
+    Unavailable(Reason),
     Limited,
     Refused(ForgeRuntimeError),
+}
+
+/// Closed set of fallback reasons safe to include in host diagnostics.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Reason {
+    CredentialPending,
+    NoToken,
+    ConnectionFailed,
+    ClientSetup,
+    Unauthorized,
+    Cooldown,
+}
+
+impl Reason {
+    /// Return a stable label without any error text, request data or credentials.
+    pub(super) const fn as_str(self) -> &'static str {
+        match self {
+            Self::CredentialPending => "credential_pending",
+            Self::NoToken => "no_token",
+            Self::ConnectionFailed => "connection_failed",
+            Self::ClientSetup => "client_setup",
+            Self::Unauthorized => "unauthorized",
+            Self::Cooldown => "cooldown",
+        }
+    }
+}
+
+impl From<TokenError> for Failure {
+    fn from(error: TokenError) -> Self {
+        Self::Unavailable(match error {
+            TokenError::Pending => Reason::CredentialPending,
+            TokenError::Missing => Reason::NoToken,
+        })
+    }
 }
 
 pub(super) fn limited() -> ForgeRuntimeError {
@@ -76,6 +111,14 @@ impl Transport {
             credentials: Arc::default(),
             cooldown: Mutex::default(),
             entities: Mutex::default(),
+        }
+    }
+
+    fn cool_down(&self, login: &str) {
+        if let Ok(mut state) = self.cooldown.lock() {
+            let now = Instant::now();
+            state.retain(|_, until| *until > now);
+            state.entry(login.to_owned()).or_insert(now + COOLDOWN);
         }
     }
 }
@@ -137,7 +180,7 @@ impl Session {
     pub(super) fn client(&self, token: &secrecy::SecretString) -> Result<Octocrab> {
         let base = Uri::from_static(API);
         let mut header = HeaderValue::from_str(&format!("Bearer {}", token.expose_secret()))
-            .map_err(|_| Failure::Unavailable)?;
+            .map_err(|_| Failure::Unavailable(Reason::NoToken))?;
         header.set_sensitive(true);
         // No second upload authority. In particular, blob storage gets no bearer.
         OctocrabBuilder::new_empty()
@@ -146,7 +189,7 @@ impl Session {
             .with_layer(&AuthHeaderLayer::new(Some(header), base.clone(), base))
             .with_auth(AuthState::None)
             .build()
-            .map_err(|_| Failure::Unavailable)
+            .map_err(|_| Failure::Unavailable(Reason::ClientSetup))
     }
 
     pub(super) async fn execute(&self, operation: Operation) -> Result<String> {
@@ -158,35 +201,36 @@ impl Session {
                 .get(&self.login)
                 .is_some_and(|until| *until > Instant::now())
         }) {
-            return Err(Failure::Unavailable);
+            return Err(Failure::Unavailable(Reason::Cooldown));
         }
         let result = self.authorized(operation).await;
         if matches!(result, Err(Failure::Limited)) {
             self.limits.pause(&self.login, None);
         }
-        if matches!(result, Err(Failure::Unavailable))
-            && self.limits.check_login(&self.login).is_err()
-        {
-            return Err(Failure::Limited);
-        }
-        if matches!(result, Err(Failure::Unavailable))
-            && let Ok(mut state) = self.pool.cooldown.lock()
-        {
-            let now = Instant::now();
-            state.retain(|_, until| *until > now);
-            state.insert(self.login.clone(), now + COOLDOWN);
+        if let Err(Failure::Unavailable(reason)) = &result {
+            if self.limits.check_login(&self.login).is_err() {
+                return Err(Failure::Limited);
+            }
+            // A slow rotation still owns its flight. The next request can join it immediately.
+            if *reason != Reason::CredentialPending {
+                self.pool.cool_down(&self.login);
+            }
         }
         result
     }
 
     async fn authorized(&self, operation: Operation) -> Result<String> {
         for _ in 0..2 {
+            let pool = Arc::downgrade(&self.pool);
             let token = self
                 .pool
                 .credentials
-                .get(self.executable.clone(), self.login.clone())
-                .await
-                .ok_or(Failure::Unavailable)?;
+                .get(self.executable.clone(), self.login.clone(), move |login| {
+                    if let Some(pool) = pool.upgrade() {
+                        pool.cool_down(login);
+                    }
+                })
+                .await?;
             let client = self.client(&token)?;
             let result = match &operation {
                 Operation::Rest(path, accept) => {
@@ -205,7 +249,7 @@ impl Session {
                 other => return other,
             }
         }
-        Err(Failure::Unavailable)
+        Err(Failure::Unavailable(Reason::Unauthorized))
     }
 
     async fn rest(
@@ -290,7 +334,9 @@ impl From<octocrab::Error> for Failure {
             {
                 ForgeFailureKind::Invalid
             }
-            Error::Service { .. } | Error::Hyper { .. } => return Self::Unavailable,
+            Error::Service { .. } | Error::Hyper { .. } => {
+                return Self::Unavailable(Reason::ConnectionFailed);
+            }
             Error::GitHub { source, .. } => match source.status_code {
                 StatusCode::UNAUTHORIZED => ForgeFailureKind::Unauthenticated,
                 StatusCode::NOT_FOUND => ForgeFailureKind::NotFound,
@@ -301,7 +347,9 @@ impl From<octocrab::Error> for Failure {
                     return Self::Limited;
                 }
                 StatusCode::FORBIDDEN => ForgeFailureKind::Forbidden,
-                StatusCode::PROXY_AUTHENTICATION_REQUIRED => return Self::Unavailable,
+                StatusCode::PROXY_AUTHENTICATION_REQUIRED => {
+                    return Self::Unavailable(Reason::ConnectionFailed);
+                }
                 _ => ForgeFailureKind::Unknown,
             },
             Error::Graphql { source, .. } => {

@@ -2,7 +2,9 @@
 mod accounts;
 
 use std::fs;
+use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -128,11 +130,117 @@ fn pinned(s: &Session) -> LocalForge {
     forge
 }
 
+fn fallback_reason(result: std::result::Result<String, Failure>) -> &'static str {
+    let Failure::Unavailable(reason) = result.unwrap_err() else {
+        panic!("expected a CLI fallback");
+    };
+    reason.as_str()
+}
+
+fn blocked_rotation() -> (tempfile::TempDir, UnixListener) {
+    let fixture = fake(
+        r#"exec python3 -c '
+import socket,sys
+s=socket.socket(socket.AF_UNIX)
+s.connect(sys.argv[1])
+s.sendall(b"started")
+if s.recv(1)!=b"1": sys.exit(1)
+s.sendall(b"rotated")
+print("test-rotated")
+' "$root/socket""#,
+    );
+    let socket = UnixListener::bind(fixture.path().join("socket")).unwrap();
+    (fixture, socket)
+}
+
+async fn rotating_process(socket: UnixListener) -> UnixStream {
+    tokio::task::spawn_blocking(move || {
+        let (mut gh, _) = socket.accept().unwrap();
+        let mut event = [0; 7];
+        gh.read_exact(&mut event).unwrap();
+        assert_eq!(&event, b"started");
+        gh
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn timed_out_reads_can_rejoin_the_same_rotation_without_cooldown() {
+    let (fixture, socket) = blocked_rotation();
+    let (http, hits) = server(|_, _, headers, _| {
+        assert_eq!(headers["authorization"], "Bearer test-rotated");
+        response(200, &json!({}))
+    });
+    let s = session(fixture.path(), http);
+    tokio::time::pause();
+    let (first, second, ()) = tokio::join!(biased;
+        s.execute(rest()), s.execute(rest()), advance(Duration::from_secs(1)) // virtual time
+    );
+    tokio::time::resume();
+    assert_eq!(fallback_reason(first), "credential_pending");
+    assert_eq!(fallback_reason(second), "credential_pending");
+    assert_eq!(hits.load(Ordering::Relaxed), 0);
+
+    let mut gh = rotating_process(socket).await;
+    // Both new callers join before the original gh is allowed to complete.
+    let (a, b, ()) = tokio::join!(biased;
+        s.execute(rest()), s.execute(rest()), async { gh.write_all(b"1").unwrap() }
+    );
+    assert_eq!(a.unwrap(), "{}");
+    assert_eq!(b.unwrap(), "{}");
+    assert_eq!(hits.load(Ordering::Relaxed), 2);
+    assert_eq!(user_calls(fixture.path()), "one\n");
+}
+
+#[tokio::test]
+async fn rotation_reports_a_late_failure_even_if_no_reader_is_left() {
+    let (fixture, socket) = blocked_rotation();
+    let credentials = Arc::new(auth::Credentials::default());
+    let (sent, mut received) = tokio::sync::oneshot::channel();
+    tokio::time::pause();
+    let pending = credentials.get(fixture.path().join("gh"), "one".into(), move |login| {
+        sent.send(login.to_owned()).unwrap();
+    });
+    let (result, ()) = tokio::join!(biased; pending, advance(Duration::from_secs(1))); // virtual time
+    tokio::time::resume();
+    assert!(matches!(result, Err(auth::TokenError::Pending)));
+    let mut gh = rotating_process(socket).await;
+    assert!(received.try_recv().is_err());
+    gh.write_all(b"0").unwrap();
+    assert_eq!(received.await.unwrap(), "one");
+}
+
+#[tokio::test]
+async fn completed_failures_have_specific_reasons_and_bounded_cooldowns() {
+    let (denied, _) = server(|_, _, _, _| response(401, &json!({"message":"denied"})));
+    let offline: Arc<dyn GithubHttp> = Arc::new(FakeHttp::default());
+    for (http, script, reason) in [
+        (denied, "echo synthetic", "unauthorized"),
+        (offline.clone(), "echo synthetic", "connection_failed"),
+        (offline, "exit 1", "no_token"),
+    ] {
+        let fixture = fake(script);
+        let s = session(fixture.path(), http);
+        assert_eq!(fallback_reason(s.execute(rest()).await), reason);
+        tokio::time::pause();
+        advance(Duration::from_secs(179)).await; // virtual time
+        assert_eq!(fallback_reason(s.execute(rest()).await), "cooldown");
+        advance(Duration::from_secs(2)).await; // virtual time
+        tokio::time::resume();
+        assert_eq!(fallback_reason(s.execute(rest()).await), reason);
+    }
+}
+
 #[tokio::test]
 async fn single_flight_expiry_and_account_switch() {
     let fixture = fake("printf 'test-%s' \"$6\"");
     let vault = Arc::new(auth::Credentials::default());
-    let get = |login: &str| vault.get(fixture.path().join("gh"), login.to_owned());
+    let get = |login: &str| {
+        vault.get(fixture.path().join("gh"), login.to_owned(), |_| {
+            panic!("unexpected credential failure")
+        })
+    };
     let (a, b, c) = tokio::join!(get("one"), get("one"), get("one"));
     assert!(Arc::ptr_eq(&a.unwrap(), &b.unwrap()));
     assert_eq!(c.unwrap().expose_secret(), "test-one");
@@ -308,8 +416,6 @@ async fn etag_is_local_to_resource_and_login() {
 
 #[test]
 fn slow_rotation_outlives_the_host_and_uses_cli() {
-    use std::io::{Read, Write};
-    use std::os::unix::net::UnixListener;
     // Start a short-lived host in a separate process so normal test teardown cannot reap gh.
     if let Some(path) = std::env::var_os("AIT_GH_ROTATION_FIXTURE") {
         let cwd = Path::new(&path);
@@ -325,17 +431,7 @@ fn slow_rotation_outlives_the_host_and_uses_cli() {
         assert_eq!(result.trim(), "[]");
         return;
     }
-    let fixture = fake(
-        r#"exec python3 -c '
-import socket,sys
-s=socket.socket(socket.AF_UNIX)
-s.connect(sys.argv[1])
-s.sendall(b"started")
-assert s.recv(1)==b"1"
-s.sendall(b"rotated")
-' "$root/socket""#,
-    );
-    let socket = UnixListener::bind(fixture.path().join("socket")).unwrap();
+    let (fixture, socket) = blocked_rotation();
     let mut host = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
@@ -365,7 +461,6 @@ fn repository(dir: &Path) {
         vec!["init", "-q"],
         vec!["remote", "add", "origin", "https://github.com/fork/app.git"],
         vec!["remote", "add", "upstream", "git@github.com:owner/base.git"],
-        vec!["config", "remote.upstream.gh-resolved", "base"],
     ] {
         assert!(
             Command::new("git")
@@ -379,7 +474,7 @@ fn repository(dir: &Path) {
 }
 
 #[tokio::test]
-async fn cli_and_graphql_list_use_the_same_default_repository_and_projection() {
+async fn cli_and_graphql_list_use_the_same_upstream_and_projection_without_a_default() {
     let dir = fake("echo local-sample");
     repository(dir.path());
     let (http, hits) = server(|i, uri, _, body| {
