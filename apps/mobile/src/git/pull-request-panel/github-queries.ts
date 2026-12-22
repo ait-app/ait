@@ -1,5 +1,6 @@
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import {
+  type CheckoutGithubBrowseRequest,
   CheckoutPrStatusSchema,
   PullRequestTimelineResponseSchema,
   type PullRequestTimelineResponse,
@@ -183,4 +184,33 @@ export function displayReview(
     issues: [],
   };
   return review;
+}
+
+export type PageRequest = Pick<
+  CheckoutGithubBrowseRequest,
+  "action" | "url" | "field" | "query" | "cursor" | "headSha"
+>;
+
+export function reviewPageQuery<T>(
+  client: Client | null | undefined,
+  source: Source,
+  request: PageRequest,
+) {
+  const queryKey = githubKey(source, "pr", request.action, JSON.stringify(request));
+  const read = async (snapshot: boolean) => {
+    const result = await client?.checkoutGithubBrowse({
+      ...request,
+      kind: "pr",
+      cwd: source.cwd,
+      number: Number(request.url?.split("/").at(-1)),
+      ...(snapshot ? { cacheOnly: true } : {}),
+    });
+    if (result?.error) throw Error(result.error.message);
+    if (!result?.data) return null;
+    return {
+      value: result.data as { items: T[]; next?: string | null },
+      time: result.cachedAt ?? Date.now(),
+    };
+  };
+  return { queryKey, read };
 }

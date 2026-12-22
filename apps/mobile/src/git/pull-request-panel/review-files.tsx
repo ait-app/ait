@@ -614,7 +614,9 @@ export function ReviewFiles(props: FilesProps) {
             </View>
             {visibleThreads.map(({ entry, location, side }) => (
               <View key={entry.id} style={ui.column}>
-                <Text style={ui.mono}>{location.path}</Text>
+                <Text dataSet={CODE_SURFACE_DATASET} style={ui.mono}>
+                  {location.path}
+                </Text>
                 <View style={ui.card}>{renderEntry(entry)}</View>
                 {!location.isOutdated ? (
                   <Button

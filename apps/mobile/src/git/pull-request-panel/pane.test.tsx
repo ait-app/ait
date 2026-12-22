@@ -1335,6 +1335,7 @@ describe("GitHub review snapshot", () => {
     );
     expect(checkoutGithubBrowse).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("pr-tab-commits"));
+    expect(screen.getByTestId("gh-commits-pending")).toBeTruthy();
     expect(await screen.findByText("First commit")).toBeTruthy();
     expect(screen.getByText("1234567")).toBeTruthy();
     fireEvent.click(screen.getByText("Next"));

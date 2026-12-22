@@ -1,3 +1,4 @@
+import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
 import { useState } from "react";
 import { View, Pressable, Text, ScrollView } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
@@ -60,7 +61,9 @@ function CommitRow({ item }: { item: Commit }) {
       </Pressable>
       <CopyValue label={tr("Copy full SHA", "复制完整 SHA")} value={item.oid} />
       <Pressable onPress={() => followLink(item.url)} accessibilityRole="link">
-        <Text style={[ui.mono, styles.sha]}>{item.oid.slice(0, 7)}</Text>
+        <Text dataSet={CODE_SURFACE_DATASET} style={[ui.mono, styles.sha]}>
+          {item.oid.slice(0, 7)}
+        </Text>
       </Pressable>
     </View>
   );
@@ -103,7 +106,25 @@ export function ReviewCommits({ summary, source }: { summary: Summary; source: S
         </Button>
       ) : null}
       {!data && !error ? (
-        <Text style={ui.muted}>{tr("Loading commits…", "正在加载提交…")}</Text>
+        <View
+          testID="gh-commits-pending"
+          accessibilityState={{ busy: true }}
+          accessibilityLabel={tr("Loading commits…", "正在加载提交…")}
+          style={{ gap: 12 }}
+        >
+          <View style={[styles.skeleton, { width: 150 }]} />
+          <View style={[ui.card, { marginLeft: 24 }]}>
+            {[75, 56, 68].map((width) => (
+              <View key={width} style={[ui.row, styles.line]}>
+                <View style={[ui.fill, { gap: 12 }]}>
+                  <View style={[styles.skeleton, { width: (width + "%") as `${number}%` }]} />
+                  <View style={[styles.skeleton, { width: "36%", height: 10 }]} />
+                </View>
+                <View style={[styles.skeleton, { width: 62, height: 22 }]} />
+              </View>
+            ))}
+          </View>
+        </View>
       ) : null}
       {data && !groups.size ? <Text style={ui.muted}>{tr("No commits", "暂无提交")}</Text> : null}
       {[...groups].map(([date, items]) => (
@@ -141,8 +162,8 @@ export function ReviewCommits({ summary, source }: { summary: Summary; source: S
 }
 const styles = StyleSheet.create((theme) => ({
   line: { gap: 10, padding: 13, borderBottomWidth: 1, borderBottomColor: theme.colors.border },
+  skeleton: { height: 14, borderRadius: 4, backgroundColor: theme.colors.border },
   sha: {
-    fontFamily: theme.fontFamily.mono,
     color: theme.colors.link,
     padding: 5,
     borderWidth: 1,

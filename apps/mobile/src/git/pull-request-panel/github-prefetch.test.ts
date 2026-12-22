@@ -1,5 +1,7 @@
 import { it, expect, vi } from "vitest";
-import { PrefetchQueue } from "./github-prefetch";
+import { QueryClient } from "@tanstack/react-query";
+import { reviewPageQuery } from "./github-queries";
+import { PrefetchQueue, prefetchCommits } from "./github-prefetch";
 it("limits background reads to two, shares keys and cancels queued hover work", async () => {
   const queue = new PrefetchQueue();
   queue.budget({ remaining: 20, limit: 100 });
@@ -26,4 +28,30 @@ it("drops queued work below the quota floor", async () => {
   await gate.promise;
   queue.add({ key: "d", group: "hover", work });
   expect(work).toHaveBeenCalledTimes(2);
+});
+
+it("shares the first commits page with foreground reads and pins account and head", async () => {
+  const cache = new QueryClient();
+  const source = { serverId: "s", cwd: "/repo", scope: "account" };
+  const url = "https://github.com/a/b/pull/7";
+  const browse = vi.fn(async ({ cacheOnly }) =>
+    cacheOnly ? { data: null } : { data: { items: [{ oid: "abc" }] } },
+  );
+  const client = { checkoutGithubBrowse: browse } as unknown as Parameters<
+    typeof prefetchCommits
+  >[1];
+  await Promise.all([1, 2].map(() => prefetchCommits(cache, client, source, url, "abc")));
+  const page = reviewPageQuery(client, source, {
+    action: "commits",
+    url,
+    headSha: "abc",
+    cursor: undefined,
+  });
+  expect(cache.getQueryData(page.queryKey)).toMatchObject({ value: { items: [{ oid: "abc" }] } });
+  await prefetchCommits(cache, client, source, url, "abc");
+  expect(browse).toHaveBeenCalledTimes(2);
+  await prefetchCommits(cache, client, { ...source, scope: "other" }, url, "abc");
+  await prefetchCommits(cache, client, source, url, "def");
+  expect(browse).toHaveBeenCalledTimes(6);
+  cache.clear();
 });

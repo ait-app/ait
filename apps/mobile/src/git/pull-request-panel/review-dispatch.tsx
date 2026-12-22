@@ -1,3 +1,4 @@
+import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
 import { useState } from "react";
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -206,7 +207,7 @@ export function DispatchPreview({
               active={push}
               onPress={() => setPush(!push)}
             />
-            <Text selectable style={ui.mono}>
+            <Text dataSet={CODE_SURFACE_DATASET} selectable style={ui.mono}>
               {context}
             </Text>
           </ScrollView>

@@ -1,5 +1,6 @@
 import { GithubLinks, useGithubLink } from "./review-markdown";
 import { activityRows, ActivityEvent } from "./review-events";
+import { useWorkspaceCommitPrefetch } from "./review-browse";
 import { ReviewCommits } from "./review-commits";
 import { useSessionStore } from "@/stores/session-store";
 import { Avatar, Label, StateBadge, CopyValue, DiffStat } from "./review-shared";
@@ -122,6 +123,11 @@ export function ReviewPage(props: PageProps) {
   );
   const commits = useSessionStore(
     (s) => s.sessions[serverId]?.serverInfo?.features?.githubCommits === true,
+  );
+  useWorkspaceCommitPrefetch(
+    { cwd, serverId, scope: props.scope },
+    summary,
+    !!workspaceId && commits && !props.stale && !pending,
   );
   const mergeEnabled = useSessionStore(
     (s) => s.sessions[serverId]?.serverInfo?.features?.githubMerge === true,

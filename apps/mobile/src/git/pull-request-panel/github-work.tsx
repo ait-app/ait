@@ -282,6 +282,8 @@ function RepositoryView(props: RepositoryProps) {
     location + ":item",
     undefined,
   );
+  type Origin = { row: GithubItem; kind: GithubKind; tab: ReviewTab };
+  const [history, setHistory] = useState<Origin[]>([]);
   const request = useRef(0);
   const choose = (item?: GithubItem) => {
     request.current++;
@@ -298,6 +300,7 @@ function RepositoryView(props: RepositoryProps) {
   }
   const [create, setCreate] = useState(false);
   const reset = () => {
+    setHistory([]);
     choose(undefined);
     setOverview(false);
     clearFilters();
@@ -333,7 +336,8 @@ function RepositoryView(props: RepositoryProps) {
     choose(active);
     setMatching(true);
   }
-  function selectRow(row: GithubItem, tab?: ReviewTab) {
+  function selectRow(row: GithubItem, tab?: ReviewTab, fromLink = false) {
+    if (!fromLink) setHistory([]);
     if (tab || row.url !== active?.url) setReviewPage({ url: row.url, tab: tab ?? "conversation" });
     choose(row);
     setOverview(false);
@@ -346,54 +350,64 @@ function RepositoryView(props: RepositoryProps) {
     },
     [],
   );
-  const openReference = useStableEvent(async (url: string, number: number) => {
-    const ticket = ++request.current;
-    const repo = repositoryUrl(url);
-    if (!repo || !client) return followLink(url);
-    const matches = (item: GithubItem) =>
-      item.number === number && repositoryUrl(item.url) === repo;
-    let row = pulls.data?.items.find(matches) ?? issues.data?.items.find(matches);
-    if (!row) {
-      // gh issue view also resolves closed and merged PRs to their canonical pull URL.
-      try {
-        const result = await client.checkoutGithubBrowse({
-          cwd,
-          kind: "issue",
-          action: "detail",
-          number,
-        });
-        const item = result.data as GithubItem | undefined;
-        if (
-          item &&
-          matches(item) &&
-          typeof item.title === "string" &&
-          typeof item.state === "string"
-        )
-          row = item;
-      } catch {
-        /* The external URL remains usable on an unavailable host. */
+  const openReference = useStableEvent(
+    async (url: string, number: number, fromWorkspace = false) => {
+      const ticket = ++request.current;
+      const repo = repositoryUrl(url);
+      if (!repo || !client) return followLink(url);
+      const matches = (item: GithubItem) =>
+        item.number === number && repositoryUrl(item.url) === repo;
+      let row = pulls.data?.items.find(matches) ?? issues.data?.items.find(matches);
+      if (!row) {
+        // gh issue view also resolves closed and merged PRs to their canonical pull URL.
+        try {
+          const result = await client.checkoutGithubBrowse({
+            cwd,
+            kind: "issue",
+            action: "detail",
+            number,
+          });
+          const item = result.data as GithubItem | undefined;
+          if (
+            item &&
+            matches(item) &&
+            typeof item.title === "string" &&
+            typeof item.state === "string"
+          )
+            row = item;
+        } catch {
+          /* The external URL remains usable on an unavailable host. */
+        }
       }
-    }
-    if (ticket !== request.current) return;
-    if (!row) return followLink(url);
-    const next = row.url.startsWith(repo + "/pull/") ? "pr" : "issue";
-    if (next === "issue" && row.body !== undefined) {
-      cache.setQueryData(githubKey(props, next, "detail", row.url), {
-        value: row,
-        time: Date.now(),
-      });
-    }
-    setKind(next);
-    clearFilters();
-    selectRow(row, "conversation");
-  });
+      if (ticket !== request.current) return;
+      if (!row) return followLink(url);
+      const next = row.url.startsWith(repo + "/pull/") ? "pr" : "issue";
+      if (next === "issue" && row.body !== undefined) {
+        cache.setQueryData(githubKey(props, next, "detail", row.url), {
+          value: row,
+          time: Date.now(),
+        });
+      }
+      if (!fromWorkspace && active && active.url !== row.url) {
+        const origin = {
+          kind,
+          row: active,
+          tab: reviewPage?.url === active.url ? reviewPage.tab : ("conversation" as const),
+        };
+        setHistory((entries) => [...entries.slice(-19), origin]);
+      }
+      setKind(next);
+      clearFilters();
+      selectRow(row, "conversation", !fromWorkspace);
+    },
+  );
   const target = useGithubTarget((s) => s.target);
   useEffect(() => {
     if (!target || target.serverId !== serverId || target.projectId !== projectId) return;
     useGithubTarget.setState({ target: undefined });
     const repo = repositoryUrl(target.url);
     const number = repo && itemNumber(repo, target.url);
-    if (number) void openReference(target.url, number);
+    if (number) void openReference(target.url, number, true);
   }, [target, serverId, projectId, openReference]);
   const detail = useGithubRead(
     githubKey(props, kind, "detail", active?.url),
@@ -433,12 +447,16 @@ function RepositoryView(props: RepositoryProps) {
     liveEvents && !!item,
     !!item?.prStatus?.checks?.some((check) => check.status === "pending"),
   );
+  const canReadCommits = useSessionStore(
+    (s) => s.sessions[serverId]?.serverInfo?.features?.githubCommits === true,
+  );
   const hover = useGithubPrefetch(
     client,
     props,
     visible ? pulls.data?.items : undefined,
     kind === "pr" ? active : undefined,
     stale ? undefined : timeline.data?.summary,
+    canReadCommits,
   );
   const readError =
     detail.error ??
@@ -759,15 +777,23 @@ function RepositoryView(props: RepositoryProps) {
         {active ? (
           <GithubLinks key={active.url} url={active.url} open={openReference}>
             <View testID="github-detail" style={[ui.fill, fullTable && work.hidden]}>
-              {narrow ? (
+              {narrow || history.length ? (
                 <View style={ui.row}>
                   <Button
                     variant="ghost"
                     size="xs"
+                    testID="github-back"
                     leftIcon={ArrowLeft}
-                    onPress={() => choose(undefined)}
+                    onPress={() => {
+                      const origin = history.at(-1);
+                      if (!origin) return choose(undefined);
+                      setHistory(history.slice(0, -1));
+                      setKind(origin.kind);
+                      selectRow(origin.row, origin.tab, true);
+                    }}
                   >
                     {tr("Back", "返回")}
+                    {history.length ? " #" + history.at(-1)?.row.number : ""}
                   </Button>
                 </View>
               ) : null}

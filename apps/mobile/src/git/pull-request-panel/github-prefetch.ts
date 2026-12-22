@@ -1,8 +1,14 @@
 import { useMemo, useEffect, useState } from "react";
 import { Platform } from "react-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { GithubItem } from "./github";
-import { githubKey, detailRead, timelineRead, type Source } from "./github-queries";
+import {
+  githubKey,
+  reviewPageQuery,
+  detailRead,
+  timelineRead,
+  type Source,
+} from "./github-queries";
 
 type Task = { key: string; group: string; work: () => Promise<void> };
 type Rate = { remaining: number; limit: number };
@@ -42,7 +48,7 @@ export class PrefetchQueue {
   }
 }
 
-function unmetered() {
+export function unmetered() {
   // Unknown native connections can be cellular.
   if (Platform.OS !== "web" || typeof navigator === "undefined") return false;
   const network = (navigator as Navigator & { connection?: { type?: string; saveData?: boolean } })
@@ -55,12 +61,35 @@ function unmetered() {
 }
 type Client = Parameters<typeof detailRead>[0];
 type Summary = NonNullable<Awaited<ReturnType<typeof timelineRead>>>["value"]["summary"];
+export async function prefetchCommits(
+  cache: QueryClient,
+  client: Client,
+  source: Source,
+  url: string,
+  headSha: string,
+) {
+  const { queryKey, read } = reviewPageQuery(client, source, { action: "commits", url, headSha });
+  await cache.prefetchQuery({
+    queryKey,
+    staleTime: 60000,
+    gcTime: 1800000,
+    retry: false,
+    queryFn: async () => {
+      const disk = await read(true);
+      if (disk && Date.now() - disk.time < 60000) return disk;
+      const fresh = await read(false);
+      if (!fresh) throw Error("Missing commits");
+      return fresh;
+    },
+  });
+}
 export function useGithubPrefetch(
   client: Client | null | undefined,
   { serverId, cwd, scope }: Source,
   rows: GithubItem[] | undefined,
   active: GithubItem | undefined,
   summary: Summary,
+  canReadCommits: boolean,
 ) {
   const cache = useQueryClient();
   const source = useMemo(() => ({ cwd, serverId, scope }), [cwd, serverId, scope]);
@@ -165,5 +194,23 @@ export function useGithubPrefetch(
     });
     return () => queue.cancel("files");
   }, [queue, allow, client, active, summary, cache, cwd, serverId, scope]);
+  useEffect(() => {
+    if (
+      !canReadCommits ||
+      !allow ||
+      !client ||
+      !active ||
+      !summary?.headSha ||
+      summary.url !== active.url
+    )
+      return;
+    const { url, headSha } = summary;
+    queue.add({
+      key: JSON.stringify(["commits", url, headSha]),
+      group: "commits",
+      work: () => prefetchCommits(cache, client, source, url, headSha),
+    });
+    return () => queue.cancel("commits");
+  }, [canReadCommits, allow, client, active, summary, source, queue, cache]);
   return setHover;
 }

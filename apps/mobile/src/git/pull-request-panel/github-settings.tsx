@@ -1,3 +1,4 @@
+import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
 import { useState } from "react";
 import { View, Text, TextInput } from "react-native";
 import { useQuery } from "@tanstack/react-query";
@@ -81,7 +82,7 @@ function HostOptions({ serverId }: { serverId: string }) {
       {account.error ? (
         <>
           <Text style={ui.warning}>{account.error.message}</Text>
-          <Text selectable style={ui.mono}>
+          <Text dataSet={CODE_SURFACE_DATASET} selectable style={ui.mono}>
             gh auth login
           </Text>
         </>
@@ -92,7 +93,7 @@ function HostOptions({ serverId }: { serverId: string }) {
         if (!resource) return null;
         return (
           <View key={key} style={ui.row}>
-            <Text style={[ui.mono, ui.fill]}>
+            <Text dataSet={CODE_SURFACE_DATASET} style={[ui.mono, ui.fill]}>
               {key === "core" ? "REST" : key === "graphql" ? "GraphQL" : "Search"}
             </Text>
             <Text style={!resource.remaining ? ui.danger : ui.text}>
@@ -187,7 +188,9 @@ function HostOptions({ serverId }: { serverId: string }) {
             issue: "Issue · {issue} {title} {body}",
           }).map(([key, title]) => (
             <View key={key} style={ui.column}>
-              <Text style={ui.mono}>{title}</Text>
+              <Text dataSet={CODE_SURFACE_DATASET} style={ui.mono}>
+                {title}
+              </Text>
               <TextInput
                 multiline
                 style={ui.input}

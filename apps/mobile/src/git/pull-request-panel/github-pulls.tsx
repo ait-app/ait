@@ -1,3 +1,4 @@
+import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
 import { Avatar, Label } from "./review-shared";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -125,7 +126,10 @@ function Title({
           ? tr("Review required", "需要评审")
           : "";
   const id = (
-    <View style={[styles.inline, table ? styles.id : { alignSelf: "flex-start", marginTop: 6 }]}>
+    <View
+      pointerEvents="none"
+      style={[styles.inline, table ? styles.id : { alignSelf: "flex-start", marginTop: 6 }]}
+    >
       {issue ? (
         <CircleDot size={14} color={colors.statusSuccess} />
       ) : (
@@ -142,72 +146,92 @@ function Title({
           size={14}
         />
       )}
-      {table ? <Text style={styles.number}>#{row.number}</Text> : null}
+      {table ? (
+        <Text dataSet={CODE_SURFACE_DATASET} style={styles.number}>
+          #{row.number}
+        </Text>
+      ) : null}
     </View>
   );
   return (
-    <Tooltip enabledOnDesktop enabledOnMobile={false} delayDuration={500}>
-      <TooltipTrigger asChild>
-        <Pressable
-          onHoverIn={() => hover?.(row)}
-          onHoverOut={() => hover?.()}
-          testID={"github-row-" + row.number}
-          accessibilityRole="button"
-          accessibilityLabel={"#" + row.number + " " + row.title}
-          accessibilityState={{ selected: active }}
-          onPress={() => select()}
-          style={styles.target}
-        >
-          {id}
-          <View style={styles.context}>
-            <View style={[styles.inline, styles.subject]}>
-              <Text
-                testID={"github-title-" + row.number}
-                style={[styles.title, styles.flexTitle]}
-                numberOfLines={1}
-                ellipsizeMode="tail"
-              >
-                {row.title}
+    <View style={styles.target}>
+      <Tooltip enabledOnDesktop enabledOnMobile={false} delayDuration={500}>
+        <TooltipTrigger asChild>
+          <Pressable
+            onHoverIn={() => hover?.(row)}
+            onHoverOut={() => hover?.()}
+            testID={"github-row-" + row.number}
+            accessibilityRole="button"
+            accessibilityLabel={"#" + row.number + " " + row.title}
+            accessibilityState={{ selected: active }}
+            onPress={() => select()}
+            style={StyleSheet.absoluteFillObject}
+          />
+        </TooltipTrigger>
+        <TooltipContent side="bottom" align="start" maxWidth={460}>
+          <Text style={ui.text}>{row.title}</Text>
+          {linked ? <Text style={ui.muted}>{tr("Existing workspace", "已有工作区")}</Text> : null}
+        </TooltipContent>
+      </Tooltip>
+      {id}
+      <View style={styles.context} pointerEvents="box-none">
+        <View pointerEvents="none" style={[styles.inline, styles.subject]}>
+          <Text
+            testID={"github-title-" + row.number}
+            style={[styles.title, styles.flexTitle]}
+            numberOfLines={1}
+            ellipsizeMode="tail"
+          >
+            {row.title}
+          </Text>
+          {!table
+            ? (row.labels ?? []).slice(0, 2).map((tag) => <Label {...tag} key={tag.name} />)
+            : null}
+        </View>
+        <View style={styles.inline} pointerEvents="box-none">
+          <View style={[styles.inline, { flexShrink: 1 }]} pointerEvents="none">
+            {!table ? (
+              <Text numberOfLines={1} style={styles.meta}>
+                #{row.number}
               </Text>
-              {!table
-                ? (row.labels ?? []).slice(0, 2).map((tag) => <Label {...tag} key={tag.name} />)
-                : null}
-            </View>
-            <View style={styles.inline}>
-              {!table ? <Text style={styles.meta}>#{row.number}</Text> : null}
-              <Text numberOfLines={1} style={[styles.meta, styles.author]}>
-                {row.author?.login}
-              </Text>
-              {!table ? (
-                <>
-                  {time ? (
-                    <Text numberOfLines={1} style={[styles.meta, { flexShrink: 0.35 }]}>
-                      {tr("opened " + time, time + "创建")}
-                    </Text>
-                  ) : null}
-                  {row.isDraft ? <Text style={styles.meta}>{tr("Draft", "草稿")}</Text> : null}
-                  {review ? <Text style={styles.meta}>{review}</Text> : null}
-                </>
-              ) : null}
-              {table && linked ? (
-                <FolderOpen
-                  size={13}
-                  accessibilityLabel={tr("Existing workspace", "已有工作区")}
-                  color={colors.link}
-                />
-              ) : null}
-              {table
-                ? (row.labels ?? []).slice(0, 3).map((tag) => <Label {...tag} key={tag.name} />)
-                : null}
-            </View>
+            ) : null}
+            <Text numberOfLines={1} style={[styles.meta, styles.author]}>
+              {row.author?.login}
+            </Text>
+            {!table ? (
+              <>
+                {time ? (
+                  <Text numberOfLines={1} style={[styles.meta, { flexShrink: 0.35 }]}>
+                    {tr("opened " + time, time + "创建")}
+                  </Text>
+                ) : null}
+                {row.isDraft ? (
+                  <Text numberOfLines={1} style={styles.meta}>
+                    {tr("Draft", "草稿")}
+                  </Text>
+                ) : null}
+                {review ? (
+                  <Text numberOfLines={1} style={styles.meta}>
+                    {review}
+                  </Text>
+                ) : null}
+              </>
+            ) : null}
+            {table && linked ? (
+              <FolderOpen
+                size={13}
+                accessibilityLabel={tr("Existing workspace", "已有工作区")}
+                color={colors.link}
+              />
+            ) : null}
+            {table
+              ? (row.labels ?? []).slice(0, 3).map((tag) => <Label {...tag} key={tag.name} />)
+              : null}
           </View>
-        </Pressable>
-      </TooltipTrigger>
-      <TooltipContent side="bottom" align="start" maxWidth={460}>
-        <Text style={ui.text}>{row.title}</Text>
-        {linked ? <Text style={ui.muted}>{tr("Existing workspace", "已有工作区")}</Text> : null}
-      </TooltipContent>
-    </Tooltip>
+          {!table && !issue ? <Checks compact row={row} select={select} /> : null}
+        </View>
+      </View>
+    </View>
   );
 }
 
@@ -224,11 +248,6 @@ export function CompactRow(props: RowProps & { issue: boolean; commentCount?: nu
       style={[styles.row, hover && work.hover, active && work.selected]}
     >
       <Title {...props} table={false} />
-      {!props.issue && props.row.checkStatuses?.length ? (
-        <View style={{ marginTop: 27 }}>
-          <Checks compact row={props.row} select={props.select} />
-        </View>
-      ) : null}
       {props.row.assignees?.slice(0, 2).map(({ login }) => (
         <Avatar key={login} login={login} size={21} />
       ))}

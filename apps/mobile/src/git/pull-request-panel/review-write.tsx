@@ -1,3 +1,4 @@
+import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
 import { ReviewOptions, type OptionField } from "./review-options";
 import { useReviewDraft } from "./review-drafts";
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
@@ -252,7 +253,7 @@ export function GithubWriter({
             const [head, base] = JSON.parse(key) as string[];
             return (
               <View key={key} style={[ui.card, ui.pad]}>
-                <Text style={ui.mono}>
+                <Text dataSet={CODE_SURFACE_DATASET} style={ui.mono}>
                   {base?.slice(0, 8)} ← {head?.slice(0, 8)}
                 </Text>
                 {value.body ? (
@@ -337,7 +338,7 @@ export function GithubWriter({
             ? queue.map((item, i) => (
                 <View key={i} style={[ui.card, ui.pad]}>
                   <View style={ui.row}>
-                    <Text style={[ui.mono, ui.fill]}>
+                    <Text dataSet={CODE_SURFACE_DATASET} style={[ui.mono, ui.fill]}>
                       {item.path} · {item.side} {item.startLine ? item.startLine + "–" : ""}
                       {item.line}
                     </Text>

@@ -359,6 +359,7 @@ describe("GitHub work dashboard", () => {
     layout(1200);
     fireEvent.click(await screen.findByText(/See .*issues\/48/));
     await screen.findByText("Body for 48");
+    expect(screen.getByTestId("github-back").textContent).toContain("#47");
     fireEvent.click(screen.getByTestId("github-toggle-list"));
     expect(
       screen.getByTestId("github-row-48").contains(screen.getByTestId("github-checks-48")),
@@ -378,6 +379,10 @@ describe("GitHub work dashboard", () => {
     mock.checkoutGithubBrowse.mockResolvedValueOnce({ data });
     fireEvent.click(await screen.findByText(/See .*issues\/1101/));
     expect(await screen.findByText("Archived discussion")).toBeTruthy();
+    layout(1200);
+    fireEvent.click(screen.getByTestId("github-back"));
+    expect(await screen.findByText("Body for 47")).toBeTruthy();
+    expect(screen.queryByTestId("github-back")).toBeNull();
     expect(mock.checkoutGithubChange).not.toHaveBeenCalled();
   });
   it("shows a full table and opens checks on the correct PR without starting a workspace", async () => {
