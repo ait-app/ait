@@ -1346,13 +1346,15 @@ describe("GitHub review snapshot", () => {
     fireEvent.change(screen.getByTestId("pr-log-search"), { target: { value: "lint" } });
     fireEvent.click(screen.getByTestId("pr-log-next"));
     expect(screen.getByText("1/1")).toBeTruthy();
-    fireEvent.click(screen.getByTestId("pr-action-steps"));
+    fireEvent.click(screen.getByTestId("pr-step-0"));
     expect(screen.getByText("Run lint")).toBeTruthy();
     expect(screen.queryByText("lint passed")).toBeNull();
     fireEvent.click(screen.getByTestId("pr-tab-conversation"));
     fireEvent.click(screen.getByTestId("pr-tab-checks"));
     expect(screen.getByText("Run lint")).toBeTruthy();
-    fireEvent.click(screen.getByTestId("pr-action-log"));
+    expect(screen.queryByTestId("pr-log-line-1")).toBeNull();
+    fireEvent.click(screen.getByTestId("pr-step-0"));
+    expect(screen.getByTestId("pr-log-line-1")).toBeTruthy();
     expect(checkoutPrRerun).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("pr-action-rerun"));
     expect(checkoutPrRerun).toHaveBeenCalledWith({

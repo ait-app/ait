@@ -340,7 +340,16 @@ export function ReviewPage(props: PageProps) {
               />
             </View>
           ) : (
-            <Text style={[ui.muted, ui.pad]}>{t("workspace.git.pr.empty.noJobs")}</Text>
+            <View style={[ui.fill, styles.empty]} testID="pr-empty-checks">
+              <CircleCheck size={36} color={theme.colors.foregroundMuted} />
+              <Text style={[ui.strong, { fontSize: 16 }]}>{tr("No checks", "暂无检查")}</Text>
+              <Text style={ui.muted}>
+                {tr(
+                  "No checks have been reported for this pull request.",
+                  "此拉取请求还没有检查记录。",
+                )}
+              </Text>
+            </View>
           )
         ) : null}
         {loadedFiles || tab === "files" ? (
@@ -589,6 +598,7 @@ function Comments({
 }
 
 const styles = StyleSheet.create((theme) => ({
+  empty: { alignItems: "center", justifyContent: "center", gap: 10 },
   root: { backgroundColor: theme.colors.surface0 },
   filters: { gap: 4, marginLeft: 51 },
   filter: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6 },

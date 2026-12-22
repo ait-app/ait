@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ActionLog, type JobReading } from "./review-logs";
 import {
   DropdownMenu,
@@ -7,7 +7,7 @@ import {
   DropdownMenuContent,
 } from "@/components/ui/dropdown-menu";
 import { useUnistyles } from "react-native-unistyles";
-import { RotateCw, ChevronDown, Ellipsis } from "lucide-react-native";
+import { RotateCw, ChevronDown, Settings, Check, Square } from "lucide-react-native";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
@@ -24,7 +24,7 @@ import { summarizeChecks } from "./checks-summary";
 import type { PrPaneCheck, PrPaneData } from "./data";
 import { checkData, type Handoff, type Summary, type Detail } from "./review-model";
 import { useGithubText } from "./review-write";
-import { Choice, ui, followLink } from "./review-ui";
+import { ui, followLink } from "./review-ui";
 
 export function useChecks({
   prNumber,
@@ -191,7 +191,7 @@ export function CheckDetails({
   addCheck?: (check: PrPaneCheck) => void;
 }) {
   const { t } = useTranslation();
-  const stepsScroll = useRef<ScrollView>(null);
+
   const query = useQuery(model.options(check));
   const details = query.data;
   const job = details?.failedJobs.find((j) => j.jobId === check.detailRef?.checkRunId);
@@ -202,12 +202,14 @@ export function CheckDetails({
   const completed =
     check.status === "failure" || check.status === "success" || check.status === "cancelled";
   const action = !!check.detailRef?.workflowRunId && !!check.detailRef.checkRunId;
-  const [view, selectView] = useState(reading.view ?? "log");
-  const setView = (next: "log" | "steps") => {
-    reading.view = next;
-    selectView(next);
-  };
-  const showSteps = !!details?.steps?.length && (view === "steps" || !log);
+  const [timestamps, setTimestamps] = useState(!!reading.timestamps);
+  const outcome = {
+    success: tr("succeeded", "成功"),
+    failure: tr("failed", "失败"),
+    skipped: tr("skipped", "已跳过"),
+    cancelled: tr("cancelled", "已取消"),
+    pending: tr("pending", "进行中"),
+  }[check.status];
   const output = details?.output;
   const name = [check.workflow, check.name].filter(Boolean).join(" / ");
   const detailsBelow = (
@@ -279,161 +281,123 @@ export function CheckDetails({
     <>
       <CheckPresentationIcon presentation={classifyCheck(check)} size={15} />
       <Text numberOfLines={1} style={[ui.strong, ui.fill]}>
-        {name}
+        {name}{" "}
+        <Text style={ui.muted}>
+          {outcome}
+          {check.timing ? " · " + check.timing : ""}
+        </Text>
       </Text>
     </>
   );
-  return (
-    <View style={ui.fill}>
-      <View style={[ui.row, styles.heading]}>
-        {wide ? (
-          jobTitle
-        ) : (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              testID="pr-select-job"
-              accessibilityRole="button"
-              accessibilityLabel={tr("Choose job", "选择作业") + " · " + name}
-              style={() => [ui.row, ui.fill, styles.selector]}
-            >
-              {jobTitle}
-              <ChevronDown size={14} color={theme.colors.foregroundMuted} />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent width={290} align="start">
-              {model.checks.map((item) => (
-                <DropdownMenuItem key={getCheckIdentity(item)} onSelect={() => choose(item)}>
-                  <View style={ui.row}>
-                    <CheckPresentationIcon presentation={classifyCheck(item)} size={14} />
-                    <Text numberOfLines={1} style={ui.text}>
-                      {[item.workflow, item.name].filter(Boolean).join(" / ")}
-                    </Text>
-                  </View>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-        {wide && check.detailRef?.workflowRunId ? (
-          <Text style={ui.muted}>#{check.detailRef.workflowRunId}</Text>
-        ) : null}
-        {model.canRerun && completed && action ? (
-          <Button
-            testID="pr-action-rerun"
-            leftIcon={RotateCw}
-            size="xs"
-            variant="outline"
-            disabled={model.busy}
-            onPress={() => void model.retry(check)}
-          >
-            {t("workspace.git.pr.reviewPage.rerunJob")}
-          </Button>
-        ) : null}
+  const heading = (tools: ReactNode) => (
+    <View style={[ui.row, styles.heading]}>
+      {wide ? (
+        jobTitle
+      ) : (
         <DropdownMenu>
           <DropdownMenuTrigger
+            testID="pr-select-job"
             accessibilityRole="button"
-            accessibilityLabel={tr("Job actions", "作业操作")}
-            style={() => styles.menu}
+            accessibilityLabel={tr("Choose job", "选择作业") + " · " + name}
+            style={() => [ui.row, ui.fill, styles.selector]}
           >
-            <Ellipsis size={16} color={theme.colors.foregroundMuted} />
+            {jobTitle}
+            <ChevronDown size={14} color={theme.colors.foregroundMuted} />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" width={232}>
-            <DropdownMenuItem onSelect={() => followLink(check.url)}>
-              {t("workspace.git.pr.actions.openOn", { brand: "GitHub" })}
-            </DropdownMenuItem>
-            {addCheck ? (
-              <DropdownMenuItem onSelect={() => addCheck(check)}>
-                {t("workspace.fileActions.addToChat")}
+          <DropdownMenuContent width={290} align="start">
+            {model.checks.map((item) => (
+              <DropdownMenuItem key={getCheckIdentity(item)} onSelect={() => choose(item)}>
+                <View style={ui.row}>
+                  <CheckPresentationIcon presentation={classifyCheck(item)} size={14} />
+                  <Text numberOfLines={1} style={ui.text}>
+                    {[item.workflow, item.name].filter(Boolean).join(" / ")}
+                  </Text>
+                </View>
               </DropdownMenuItem>
-            ) : null}
-            {check.status === "failure" && model.failed.length > 1 ? (
-              <DropdownMenuItem disabled={model.busy} onSelect={() => void model.fix([check])}>
-                {tr("Fix this job with Agent", "交给 Agent 修复此作业")}
-              </DropdownMenuItem>
-            ) : null}
-            {model.failed.length ? (
-              <DropdownMenuItem disabled={model.busy} onSelect={() => void model.fix(model.failed)}>
-                {t("workspace.git.pr.reviewPage.fix")}
-              </DropdownMenuItem>
-            ) : null}
-            {model.canRerun && model.failed.some((c) => c.detailRef?.workflowRunId) ? (
-              <DropdownMenuItem disabled={model.busy} onSelect={() => void model.retry()}>
-                {t("workspace.git.pr.reviewPage.rerun")}
-              </DropdownMenuItem>
-            ) : null}
+            ))}
           </DropdownMenuContent>
         </DropdownMenu>
-      </View>
-      {log && details?.steps?.length ? (
-        <View style={[ui.row, styles.tabs]}>
-          <Choice
-            testID="pr-action-log"
-            label={tr("Actions log", "Actions 日志")}
-            active={!showSteps}
-            onPress={() => setView("log")}
-          />
-          <Choice
-            testID="pr-action-steps"
-            label={tr("Steps", "步骤") + " " + details.steps.length}
-            active={showSteps}
-            onPress={() => setView("steps")}
-          />
-        </View>
-      ) : null}
-      {!showSteps && log ? (
-        <ActionLog
-          log={log}
-          reading={reading}
-          failed={check.status === "failure"}
-          truncated={truncated}
-          url={check.url}
-        >
-          {detailsBelow}
-        </ActionLog>
-      ) : (
-        <ScrollView
-          key={showSteps ? "steps" : "info"}
-          style={ui.fill}
-          contentContainerStyle={ui.pad}
-          ref={stepsScroll}
-          testID="pr-step-list"
-          onContentSizeChange={() => {
-            if (showSteps && reading.stepsOffset)
-              stepsScroll.current?.scrollTo({ y: reading.stepsOffset, animated: false });
-          }}
-          scrollEventThrottle={1}
-          onScroll={(e) => {
-            if (stepsScroll.current && showSteps)
-              reading.stepsOffset = e.nativeEvent.contentOffset.y;
-          }}
-        >
-          {showSteps && details?.steps ? (
-            <View style={ui.card}>
-              {details.steps.map((step, index) => (
-                <View key={index} style={ui.bar}>
-                  <CheckPresentationIcon
-                    size={14}
-                    presentation={
-                      step.status === "success"
-                        ? "success"
-                        : step.status === "failure"
-                          ? "failure"
-                          : step.status === "skipped"
-                            ? "ignored"
-                            : "pending"
-                    }
-                  />
-                  <Text dataSet={CODE_SURFACE_DATASET} style={[ui.mono, ui.fill]}>
-                    {step.name}
-                  </Text>
-                  <Text style={ui.muted}>{step.duration ?? step.status}</Text>
-                </View>
-              ))}
-            </View>
-          ) : null}
-          {detailsBelow}
-        </ScrollView>
       )}
+      {tools}
+      {model.canRerun && completed && action ? (
+        <Button
+          testID="pr-action-rerun"
+          leftIcon={RotateCw}
+          size="xs"
+          variant="outline"
+          disabled={model.busy}
+          onPress={() => void model.retry(check)}
+        >
+          {t("workspace.git.pr.reviewPage.rerunJob")}
+        </Button>
+      ) : null}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          accessibilityRole="button"
+          testID="pr-job-settings"
+          accessibilityLabel={tr("Job settings", "作业设置")}
+          style={() => styles.menu}
+        >
+          <Settings size={16} color={theme.colors.foregroundMuted} />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" width={232}>
+          {log ? (
+            <DropdownMenuItem
+              onSelect={() => {
+                reading.timestamps = !timestamps;
+                setTimestamps(!timestamps);
+              }}
+            >
+              <View style={ui.row}>
+                {timestamps ? (
+                  <Check size={15} color={theme.colors.link} />
+                ) : (
+                  <Square size={15} color={theme.colors.foregroundMuted} />
+                )}
+                <Text style={ui.text}>{tr("Show timestamps", "显示时间戳")}</Text>
+              </View>
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuItem onSelect={() => followLink(check.url)}>
+            {t("workspace.git.pr.actions.openOn", { brand: "GitHub" })}
+          </DropdownMenuItem>
+          {addCheck ? (
+            <DropdownMenuItem onSelect={() => addCheck(check)}>
+              {t("workspace.fileActions.addToChat")}
+            </DropdownMenuItem>
+          ) : null}
+          {check.status === "failure" && model.failed.length > 1 ? (
+            <DropdownMenuItem disabled={model.busy} onSelect={() => void model.fix([check])}>
+              {tr("Fix this job with Agent", "交给 Agent 修复此作业")}
+            </DropdownMenuItem>
+          ) : null}
+          {model.failed.length ? (
+            <DropdownMenuItem disabled={model.busy} onSelect={() => void model.fix(model.failed)}>
+              {t("workspace.git.pr.reviewPage.fix")}
+            </DropdownMenuItem>
+          ) : null}
+          {model.canRerun && model.failed.some((c) => c.detailRef?.workflowRunId) ? (
+            <DropdownMenuItem disabled={model.busy} onSelect={() => void model.retry()}>
+              {t("workspace.git.pr.reviewPage.rerun")}
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </View>
+  );
+  return (
+    <ActionLog
+      log={log ?? ""}
+      reading={reading}
+      failed={check.status === "failure"}
+      truncated={truncated}
+      url={check.url}
+      heading={heading}
+      timestamps={timestamps}
+      steps={details?.steps ?? []}
+    >
+      {detailsBelow}
+    </ActionLog>
   );
 }
 const styles = StyleSheet.create((theme) => ({
@@ -450,7 +414,7 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.surface1,
   },
   menu: { padding: 6 },
-  tabs: { paddingHorizontal: 8, paddingVertical: 3, alignSelf: "flex-start" },
+
   jobNav: { borderRadius: 6, paddingVertical: 7 },
   job: { paddingHorizontal: 10, paddingVertical: 8 },
 }));
