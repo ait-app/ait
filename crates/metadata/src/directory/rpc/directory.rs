@@ -2,29 +2,29 @@
 
 /// Client methods implemented by this component branch.
 pub const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("project.add.request").write(GuestTarget::Legacy),
-    MethodSpec::request("project.create_directory.request").write(GuestTarget::Legacy),
+    MethodSpec::request("project.add.request").write(GuestTarget::HostOperator),
+    MethodSpec::request("project.create_directory.request").write(GuestTarget::HostOperator),
     MethodSpec::request("project.list.request").read(GuestTarget::ProjectList),
-    MethodSpec::request("project.rename.request").write(GuestTarget::Legacy),
-    MethodSpec::request("project.remove.request").write(GuestTarget::Legacy),
+    MethodSpec::request("project.rename.request").write(GuestTarget::HostOperator),
+    MethodSpec::request("project.remove.request").write(GuestTarget::HostOperator),
     MethodSpec::request("workspace.open.request").write(GuestTarget::WorkspaceOpen),
     MethodSpec::request("workspace.create.request").write(GuestTarget::WorkspaceCreate),
     MethodSpec::request("workspace.list.request").read(GuestTarget::WorkspaceList),
     MethodSpec::request("workspace.get.request").read(GuestTarget::WorkspaceInfo),
     MethodSpec::request("workspace.archive.request").write(GuestTarget::WorkspaceManage),
     MethodSpec::request("workspace.title.set.request").write(GuestTarget::WorkspaceManage),
-    MethodSpec::request("workspace.pin.set.request").write(GuestTarget::Legacy),
+    MethodSpec::request("workspace.pin.set.request").write(GuestTarget::HostOperator),
 ];
 
 /// Client methods implemented by this component branch.
 pub const PROJECT_CONFIG_METHODS: &[MethodSpec] = &[
     MethodSpec::request("project.config.read.request").read(GuestTarget::RepoRoot),
-    MethodSpec::request("project.config.write.request").write(GuestTarget::Legacy),
+    MethodSpec::request("project.config.write.request").write(GuestTarget::HostOperator),
 ];
 
 /// Client methods implemented by this component branch.
 pub const PROJECT_ICON_METHODS: &[MethodSpec] = &[
-    MethodSpec::request("project.icon.set.request").write(GuestTarget::Legacy),
+    MethodSpec::request("project.icon.set.request").write(GuestTarget::HostOperator),
     MethodSpec::request("project.icon.get.request").read(GuestTarget::Project),
 ];
 

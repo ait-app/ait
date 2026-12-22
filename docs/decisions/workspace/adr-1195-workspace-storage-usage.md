@@ -16,6 +16,8 @@ paths:
 
 # ADR-1195：按请求测量 Workspace 目录的磁盘占用
 
+修订说明（2026-12-22）：访客目标 `Legacy` 已改名为 `HostOperator`，含义不变。
+
 - 关系：在 [ADR-130](adr-130-workspace-methods-owned-by-metadata.md) 划定的 `metadata` Workspace 方法中增加
   `workspace.storage.*`；归档的行为与归属判断不变。后台工作加轮询读取的形状沿用
   [ADR-247](../daemon/adr-247-host-resource-monitor.md) 的主机资源监视。

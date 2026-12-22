@@ -1,15 +1,15 @@
 //! Connection-owned request integration.
 /// Client methods implemented by this component; consumed by capability discovery.
 pub(crate) const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("daemon.get_status.request").read(GuestTarget::Legacy),
-    MethodSpec::request("daemon.host_stats.request").read(GuestTarget::Legacy),
-    MethodSpec::request("daemon.config.reload.request").write(GuestTarget::Legacy),
-    MethodSpec::request("daemon.update.request").admin(GuestTarget::Legacy),
-    MethodSpec::request("diagnostics.request").read(GuestTarget::Legacy),
-    MethodSpec::request("daemon.config.get.request").read(GuestTarget::Legacy),
-    MethodSpec::request("daemon.config.set.request").write(GuestTarget::Legacy),
-    MethodSpec::request("server.restart.request").admin(GuestTarget::Legacy),
-    MethodSpec::request("server.shutdown.request").admin(GuestTarget::Legacy),
+    MethodSpec::request("daemon.get_status.request").read(GuestTarget::HostOperator),
+    MethodSpec::request("daemon.host_stats.request").read(GuestTarget::HostOperator),
+    MethodSpec::request("daemon.config.reload.request").write(GuestTarget::HostOperator),
+    MethodSpec::request("daemon.update.request").admin(GuestTarget::HostOperator),
+    MethodSpec::request("diagnostics.request").read(GuestTarget::HostOperator),
+    MethodSpec::request("daemon.config.get.request").read(GuestTarget::HostOperator),
+    MethodSpec::request("daemon.config.set.request").write(GuestTarget::HostOperator),
+    MethodSpec::request("server.restart.request").admin(GuestTarget::HostOperator),
+    MethodSpec::request("server.shutdown.request").admin(GuestTarget::HostOperator),
 ];
 
 use model::ErrorCode;

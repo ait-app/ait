@@ -8,7 +8,7 @@ pub enum GuestTarget {
     /// Private task submission and receipts.
     Inbox,
     /// Only whole-Host operators, still subject to the method's read or write rules.
-    Legacy,
+    HostOperator,
     /// Read the selected timeline.
     Timeline,
     /// Submit a message to the selected Agent.

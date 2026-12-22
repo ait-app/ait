@@ -2,8 +2,8 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub const METHODS: &[MethodSpec] = &[
-    MethodSpec::request("workspace.recovery.inspect.request").read(GuestTarget::Legacy),
-    MethodSpec::request("workspace.recovery.restore.request").write(GuestTarget::Legacy),
+    MethodSpec::request("workspace.recovery.inspect.request").read(GuestTarget::HostOperator),
+    MethodSpec::request("workspace.recovery.restore.request").write(GuestTarget::HostOperator),
 ];
 
 use model::methods::{GuestTarget, Method, MethodSpec, split};
