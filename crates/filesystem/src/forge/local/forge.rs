@@ -2,6 +2,7 @@
 
 mod events;
 mod follow;
+mod jobs;
 mod worktree_checkout;
 
 use std::collections::BTreeMap;
@@ -132,6 +133,7 @@ pub struct LocalForge {
     hosts: Arc<Mutex<HostCache>>,
     limits: github::Limits,
     pins: review::Pins,
+    jobs: jobs::RunCache,
     streams: events::Streams,
 }
 
@@ -166,6 +168,7 @@ impl LocalForge {
             hosts: Arc::default(),
             limits: github::Limits::default(),
             pins: review::Pins::default(),
+            jobs: jobs::RunCache::default(),
             streams: events::Streams::default(),
         }
     }
@@ -180,6 +183,7 @@ impl LocalForge {
             hosts: Arc::default(),
             limits: github::Limits::default(),
             pins: review::Pins::default(),
+            jobs: jobs::RunCache::default(),
             streams: events::Streams::default(),
         }
     }
@@ -790,38 +794,31 @@ impl ForgeRuntime for LocalForge {
             )
         })?;
         let repo = format!("repos/{owner}/{name}");
-        let check = parse_json(&self.gh(
-            &cwd,
-            &context,
-            &strings(&["api", &format!("{repo}/check-runs/{check_run_id}")]),
-            READ_TIMEOUT,
-        )?)?;
-        let annotations = parse_annotations(&parse_json(&self.gh(
-            &cwd,
-            &context,
-            // Query parameters stay in the path: `gh api` turns `-f` fields into a POST body.
-            &strings(&[
-                "api",
-                &format!(
-                    "{repo}/check-runs/{check_run_id}/annotations?per_page={CHECK_ANNOTATION_LIMIT}"
-                ),
-            ]),
-            READ_TIMEOUT,
-        )?)?)?;
-        let workflow_run_id = workflow_run_id.or_else(|| {
-            check
-                .pointer("/check_suite/workflow_run/id")
-                .and_then(Value::as_u64)
-        });
-        let jobs = match workflow_run_id {
-            Some(run_id) => {
-                let url = format!("{repo}/actions/runs/{run_id}/jobs?per_page={CHECK_JOB_LIMIT}");
-                parse_json(&self.gh(&cwd, &context, &strings(&["api", &url]), READ_TIMEOUT)?)?
-            }
-            None => json!({"jobs":[]}),
+        let api = jobs::Actions {
+            forge: self,
+            cwd: &cwd,
+            context: &context,
+            repo: &repo,
+            scope: query.scope,
         };
+        if query.part == Some("log") {
+            return api.log(
+                check_run_id,
+                workflow_run_id.ok_or_else(|| malformed("Missing run"))?,
+            );
+        }
+        let jobs::Overview {
+            check,
+            annotations,
+            jobs,
+            workflow_run_id,
+        } = api.overview(check_run_id, workflow_run_id)?;
         let (mut failed_jobs, jobs_truncated) = parse_failed_jobs(&jobs, check_run_id)?;
-        let mut log = review::load_log(self, &cwd, &context, &repo, &jobs, check_run_id);
+        let mut log = if query.part.is_none() {
+            review::load_log(self, &cwd, &context, &repo, &jobs, check_run_id)
+        } else {
+            None
+        };
         // Keep failure logs in their existing location for older clients and agent handoff.
         if let Some(job) = failed_jobs
             .iter_mut()

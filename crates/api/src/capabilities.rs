@@ -34,6 +34,7 @@ const FEATURES: &[&str] = &[
     "github-app-slug-discovery-v1",
     "github-merge-v1",
     "github-cache-v1",
+    "github-check-parts-v1",
     "github-events-v1",
     "github-choices-v1",
     "github-commits-v1",

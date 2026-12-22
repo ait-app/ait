@@ -291,6 +291,8 @@ pub(crate) struct PullRequestTimelineRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CheckDetailsRequest {
+    /// Optional independently routed Actions result, negotiated with github-check-parts-v1.
+    pub(crate) part: Option<String>,
     /// Checkout directory.
     pub(crate) cwd: String,
     /// GitHub repository owner.

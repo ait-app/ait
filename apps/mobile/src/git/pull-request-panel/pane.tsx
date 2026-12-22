@@ -179,6 +179,7 @@ export function PullRequestPane({
   repositoryReview?: {
     scope?: string;
     stale?: boolean;
+    pending?: import("./review-page").PendingReview;
     createdAt?: string;
     actions: ReactNode;
     refresh: () => void;
@@ -475,6 +476,7 @@ export function PullRequestPane({
         cwd={cwd}
         workspaceId={workspaceId}
         data={data}
+        pending={repositoryReview?.pending}
         scope={repositoryReview?.scope}
         stale={repositoryReview?.stale}
         createdAt={repositoryReview?.createdAt}

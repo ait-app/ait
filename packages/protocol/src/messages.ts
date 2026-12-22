@@ -2976,6 +2976,7 @@ export const CheckoutCommitFileDiffRequestSchema = z.object({
 const GitHubRepoSegmentSchema = z.string().regex(/^[A-Za-z0-9._-]+$/);
 
 const CheckoutCheckDetailsRequestPayloadSchema = z.object({
+  part: z.enum(["overview", "log"]).optional(),
   cwd: z.string(),
   // GitHub addresses check runs by owner/name. GitLab resolves the project from
   // cwd and omits these GitHub-only single-segment fields.
@@ -4385,6 +4386,7 @@ export const ServerInfoStatusPayloadSchema = z
         checkoutGithubBrowse: z.boolean().optional(),
         checkoutGithubChange: z.boolean().optional(),
         githubCache: z.boolean().optional(),
+        githubCheckParts: z.boolean().optional(),
         githubEvents: z.boolean().optional(),
         githubChoices: z.boolean().optional(),
         githubCommits: z.boolean().optional(),

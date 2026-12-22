@@ -85,9 +85,11 @@ function BoardButton({
   );
 }
 
+// Kept in this client window across compact/desktop navigator replacements.
+let lastTaskTab: "board" | "github" = "board";
 export function TasksScreen() {
   const focused = useIsFocused();
-  const [tab, setTab] = useState<"board" | "github">("board");
+  const [tab, setTab] = useState<"board" | "github">(lastTaskTab);
   const { t } = useTranslation();
   if (!focused) return <View style={styles.container} />;
   return (
@@ -103,7 +105,10 @@ export function TasksScreen() {
                   testID={"task-board-" + key}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: tab === key }}
-                  onPress={() => setTab(key)}
+                  onPress={() => {
+                    lastTaskTab = key;
+                    setTab(key);
+                  }}
                   style={({ hovered }) => [
                     styles.pageTab,
                     hovered && styles.scopeButtonHovered,

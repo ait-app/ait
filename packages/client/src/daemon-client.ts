@@ -4955,6 +4955,7 @@ export class DaemonClient {
 
   async checkoutForgeGetCheckDetails(
     input: {
+      part?: "overview" | "log";
       cwd: string;
       repoOwner?: string;
       repoName?: string;
@@ -4969,6 +4970,7 @@ export class DaemonClient {
         requestId,
         message: {
           type: "checkout.forge.get_check_details.request",
+          ...(input.part ? { part: input.part } : {}),
           cwd: input.cwd,
           repoOwner: input.repoOwner,
           repoName: input.repoName,

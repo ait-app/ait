@@ -196,6 +196,9 @@ export function serverInfo(
       !scopedGuest &&
       has("checkout.github.browse.request") &&
       serverFeatures.has("github-events-v1"),
+    githubCheckParts:
+      has("checkout.forge.get_check_details.request") &&
+      serverFeatures.has("github-check-parts-v1"),
     githubCache: has("checkout.github.browse.request") && serverFeatures.has("github-cache-v1"),
     githubMerge: has("checkout.github.change.request") && serverFeatures.has("github-merge-v1"),
     checkoutGithubChange: has("checkout.github.change.request"),

@@ -105,7 +105,7 @@ function layout(width: number) {
   act(() => handler({ nativeEvent: { layout: { width } } }));
 }
 
-async function renderPulls() {
+async function renderPulls(client = new QueryClient()) {
   const pulls = [47, 48].map((number) => ({
     number,
     title: "Pull " + number,
@@ -169,13 +169,79 @@ async function renderPulls() {
     error: null,
   }));
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <GithubWork hosts={[{ serverId: "host", label: "Local" }]} />
     </QueryClientProvider>,
   );
   expect(await screen.findByText("Body for 47")).toBeTruthy();
 }
 describe("GitHub work dashboard", () => {
+  it("does not infer empty discussion, file counts or merge policy while opening a row", async () => {
+    const row = {
+      number: 88,
+      title: "Cold pull",
+      state: "OPEN",
+      url: "https://github.com/acme/app/pull/88",
+    };
+    let reject!: (e: Error) => void;
+    mock.pullRequestTimeline.mockImplementation(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail;
+        }),
+    );
+    mock.checkoutGithubBrowse.mockImplementation(async ({ action }) =>
+      action === "detail"
+        ? new Promise(() => {})
+        : { data: { items: [row], repository: "acme/app" } },
+    );
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <GithubWork hosts={[{ serverId: "host", label: "Local" }]} />
+      </QueryClientProvider>,
+    );
+    const pane = await screen.findByTestId("pr-pane");
+    const checkPending = () => {
+      expect(screen.queryByTestId("gh-merge-box")).toBeNull();
+      expect(screen.getByTestId("pr-tab-files").textContent).not.toContain("0");
+      expect(pane.textContent).not.toMatch(
+        /No description|No activity|No reviews|No one assigned|wants to merge|[+−]0|Merge on GitHub|暂无|想合并到/i,
+      );
+    };
+    expect(screen.getByTestId("pr-pending-timeline")).toBeTruthy();
+    checkPending();
+    await act(async () => reject(new Error("timeline unavailable")));
+    await screen.findByText("timeline unavailable");
+    checkPending();
+  });
+  it("keeps the PR, tab and unsent draft when the navigator remounts across breakpoints", async () => {
+    const client = new QueryClient();
+    await renderPulls(client);
+    layout(1506);
+    fireEvent.click(screen.getByTestId("github-toggle-list"));
+    fireEvent.click(screen.getByTestId("github-row-48"));
+    await screen.findByText("Body for 48");
+    fireEvent.change(screen.getByTestId("pr-write-comment-input"), {
+      target: { value: "resize draft" },
+    });
+    fireEvent.click(screen.getByTestId("pr-tab-files"));
+    for (const width of [640, 1506]) {
+      cleanup();
+      render(
+        <QueryClientProvider client={client}>
+          <GithubWork hosts={[{ serverId: "host", label: "Local" }]} />
+        </QueryClientProvider>,
+      );
+      layout(width);
+      expect((await screen.findByTestId("pr-pane-title")).textContent).toContain("Pull 48");
+      expect(screen.getByTestId("pr-tab-files").getAttribute("aria-selected")).toBe("true");
+    }
+    fireEvent.click(screen.getByTestId("pr-tab-conversation"));
+    expect((screen.getByTestId("pr-write-comment-input") as HTMLTextAreaElement).value).toBe(
+      "resize draft",
+    );
+    fireEvent.change(screen.getByTestId("pr-write-comment-input"), { target: { value: "" } });
+  });
   it("updates the displayed description time when the language changes while reading", async () => {
     await renderPulls();
     const start = i18n.language;

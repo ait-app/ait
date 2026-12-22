@@ -1468,3 +1468,36 @@ fn github_commit_pages_match_url_head_and_cursor() {
     assert_eq!(input["variables"]["cursor"], "one");
     assert!(read("different").is_err());
 }
+
+#[test]
+fn finished_actions_share_the_run_and_restore_each_part_from_the_account_cache() {
+    let fixture = Fixture::new(
+        r#"
+case "$1 $2" in
+  "config get") cat "$root/login";;
+  */annotations*) echo '[]';;
+  */runs/42/jobs?*) echo '{"jobs":[{"id":9,"name":"lint","conclusion":"success","steps":[{"name":"compile","conclusion":"success"}]},{"id":10,"name":"ui","conclusion":"success"}]}';;
+  */logs) echo 'log text';;
+  *) echo '{"id":9,"name":"lint","status":"completed","conclusion":"success"}';;
+esac"#,
+    );
+    let run = |part: &str, job: u64| {
+        let forge = crate::forge::service::Forge::new(Box::new(fixture.forge.clone()))
+            .with_review_cache(fixture.root.path());
+        crate::forge::rpc::execute(&forge,&model::methods::Method::from("checkout.forge.get_check_details.request"),
+            json!({"cwd":fixture.cwd(),"repoOwner":"acme","repoName":"app","part":part,"checkRunId":job,"workflowRunId":42})).unwrap()
+    };
+    fs::write(fixture.root.path().join("login"), "alex").unwrap();
+    assert_eq!(run("overview", 9)["details"]["steps"][0]["name"], "compile");
+    assert!(!fixture.calls().contains("/logs"));
+    assert_eq!(run("log", 9)["details"]["logTail"], "log text");
+    assert_eq!(run("log", 10)["details"]["logTail"], "log text");
+    assert_eq!(fixture.calls().matches("/runs/42/jobs").count(), 1);
+    assert!(run("overview", 9)["cachedAt"].is_number());
+    assert!(run("log", 9)["cachedAt"].is_number());
+    fs::write(fixture.root.path().join("login"), "other").unwrap();
+    assert!(run("log", 9)["cachedAt"].is_null());
+    assert_eq!(fixture.calls().matches("/jobs/9/logs").count(), 2);
+    assert_eq!(fixture.calls().matches("/runs/42/jobs").count(), 2);
+    assert_eq!(run("log", 11)["success"], false);
+}

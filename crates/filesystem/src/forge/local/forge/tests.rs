@@ -93,6 +93,7 @@ fn github_cli_adapter_parses_search_status_timeline_checks_and_mutations() {
                 check_run_id: Some(9),
                 workflow_run_id: None,
                 change_request_number: Some(2),
+                ..Default::default()
             },
         )
         .unwrap();

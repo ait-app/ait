@@ -48,7 +48,47 @@ import {
   SubmitReview,
 } from "./review-write";
 
+export interface PendingReview {
+  description: "loading" | "failed" | "ready";
+  activity: "loading" | "failed";
+  checks: boolean;
+}
+
+function PendingSection({ state, id }: { state: "loading" | "failed"; id: string }) {
+  const tr = useGithubText();
+  const { theme } = useUnistyles();
+  return (
+    <View
+      testID={"pr-pending-" + id}
+      style={[ui.column, ui.pad, { backgroundColor: theme.colors.surface1, borderRadius: 8 }]}
+    >
+      {state === "failed" ? (
+        <Text style={ui.muted}>{tr("Could not load this section.", "此部分加载失败。")}</Text>
+      ) : (
+        <View
+          style={ui.column}
+          accessibilityLabel={tr("Loading…", "加载中…")}
+          accessibilityState={{ busy: true }}
+        >
+          {["32%", "91%", "69%"].map((width) => (
+            <View
+              key={width}
+              style={{
+                height: 12,
+                width: width as `${number}%`,
+                backgroundColor: theme.colors.border,
+                borderRadius: 4,
+              }}
+            />
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
 interface PageProps {
+  pending?: PendingReview;
   serverId: string;
   cwd: string;
   workspaceId?: string | null;
@@ -75,7 +115,7 @@ const labels = "workspace.git.pr.reviewPage";
 
 export function ReviewPage(props: PageProps) {
   const { t } = useTranslation();
-  const { data, summary, serverId, cwd, onRefresh, workspaceId } = props;
+  const { data, summary, serverId, cwd, onRefresh, workspaceId, pending } = props;
   const commits = useSessionStore(
     (s) => s.sessions[serverId]?.serverInfo?.features?.githubCommits === true,
   );
@@ -218,7 +258,7 @@ export function ReviewPage(props: PageProps) {
               {!showActions ? workspaceAction : null}
               {refresh}
               {workspaceId ? <FollowOptions serverId={serverId} workspaceId={workspaceId} /> : null}
-              {tab !== "files" ? <SubmitReview /> : null}
+              {!pending && tab !== "files" ? <SubmitReview /> : null}
               {items.length ? (
                 <Button
                   testID="pr-bulk"
@@ -243,19 +283,21 @@ export function ReviewPage(props: PageProps) {
               <StateBadge state={data.state} label={t(`workspace.git.pr.states.${data.state}`)} />
               <Text style={[ui.muted, ui.prose]}>
                 <Text style={[ui.strong, ui.prose]}>{summary.author}</Text>{" "}
-                {data.state === "merged"
-                  ? tr("merged into", "已合并到")
-                  : data.state === "closed"
-                    ? tr("proposed merging into", "曾提议合并到")
-                    : count == null
-                      ? tr("wants to merge into", "想合并到")
-                      : tr(
-                          "wants to merge " +
-                            count +
-                            (count === 1 ? " commit" : " commits") +
-                            " into",
-                          "想将 " + count + " 个提交合并到",
-                        )}
+                {!base
+                  ? null
+                  : data.state === "merged"
+                    ? tr("merged into", "已合并到")
+                    : data.state === "closed"
+                      ? tr("proposed merging into", "曾提议合并到")
+                      : count == null
+                        ? tr("wants to merge into", "想合并到")
+                        : tr(
+                            "wants to merge " +
+                              count +
+                              (count === 1 ? " commit" : " commits") +
+                              " into",
+                            "想将 " + count + " 个提交合并到",
+                          )}
               </Text>
               {base ? (
                 <CopyValue
@@ -292,6 +334,7 @@ export function ReviewPage(props: PageProps) {
                       setFocus(undefined);
                       if (name === "conversation" && tab === "conversation")
                         conversation.current?.scrollTo({ y: discussionY.current });
+                      if (name === "checks" && selected) model.prepare(selected);
                       setTab(name);
                       if (name === "files") setLoadedFiles(true);
                     }}
@@ -311,7 +354,11 @@ export function ReviewPage(props: PageProps) {
                             : t(`${labels}.${name}`)}
                     </Text>
                     {(
-                      name === "commits" ? count != null : name !== "conversation" || items.length
+                      pending
+                        ? name === "checks" && pending.checks
+                        : name === "commits"
+                          ? count != null
+                          : name !== "conversation" || items.length > 0
                     ) ? (
                       <Text style={[ui.text, styles.counter]}>
                         {name === "commits"
@@ -335,7 +382,7 @@ export function ReviewPage(props: PageProps) {
                 <Text style={ui.muted}>{tr("Details", "详情")}</Text>
               </Pressable>
             ) : null}
-            {width >= (commits ? 690 : 520) ? (
+            {!pending && width >= (commits ? 690 : 520) ? (
               <>
                 <View style={ui.fill} />
                 <DiffStat added={summary.additions} removed={summary.deletions} />
@@ -351,53 +398,72 @@ export function ReviewPage(props: PageProps) {
         >
           <View style={[ui.column, wide && ui.fill]}>
             <View pointerEvents="none" style={timelineStyles.track} />
-            <Description createdAt={summary.createdAt ?? props.createdAt} summary={summary} />
+            {pending && pending.description !== "ready" ? (
+              <PendingSection id="description" state={pending.description} />
+            ) : (
+              <Description createdAt={summary.createdAt ?? props.createdAt} summary={summary} />
+            )}
             <View
               style={ui.column}
               onLayout={(e) => {
                 discussionY.current = e.nativeEvent.layout.y;
               }}
             >
-              <Comments
-                events={summary.events}
-                earlier={summary.earlierEvents}
-                selecting={selecting}
-                items={items}
-                author={summary.author}
-                attach={props.attach}
-                dispatch={dispatch}
-                openFile={openFile}
-                addAll={props.addAll}
-              />
-              <MergeBox
-                target={
-                  mergeEnabled
-                    ? {
-                        serverId,
-                        cwd,
-                        refresh: onRefresh,
-                        disabled: props.stale,
-                        local: !!workspaceId,
-                        workspace: workspaceAction,
-                      }
-                    : undefined
-                }
-                data={data}
-                model={model}
-                choose={choose}
-                actions={props.navigation ? null : props.actions}
-              />
-              <ReviewActions serverId={serverId} />
+              {pending ? (
+                <>
+                  <PendingSection id="timeline" state={pending.activity} />
+                  <PendingSection id="merge" state={pending.activity} />
+                </>
+              ) : (
+                <>
+                  <Comments
+                    events={summary.events}
+                    earlier={summary.earlierEvents}
+                    selecting={selecting}
+                    items={items}
+                    author={summary.author}
+                    attach={props.attach}
+                    dispatch={dispatch}
+                    openFile={openFile}
+                    addAll={props.addAll}
+                  />
+                  <MergeBox
+                    target={
+                      mergeEnabled
+                        ? {
+                            serverId,
+                            cwd,
+                            refresh: onRefresh,
+                            disabled: props.stale,
+                            local: !!workspaceId,
+                            workspace: workspaceAction,
+                          }
+                        : undefined
+                    }
+                    data={data}
+                    model={model}
+                    choose={choose}
+                    actions={props.navigation ? null : props.actions}
+                  />
+                  <ReviewActions serverId={serverId} />
+                </>
+              )}
             </View>
 
             {data.truncated ? <Text style={ui.muted}>{t(`${labels}.truncated`)}</Text> : null}
           </View>
           {wide ? (
             <View style={styles.aside}>
-              <ReviewInfo summary={summary} />
+              <ReviewInfo summary={summary} partial={!!pending} />
             </View>
           ) : null}
         </ScrollView>
+        {pending &&
+        (tab === "files" ||
+          tab === "commits" ||
+          (tab === "checks" && !data.checks.some((check) => check.detailRef))) ? (
+          <PendingSection id={tab} state={pending.activity} />
+        ) : null}
         {tab === "commits" && commits && summary.headSha ? (
           <ReviewCommits
             key={summary.headSha}
@@ -405,7 +471,7 @@ export function ReviewPage(props: PageProps) {
             summary={summary}
           />
         ) : null}
-        {tab === "checks" ? (
+        {tab === "checks" && (!pending || data.checks.some((check) => check.detailRef)) ? (
           selected ? (
             <View style={[ui.fill, wide && styles.checkColumns]}>
               {wide ? (
@@ -458,7 +524,7 @@ export function ReviewPage(props: PageProps) {
         ) : null}
         {!wide && info ? (
           <GithubDialog title={tr("Details", "详情")} close={() => setInfo(false)}>
-            <ReviewInfo summary={summary} />
+            <ReviewInfo summary={summary} partial={!!pending} />
           </GithubDialog>
         ) : null}
         {request ? (
@@ -476,7 +542,7 @@ export function ReviewPage(props: PageProps) {
   );
 }
 
-function ReviewInfo({ summary }: { summary: Summary }) {
+function ReviewInfo({ summary, partial }: { summary: Summary; partial?: boolean }) {
   const { t } = useTranslation();
   const { theme } = useUnistyles();
   const tr = useGithubText();
@@ -484,53 +550,57 @@ function ReviewInfo({ summary }: { summary: Summary }) {
   const { colors } = theme;
   return (
     <View>
-      <View style={styles.section}>
-        <ReviewField field="reviewers" title={t(`${labels}.reviewers`)} />
-        {reviewers.length ? (
-          reviewers.map(([name, state]) => {
-            const [Icon, color, verb] =
-              state === "APPROVED"
-                ? ([Check, colors.statusSuccess, "approved"] as const)
-                : state === "CHANGES_REQUESTED"
-                  ? ([FileDiff, colors.statusDanger, "changes"] as const)
-                  : state === "PENDING"
-                    ? ([CircleDot, colors.statusWarning, "pending"] as const)
-                    : ([MessageSquare, colors.foregroundMuted, "reviewed"] as const);
-            return (
-              <View key={name} style={ui.row}>
-                <Avatar login={name} size={22} />
-                <Text numberOfLines={1} style={[ui.strong, ui.fill]}>
-                  {name}
+      {!partial || reviewers.length > 0 ? (
+        <View style={styles.section}>
+          <ReviewField field="reviewers" title={t(`${labels}.reviewers`)} />
+          {reviewers.length ? (
+            reviewers.map(([name, state]) => {
+              const [Icon, color, verb] =
+                state === "APPROVED"
+                  ? ([Check, colors.statusSuccess, "approved"] as const)
+                  : state === "CHANGES_REQUESTED"
+                    ? ([FileDiff, colors.statusDanger, "changes"] as const)
+                    : state === "PENDING"
+                      ? ([CircleDot, colors.statusWarning, "pending"] as const)
+                      : ([MessageSquare, colors.foregroundMuted, "reviewed"] as const);
+              return (
+                <View key={name} style={ui.row}>
+                  <Avatar login={name} size={22} />
+                  <Text numberOfLines={1} style={[ui.strong, ui.fill]}>
+                    {name}
+                  </Text>
+                  <Icon accessibilityLabel={t(`${labels}.${verb}`)} size={16} color={color} />
+                </View>
+              );
+            })
+          ) : (
+            <Text style={ui.muted}>{tr("No reviews", "暂无评审")}</Text>
+          )}
+        </View>
+      ) : null}
+      <PeopleLabels summary={summary} partial={partial} />
+      {!partial ? (
+        <View style={styles.section}>
+          <Text style={[ui.muted, styles.caption]}>{tr("Development", "关联 Issue")}</Text>
+          {summary.issues.length ? (
+            summary.issues.map((issue) => (
+              <Pressable
+                key={issue.url}
+                style={ui.row}
+                accessibilityRole="link"
+                onPress={() => followLink(issue.url)}
+              >
+                <CircleDot size={14} color={colors.statusSuccess} />
+                <Text style={ui.text}>
+                  #{issue.number} {issue.title}
                 </Text>
-                <Icon accessibilityLabel={t(`${labels}.${verb}`)} size={16} color={color} />
-              </View>
-            );
-          })
-        ) : (
-          <Text style={ui.muted}>{tr("No reviews", "暂无评审")}</Text>
-        )}
-      </View>
-      <PeopleLabels summary={summary} />
-      <View style={styles.section}>
-        <Text style={[ui.muted, styles.caption]}>{tr("Development", "关联 Issue")}</Text>
-        {summary.issues.length ? (
-          summary.issues.map((issue) => (
-            <Pressable
-              key={issue.url}
-              style={ui.row}
-              accessibilityRole="link"
-              onPress={() => followLink(issue.url)}
-            >
-              <CircleDot size={14} color={colors.statusSuccess} />
-              <Text style={ui.text}>
-                #{issue.number} {issue.title}
-              </Text>
-            </Pressable>
-          ))
-        ) : (
-          <Text style={ui.muted}>{tr("None", "暂无")}</Text>
-        )}
-      </View>
+              </Pressable>
+            ))
+          ) : (
+            <Text style={ui.muted}>{tr("None", "暂无")}</Text>
+          )}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -749,38 +819,44 @@ const styles = StyleSheet.create((theme) => ({
 
 export function PeopleLabels({
   summary,
+  partial,
 }: {
+  partial?: boolean;
   summary: { labels: { name: string; color?: string }[]; assignees: string[] };
 }) {
   const { t } = useTranslation();
   const tr = useGithubText();
   return (
     <>
-      <View style={styles.section}>
-        <ReviewField field="assignees" title={t(`${labels}.assignees`)} />
-        {summary.assignees.length ? (
-          summary.assignees.map((name) => (
-            <View key={name} style={ui.row}>
-              <Avatar login={name} size={22} />
-              <Text style={ui.strong}>{name}</Text>
+      {!partial || summary.assignees.length > 0 ? (
+        <View style={styles.section}>
+          <ReviewField field="assignees" title={t(`${labels}.assignees`)} />
+          {summary.assignees.length ? (
+            summary.assignees.map((name) => (
+              <View key={name} style={ui.row}>
+                <Avatar login={name} size={22} />
+                <Text style={ui.strong}>{name}</Text>
+              </View>
+            ))
+          ) : (
+            <Text style={ui.muted}>{tr("No one assigned", "无人负责")}</Text>
+          )}
+        </View>
+      ) : null}
+      {!partial || summary.labels.length > 0 ? (
+        <View style={styles.section}>
+          <ReviewField field="labels" title={t(`${labels}.labels`)} />
+          {summary.labels.length ? (
+            <View style={ui.wrap}>
+              {summary.labels.map((label) => (
+                <Label key={label.name} {...label} />
+              ))}
             </View>
-          ))
-        ) : (
-          <Text style={ui.muted}>{tr("No one assigned", "无人负责")}</Text>
-        )}
-      </View>
-      <View style={styles.section}>
-        <ReviewField field="labels" title={t(`${labels}.labels`)} />
-        {summary.labels.length ? (
-          <View style={ui.wrap}>
-            {summary.labels.map((label) => (
-              <Label key={label.name} {...label} />
-            ))}
-          </View>
-        ) : (
-          <Text style={ui.muted}>{tr("None", "暂无")}</Text>
-        )}
-      </View>
+          ) : (
+            <Text style={ui.muted}>{tr("None", "暂无")}</Text>
+          )}
+        </View>
+      ) : null}
     </>
   );
 }

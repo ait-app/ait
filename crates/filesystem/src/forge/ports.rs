@@ -720,6 +720,10 @@ pub trait ForgeRuntime: std::fmt::Debug + Send {
 /// Identity of a CI check lookup within a checkout.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CheckDetailsQuery<'a> {
+    /// Absent for legacy requests that load both metadata and logs.
+    pub(crate) part: Option<&'a str>,
+    /// Host-verified namespace for sharing completed job lists within a run.
+    pub(crate) scope: Option<&'a str>,
     /// Repository owner when required by the forge.
     pub(crate) repo_owner: Option<&'a str>,
     /// Repository name when required by the forge.

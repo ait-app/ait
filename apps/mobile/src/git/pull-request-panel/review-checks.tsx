@@ -59,7 +59,19 @@ export function useChecks({
   const checks = summarizeChecks(data.checks).groups.flatMap((group) => group.checks);
   const failed = checks.filter((check) => check.status === "failure");
   const canRerun = !stale && supported && (data.state === "open" || data.state === "draft");
-  const options = (check: PrPaneCheck) => ({
+  const parts = useSessionStore(
+    (s) => s.sessions[serverId]?.serverInfo?.features?.githubCheckParts,
+  );
+  const split = (check: PrPaneCheck) =>
+    !!(
+      parts &&
+      check.provider === "github" &&
+      check.detailRef?.workflowRunId &&
+      check.detailRef.checkRunId &&
+      check.status !== "pending" &&
+      check.status !== "skipped"
+    );
+  const options = (check: PrPaneCheck, part: "overview" | "log" = "overview") => ({
     queryKey: [
       "pr-check",
       serverId,
@@ -69,8 +81,9 @@ export function useChecks({
       scope,
       getCheckIdentity(check),
       check.status,
+      split(check) ? part : "all",
     ],
-    staleTime: 60_000,
+    staleTime: split(check) ? Infinity : 60_000,
     retry: false,
     queryFn: async (): Promise<Detail | null> => {
       if (!check.detailRef?.checkRunId || !data.repoOwner || !data.repoName) return null;
@@ -81,20 +94,31 @@ export function useChecks({
         repoName: data.repoName,
         changeRequestNumber: data.number,
         ...check.detailRef,
+        ...(split(check) ? { part } : {}),
       });
       if (!result.success)
         throw new Error(result.error?.message ?? t("workspace.git.pr.reviewPage.unavailable"));
       return result.details;
     },
   });
+  const prepare = (check: PrPaneCheck) => {
+    void query.prefetchQuery(options(check));
+    if (split(check)) void query.prefetchQuery(options(check, "log"));
+  };
   const fix = async (items: PrPaneCheck[]) => {
     if (busy) return;
     setBusy(true);
     try {
       const material: ReturnType<typeof checkData>[] = [];
       for (const check of items) {
-        const details = await query.fetchQuery(options(check)).catch(() => null);
-        material.push(checkData(check, details));
+        const [details, tail] = await Promise.all([
+          query.fetchQuery(options(check)).catch(() => null),
+          split(check) ? query.fetchQuery(options(check, "log")).catch(() => null) : null,
+        ]);
+        material.push({
+          ...checkData(check, details),
+          ...(tail?.logTail ? { logTail: tail.logTail } : {}),
+        });
       }
       dispatch({ kind: "ci", items: material });
     } finally {
@@ -134,7 +158,7 @@ export function useChecks({
       onRefresh?.();
     }
   };
-  return { checks, failed, options, busy, fix, retry, canRerun };
+  return { checks, failed, options, split, prepare, busy, fix, retry, canRerun };
 }
 type Checks = ReturnType<typeof useChecks>;
 
@@ -198,11 +222,16 @@ export function CheckDetails({
   const { t } = useTranslation();
 
   const query = useQuery(model.options(check));
+  const split = model.split(check);
+  const tail = useQuery({ ...model.options(check, "log"), enabled: split });
+  const fetching = query.isFetching || (split && tail.isFetching);
+  const error = query.error ?? (split ? tail.error : null);
   const details = query.data;
   const job = details?.failedJobs.find((j) => j.jobId === check.detailRef?.checkRunId);
   const tr = useGithubText();
-  const log = details?.logTail ?? job?.logTail;
-  const truncated = details?.logTruncated ?? job?.logTruncated;
+  const log = (split ? tail.data?.logTail : null) ?? details?.logTail ?? job?.logTail;
+  const truncated =
+    (split ? tail.data?.logTruncated : null) ?? details?.logTruncated ?? job?.logTruncated;
   const { theme } = useUnistyles();
   const completed =
     check.status === "failure" || check.status === "success" || check.status === "cancelled";
@@ -219,11 +248,11 @@ export function CheckDetails({
   const name = [check.workflow, check.name].filter(Boolean).join(" / ");
   const detailsBelow = (
     <>
-      {query.isFetching ? <Text style={ui.muted}>{t("common.states.loading")}</Text> : null}
-      {query.error || (!query.isFetching && completed && action && !log) ? (
+      {fetching ? <Text style={ui.muted}>{t("common.states.loading")}</Text> : null}
+      {error || (!fetching && completed && action && !log) ? (
         <View style={ui.wrap}>
           <Text style={[ui.muted, ui.fill]}>
-            {query.error?.message ??
+            {error?.message ??
               tr(
                 "No log available. It may have expired or require additional access.",
                 "未能读取日志，可能已过期或缺少访问权限。",
@@ -232,8 +261,11 @@ export function CheckDetails({
           <Button
             size="xs"
             variant="outline"
-            disabled={query.isFetching}
-            onPress={() => void query.refetch()}
+            disabled={fetching}
+            onPress={() => {
+              if (!split || query.error) void query.refetch();
+              if (split) void tail.refetch();
+            }}
           >
             {tr("Reload log", "重新加载日志")}
           </Button>
@@ -262,8 +294,8 @@ export function CheckDetails({
           {[output.summary, output.text].filter(Boolean).join("\n")}
         </Text>
       ) : null}
-      {!query.isFetching &&
-      !query.error &&
+      {!fetching &&
+      !error &&
       !log &&
       !output?.summary &&
       !output?.text &&

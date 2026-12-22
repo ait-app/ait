@@ -262,6 +262,7 @@ impl Forge {
                     check_run_id: Some(job),
                     workflow_run_id: check["workflowRunId"].as_u64(),
                     change_request_number: status["number"].as_u64(),
+                    ..Default::default()
                 },
             )
             .ok()?;

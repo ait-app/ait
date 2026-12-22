@@ -758,3 +758,14 @@ it("offers optional pull invalidations only on newer hosts", () => {
     SessionOutboundMessageSchema.parse(eventMessage("checkout.github.changed", payload)),
   ).toEqual({ type: "checkout.github.changed", payload });
 });
+
+it("requires both check RPC and independent part support", () => {
+  const read = (features: string[], methods: string[]) =>
+    parseServerInfoStatusPayload(
+      object(object(serverInfo({ server_id: "ait", features }, new Set(methods))).payload),
+    )?.features;
+  const rpc = ["checkout.forge.get_check_details.request"];
+  expect(read([], rpc)?.githubCheckParts).toBe(false);
+  expect(read(["github-check-parts-v1"], [])?.githubCheckParts).toBe(false);
+  expect(read(["github-check-parts-v1"], rpc)?.githubCheckParts).toBe(true);
+});

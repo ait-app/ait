@@ -1,3 +1,4 @@
+import { useGithubLocation } from "./github-navigation";
 import { useGithubRefresh, useGithubVisible } from "./github-events";
 import { useGithubPrefetch } from "./github-prefetch";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -97,7 +98,7 @@ function Picker({
 
 export function GithubWork({ hosts, initial }: { hosts: Host[]; initial?: string }) {
   const tr = useGithubText();
-  const [id, setId] = useState(initial);
+  const [id, setId] = useGithubLocation("github-host", initial);
   const host = hosts.find((h) => h.serverId === id) ?? hosts[0];
   const picker =
     hosts.length > 1 && host ? (
@@ -135,7 +136,7 @@ function Header({ children, right }: { children?: ReactNode; right?: ReactNode }
 function HostWork({ host, picker }: { host: Host; picker: ReactNode }) {
   const serverId = host.serverId;
   const tr = useGithubText();
-  const [chosen, select] = useState("");
+  const [chosen, select] = useGithubLocation("github-project:" + serverId, "");
   const projects = useSessionStore((s) => s.sessions[serverId]?.projects);
   const workspaces = useSessionStore((s) => s.sessions[serverId]?.workspaces);
   const supported = useSessionStore(
@@ -249,15 +250,26 @@ function RepositoryView(props: RepositoryProps) {
   const { theme } = useUnistyles();
   const [width, setWidth] = useState(0);
   const narrow = width > 0 && width < 730;
-  const [kind, setKind] = useState<GithubKind>("pr");
+  const location = JSON.stringify([serverId, cwd, props.scope]);
+  const [kind, setKind] = useGithubLocation<GithubKind>(location + ":kind", "pr");
   const [listExpanded, setListExpanded] = useState(false);
   const [overview, setOverview] = useState(false);
-  const [reviewPage, setReviewPage] = useState<{ url: string; tab: ReviewTab }>();
+  const [reviewPage, setReviewPage] = useGithubLocation<
+    { url: string; tab: ReviewTab } | undefined
+  >(location + ":tab", undefined);
   const [listWidth, setListWidth] = useState<number>();
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   const [label, setLabel] = useState("");
-  const [selected, choose] = useState<GithubItem>();
+  const [selected, setSelected] = useState<GithubItem>();
+  const [remembered, remember] = useGithubLocation<string | undefined>(
+    location + ":item",
+    undefined,
+  );
+  const choose = (item?: GithubItem) => {
+    setSelected(item);
+    remember(item?.url);
+  };
   const [focused, setFocused] = useState(false);
   const [matching, setMatching] = useState(false);
   function clearFilters() {
@@ -284,12 +296,12 @@ function RepositoryView(props: RepositoryProps) {
       (item.title + " #" + item.number).toLowerCase().includes(search.trim().toLowerCase()),
   );
   const active =
-    list.data?.items.find((item) => item.url === selected?.url) ??
+    list.data?.items.find((item) => item.url === (selected?.url ?? remembered)) ??
     selected ??
     (!narrow ? list.data?.items[0] : undefined);
   // Keep the automatically opened discussion when a refresh reorders the list.
   useEffect(() => {
-    if (!selected && active && width >= 730) choose(active);
+    if (!selected && active && width >= 730) setSelected(active);
   }, [active, selected, width]);
   function beginFilter() {
     choose(active);
@@ -695,6 +707,18 @@ function RepositoryView(props: RepositoryProps) {
                 activityLoading={false}
                 repositoryReview={{
                   scope: props.scope,
+                  pending: timeline.data?.summary
+                    ? undefined
+                    : {
+                        activity: timeline.error ? "failed" : "loading",
+                        description:
+                          item && item.body !== undefined
+                            ? "ready"
+                            : detail.error && timeline.error
+                              ? "failed"
+                              : "loading",
+                        checks: !!item?.prStatus || !!active.checkStatuses,
+                      },
                   stale,
                   createdAt: item?.createdAt ?? active.createdAt,
                   navigation: {

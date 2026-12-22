@@ -407,7 +407,7 @@ pub(super) fn rerun_check(
     Ok(())
 }
 
-fn selected_job(jobs: &Value, check_id: u64) -> Option<&Value> {
+pub(super) fn selected_job(jobs: &Value, check_id: u64) -> Option<&Value> {
     jobs["jobs"]
         .as_array()?
         .iter()
@@ -430,6 +430,17 @@ pub(super) fn load_log(
     ) {
         return None;
     }
+    download_log(forge, cwd, context, repo, job_id)
+}
+
+/// Fetch the bounded, plain-text tail in parallel with run membership verification.
+pub(super) fn download_log(
+    forge: &LocalForge,
+    cwd: &Path,
+    context: &ForgeContext,
+    repo: &str,
+    job_id: u64,
+) -> Option<(String, bool)> {
     let endpoint = format!("{repo}/actions/jobs/{job_id}/logs");
     // gh rejects colored logs even with piped stdout. Older versions have no flag.
     let result = forge.gh(

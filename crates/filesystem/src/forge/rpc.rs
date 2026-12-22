@@ -495,9 +495,43 @@ fn check_details(
     {
         return Err(ErrorCode::InvalidMessage);
     }
+    let part = request.part.as_deref();
+    if part.is_some()
+        && (!matches!(part, Some("overview" | "log"))
+            || request.workflow_run_id.is_none()
+            || request.check_run_id.is_none()
+            || request.repo_owner.is_none()
+            || request.repo_name.is_none())
+    {
+        return Err(ErrorCode::InvalidMessage);
+    }
+    let scope = part
+        .and(forge.cache.as_ref())
+        .and_then(|_| forge.github_scope(&request.cwd));
+    let entry = scope.as_ref().and_then(|id| {
+        let key = serde_json::json!([
+            id,
+            "actions",
+            part,
+            request.repo_owner,
+            request.repo_name,
+            request.workflow_run_id,
+            request.check_run_id
+        ])
+        .to_string();
+        Some((forge.cache.as_ref()?, key))
+    });
+    if let Some((cache, key)) = &entry
+        && let Some(mut cached) = cache.read(key)
+    {
+        cached["cwd"] = Value::String(request.cwd);
+        return Ok(cached);
+    }
     let result = forge.check_details(
         &request.cwd,
         crate::forge::ports::CheckDetailsQuery {
+            part,
+            scope: scope.as_deref(),
             repo_owner: request.repo_owner.as_deref(),
             repo_name: request.repo_name.as_deref(),
             check_run_id: request.check_run_id,
@@ -505,7 +539,8 @@ fn check_details(
             change_request_number: request.change_request_number,
         },
     );
-    match result {
+    let cwd = request.cwd.clone();
+    let response = match result {
         Ok(details) => encode(
             protocol::CheckDetailsResult {
                 cwd: request.cwd,
@@ -524,7 +559,17 @@ fn check_details(
             },
             ErrorCode::ProjectIo,
         ),
+    }?;
+    let detail = &response["details"];
+    if let Some((cache, key)) = entry
+        && detail["checkRunId"].as_u64() == request.check_run_id
+        && detail["status"] == "completed"
+        && (part != Some("log") || detail["logTail"].is_string())
+        && forge.github_scope(&cwd) == scope
+    {
+        let _ = cache.store(&key, &response);
     }
+    Ok(response)
 }
 
 fn mutation(cwd: &str, result: Result<(), port::ForgeRuntimeError>) -> Result<Value, ErrorCode> {

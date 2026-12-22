@@ -37,13 +37,14 @@ pub(super) async fn forge(
     }
     // A read must not wait behind a speculative network request. Writes and
     // workspace status observations continue on the original serialized service.
-    let reader = matches!(
+    let reader = (matches!(
         (root, split(path)),
         (
             "checkout",
             ("github", "browse") | ("pr", "timeline" | "diff")
         )
-    )
+    ) || (method.path() == "checkout.forge.get_check_details"
+        && context.request.params["part"].is_string()))
     .then(|| state.forge.try_lock().ok()?.reader())
     .flatten();
     let owner = matches!(context.actor, model::share::Actor::Owner);

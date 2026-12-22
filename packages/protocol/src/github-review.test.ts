@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { CheckoutGithubChangeRequestSchema, PullRequestTimelineResponseSchema } from "./messages";
+import {
+  CheckoutForgeGetCheckDetailsRequestSchema,
+  CheckoutGithubChangeRequestSchema,
+  PullRequestTimelineResponseSchema,
+} from "./messages";
 const legacy = {
   url: "https://github.com/a/b/pull/1",
   headSha: "abc",
@@ -41,4 +45,18 @@ it("preserves the pinned head and method for a GitHub merge", () => {
     body: "description",
   };
   expect(CheckoutGithubChangeRequestSchema.parse(request)).toEqual(request);
+});
+
+it("roundtrips independent job reads and legacy check requests", () => {
+  const legacyCheck = {
+    type: "checkout.forge.get_check_details.request",
+    cwd: "/repo",
+    requestId: "r",
+    checkRunId: 3,
+    workflowRunId: 4,
+  };
+  for (const extra of [{}, { part: "overview" }, { part: "log" }]) {
+    const request = { ...legacyCheck, ...extra };
+    expect(CheckoutForgeGetCheckDetailsRequestSchema.parse(request)).toEqual(request);
+  }
 });

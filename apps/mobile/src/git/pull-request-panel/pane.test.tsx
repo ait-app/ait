@@ -1133,6 +1133,7 @@ describe("GitHub review snapshot", () => {
     merge?: NonNullable<PrPaneData["summary"]>["merge"],
     state: PrPaneData["state"] = "open",
     pages = false,
+    githubCheckParts = false,
   ) {
     seedSession({
       checkoutPrDiff: true,
@@ -1142,6 +1143,7 @@ describe("GitHub review snapshot", () => {
       githubMerge: !!merge,
       githubChoices: pages,
       githubCommits: pages,
+      githubCheckParts,
     });
     const checkoutPrDiff = vi.fn(async ({ path }: { path?: string }) =>
       path
@@ -1520,6 +1522,38 @@ describe("GitHub review snapshot", () => {
     expect(screen.queryByText("Body of one")).toBeNull();
     expect(screen.getByText("Body of two")).toBeTruthy();
     expect(checkoutPrDiff).not.toHaveBeenCalled();
+  });
+  it("shows steps before the split log and reuses finished jobs", async () => {
+    const { checkoutForgeGetCheckDetails: get } = renderReview(
+      2,
+      false,
+      "success",
+      false,
+      undefined,
+      "open",
+      false,
+      true,
+    );
+    const log = Promise.withResolvers<Awaited<ReturnType<typeof get>>>();
+    const details = {
+      name: "lint",
+      annotations: [],
+      failedJobs: [],
+      logTail: undefined,
+      steps: [{ name: "Run lint", status: "success" as const }],
+    };
+    get.mockResolvedValueOnce({ success: true, details }).mockReturnValueOnce(log.promise);
+    fireEvent.click(screen.getByTestId("pr-tab-checks"));
+    expect(await screen.findByText("Run lint")).toBeTruthy();
+    expect(screen.queryByText("lint passed")).toBeNull();
+    expect(get).toHaveBeenCalledWith(expect.objectContaining({ part: "overview", checkRunId: 42 }));
+    expect(get).toHaveBeenCalledWith(expect.objectContaining({ part: "log", checkRunId: 42 }));
+    log.resolve({ success: true, details: { ...details, logTail: "lint passed", steps: [] } });
+    expect(await screen.findByText("lint passed")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("pr-tab-conversation"));
+    fireEvent.click(screen.getByTestId("pr-tab-checks"));
+    expect(screen.getByText("lint passed")).toBeTruthy();
+    expect(get).toHaveBeenCalledTimes(2);
   });
   it("shows logs first on successful Actions jobs and only reruns on request", async () => {
     const { checkoutPrRerun } = renderReview(2, false, "success");

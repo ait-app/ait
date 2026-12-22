@@ -345,6 +345,15 @@ describe("TasksScreen states", () => {
     expect(view.queryByText("Task overview")).toBeNull();
   });
 
+  it("keeps GitHub selected after a layout remount", () => {
+    const view = renderBoard();
+    fireEvent.click(view.getByTestId("task-board-github"));
+    view.unmount();
+    const next = render(<TasksScreen />);
+    expect(next.getByTestId("github-work")).toBeTruthy();
+    fireEvent.click(next.getByTestId("task-board-board"));
+  });
+
   it("switches to GitHub inside tasks and preserves the board search", () => {
     const view = renderBoard();
     fireEvent.change(view.getByTestId("task-board-search"), { target: { value: "run" } });
