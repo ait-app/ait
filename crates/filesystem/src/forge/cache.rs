@@ -66,11 +66,20 @@ impl Cache {
             "github.browse",
             json!({"action":"list","kind":"pr","filter":"all"}),
         )?;
-        let repository = list["data"]["repository"].as_str()?;
-        let (owner, name) = repository.split_once('/')?;
         let mut reviews = Vec::new();
         for item in list["data"]["items"].as_array()?.iter().take(3) {
             let Some(number) = item["number"].as_u64() else {
+                continue;
+            };
+            // gh can list upstream pulls when the local origin is a fork. Timeline
+            // requests use the repository in the pull URL, not the checkout remote.
+            let Some((owner, name)) = item["url"]
+                .as_str()
+                .and_then(|url| url.strip_prefix("https://"))
+                .and_then(|rest| rest.split_once('/'))
+                .and_then(|(_, path)| path.strip_suffix(&format!("/pull/{number}")))
+                .and_then(|repo| repo.split_once('/'))
+            else {
                 continue;
             };
             let detail = take(

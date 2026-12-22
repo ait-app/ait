@@ -5,12 +5,14 @@ use std::os::unix::fs::PermissionsExt;
 fn initial_view_only_reads_bounded_matching_accounts_and_rebinds_the_checkout() {
     let dir = tempfile::tempdir().unwrap();
     let cache = Cache::open(dir.path()).unwrap();
-    let items: Vec<_> = (1..=4).map(|number| json!({"number":number})).collect();
+    let items: Vec<_> = (1..=4)
+        .map(|number| json!({"number":number,"url":format!("https://github.com/org/repo/pull/{number}")}))
+        .collect();
     let list = json!({"action":"list","kind":"pr","filter":"all"});
     cache
         .store(
             &key("alice", "github.browse", &list),
-            &json!({"data":{"items":items,"repository":"org/repo"}}),
+            &json!({"data":{"items":items,"repository":"fork/repo"}}),
         )
         .unwrap();
     let detail = json!({"action":"detail","kind":"pr","number":1});
