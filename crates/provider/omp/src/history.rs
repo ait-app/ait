@@ -7,7 +7,7 @@ mod listing;
 pub(super) mod paths;
 mod reader;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use domain::agent_runtime::{AgentPersistenceHandle, StoredAgentConfig};
@@ -355,15 +355,10 @@ impl Journal {
         restore_input_ids(&mut stream, handle);
         stream.replay_images(true);
         // A call without a result on the branch is still running (D18).
-        let results: HashSet<&str> = self
-            .entries
-            .iter()
-            .filter(|entry| entry["message"]["role"] == "toolResult")
-            .filter_map(|entry| entry["message"]["toolCallId"].as_str())
-            .collect();
+        let answered = answered_calls(&self.entries);
         let mut replay = Replay::default();
         for entry in &self.entries {
-            replay_entry(&mut stream, entry, &results, &mut replay);
+            replay_entry(&mut stream, entry, &answered, &mut replay);
         }
         stream.replay_images(false);
         let descriptor = self.describe()?;
@@ -391,8 +386,51 @@ impl Journal {
     }
 }
 
+/// The calls on the branch that have a result, as `(entry id, native call id)` of the
+/// assistant message naming them. A result answers the latest unanswered call with its id:
+/// models that number calls per response reuse ids in later runs, while a run never repeats
+/// one (OMP renames duplicates), so an earlier call with the id belongs to an earlier run.
+fn answered_calls(entries: &[Value]) -> HashSet<(&str, &str)> {
+    let mut unanswered: HashMap<&str, Vec<&str>> = HashMap::new();
+    let mut answered = HashSet::new();
+    for entry in entries {
+        let message = &entry["message"];
+        match message["role"].as_str() {
+            Some("assistant") => {
+                let Some(entry_id) = entry["id"].as_str() else {
+                    continue;
+                };
+                let calls = message["content"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|block| block["type"] == "toolCall")
+                    .filter_map(|block| block["id"].as_str());
+                for call in calls {
+                    unanswered.entry(call).or_default().push(entry_id);
+                }
+            }
+            Some("toolResult") => {
+                let Some(call) = message["toolCallId"].as_str() else {
+                    continue;
+                };
+                if let Some(entry_id) = unanswered.get_mut(call).and_then(Vec::pop) {
+                    answered.insert((entry_id, call));
+                }
+            }
+            _ => {}
+        }
+    }
+    answered
+}
+
 /// Project one branch entry as Paseo's `streamOmpHistory` maps it (D18).
-fn replay_entry(stream: &mut Stream, entry: &Value, results: &HashSet<&str>, replay: &mut Replay) {
+fn replay_entry(
+    stream: &mut Stream,
+    entry: &Value,
+    answered: &HashSet<(&str, &str)>,
+    replay: &mut Replay,
+) {
     let id = entry["id"].as_str().unwrap_or_default();
     let projected = match entry["type"].as_str() {
         Some("message") => {
@@ -413,7 +451,7 @@ fn replay_entry(stream: &mut Stream, entry: &Value, results: &HashSet<&str>, rep
             // A user message is named by its native entry, as live output is (D9).
             stream.replayed(message, id).map(|()| {
                 if message["role"] == "assistant" {
-                    stream.running_calls(message, results);
+                    stream.running_calls(message, id, answered);
                 }
             })
         }

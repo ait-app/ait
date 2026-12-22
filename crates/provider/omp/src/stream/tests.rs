@@ -944,6 +944,7 @@ fn live_rows_and_progress_carry_the_turn_id_while_replay_stays_untagged() {
         &json!({"role":"assistant","timestamp":1001,"content":[
             {"type":"toolCall","id":"t3","name":"bash","arguments":{"command":"ls"}}
         ]}),
+        "entry",
         &HashSet::new(),
     );
     replay.compaction(&json!({"id":"c1"}));
@@ -1334,4 +1335,115 @@ fn a_turn_ending_after_a_multi_file_edit_ended_closes_every_file_row() {
             .iter()
             .all(|entry| entry.item["status"] == "completed")
     );
+}
+
+/// One run of a model that numbers its tool calls per response, as Kimi does through OMP:
+/// every run's first read is `read:0`.
+fn numbered_read_run(timestamp: i64, path: &str) -> Vec<Value> {
+    let assistant = json!({"role":"assistant","timestamp":timestamp,"stopReason":"toolUse",
+        "content":[{"type":"toolCall","id":"read:0","name":"read","arguments":{"path":path}}]});
+    let result = json!({"content":[{"type":"text","text":path}],
+        "details":{"displayContent":{"text":path,"startLine":1}}});
+    let message = json!({"role":"toolResult","toolCallId":"read:0","toolName":"read",
+        "content":result["content"],"details":result["details"],"isError":false,
+        "timestamp":timestamp + 1});
+    vec![
+        json!({"type":"message_end","message":assistant}),
+        json!({"type":"tool_execution_start","toolCallId":"read:0","toolName":"read",
+            "args":{"path":path}}),
+        json!({"type":"tool_execution_end","toolCallId":"read:0","toolName":"read",
+            "result":result,"isError":false}),
+        json!({"type":"message_end","message":message}),
+    ]
+}
+
+#[test]
+fn a_call_id_reused_by_a_later_run_keeps_each_call_on_its_own_rows() {
+    let mut live = Stream::new("session".to_owned(), ImageStore::default());
+    let runs = [
+        numbered_read_run(1000, "a.txt"),
+        numbered_read_run(2000, "b.txt"),
+    ];
+    let mut seen = Vec::new();
+    let mut recorded = Vec::new();
+    for frames in &runs {
+        for frame in frames {
+            live.consume(frame).unwrap();
+        }
+        live.terminalize();
+        let mut run = Vec::new();
+        for event in live.events.drain(..) {
+            match event {
+                AgentTurnEvent::Progress { entry, .. } => run.push(entry),
+                AgentTurnEvent::Timeline(entry) => {
+                    run.push(entry.clone());
+                    recorded.push(entry);
+                }
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+        seen.push(run);
+    }
+
+    let identity = |run: &[NativeItem]| -> BTreeSet<(String, String)> {
+        run.iter()
+            .map(|row| {
+                (
+                    row.key.clone(),
+                    row.item["callId"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    };
+    let (first, second) = (identity(&seen[0]), identity(&seen[1]));
+    // The first call keeps the key and call id it always had.
+    assert_eq!(
+        first,
+        BTreeSet::from([(
+            "native:omp:session:tool:read:0".to_owned(),
+            "read:0".to_owned()
+        )])
+    );
+    // The reused id names a new call: no key or call id is shared with the first one.
+    assert_eq!(second.len(), 1, "{second:?}");
+    assert!(
+        first
+            .iter()
+            .all(|(key, call)| second.iter().all(|(other, id)| key != other && call != id)),
+        "{first:?} {second:?}"
+    );
+
+    // History replays both runs under the same rows live output produced.
+    let mut replay = Stream::new("session".to_owned(), ImageStore::default());
+    for frame in runs
+        .iter()
+        .flatten()
+        .filter(|frame| frame["type"] == "message_end")
+    {
+        replay.message(&frame["message"]).unwrap();
+    }
+    assert_eq!(timeline(&mut replay), recorded);
+}
+
+#[test]
+fn a_todo_call_id_reused_by_a_later_run_records_its_list_under_its_own_key() {
+    let mut stream = Stream::new("session".to_owned(), ImageStore::default());
+    let mut keys = Vec::new();
+    for (timestamp, task) in [(1000, "one"), (2000, "two")] {
+        stream
+            .message(
+                &json!({"role":"assistant","timestamp":timestamp,"stopReason":"toolUse",
+                "content":[{"type":"toolCall","id":"todo:0","name":"todo","arguments":{}}]}),
+            )
+            .unwrap();
+        let phases = json!([{"name":"Plan","tasks":[{"content":task,"status":"pending"}]}]);
+        stream
+            .message(&todo_result("todo:0", timestamp + 1, phases))
+            .unwrap();
+        keys.extend(timeline(&mut stream).into_iter().map(|row| row.key));
+    }
+
+    assert_eq!(keys.len(), 2, "{keys:?}");
+    assert_eq!(keys[0], "native:omp:session:todo:todo:0");
+    assert_ne!(keys[0], keys[1]);
 }

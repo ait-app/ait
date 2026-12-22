@@ -536,6 +536,124 @@ fn handles_with_more_than_4096_client_ids_restore_the_newest() {
     assert_eq!(history.entries[0].item.get("clientMessageId"), None);
 }
 
+/// Branch entry `id` holding `message`.
+fn message_entry(id: &str, message: &Value) -> Value {
+    json!({"type":"message","id":id,"timestamp":"2026-10-21T00:00:01Z","message":message})
+}
+
+/// An assistant message calling `read` on `path` as `read:0`: Kimi numbers the calls of
+/// each response from zero, so every run reuses the id.
+fn read_call(timestamp: i64, path: &str) -> Value {
+    json!({"role":"assistant","timestamp":timestamp,"stopReason":"toolUse",
+        "content":[{"type":"toolCall","id":"read:0","name":"read","arguments":{"path":path}}]})
+}
+
+fn read_result(timestamp: i64, path: &str) -> Value {
+    json!({"role":"toolResult","toolCallId":"read:0","toolName":"read","timestamp":timestamp,
+        "content":[{"type":"text","text":path}],"isError":false,
+        "details":{"displayContent":{"text":path,"startLine":1}}})
+}
+
+/// Replay `entries` as the active branch of session `id`.
+fn replay(entries: Vec<Value>) -> (SessionHistory, Stream) {
+    journal(PathBuf::from("/tmp/session.jsonl"), entries)
+        .project(&OmpClient::new("missing".into()), &handle("id", None))
+        .unwrap()
+}
+
+/// The key and status of each tool row in `history`.
+fn tool_rows(history: &SessionHistory) -> Vec<(&str, &str)> {
+    history
+        .entries
+        .iter()
+        .filter(|entry| entry.item["type"] == "tool_call")
+        .map(|entry| {
+            let status = entry.item["status"].as_str().unwrap_or_default();
+            (entry.key.as_str(), status)
+        })
+        .collect()
+}
+
+#[test]
+fn a_call_running_when_history_is_read_shows_though_an_earlier_call_with_its_id_finished() {
+    let (history, _) = replay(vec![
+        message_entry("call-1", &read_call(1000, "a.txt")),
+        message_entry("result-1", &read_result(1001, "a.txt")),
+        message_entry(
+            "user-2",
+            &json!({"role":"user","timestamp":2000,"content":"again"}),
+        ),
+        message_entry("call-2", &read_call(2001, "b.txt")),
+    ]);
+
+    assert_eq!(
+        tool_rows(&history),
+        [
+            ("native:omp:id:tool:read:0", "completed"),
+            ("native:omp:id:tool:read:0#1", "running"),
+        ]
+    );
+}
+
+#[test]
+fn a_call_interrupted_before_a_later_call_reused_its_id_keeps_its_row_in_history() {
+    let (history, _) = replay(vec![
+        message_entry("call-1", &read_call(1000, "a.txt")),
+        message_entry(
+            "user-2",
+            &json!({"role":"user","timestamp":2000,"content":"again"}),
+        ),
+        message_entry("call-2", &read_call(2001, "b.txt")),
+        message_entry("result-2", &read_result(2002, "b.txt")),
+    ]);
+
+    // A call without a result on the branch replays as running (D18), on the row it had live.
+    assert_eq!(
+        tool_rows(&history),
+        [
+            ("native:omp:id:tool:read:0", "running"),
+            ("native:omp:id:tool:read:0#1", "completed"),
+        ]
+    );
+}
+
+#[test]
+fn a_call_still_running_in_history_does_not_absorb_a_later_call_with_its_id() {
+    let (history, mut stream) = replay(vec![message_entry("call-1", &read_call(1000, "a.txt"))]);
+    assert_eq!(
+        tool_rows(&history),
+        [("native:omp:id:tool:read:0", "running")]
+    );
+    let output = json!({"content":[{"type":"text","text":"b.txt"}]});
+
+    for frame in [
+        json!({"type":"message_end","message":read_call(2000, "b.txt")}),
+        json!({"type":"tool_execution_start","toolCallId":"read:0","toolName":"read",
+            "args":{"path":"b.txt"}}),
+        json!({"type":"tool_execution_end","toolCallId":"read:0","toolName":"read",
+            "result":output,"isError":false}),
+        json!({"type":"message_end","message":read_result(2001, "b.txt")}),
+    ] {
+        stream.consume(&frame).unwrap();
+    }
+
+    let later: Vec<_> = stream
+        .events
+        .drain(..)
+        .filter_map(|event| match event {
+            AgentTurnEvent::Progress { entry, .. } | AgentTurnEvent::Timeline(entry) => Some(entry),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(later.len(), 3, "{later:?}");
+    assert!(
+        later
+            .iter()
+            .all(|row| row.key != "native:omp:id:tool:read:0" && row.item["callId"] != "read:0"),
+        "{later:?}"
+    );
+}
+
 #[tokio::test]
 async fn pages_keep_active_branch_ordinals_and_cut_while_writer_only_checks_header() {
     use std::io::Write;
