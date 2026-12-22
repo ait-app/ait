@@ -72,6 +72,7 @@ import {
   HostConnectionsPage,
   HostProvidersPage,
   HostSettingsPage,
+  HostStoragePage,
   HostTerminalsPage,
   HostUsagePage,
   HostWorkspacesPage,
@@ -113,6 +114,7 @@ import {
   FolderGit2,
   Gauge,
   Globe,
+  HardDrive,
   Info,
   Keyboard,
   MonitorSmartphone,
@@ -191,6 +193,7 @@ const HOST_SECTION_ITEMS: HostSectionItem[] = [
   { id: "agents", labelKey: "settings.hostSections.agents", icon: Bot },
   { id: "metadata", labelKey: "settings.hostSections.metadata", icon: Sparkles },
   { id: "workspaces", labelKey: "settings.hostSections.workspaces", icon: FolderGit2 },
+  { id: "storage", labelKey: "settings.hostSections.storage", icon: HardDrive },
   { id: "providers", labelKey: "settings.hostSections.providers", icon: Boxes },
   { id: "usage", labelKey: "settings.hostSections.usage", icon: Gauge },
   { id: "terminals", labelKey: "settings.hostSections.terminals", icon: SquareTerminal },
@@ -213,6 +216,8 @@ function renderHostSettingsContent(
       return <MetadataGenerationPage serverId={view.serverId} />;
     case "workspaces":
       return <HostWorkspacesPage serverId={view.serverId} />;
+    case "storage":
+      return <HostStoragePage serverId={view.serverId} />;
     case "providers":
       return <HostProvidersPage serverId={view.serverId} />;
     case "usage":

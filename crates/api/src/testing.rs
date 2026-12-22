@@ -30,6 +30,8 @@ use metadata::directory::service::workspace_state::WorkspaceState;
 use metadata::labels::service::WorkspaceLabels;
 use metadata::notepad::service::WorkspaceNotepads;
 use metadata::push::service::PushTokens;
+use metadata::worktrees::local::LocalDirectoryMeter;
+use metadata::worktrees::service::storage::WorkspaceStorage;
 use metadata::worktrees::service::workspace_recovery::WorkspaceRecovery;
 use metadata::worktrees::service::worktrees::Worktrees;
 use persistence::storage::agent_runtime::FileBackedAgentRuntimeRegistry;
@@ -211,6 +213,11 @@ pub fn metadata(data: &Path, registries: &Registries, directory: Directory) -> m
             worktrees(),
             SERVER_ID.to_owned(),
         ))),
+        workspace_storage: WorkspaceStorage::new(
+            Box::new(registries.workspaces.clone()),
+            worktrees(),
+            Arc::new(LocalDirectoryMeter::default()),
+        ),
         workspace_recovery: WorkspaceRecovery::new(
             Box::new(registries.workspaces.clone()),
             Box::new(registries.projects.clone()),

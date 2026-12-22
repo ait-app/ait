@@ -38,6 +38,7 @@ type HostSection =
   | "agents"
   | "metadata"
   | "workspaces"
+  | "storage"
   | "providers"
   | "usage"
   | "terminals"

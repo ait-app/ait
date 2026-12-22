@@ -183,7 +183,7 @@ fn prompt_branch_names_are_bounded_at_a_word_boundary_when_possible() {
 }
 
 #[derive(Debug, Clone, Default)]
-struct Projects(Arc<Mutex<Vec<PersistedProjectRecord>>>);
+pub(in crate::worktrees::service) struct Projects(Arc<Mutex<Vec<PersistedProjectRecord>>>);
 
 impl ProjectRegistry for Projects {
     fn initialize(&self) -> Result<(), RegistryError> {
@@ -287,8 +287,8 @@ impl ProjectRegistry for Projects {
 }
 
 #[derive(Debug, Clone, Default)]
-struct Workspaces {
-    records: Arc<Mutex<Vec<PersistedWorkspaceRecord>>>,
+pub(in crate::worktrees::service) struct Workspaces {
+    pub(in crate::worktrees::service) records: Arc<Mutex<Vec<PersistedWorkspaceRecord>>>,
     contexts: Arc<Mutex<Vec<WorkspaceMutationContext>>>,
     fail_upsert: Arc<Mutex<bool>>,
     /// Store the record, then report that a mutation listener failed.
@@ -397,7 +397,7 @@ struct Subscription;
 impl MutationSubscription for Subscription {}
 
 #[derive(Debug, Clone)]
-struct Managed {
+pub(in crate::worktrees::service) struct Managed {
     state: Arc<Mutex<ManagedState>>,
 }
 
@@ -458,6 +458,27 @@ impl Default for Managed {
             })),
         }
     }
+}
+
+impl Managed {
+    /// Worktrees and super workspace directories removed so far.
+    pub(in crate::worktrees::service) fn removals(&self) -> Vec<String> {
+        let state = self.state.lock().expect("managed");
+        state
+            .removed
+            .iter()
+            .chain(state.removed_super.iter().map(|owned| &owned.directory))
+            .cloned()
+            .collect()
+    }
+}
+
+/// `path` with the link `/link` to the managed root followed, as the local adapter does.
+fn resolved(path: &str) -> std::path::PathBuf {
+    Path::new(path).strip_prefix("/link").map_or_else(
+        |_| Path::new(path).to_path_buf(),
+        |below| Path::new("/managed").join(below),
+    )
 }
 
 impl ManagedWorktrees for Managed {
@@ -602,7 +623,7 @@ impl ManagedWorktrees for Managed {
     }
 
     fn contains(&self, root: &str, candidate: &str) -> bool {
-        Path::new(candidate) == Path::new(root) || Path::new(candidate).starts_with(root)
+        resolved(candidate).starts_with(resolved(root))
     }
 
     fn remove(&self, worktree: &OwnedWorktree) -> Result<(), WorktreeError> {
@@ -1074,7 +1095,11 @@ fn sandboxed_creation_is_rejected_before_git_work_without_an_os_sandbox() {
     );
 }
 
-fn service(projects: &Projects, workspaces: &Workspaces, managed: &Managed) -> Worktrees {
+pub(in crate::worktrees::service) fn service(
+    projects: &Projects,
+    workspaces: &Workspaces,
+    managed: &Managed,
+) -> Worktrees {
     Worktrees::new(
         Box::new(projects.clone()),
         Box::new(workspaces.clone()),
@@ -1127,7 +1152,7 @@ fn project(id: &str) -> PersistedProjectRecord {
     }
 }
 
-fn workspace(
+pub(in crate::worktrees::service) fn workspace(
     id: &str,
     cwd: &str,
     worktree_root: &str,

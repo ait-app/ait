@@ -60,3 +60,4 @@ export * from "./voice-timeline";
 export * from "./workspace";
 export * from "./workspace-labels";
 export * from "./workspace-setup";
+export * from "./workspace-storage";

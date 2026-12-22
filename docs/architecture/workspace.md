@@ -430,6 +430,63 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
   它用 `get` 取得记事本文件的位置，然后用与打开文件相同的文件面板打开它：实时更新、带条件的保存、冲突提示和 Markdown 预览都来自文件面板。
   Web 与桌面端默认进入编辑，原生移动端的文件面板没有编辑器，只显示渲染后的预览。主机没有 `workspaceNotepad` 特性时提示需要更新主机。
 
+## 存储占用
+
+Host 按请求测量每个未归档 Workspace 的目录占用，客户端在主机设置的“存储”分区按大小列出并从列表归档。
+
+- `workspace.storage.scan.request` 启动一次扫描，`workspace.storage.get.request` 只读取；参数都是空对象，都立即返回同一份快照：
+  `state`（`idle`、`scanning`、`complete`）、`startedAt`、`completedAt` 与 `entries`。已有扫描在运行时 `scan` 不再启动，返回正在
+  运行的那一次；没有未归档的 Workspace 时直接返回 `complete`。两个方法归 `metadata` 的 `worktrees` 能力组，由独立的
+  `WorkspaceStorage` 服务实现：它自己持有登记表与托管 worktree 的句柄，不等待创建 worktree 时持有的 `Worktrees` 锁。
+- 每个条目对应扫描开始时未归档的一个 Workspace，按登记顺序排列：`workspaceId`、`path`（`worktreeRoot`，没有时为 `cwd`；
+  Git checkout 的路径是解析后的根目录，可能与 `workspaceDirectory` 不同）、`reclaimPath`、`status`（`pending`、`measured`、
+  `missing`、`failed`）、仅在 `measured` 时存在的 `bytes`，以及 `truncated`。扫描开始后归档的 Workspace 仍留在快照里，由客户端
+  按自己的 Workspace 列表过滤。
+- `reclaimPath` 是归档会删除的目录，来自归档使用的同一个归属判断（`archive_ownership` 的根目录）；归档从不删除文件时为 `null`
+  （用户自己的 checkout、自建的 worktree 或普通目录）。托管 worktree 是它自己的目录，与 `path` 逐字节相同；super workspace 以及
+  `cwd` 在 super workspace 目录之内的 Workspace 是整个 super workspace 目录，后者因此是 `path` 的上级目录，即使 super workspace
+  记录本身已经归档、不在快照里。归档会删除同一个目录的条目带有相同的字符串，客户端据此分组，不访问文件系统；几条记录对同一个
+  会被删除的目录写法不同（例如经过符号链接）时，它们的 `path` 也统一成其中第一条的写法，只在同一次扫描内保证一致。它不保证归档这一个
+  Workspace 就释放空间：目录在最后一个引用它的未归档 Workspace 归档之后才删除（见[登记与生命周期](#登记与生命周期)）。
+  协议要求这个字段必须出现，缺失的条目被客户端拒绝，避免把“缺字段”读成“文件会保留”。
+- 测量口径与 `du` 相同：Unix 上累加已分配的块（`st_blocks × 512`），硬链接的文件只计一次，不跟随目录之下的符号链接
+  （`path` 自身是链接时解析），不进入其他文件系统，读不出的子目录跳过；其他平台累加文件长度。APFS 上的写时复制克隆按完整
+  大小计入，删除后实际释放的空间可能更少。一个目录最多访问 4,000,000 个条目，超出时 `truncated: true`，`bytes` 是下限。
+- 多个 Workspace 共用同一个 `path` 时只遍历一次，各条目报告同一个值；一个 `path` 在另一个之内（在 super workspace 目录里
+  打开的 Workspace）时两个条目各自报告完整大小。汇总因此不能对各行求和：按不同的路径计数，并去掉位于另一个路径之内的。
+- 遍历在 `Runtime::tasks` 跟踪的阻塞线程上进行，同时最多 4 个目录，不占短任务额度，期间不持有任何服务锁；`get` 不取任务
+  额度，`scan` 只在读取登记表和归属时排队一个额度。daemon 排空时遍历在 256 个条目之内停止，快照停在 `scanning`。结果只保存在
+  内存里：daemon 重启后回到 `idle`，不写盘，也不发事件，客户端在 `scanning` 期间轮询 `get`。
+- 两个方法的访客目标都是 `Legacy`，只有整机操作者可用，按 Workspace 或 Project 分享的访客看不到所有 Workspace 的路径和大小。
+  不新增 `features` 字符串：客户端在两个方法名都被声明、且自己不是受限访客时得出 `workspaceStorage`；主机没有声明这两个方法时
+  提示更新主机，受限访客看到的说明见本节最后一条。
+  SDK 把它们放在拆分连接的第五条连接上，因为前四条已用满每条连接 64 个能力的预算。没有对应的 MCP 工具。
+- 客户端的“存储”分区（`/settings/hosts/<serverId>/storage`）进入时读取上一次结果，点击后才开始扫描，扫描期间每秒读取一次。
+  列表从大到小排列，尚在测量的排在其后，目录不存在或读不出的排在最后；归档不会删除文件的行照常列出并标明。
+- 这个页面上的每一次归档都先确认一次，不沿用侧边栏“干净的 worktree 直接归档”的规则：行被归档后下面的行上移，第二次点击会落在
+  另一个 Workspace 上，所以单行归档的确认以 Workspace 名称为标题，并写明会删除的目录与释放的大小，不删除文件时也确认。扫描期间
+  大小陆续到达会让行重新排序，这期间选择与批量归档不可用，单行归档仍然可用，因此一次不结束的扫描不会挡住归档。一次归档进行中
+  不再开始另一次。
+- 批量归档只确认一次，然后逐个发送 `workspace.archive.request`，因为每条连接的请求队列容不下一次突发，失败的行保持选中。
+  `reclaimPath` 为 `null` 的行先发送：先归档外层的托管 worktree 时它仍被里面的 Workspace 引用而保留，之后再没有 Workspace 会
+  删除它。出于同样的原因，里面的 Workspace 归档失败后，外层的行不再发送，与失败的行一起报告为未归档。
+- 客户端按“会删除哪些目录”来措辞，不按大小：一个 `reclaimPath` 在所有引用它的 Workspace（同一 `reclaimPath` 或 `path` 在其内的
+  行，以及扫描之后才出现、`workspaceDirectory` 在其内的 Workspace）都被选中时算作删除。目录没有测出大小时仍然说明会删除、大小
+  未知；被截断或只测到其中一部分时写成“超过”。扫描时不存在（`missing`）的目录不计入释放的大小，但仍然提示：归档时它若已经
+  回来（例如扫描期间拔掉的磁盘），Host 照样删除。未提交的更改对所有可能被删除的目录提示，不看 Workspace 的种类。
+- “不会删除任何文件”只在 `reclaimPath` 为 `null` 时说，因为那是 Host 自己的归属判断。客户端认为目录仍被其他 Workspace 占用时
+  只说“只要这些 Workspace 还在其中，目录就保留，否则归档会删除它”，不作保证（单行归档列出它们的名字，批量归档列出这些目录）：客户端按文本比较路径，Host 按
+  解析后的路径和自己的登记表判断，两者可以不一致（经符号链接打开的 Workspace 实际位于目录之外，或另一个客户端刚归档了最后
+  一个占用者），而且不一致时 Host 会删除。
+- 提交是否保留取决于它在哪里：worktree 里分支上的提交留在所属的仓库，未推送的也不算丢失；游离 HEAD 上的提交在 worktree 删除
+  后没有引用，确认因此只对“分支上的提交”作保证。`local_checkout` 是自带 `.git` 的独立仓库，它在会被删除的目录里时，确认写明它
+  连同全部提交一并删除，包括从未推送的。会被删除的目录不只是这一行自己的 worktree 时（打开在 super workspace 目录上的普通
+  Workspace、`path` 在 `reclaimPath` 之下的行，或里面还有别的 checkout 的 worktree），确认写明目录里的所有内容都会删除，包括
+  每个 worktree 及其未提交的更改和克隆在其中的仓库及其提交，因为客户端看不到其他成员的更改，也看不到没有作为 Workspace 打开的
+  内容。super workspace 自己的行在这句之后再接侧边栏的文案，列出成员项目。
+- 按 Project 或 Workspace 分享的访客看到“仅整机操作者可见”的说明而不是“更新主机”；客户端的 Workspace 列表尚未加载完时不显示
+  “没有 Workspace”，扫描之后新增的 Workspace 以一行提示说明需要重新计算。
+
 ## 定时任务归属
 
 - 新建任务必须提供 `workspaceId`，已绑定的 `workspaceId` 不能改成另一个。目标变更由宿主的

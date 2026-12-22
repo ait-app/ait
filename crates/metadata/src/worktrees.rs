@@ -1,5 +1,6 @@
-//! Managed worktree creation and archive, and archived Workspace recovery.
+//! Managed worktree creation and archive, archived Workspace recovery and disk usage.
 
+pub mod local;
 pub mod ports;
 pub(crate) mod protocol;
 pub mod rpc;

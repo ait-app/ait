@@ -11,6 +11,9 @@ Electron 位于 `apps/desktop`，`apps/mobile` 提供桌面、Web 和移动端�
 人在客户端的记事本 tab 中用文件编辑器打开它，Agent 经 MCP 的 `notepad_read` 与 `notepad_write` 读写同一个文件
 （[ADR-296](../decisions/workspace/adr-296-workspace-notepad.md)、[ADR-297](../decisions/workspace/adr-297-notepad-file-in-data-directory.md)）。
 
+Host 按请求测量各 Workspace 目录的磁盘占用：`metadata` 的 `workspace.storage.*` 方法在后台线程遍历目录，结果只留在内存里，
+客户端在主机设置的“存储”分区轮询并从列表归档 Workspace。见[存储占用](workspace.md#存储占用)。
+
 工作区的桌面操作由 Agent 所在主机的 Provider 通过 stdio MCP 驱动，客户端展示已选目标主机。见[工作区桌面操作](provider.md#工作区桌面操作)。
 
 ## 关键概念

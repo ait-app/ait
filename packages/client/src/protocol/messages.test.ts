@@ -691,6 +691,40 @@ it("turns a notepad result into the response the client validates", () => {
   expect(validateWSOutboundMessage({ type: "session", message }).success).toBe(true);
 });
 
+it("advertises workspace storage to whole-host operators of a daemon that declares both methods", () => {
+  const methods = ["workspace.storage.get.request", "workspace.storage.scan.request"];
+  expect(info(methods.slice(0, 1))?.features?.workspaceStorage).toBe(false);
+  expect(info(methods)?.features?.workspaceStorage).toBe(true);
+  // A scoped guest would learn the path and size of every Workspace on the host.
+  const guest = serverInfo({ server_id: "ait" }, new Set(methods), "project");
+  expect(object(object(guest).payload).features).toMatchObject({ workspaceStorage: false });
+});
+
+it("turns a storage result into the response the client validates", () => {
+  const result = {
+    state: "scanning",
+    startedAt: "2026-12-22T10:00:00.000Z",
+    completedAt: null,
+    entries: [
+      {
+        workspaceId: "wks_1",
+        path: "/home/me/.ait/worktrees/abc/blue-fox",
+        reclaimPath: "/home/me/.ait/worktrees/abc/blue-fox",
+        status: "pending",
+        bytes: null,
+        truncated: false,
+      },
+    ],
+  };
+  const request = { type: "workspace.storage.scan.request", requestId: "r1" };
+  const message = responseMessage("workspace.storage.scan.response", "r1", result, request);
+  expect(message).toEqual({
+    type: "workspace.storage.scan.response",
+    payload: { ...result, requestId: "r1" },
+  });
+  expect(validateWSOutboundMessage({ type: "session", message }).success).toBe(true);
+});
+
 it("advertises host monitoring only when the daemon declares its method", () => {
   expect(info([])?.features?.hostStats).toBe(false);
   expect(info(["daemon.host_stats.request"])?.features?.hostStats).toBe(true);

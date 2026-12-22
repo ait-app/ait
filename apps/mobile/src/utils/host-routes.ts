@@ -443,6 +443,7 @@ const HOST_SECTION_SLUGS = [
   "agents",
   "metadata",
   "workspaces",
+  "storage",
   "providers",
   "usage",
   "terminals",

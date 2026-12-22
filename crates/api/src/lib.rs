@@ -403,6 +403,7 @@ impl Api {
             workspace_state: shared_service(services.workspace_state),
             worktrees: services.worktrees,
             workspace_recovery: shared_service(services.workspace_recovery),
+            workspace_storage: Arc::new(services.workspace_storage),
             github_projects: shared_service(services.github_projects),
             session_events,
             creations,

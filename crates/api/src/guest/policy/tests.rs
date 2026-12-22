@@ -213,6 +213,8 @@ async fn workspace_management_rules_obey_share_scope() {
         ("workspace.label.list.request", Rule::Legacy),
         ("workspace.recovery.inspect.request", Rule::Legacy),
         ("workspace.setup.run.request", Rule::Legacy),
+        ("workspace.storage.get.request", Rule::Legacy),
+        ("workspace.storage.scan.request", Rule::Legacy),
     ] {
         assert_eq!(classify(method), rule, "{method}");
         assert!(!advertises(&workspace.session, method), "{method}");

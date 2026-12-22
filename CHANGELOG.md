@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Host settings → Storage** shows how much disk space each workspace's folder takes. Click
+  **Calculate** and the Host measures every workspace in the background, then lists them
+  largest first. Archive a workspace from its row, or select several and archive them
+  together; the page first tells you which folders are deleted and how much space that frees.
+  Workspaces on your own checkout or folder are listed too, marked as keeping their files when
+  archived. Update the Host daemon to use it.
+
 - Links to a pull request or issue in the workspace's repository now show its state in front of
   the link text: draft, ready, merged or closed for pull requests, open or closed for issues.
   This works whatever the link's text says, so `[PR #12](…)` gets the icon and the hover card

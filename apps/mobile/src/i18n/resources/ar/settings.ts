@@ -63,6 +63,7 @@ export const settings = {
     agents: "الوكلاء",
     metadata: "البيانات الوصفية",
     workspaces: "مساحات العمل",
+    storage: "التخزين",
     providers: "مقدمي الخدمات",
     usage: "الاستخدام",
     terminals: "الطرفيات",

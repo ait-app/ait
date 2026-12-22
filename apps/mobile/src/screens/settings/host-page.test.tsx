@@ -12,6 +12,7 @@ import {
   HostConnectionsPage,
   HostProvidersPage,
   HostSettingsPage,
+  HostStoragePage,
   HostTerminalsPage,
   HostUsagePage,
   HostWorkspacesPage,
@@ -120,6 +121,11 @@ vi.mock("@/constants/layout", async (importOriginal) => ({
 vi.mock("@/usage/settings-page", () => ({
   UsageSettingsPage: ({ serverId }: { serverId: string }) => (
     <div data-testid="usage-settings-page">{serverId}</div>
+  ),
+}));
+vi.mock("@/workspace-storage/settings-page", () => ({
+  WorkspaceStorageSettingsPage: ({ serverId }: { serverId: string }) => (
+    <div data-testid="workspace-storage-settings-page">{serverId}</div>
   ),
 }));
 vi.mock("@/desktop/components/desktop-updates-section", () => ({
@@ -436,6 +442,7 @@ describe("pages for a host that is not saved", () => {
     ["workspaces", <HostWorkspacesPage key="w" serverId="remote" />],
     ["providers", <HostProvidersPage key="p" serverId="remote" />],
     ["usage", <HostUsagePage key="u" serverId="remote" />],
+    ["storage", <HostStoragePage key="d" serverId="remote" />],
     ["overview", <HostSettingsPage key="s" serverId="remote" />],
     ["terminals", <HostTerminalsPage key="t" serverId="remote" />],
   ])("the %s page says the host was not found", (_name, page) => {
@@ -895,7 +902,7 @@ describe("HostWorkspacesPage", () => {
   });
 });
 
-describe("provider and usage pages", () => {
+describe("provider, usage and storage pages", () => {
   it("render the host's providers", () => {
     hostWith([TCP]);
     const view = render(<HostProvidersPage serverId="remote" />);
@@ -906,6 +913,12 @@ describe("provider and usage pages", () => {
     hostWith([TCP]);
     const view = render(<HostUsagePage serverId="remote" />);
     expect(view.getByTestId("usage-settings-page").textContent).toBe("remote");
+  });
+
+  it("render the host's workspace storage", () => {
+    hostWith([TCP]);
+    const view = render(<HostStoragePage serverId="remote" />);
+    expect(view.getByTestId("workspace-storage-settings-page").textContent).toBe("remote");
   });
 });
 

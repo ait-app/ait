@@ -1,0 +1,68 @@
+export const workspaceStorage = {
+  title: "워크스페이스 저장 공간",
+  description: "이 호스트에서 각 워크스페이스 폴더가 사용하는 디스크 공간입니다.",
+  calculate: "계산",
+  recalculate: "다시 계산",
+  calculating: "계산 중…",
+  empty:
+    "아직 측정하지 않았습니다. 계산은 모든 워크스페이스 폴더를 읽으므로 큰 폴더가 많으면 몇 분이 걸릴 수 있습니다.",
+  noWorkspaces: "이 호스트에는 측정할 워크스페이스가 없습니다.",
+  offline: "워크스페이스 저장 공간을 보려면 이 호스트에 연결하세요",
+  upgrade: "워크스페이스 저장 공간을 보려면 이 호스트를 업데이트하세요.",
+  restricted: "워크스페이스 저장 공간은 호스트 전체에 접근할 수 있는 사용자에게만 표시됩니다.",
+  loading: "마지막 계산 결과를 읽는 중…",
+  progress: "측정 중… {{done}} / {{total}}",
+  summary: "총 {{size}} · 계산: {{time}}",
+  summaryAtLeast: "총 {{size}} 이상 · 계산: {{time}}",
+  total: "총 {{size}}",
+  totalAtLeast: "총 {{size}} 이상",
+  notListed: "이 계산 이후 추가된 워크스페이스: {{added}}. 다시 계산하면 포함됩니다.",
+  selectAll: "모두 선택",
+  selectWorkspace: "{{name}} 선택",
+  archive: "보관",
+  archiveWorkspace: "{{name}} 보관",
+  archiveSelected: "선택 항목 보관({{selected}})",
+  archivingSelected: "보관 중 {{done}} / {{total}}…",
+  frees: "{{size}} 확보",
+  freesAtLeast: "{{size}} 이상 확보",
+  freesUnknown: "확보되는 공간은 아직 측정되지 않았습니다",
+  measuring: "측정 중…",
+  atLeast: "{{size}} 이상",
+  keepsFiles: "보관해도 이 파일들은 디스크에 남습니다",
+  insideFolder:
+    "{{folder}} 안에 있습니다. 이 폴더는 안의 마지막 워크스페이스를 보관하면 삭제됩니다",
+  freesNothing: "디스크 공간이 확보되지 않습니다. 보관해도 파일은 삭제되지 않습니다.",
+  commitsStay: "브랜치에 있는 커밋은 worktree의 저장소에 그대로 남습니다.",
+  missing: "폴더를 찾을 수 없습니다",
+  failed: "폴더를 읽을 수 없습니다",
+  single: {
+    closes: "이 워크스페이스의 에이전트와 터미널이 종료됩니다.",
+    frees: "보관하면 {{folder}} 폴더를 삭제하여 {{size}}를 확보합니다.",
+    freesAtLeast: "보관하면 {{folder}} 폴더를 삭제하여 {{size}} 이상을 확보합니다.",
+    freesUnknown: "보관하면 {{folder}} 폴더가 삭제됩니다. 크기는 아직 측정되지 않았습니다.",
+    missing: "측정할 때 {{folder}} 폴더를 찾지 못했습니다. 다시 존재한다면 보관 시 삭제됩니다.",
+    held: "다른 워크스페이스가 안에 있는 동안 {{folder}} 폴더는 디스크에 남습니다: {{names}}. 그 워크스페이스들이 없으면 보관 시 삭제됩니다.",
+    wholeFolder:
+      "이 폴더의 마지막 워크스페이스이므로 폴더 안의 모든 것이 삭제됩니다. 모든 worktree와 그 커밋되지 않은 변경 사항, 그리고 그 안에 클론된 저장소와 그 모든 커밋이 포함됩니다.",
+    unsaved: "이 워크스페이스에는 커밋되지 않은 변경 사항이 있으며, 폴더와 함께 삭제됩니다.",
+    repository:
+      "이 워크스페이스는 worktree가 아니라 독립된 저장소입니다. 푸시되지 않은 커밋을 포함해 모든 커밋과 함께 삭제됩니다.",
+  },
+  bulk: {
+    title: "선택한 워크스페이스를 보관할까요?",
+    closes: "선택한 워크스페이스: {{selected}}. 해당 에이전트와 터미널이 종료됩니다.",
+    frees: "이 워크스페이스들을 위해 Ait가 만든 폴더를 삭제하여 {{size}}를 확보합니다.",
+    freesAtLeast: "이 워크스페이스들을 위해 Ait가 만든 폴더를 삭제하여 {{size}} 이상을 확보합니다.",
+    freesUnknown:
+      "이 워크스페이스들을 위해 Ait가 만든 폴더가 삭제됩니다. 크기는 아직 측정되지 않았습니다.",
+    missing: "다음 폴더는 측정할 때 찾지 못했습니다. 다시 존재하는 폴더는 삭제됩니다: {{names}}",
+    held: "다음 폴더는 다른 워크스페이스가 안에 있는 동안 디스크에 남습니다. 그 워크스페이스들이 없으면 보관 시 삭제됩니다: {{names}}",
+    unsaved:
+      "다음 워크스페이스에는 커밋되지 않은 변경 사항이 있으며, 폴더와 함께 삭제됩니다: {{names}}",
+    folders:
+      "다음 폴더는 안의 모든 것과 함께 삭제됩니다. 모든 worktree와 그 커밋되지 않은 변경 사항, 그리고 그 안에 클론된 저장소와 그 모든 커밋이 포함됩니다: {{names}}",
+    repositories:
+      "다음 워크스페이스는 worktree가 아니라 독립된 저장소입니다. 푸시되지 않은 커밋을 포함해 모든 커밋과 함께 삭제됩니다: {{names}}",
+    failed: "보관하지 못했습니다: {{names}}",
+  },
+};

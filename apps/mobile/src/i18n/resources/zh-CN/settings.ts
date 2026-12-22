@@ -96,6 +96,7 @@ export const settings = {
     agents: "智能体",
     metadata: "元数据",
     workspaces: "工作区",
+    storage: "存储",
     providers: "提供方",
     usage: "使用情况",
     terminals: "终端",

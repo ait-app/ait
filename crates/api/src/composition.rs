@@ -12,7 +12,9 @@ use metadata::directory::service::{
 };
 use metadata::labels::service::WorkspaceLabels;
 use metadata::notepad::service::WorkspaceNotepads;
-use metadata::worktrees::service::{workspace_recovery::WorkspaceRecovery, worktrees::Worktrees};
+use metadata::worktrees::service::{
+    storage::WorkspaceStorage, workspace_recovery::WorkspaceRecovery, worktrees::Worktrees,
+};
 use provider::service::agent_execution::AgentExecution;
 
 use crate::Services;
@@ -41,6 +43,8 @@ pub(super) struct Parts {
     pub(super) agent_execution: AgentExecution,
     /// Archived Workspace recovery.
     pub(super) workspace_recovery: WorkspaceRecovery,
+    /// Disk usage of Workspace directories.
+    pub(super) workspace_storage: WorkspaceStorage,
     /// GitHub repository discovery and Project cloning.
     pub(super) github_projects: GithubProjects,
     /// Git checkout status, diff, refresh, and history use cases.
@@ -86,6 +90,7 @@ impl From<Services> for Parts {
             terminals: services.terminal,
             agent_execution: provider.execution,
             workspace_recovery: metadata.workspace_recovery,
+            workspace_storage: metadata.workspace_storage,
             github_projects: metadata.github_projects,
             checkout: filesystem.checkout,
             git_fetch: filesystem.git_fetch,

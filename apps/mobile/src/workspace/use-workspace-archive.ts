@@ -20,6 +20,20 @@ function purgeArchivedWorkspaceState(input: { serverId: string; workspaceId: str
   }
 }
 
+/**
+ * Archive one Workspace on a connected host and drop its saved layout. The Workspace leaves the
+ * lists at once and returns if the host refuses. Asks nothing: callers confirm first.
+ */
+export async function archiveConfirmedWorkspace(input: {
+  client: Parameters<typeof archiveWorkspaceOptimistically>[0]["client"];
+  serverId: string;
+  workspaceId: string;
+}): Promise<void> {
+  const { client, serverId, workspaceId } = input;
+  await archiveWorkspaceOptimistically({ client, workspace: { serverId, workspaceId } });
+  purgeArchivedWorkspaceState({ serverId, workspaceId });
+}
+
 interface ArchiveWorkspaceInput {
   serverId: string;
   workspaceId: string;
@@ -65,14 +79,7 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
     onSetHiding?.(true);
     try {
       onArchiveStarted();
-      await archiveWorkspaceOptimistically({
-        client,
-        workspace: {
-          serverId,
-          workspaceId,
-        },
-      });
-      purgeArchivedWorkspaceState({ serverId, workspaceId });
+      await archiveConfirmedWorkspace({ client, serverId, workspaceId });
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : t("sidebar.workspace.toasts.archiveFailed"),

@@ -63,6 +63,7 @@ export const settings = {
     agents: "Агенты",
     metadata: "Метаданные",
     workspaces: "Рабочие пространства",
+    storage: "Хранилище",
     providers: "Провайдеры",
     usage: "Использование",
     terminals: "Терминалы",

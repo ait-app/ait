@@ -63,6 +63,7 @@ export const settings = {
     agents: "エージェント",
     metadata: "メタデータ",
     workspaces: "ワークスペース",
+    storage: "ストレージ",
     providers: "プロバイダー",
     usage: "使用状況",
     terminals: "ターミナル",

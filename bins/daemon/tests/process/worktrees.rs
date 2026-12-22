@@ -9,6 +9,8 @@ use super::{ready, start, terminate};
 
 #[path = "worktrees/creation.rs"]
 mod creation;
+#[path = "worktrees/storage.rs"]
+mod storage;
 #[path = "worktrees/super_workspace.rs"]
 mod super_workspace;
 

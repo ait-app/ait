@@ -32,6 +32,7 @@ import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useIsLocalDaemon } from "@/hooks/use-is-local-daemon";
 import { upsertDesktopDaemonConnection } from "@/runtime/daemon-start-service";
 import { UsageSettingsPage } from "@/usage/settings-page";
+import { WorkspaceStorageSettingsPage } from "@/workspace-storage/settings-page";
 import {
   getHostRuntimeStore,
   isHostRuntimeConnected,
@@ -340,6 +341,16 @@ export function HostUsagePage({ serverId }: { serverId: string }) {
   }
 
   return <UsageSettingsPage serverId={serverId} />;
+}
+
+export function HostStoragePage({ serverId }: { serverId: string }) {
+  const host = useHostProfile(serverId);
+
+  if (!host) {
+    return <HostNotFound />;
+  }
+
+  return <WorkspaceStorageSettingsPage key={serverId} serverId={serverId} />;
 }
 
 export function HostSettingsPage({

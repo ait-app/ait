@@ -6,6 +6,8 @@ use std::fmt::Debug;
 
 use domain::workspace::worktrees::WorktreeError;
 
+pub mod storage;
+
 /// Host-owned process cleanup required before removing an archived Workspace checkout.
 pub trait WorktreeArchiveCleanup: Debug + Send + Sync {
     /// Close resources for the selected Workspace identities, including archived retry targets.

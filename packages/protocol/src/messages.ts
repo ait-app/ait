@@ -13,6 +13,12 @@ import {
   WorkspaceNotepadWriteRequestSchema,
   WorkspaceNotepadWriteResponseSchema,
 } from "./workspace-notepad.js";
+import {
+  WorkspaceStorageGetRequestSchema,
+  WorkspaceStorageGetResponseSchema,
+  WorkspaceStorageScanRequestSchema,
+  WorkspaceStorageScanResponseSchema,
+} from "./workspace-storage.js";
 import { SuperWorkspaceSchema, SuperWorkspaceSourceSchema } from "./super-workspace.js";
 import { BOT_REQUEST_SCHEMAS, BOT_RESPONSE_SCHEMAS } from "./bot/rpc-schemas.js";
 import { AgentProfileSchema, AgentSkillSelectionSchema } from "./agent-profile.js";
@@ -3817,6 +3823,8 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   HostStatsRequestSchema,
   WorkspaceNotepadGetRequestSchema,
   WorkspaceNotepadWriteRequestSchema,
+  WorkspaceStorageGetRequestSchema,
+  WorkspaceStorageScanRequestSchema,
   DaemonGetStatusRequestSchema,
   RelayStatusRequestSchema,
   PublicationStatusRequestSchema,
@@ -4193,6 +4201,7 @@ export const ServerInfoStatusPayloadSchema = z
         workspaceBotTickets: z.boolean().optional(),
         workspaceBotTicketAnswers: z.boolean().optional(),
         workspaceNotepad: z.boolean().optional(),
+        workspaceStorage: z.boolean().optional(),
         workspaceBotFeishuSetup: z.boolean().optional(),
         workspaceBotLarkSetup: z.boolean().optional(),
         workspaceBotTelegramSetup: z.boolean().optional(),
@@ -7743,6 +7752,8 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   HostStatsResponseSchema,
   WorkspaceNotepadGetResponseSchema,
   WorkspaceNotepadWriteResponseSchema,
+  WorkspaceStorageGetResponseSchema,
+  WorkspaceStorageScanResponseSchema,
   DaemonGetStatusResponseSchema,
   RelayStatusResponseSchema,
   PublicationStatusResponseSchema,

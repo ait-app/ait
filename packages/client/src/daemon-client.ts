@@ -782,6 +782,10 @@ export type WorkspaceNotepadWritePayload = Extract<
   SessionOutboundMessage,
   { type: "workspace.notepad.write.response" }
 >["payload"];
+export type WorkspaceStoragePayload = Extract<
+  SessionOutboundMessage,
+  { type: "workspace.storage.get.response" }
+>["payload"];
 export type WorkspaceLabelListPayload = Extract<
   SessionOutboundMessage,
   { type: "workspace.label.list.response" }
@@ -2611,6 +2615,27 @@ export class DaemonClient {
         ...(options.mode ? { mode: options.mode } : {}),
         ...(options.expected ? { expected: options.expected } : {}),
       },
+    });
+  }
+
+  /**
+   * Read the host's current or last scan of how much disk each Workspace's directory uses.
+   * Nothing is measured by reading: `state` is `idle` until `scanWorkspaceStorage` is called.
+   */
+  getWorkspaceStorage(): Promise<WorkspaceStoragePayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"workspace.storage.get.response">({
+      message: { type: "workspace.storage.get.request" },
+    });
+  }
+
+  /**
+   * Start measuring every unarchived Workspace's directory, unless a scan is already running.
+   * Resolves at once with the running scan; poll `getWorkspaceStorage` until `state` is
+   * `complete`.
+   */
+  scanWorkspaceStorage(): Promise<WorkspaceStoragePayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"workspace.storage.scan.response">({
+      message: { type: "workspace.storage.scan.request" },
     });
   }
 

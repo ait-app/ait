@@ -1466,6 +1466,26 @@ describe("Rust v1 connection", () => {
       h.transport.close();
     }
   });
+  it("sends storage RPCs on the fifth connection with empty parameters", () => {
+    const h = harness();
+    const storage = { state: "idle", startedAt: null, completedAt: null, entries: [] };
+    try {
+      h.ready();
+      h.send({ type: "workspace.storage.scan.request", requestId: "storage-1" });
+      expect(h.last(4)).toMatchObject({
+        method: "workspace.storage.scan.request",
+        request_id: "storage-1",
+        params: {},
+      });
+      h.sockets[4].message({ type: "response", request_id: "storage-1", result: storage });
+      expect(h.received.at(-1)).toEqual({
+        type: "workspace.storage.scan.response",
+        payload: { ...storage, requestId: "storage-1" },
+      });
+    } finally {
+      h.transport.close();
+    }
+  });
   it("sends notepad RPCs on the background channel and adapts the result", () => {
     const h = harness();
     const notepad = {

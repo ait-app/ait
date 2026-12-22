@@ -216,6 +216,35 @@ pub(super) async fn workspace_recovery(
     }
 }
 
+/// Execute a routed Workspace storage request.
+/// Reading the scan touches memory only and takes no job permit; starting one reads the
+/// registry on the shared budget and leaves the walks to threads of their own.
+/// # Errors
+/// Returns an encoding or queue failure when the response cannot be delivered.
+pub(super) async fn workspace_storage(
+    method: Method,
+    mut context: Context,
+    state: &State,
+) -> Result<(), QueueError> {
+    use crate::worktrees::rpc::storage::execute;
+
+    let params = std::mem::take(&mut context.request.params);
+    let result = if method.split() == ("workspace", "storage.get") {
+        execute(&state.workspace_storage, &state.runtime, &method, params)
+    } else {
+        let runtime = state.runtime.clone();
+        state
+            .runtime
+            .run_shared_queued(
+                state.workspace_storage.clone(),
+                ErrorCode::RegistryIo,
+                move |storage| execute(storage, &runtime, &method, params),
+            )
+            .await
+    };
+    context.respond(result)
+}
+
 /// Execute a routed GitHub repository search or Project clone request.
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.

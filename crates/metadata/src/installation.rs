@@ -11,7 +11,9 @@ use crate::directory::service::{
 use crate::labels::service::WorkspaceLabels;
 use crate::notepad::service::WorkspaceNotepads;
 use crate::push::service::PushTokens;
-use crate::worktrees::service::{workspace_recovery::WorkspaceRecovery, worktrees::Worktrees};
+use crate::worktrees::service::{
+    storage::WorkspaceStorage, workspace_recovery::WorkspaceRecovery, worktrees::Worktrees,
+};
 
 /// Required functional parts of the metadata service, sharing the composed Workspace registries.
 #[derive(Debug)]
@@ -36,6 +38,8 @@ pub struct Dependencies {
     pub worktrees: Arc<Mutex<Worktrees>>,
     /// Archived Workspace recovery.
     pub workspace_recovery: WorkspaceRecovery,
+    /// Disk usage of Workspace directories.
+    pub workspace_storage: WorkspaceStorage,
     /// GitHub repository discovery and Project cloning.
     pub github_projects: GithubProjects,
 }

@@ -32,6 +32,8 @@ pub struct State {
     /// Archived Workspace recovery service.
     pub workspace_recovery:
         Arc<Mutex<crate::worktrees::service::workspace_recovery::WorkspaceRecovery>>,
+    /// Disk usage of Workspace directories.
+    pub workspace_storage: Arc<crate::worktrees::service::storage::WorkspaceStorage>,
     /// GitHub repository discovery and cloning service.
     pub github_projects: Arc<Mutex<crate::directory::service::github_projects::GithubProjects>>,
     /// Durable progress of Workspace and native Agent creation.
@@ -157,6 +159,7 @@ pub async fn dispatch(
                 requests::workspace_state(method, context, state).await
             }
             "worktree" => requests::worktrees(method, context, state).await,
+            "storage" => requests::workspace_storage(method, context, state).await,
             "recovery" => requests::workspace_recovery(method, context, state).await,
             _ => requests::directory(method, context, state, connection).await,
         }),

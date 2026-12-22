@@ -8404,6 +8404,66 @@ test("workspace notepad reads and writes correlate their typed results", async (
   await expect(writing).resolves.toMatchObject({ accepted: false, revision: "r2" });
 });
 
+test("workspace storage starts a scan and reads its progress", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "storage",
+    logger: createMockLogger(),
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+  const connected = client.connect();
+  mock.triggerOpen();
+  await connected;
+
+  const entry = {
+    workspaceId: "wks_1",
+    path: "/home/me/.ait/worktrees/abc/blue-fox",
+    reclaimPath: "/home/me/.ait/worktrees/abc/blue-fox",
+    status: "pending" as const,
+    bytes: null,
+    truncated: false,
+  };
+  const scanning = client.scanWorkspaceStorage();
+  const scan = parseSentFrame(mock.sent[0]);
+  expect(scan).toMatchObject({ type: "workspace.storage.scan.request" });
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "workspace.storage.scan.response",
+      payload: {
+        requestId: scan.requestId,
+        state: "scanning",
+        startedAt: "2026-12-22T10:00:00.000Z",
+        completedAt: null,
+        entries: [entry],
+      },
+    }),
+  );
+  await expect(scanning).resolves.toMatchObject({ state: "scanning", entries: [entry] });
+
+  const reading = client.getWorkspaceStorage();
+  const get = parseSentFrame(mock.sent[1]);
+  expect(get).toMatchObject({ type: "workspace.storage.get.request" });
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "workspace.storage.get.response",
+      payload: {
+        requestId: get.requestId,
+        state: "complete",
+        startedAt: "2026-12-22T10:00:00.000Z",
+        completedAt: "2026-12-22T10:00:09.000Z",
+        entries: [{ ...entry, status: "measured", bytes: 4096 }],
+      },
+    }),
+  );
+  await expect(reading).resolves.toMatchObject({
+    state: "complete",
+    entries: [{ workspaceId: "wks_1", status: "measured", bytes: 4096 }],
+  });
+});
+
 test("host resource statistics gate old hosts and correlate a typed snapshot", async () => {
   for (const supported of [false, true]) {
     const mock = createMockTransport();

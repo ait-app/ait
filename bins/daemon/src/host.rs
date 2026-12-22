@@ -36,6 +36,8 @@ use metadata::directory::service::workspace_names::WorkspaceNames;
 use metadata::directory::service::workspace_state::WorkspaceState;
 use metadata::labels::service::WorkspaceLabels;
 use metadata::notepad::service::WorkspaceNotepads;
+use metadata::worktrees::local::LocalDirectoryMeter;
+use metadata::worktrees::service::storage::WorkspaceStorage;
 use metadata::worktrees::service::workspace_recovery::WorkspaceRecovery;
 use metadata::worktrees::service::worktrees::Worktrees;
 use metadata::worktrees::service::worktrees::provisioning::WorkspaceWorktrees;
@@ -399,6 +401,7 @@ fn compose_services(
         automation: workspace_automation,
         state: workspace_state,
         recovery: workspace_recovery,
+        storage: workspace_storage,
         worktrees,
     } = compose_workspace_services(config, &storage, &config_store, &server_id);
     let worktrees = Arc::new(Mutex::new(
@@ -459,6 +462,7 @@ fn compose_services(
         workspace_state,
         worktrees,
         workspace_recovery,
+        workspace_storage,
     });
     Ok((
         Services {
@@ -749,6 +753,7 @@ struct WorkspaceServices {
     automation: WorkspaceAutomation,
     state: WorkspaceState,
     recovery: WorkspaceRecovery,
+    storage: WorkspaceStorage,
     worktrees: Worktrees,
 }
 
@@ -781,6 +786,11 @@ fn compose_workspace_services(
         ))),
         Box::new(storage.workspaces.clone()),
     );
+    let workspace_storage = WorkspaceStorage::new(
+        Box::new(storage.workspaces.clone()),
+        Box::new(managed.clone()),
+        Arc::new(LocalDirectoryMeter::default()),
+    );
     let workspace_recovery = WorkspaceRecovery::new(
         Box::new(storage.workspaces.clone()),
         Box::new(storage.projects.clone()),
@@ -790,6 +800,7 @@ fn compose_workspace_services(
         automation: workspace_automation,
         state: workspace_state,
         recovery: workspace_recovery,
+        storage: workspace_storage,
         worktrees,
     }
 }

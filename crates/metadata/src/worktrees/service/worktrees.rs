@@ -822,6 +822,19 @@ fn archive_ownership(
         .or_else(|| workspace_ownership(managed, workspace).map(ArchiveOwnership::Worktree))
 }
 
+/// Directory that archiving `workspace` deletes once no active Workspace references it, or
+/// `None` when the archive only hides the record. It can hold more than the Workspace's own
+/// directory.
+///
+/// `records` are all registered Workspaces, archived ones included.
+pub(super) fn archive_removed_directory(
+    managed: &dyn ManagedWorktrees,
+    records: &[PersistedWorkspaceRecord],
+    workspace: &PersistedWorkspaceRecord,
+) -> Option<String> {
+    archive_ownership(managed, records, workspace).map(|ownership| ownership.root().to_owned())
+}
+
 fn workspace_ownership(
     managed: &dyn ManagedWorktrees,
     workspace: &PersistedWorkspaceRecord,
@@ -856,7 +869,7 @@ fn references(
         || managed.contains(root, &workspace.cwd)
 }
 
-fn same_path(managed: &dyn ManagedWorktrees, left: &str, right: &str) -> bool {
+pub(super) fn same_path(managed: &dyn ManagedWorktrees, left: &str, right: &str) -> bool {
     managed.contains(left, right) && managed.contains(right, left)
 }
 
@@ -911,4 +924,4 @@ const fn map_registry(_error: RegistryError) -> WorktreesError {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

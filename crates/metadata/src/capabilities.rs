@@ -37,6 +37,7 @@ pub fn implemented_methods() -> impl Iterator<Item = MethodSpec> {
         crate::directory::rpc::workspace_state::METHODS,
         crate::worktrees::rpc::worktrees::METHODS,
         crate::worktrees::rpc::workspace_recovery::METHODS,
+        crate::worktrees::rpc::storage::METHODS,
         crate::directory::rpc::github_projects::METHODS,
     ]
     .into_iter()

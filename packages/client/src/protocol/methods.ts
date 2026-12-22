@@ -135,6 +135,20 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     channel: 3,
     response: "workspace.notepad.write.response",
   },
+  // The original split connections already use the legacy 64-capability budget.
+  "workspace.storage.get.request": {
+    method: "workspace.storage.get.request",
+    kind: "request",
+    channel: 4,
+    response: "workspace.storage.get.response",
+  },
+  // Starting a scan twice is harmless (the host keeps the running one), so admission may retry.
+  "workspace.storage.scan.request": {
+    method: "workspace.storage.scan.request",
+    kind: "request",
+    channel: 4,
+    response: "workspace.storage.scan.response",
+  },
   "daemon.get_status.request": {
     method: "daemon.get_status.request",
     kind: "request",

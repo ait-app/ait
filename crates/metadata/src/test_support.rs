@@ -38,6 +38,8 @@ use crate::dispatch::State;
 use crate::labels::service::WorkspaceLabels;
 use crate::notepad::service::WorkspaceNotepads;
 use crate::push::service::PushTokens;
+use crate::worktrees::local::LocalDirectoryMeter;
+use crate::worktrees::service::storage::WorkspaceStorage;
 use crate::worktrees::service::workspace_recovery::WorkspaceRecovery;
 use crate::worktrees::service::worktrees::Worktrees;
 
@@ -110,6 +112,11 @@ pub(crate) fn state(root: &Path, runtime: Arc<Runtime>) -> State {
             Box::new(Offline),
             SERVER_ID.to_owned(),
         ))),
+        workspace_storage: Arc::new(WorkspaceStorage::new(
+            Box::new(workspaces.clone()),
+            Box::new(Offline),
+            Arc::new(LocalDirectoryMeter::default()),
+        )),
         workspace_recovery: Arc::new(Mutex::new(WorkspaceRecovery::new(
             Box::new(workspaces),
             Box::new(projects),
