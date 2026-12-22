@@ -200,7 +200,7 @@ export function MergeActions({
             >
               <ChevronDown color={branch ? theme.colors.foreground : "#fff"} size={15} />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" width={316}>
+            <DropdownMenuContent align={branch ? "end" : "start"} width={316}>
               {choices.map((m) => (
                 <DropdownMenuItem
                   key={m}
@@ -354,10 +354,17 @@ export function MergeActions({
               · #{data.number} · {form.head.slice(0, 7)}
             </Text>
           )}
-          {error ? <Text style={ui.danger}>{error}</Text> : null}
+          {form.head !== head ? (
+            <Text style={ui.danger}>
+              {tr("New commits. Refresh and review again.", "有新提交，请刷新后再看")}
+            </Text>
+          ) : error ? (
+            <Text style={ui.danger}>{error}</Text>
+          ) : null}
           <View style={ui.wrap}>
             <Button
               testID="gh-confirm"
+              variant={form.action === "deleteHead" ? "destructive" : "default"}
               loading={pending}
               disabled={disabled || form.head !== head || (edited && !form.title.trim())}
               size="sm"

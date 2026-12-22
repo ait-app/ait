@@ -137,7 +137,13 @@ export const HighlightedCodeBlock = React.memo(function HighlightedCodeBlock({
                     backgroundColor: tint ? themeColorWithAlpha(tint, 0.16) : undefined,
                   }}
                 >
-                  {line ? renderCodeSegments([line]) : text}
+                  {line ? (
+                    <Text style={[innerTextStyle, { fontSize: 12, lineHeight: 18 }]}>
+                      {renderCodeSegments([line])}
+                    </Text>
+                  ) : (
+                    text
+                  )}
                 </div>
               );
             })}
