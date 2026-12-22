@@ -136,7 +136,7 @@ fn file_methods_use_ait_names() {
                 || method.name.starts_with("directory.")
         })
         .collect();
-    assert_eq!(specs.len(), 11);
+    assert_eq!(specs.len(), 13);
     assert!(specs.iter().all(|spec| spec.kind == InboundKind::Request));
     assert!(specs.iter().all(|spec| spec.name.contains('.')));
 }

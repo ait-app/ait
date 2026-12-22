@@ -128,6 +128,14 @@ describe("Paseo tool display", () => {
       "Write notepad",
       "Who owns the schema?",
     ],
+    ["file_list", { path: "src" }, "List files", "src"],
+    ["file_search", { query: "main.rs" }, "Search files", "main.rs"],
+    ["file_read", { path: "Cargo.toml" }, "Read file", "Cargo.toml"],
+    ["file_edit", { path: "src/lib.rs", oldText: "a", newText: "b" }, "Edit file", "src/lib.rs"],
+    ["file_write", { path: "README.md", content: "hi" }, "Write file", "README.md"],
+    ["file_create", { path: "notes.md", kind: "file" }, "Create file", "notes.md"],
+    ["file_rename", { path: "a.md", name: "b.md" }, "Rename file", "a.md"],
+    ["file_delete", { path: "old.md" }, "Delete file", "old.md"],
   ])("presents the new tool %s", (tool, input, label, summary) => {
     expect(display(`mcp__ait__${tool}`, input)).toEqual({
       displayName: label,

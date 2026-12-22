@@ -155,7 +155,7 @@ async fn peers_are_confined_to_their_rules() {
 
     // Only current names of tools marked for peers.
     for tool in [
-        "terminal_create",
+        "schedule_create",
         "host_list",
         "permission_respond",
         "create_agent",
@@ -362,5 +362,298 @@ async fn nobody_else_writes_the_parent_labels() {
             .is_none(),
         "the refused update changed nothing"
     );
+    scoped.stop().await;
+}
+
+async fn peer_ok(scoped: &Scoped, from: &Identity, tool: &str, args: Value) -> Value {
+    let reply = scoped
+        .peer(from, request(tool, args, None))
+        .await
+        .expect(tool);
+    assert_eq!(reply["isError"], false, "{tool}: {reply}");
+    reply
+}
+
+#[tokio::test]
+async fn a_peer_refuses_bad_terminal_and_file_placement() {
+    let scoped = Scoped::start().await;
+    scoped.accept_peers().await;
+    let from = caller_host();
+    let agent = scoped.agent(json!({})).await;
+
+    for (tool, args) in [
+        ("terminal_create", json!({})),
+        ("file_list", json!({})),
+        ("file_read", json!({"path":"a.txt"})),
+        (
+            "file_list",
+            json!({"workspaceId":scoped.other,"agentId":agent}),
+        ),
+        (
+            "file_list",
+            json!({"workspaceId":scoped.workspace,"cwd":scoped.other_cwd}),
+        ),
+    ] {
+        let text = failure(scoped.peer(&from, request(tool, args, None)).await);
+        assert!(!text.is_empty(), "{tool}");
+    }
+
+    refused(
+        &scoped
+            .peer(
+                &from,
+                request(
+                    "file_list",
+                    json!({"workspaceId":scoped.workspace,"hostId":"x"}),
+                    None,
+                ),
+            )
+            .await,
+        "Arguments do not match the tool input schema",
+    );
+    scoped.stop().await;
+}
+
+#[tokio::test]
+async fn a_peer_runs_terminals_with_agent_or_cwd_placement() {
+    let scoped = Scoped::start().await;
+    scoped.accept_peers().await;
+    let from = caller_host();
+    let agent = scoped.agent(json!({})).await;
+
+    // Must strip agentId before terminal.create.request.
+    let created_term = peer_ok(
+        &scoped,
+        &from,
+        "terminal_create",
+        json!({"agentId":agent,"name":"dbg"}),
+    )
+    .await;
+    let terminal_id = created_term["structuredContent"]["terminal"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let listed_terms = peer_ok(&scoped, &from, "terminal_list", json!({"agentId":agent})).await;
+    assert_eq!(
+        listed_terms["structuredContent"]["terminals"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    peer_ok(
+        &scoped,
+        &from,
+        "terminal_send",
+        json!({"terminalId":terminal_id,"keys":"echo hi","literal":true,"submit":true}),
+    )
+    .await;
+    peer_ok(
+        &scoped,
+        &from,
+        "terminal_capture",
+        json!({"terminalId":terminal_id}),
+    )
+    .await;
+    peer_ok(
+        &scoped,
+        &from,
+        "terminal_kill",
+        json!({"terminalId":terminal_id}),
+    )
+    .await;
+    peer_ok(&scoped, &from, "terminal_create", json!({"cwd":scoped.cwd})).await;
+    scoped.stop().await;
+}
+
+async fn seed_and_check_file_listing(scoped: &Scoped, from: &Identity, agent: &str) {
+    let created = peer_ok(
+        scoped,
+        from,
+        "file_create",
+        json!({"workspaceId":scoped.workspace,"path":"sub/hello.txt","kind":"file","content":"line1\nline2\nline3\n","createParents":true}),
+    )
+    .await;
+    assert_eq!(created["structuredContent"]["path"], "sub/hello.txt");
+
+    let listed = peer_ok(
+        scoped,
+        from,
+        "file_list",
+        json!({"workspaceId":scoped.workspace,"path":"sub","offset":0,"limit":1}),
+    )
+    .await;
+    assert_eq!(
+        listed["structuredContent"]["entries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(listed["structuredContent"]["total"], 1);
+
+    let searched = peer_ok(
+        scoped,
+        from,
+        "file_search",
+        json!({"agentId":agent,"query":"hello"}),
+    )
+    .await;
+    assert!(
+        searched["structuredContent"]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["path"] == "sub/hello.txt"),
+        "{searched}"
+    );
+}
+
+#[tokio::test]
+async fn a_peer_reads_edits_and_deletes_workspace_files() {
+    let scoped = Scoped::start().await;
+    scoped.accept_peers().await;
+    let from = caller_host();
+    let agent = scoped.agent(json!({})).await;
+    seed_and_check_file_listing(&scoped, &from, &agent).await;
+
+    let read = peer_ok(
+        &scoped,
+        &from,
+        "file_read",
+        json!({"cwd":scoped.cwd,"path":"sub/hello.txt","offset":1,"limit":2}),
+    )
+    .await;
+    assert_eq!(read["structuredContent"]["content"], "line1\nline2\n");
+    assert_eq!(read["structuredContent"]["nextOffset"], 3);
+    let rev = read["structuredContent"]["revision"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let conflict_write = scoped
+        .peer(
+            &from,
+            request(
+                "file_write",
+                json!({"workspaceId":scoped.workspace,"path":"sub/hello.txt","content":"overwrite"}),
+                None,
+            ),
+        )
+        .await
+        .expect("file_write conflict");
+    assert_eq!(conflict_write["isError"], true, "{conflict_write}");
+    assert_eq!(conflict_write["structuredContent"]["conflict"], true);
+
+    let edited = peer_ok(
+        &scoped,
+        &from,
+        "file_edit",
+        json!({"workspaceId":scoped.workspace,"path":"sub/hello.txt","oldText":"line2","newText":"LINE2","expectedRevision":rev}),
+    )
+    .await;
+    assert_eq!(edited["structuredContent"]["replacements"], 1);
+    let rev2 = edited["structuredContent"]["revision"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    peer_ok(
+        &scoped,
+        &from,
+        "file_write",
+        json!({"workspaceId":scoped.workspace,"path":"sub/hello.txt","content":"final\n","expectedRevision":rev2}),
+    )
+    .await;
+    let renamed = peer_ok(
+        &scoped,
+        &from,
+        "file_rename",
+        json!({"workspaceId":scoped.workspace,"path":"sub/hello.txt","name":"bye.txt"}),
+    )
+    .await;
+    assert_eq!(renamed["structuredContent"]["renamedPath"], "sub/bye.txt");
+    peer_ok(
+        &scoped,
+        &from,
+        "file_delete",
+        json!({"workspaceId":scoped.workspace,"path":"sub/bye.txt"}),
+    )
+    .await;
+    scoped.stop().await;
+}
+
+#[tokio::test]
+async fn peer_refuses_mutating_terminal_and_file_calls_on_read_only_workspace() {
+    let scoped = Scoped::start().await;
+    scoped.accept_peers().await;
+    let from = caller_host();
+    let created = scoped
+        .call(
+            TOKEN,
+            None,
+            "workspace_create",
+            json!({"isolation":"readonly","path":scoped.other_cwd}),
+        )
+        .await;
+    let sealed = structured(&created)["workspace"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let ro_agent = scoped
+        .agent_in(&sealed, &scoped.other_cwd, json!({}), None)
+        .await;
+    let ro_term = scoped.terminal(&sealed, &scoped.other_cwd).await;
+    std::fs::write(
+        std::path::Path::new(&scoped.other_cwd).join("doc.txt"),
+        "hello",
+    )
+    .unwrap();
+
+    for (tool, args) in [
+        ("terminal_create", json!({"workspaceId":sealed})),
+        ("terminal_create", json!({"agentId":ro_agent})),
+        (
+            "terminal_send",
+            json!({"terminalId":ro_term,"keys":"ls","submit":true}),
+        ),
+        ("terminal_kill", json!({"terminalId":ro_term})),
+        (
+            "file_write",
+            json!({"workspaceId":sealed,"path":"doc.txt","content":"no"}),
+        ),
+        (
+            "file_edit",
+            json!({"agentId":ro_agent,"path":"doc.txt","oldText":"hello","newText":"no"}),
+        ),
+        (
+            "file_create",
+            json!({"workspaceId":sealed,"path":"new.txt","kind":"file"}),
+        ),
+        (
+            "file_rename",
+            json!({"workspaceId":sealed,"path":"doc.txt","name":"nope.txt"}),
+        ),
+        (
+            "file_delete",
+            json!({"workspaceId":sealed,"path":"doc.txt"}),
+        ),
+    ] {
+        let text = failure(scoped.peer(&from, request(tool, args, None)).await);
+        assert!(text.contains("read-only"), "{tool}: {text}");
+    }
+
+    // Reads still succeed on a read-only workspace.
+    for (tool, args) in [
+        ("terminal_list", json!({"workspaceId":sealed})),
+        ("file_list", json!({"workspaceId":sealed})),
+        ("file_read", json!({"workspaceId":sealed,"path":"doc.txt"})),
+    ] {
+        let ok = scoped
+            .peer(&from, request(tool, args, None))
+            .await
+            .expect(tool);
+        assert_eq!(ok["isError"], false, "{tool}: {ok}");
+    }
     scoped.stop().await;
 }

@@ -86,7 +86,7 @@ async fn mcp_catalog_configuration_and_workspace_lifecycle() {
     let client = Client::new(&address);
     let list = client.rpc("tools/list", json!({}), None).await;
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 46);
+    assert_eq!(tools.len(), 54);
     assert!(
         tools
             .iter()
@@ -172,7 +172,7 @@ async fn mcp_catalog_configuration_and_workspace_lifecycle() {
             .as_array()
             .unwrap()
             .len(),
-        46
+        54
     );
     terminate(&mut process).await;
     assert!(!std::fs::read_to_string(&log).unwrap().contains(TOKEN));

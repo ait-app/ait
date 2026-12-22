@@ -16,6 +16,8 @@ paths:
 
 # ADR-305：跨主机 MCP——peer 会话与对端调用者
 
+- 后续修订：[ADR-1172](adr-1172-peer-terminal-and-file-mcp-tools.md) 将跨主机工具从 13 个扩展至 26 个（新增 5 个 `terminal_*` 与 8 个 `file_*`），增加统一 `agentId` 定位解析与只读 Workspace 变更保护。
+
 账号下的多台主机可以经账号 Hub 互相调用 13 个 MCP 工具，让一个 Agent 在另一台主机上创建、提示并观察子 Agent。
 本决策记录两条持久边界：主机之间的 **peer 会话**（跨组件契约），以及接收方对**对端调用者**的授权（权限边界）。
 行为现状见 [MCP 手册](../../operations/mcp.md#跨主机调用)与[连接规格](../../architecture/connection.md#跨主机-peer-会话)。

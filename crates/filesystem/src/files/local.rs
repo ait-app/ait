@@ -9,8 +9,9 @@ use std::path::{Component, Path, PathBuf};
 use chrono::{DateTime, SecondsFormat, Utc};
 
 use crate::files::ports::{
-    EntryKind, FileEntry, FileError, FileInfo, FileKind, FileReader, FileSearch, FileSystem,
-    FileUpload, FileVersion, FileWrite, FileWritten, UploadedFile,
+    EntryKind, FileCreate, FileEdit, FileEdited, FileEntry, FileError, FileInfo, FileKind,
+    FileReader, FileSearch, FileSystem, FileUpload, FileVersion, FileWrite, FileWritten,
+    UploadedFile,
 };
 
 mod daemon_state;
@@ -113,6 +114,123 @@ impl LocalFiles {
         reader.verify()?;
         Ok(reader)
     }
+    fn read_editable(
+        &self,
+        cwd: &str,
+        path: &str,
+    ) -> Result<Option<(Scoped, LocalReader, String)>, FileError> {
+        let scoped = self.scoped(cwd, path)?;
+        let mut reader = match self.open_local(cwd, path) {
+            Ok(reader) => reader,
+            Err(error) => {
+                return match self.version(cwd, path) {
+                    FileVersion::Missing => Ok(None),
+                    _ => Err(error),
+                };
+            }
+        };
+        if reader.info.size > MAX_EDITABLE {
+            return fail("File is too large to edit");
+        }
+        let mut bytes = Vec::new();
+        reader
+            .by_ref()
+            .take(MAX_EDITABLE + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_EDITABLE {
+            return fail("File is too large to edit");
+        }
+        if binary(&bytes) {
+            return fail("Binary files cannot be edited");
+        }
+        let text = String::from_utf8(bytes)
+            .map_err(|_| FileError("Binary files cannot be edited".to_owned()))?;
+        Ok(Some((scoped, reader, text)))
+    }
+
+    fn ensure_parents(&self, cwd: &str, path: &str) -> Result<Scoped, FileError> {
+        let scoped = self.scoped(cwd, path)?;
+        protect_root(&scoped, "create")?;
+        if let Some(parent) = scoped.resolved.parent() {
+            if !parent.starts_with(&scoped.root) {
+                return fail(OUTSIDE);
+            }
+            fs::create_dir_all(parent)?;
+        }
+        self.scoped(cwd, path)
+    }
+
+    fn persist_existing(
+        &self,
+        scoped: &Scoped,
+        reader: &LocalReader,
+        cwd: &str,
+        path: &str,
+        content: &str,
+        guard: (Option<&str>, Option<&str>),
+    ) -> Result<Result<FileInfo, FileVersion>, FileError> {
+        let parent = scoped
+            .resolved
+            .parent()
+            .ok_or_else(|| FileError(OUTSIDE.to_owned()))?;
+        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+        temporary
+            .as_file()
+            .set_permissions(reader.file.metadata()?.permissions())?;
+        temporary.write_all(content.as_bytes())?;
+        temporary.as_file().sync_all()?;
+        let latest = self.scoped(cwd, path)?;
+        if latest.resolved != scoped.resolved {
+            return fail("File target changed during write");
+        }
+        let version = self.version(cwd, path);
+        if !matches!(&version, FileVersion::Ready(info) if matches_expected_guard(info, guard.0, guard.1))
+        {
+            return Ok(Err(version));
+        }
+        temporary
+            .persist(&scoped.resolved)
+            .map_err(|error| FileError(error.error.to_string()))?;
+        let stats = fs::metadata(&scoped.resolved)?;
+        Ok(Ok(metadata_info(scoped, &stats)))
+    }
+
+    fn create_new_file(
+        &self,
+        cwd: &str,
+        path: &str,
+        content: &str,
+        create_parents: bool,
+    ) -> Result<Result<FileInfo, std::io::Error>, FileError> {
+        validate_editable_content(content)?;
+        let scoped = if create_parents {
+            self.ensure_parents(cwd, path)?
+        } else {
+            self.scoped(cwd, path)?
+        };
+        protect_root(&scoped, "create")?;
+        let parent = scoped
+            .resolved
+            .parent()
+            .ok_or_else(|| FileError(OUTSIDE.to_owned()))?;
+        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+        temporary.write_all(content.as_bytes())?;
+        temporary.as_file().sync_all()?;
+        let latest = self.scoped(cwd, path)?;
+        if latest.resolved != scoped.resolved {
+            return fail("File target changed during write");
+        }
+        match temporary.persist_noclobber(&scoped.resolved) {
+            Ok(file) => {
+                let stats = file.metadata()?;
+                Ok(Ok(metadata_info(&scoped, &stats)))
+            }
+            Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                Ok(Err(error.error))
+            }
+            Err(error) => Err(FileError(error.error.to_string())),
+        }
+    }
 }
 
 impl FileSystem for LocalFiles {
@@ -174,84 +292,141 @@ impl FileSystem for LocalFiles {
     }
 
     fn write(&self, request: &FileWrite) -> Result<FileWritten, FileError> {
-        if request.content.len() as u64 > MAX_EDITABLE {
-            return fail("File is too large to edit");
-        }
-        let scoped = self.scoped(&request.cwd, &request.path)?;
-        let mut reader = match self.open_local(&request.cwd, &request.path) {
-            Ok(reader) => reader,
-            Err(error) => {
-                return match self.version(&request.cwd, &request.path) {
-                    FileVersion::Missing => Ok(FileWritten::Conflict(FileVersion::Missing)),
-                    _ => Err(error),
-                };
+        validate_editable_content(&request.content)?;
+        let expected_modified = request.expected_modified_at.as_deref();
+        let expected_revision = request.expected_revision.as_deref();
+        let guarded = has_expected(expected_modified, expected_revision);
+        let Some((scoped, reader, _)) = self.read_editable(&request.cwd, &request.path)? else {
+            if !request.create_if_missing || guarded {
+                return Ok(FileWritten::Conflict(FileVersion::Missing));
             }
+            return match self.create_new_file(
+                &request.cwd,
+                &request.path,
+                &request.content,
+                request.create_parents,
+            )? {
+                Ok(info) => Ok(FileWritten::Written(info)),
+                Err(_) => Ok(FileWritten::Conflict(
+                    self.version(&request.cwd, &request.path),
+                )),
+            };
         };
-        if reader.info.size > MAX_EDITABLE {
-            return fail("File is too large to edit");
-        }
-        let mut bytes = Vec::new();
-        reader
-            .by_ref()
-            .take(MAX_EDITABLE + 1)
-            .read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > MAX_EDITABLE {
-            return fail("File is too large to edit");
-        }
-        if binary(&bytes) || std::str::from_utf8(&bytes).is_err() {
-            return fail("Binary files cannot be edited");
-        }
-        if !matches_expected(&reader.info, request) {
+        if !guarded || !matches_expected_guard(&reader.info, expected_modified, expected_revision) {
             return Ok(FileWritten::Conflict(FileVersion::Ready(reader.info)));
         }
-        let parent = scoped
-            .resolved
-            .parent()
-            .ok_or_else(|| FileError(OUTSIDE.to_owned()))?;
-        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-        temporary
-            .as_file()
-            .set_permissions(reader.file.metadata()?.permissions())?;
-        temporary.write_all(request.content.as_bytes())?;
-        temporary.as_file().sync_all()?;
-        let latest = self.scoped(&request.cwd, &request.path)?;
-        if latest.resolved != scoped.resolved {
-            return fail("File target changed during write");
+        match self.persist_existing(
+            &scoped,
+            &reader,
+            &request.cwd,
+            &request.path,
+            &request.content,
+            (expected_modified, expected_revision),
+        )? {
+            Ok(info) => Ok(FileWritten::Written(info)),
+            Err(version) => Ok(FileWritten::Conflict(version)),
         }
-        let version = self.version(&request.cwd, &request.path);
-        if !matches!(&version, FileVersion::Ready(info) if matches_expected(info, request)) {
-            return Ok(FileWritten::Conflict(version));
-        }
-        temporary
-            .persist(&scoped.resolved)
-            .map_err(|error| FileError(error.error.to_string()))?;
-        let stats = fs::metadata(&scoped.resolved)?;
-        Ok(FileWritten::Written(metadata_info(&scoped, &stats)))
     }
 
-    fn create(
-        &self,
-        cwd: &str,
-        parent: &str,
-        name: &str,
-        kind: EntryKind,
-    ) -> Result<String, FileError> {
-        let name = valid_name(name)?;
-        let parent = self.scoped(cwd, parent)?;
+    fn edit(&self, request: &FileEdit) -> Result<FileEdited, FileError> {
+        if request.old_text.is_empty() {
+            return fail("oldText must not be empty");
+        }
+        if request.old_text == request.new_text {
+            return fail("newText must differ from oldText");
+        }
+        if request.old_text.contains('\0') || request.new_text.contains('\0') {
+            return fail("Binary content is not allowed in text edits");
+        }
+        let Some((scoped, reader, mut original)) =
+            self.read_editable(&request.cwd, &request.path)?
+        else {
+            return Ok(FileEdited::Conflict(FileVersion::Missing));
+        };
+        let expected_modified = request.expected_modified_at.as_deref();
+        let expected_revision = request.expected_revision.as_deref();
+        if has_expected(expected_modified, expected_revision)
+            && !matches_expected_guard(&reader.info, expected_modified, expected_revision)
+        {
+            return Ok(FileEdited::Conflict(FileVersion::Ready(reader.info)));
+        }
+        let replacements = if request.replace_all {
+            let count = original.matches(&request.old_text).count();
+            if count == 0 {
+                return fail("oldText not found");
+            }
+            original = original.replace(&request.old_text, &request.new_text);
+            count
+        } else {
+            let Some(start) = original.find(&request.old_text) else {
+                return fail("oldText not found");
+            };
+            let tail = &original[start + request.old_text.ceil_char_boundary(1)..];
+            if tail.contains(&request.old_text) {
+                return fail(
+                    "Multiple matches found; include more surrounding context or set replaceAll to true",
+                );
+            }
+            original.replace_range(start..start + request.old_text.len(), &request.new_text);
+            1
+        };
+        validate_editable_content(&original)?;
+        let current_revision = reader.info.revision.clone();
+        match self.persist_existing(
+            &scoped,
+            &reader,
+            &request.cwd,
+            &request.path,
+            &original,
+            (None, Some(&current_revision)),
+        )? {
+            Ok(info) => Ok(FileEdited::Edited { info, replacements }),
+            Err(version) => Ok(FileEdited::Conflict(version)),
+        }
+    }
+
+    fn create(&self, request: &FileCreate) -> Result<String, FileError> {
+        if request.kind == EntryKind::Directory && request.content.is_some() {
+            return fail("Directories cannot have initial content");
+        }
+        let name = valid_name(&request.name)?;
+        let parent = if request.create_parents {
+            let checked = self.scoped(&request.cwd, &request.parent_path)?;
+            if checked.resolved != checked.root {
+                self.state.guard(&checked.resolved)?;
+            }
+            fs::create_dir_all(&checked.resolved)?;
+            self.scoped(&request.cwd, &request.parent_path)?
+        } else {
+            self.scoped(&request.cwd, &request.parent_path)?
+        };
         if !parent.resolved.is_dir() {
             return fail("Parent path is not a directory");
         }
-        let target = parent.resolved.join(name);
-        let result = match kind {
-            EntryKind::Directory => fs::create_dir(&target),
-            EntryKind::File => OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&target)
-                .map(drop),
-        };
-        result.map_err(|error| collision(error, name))?;
-        Ok(join_relative(&parent.relative, name))
+        let relative_path = join_relative(&parent.relative, name);
+        match request.kind {
+            EntryKind::Directory => {
+                let target = parent.resolved.join(name);
+                fs::create_dir(&target).map_err(|error| collision(error, name))?;
+            }
+            EntryKind::File => {
+                if let Some(content) = &request.content {
+                    match self.create_new_file(&request.cwd, &relative_path, content, false)? {
+                        Ok(_) => {}
+                        Err(error) => return Err(collision(error, name)),
+                    }
+                } else {
+                    let target = parent.resolved.join(name);
+                    OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(&target)
+                        .map(drop)
+                        .map_err(|error| collision(error, name))?;
+                }
+            }
+        }
+        Ok(relative_path)
     }
 
     fn rename(&self, cwd: &str, path: &str, name: &str) -> Result<String, FileError> {
@@ -454,15 +629,33 @@ fn revision(stats: &Metadata) -> String {
     }
 }
 
-fn matches_expected(info: &FileInfo, request: &FileWrite) -> bool {
-    match request
-        .expected_revision
-        .as_deref()
-        .filter(|revision| !revision.is_empty())
-    {
-        Some(revision) => info.revision == revision,
-        None => info.modified_at == request.expected_modified_at,
+fn has_expected(expected_modified_at: Option<&str>, expected_revision: Option<&str>) -> bool {
+    expected_revision.is_some_and(|revision| !revision.is_empty())
+        || expected_modified_at.is_some_and(|modified| !modified.is_empty())
+}
+
+fn matches_expected_guard(
+    info: &FileInfo,
+    expected_modified_at: Option<&str>,
+    expected_revision: Option<&str>,
+) -> bool {
+    if let Some(revision) = expected_revision.filter(|revision| !revision.is_empty()) {
+        return info.revision == revision;
     }
+    if let Some(modified_at) = expected_modified_at.filter(|modified| !modified.is_empty()) {
+        return info.modified_at == modified_at;
+    }
+    false
+}
+
+fn validate_editable_content(content: &str) -> Result<(), FileError> {
+    if content.len() as u64 > MAX_EDITABLE {
+        return fail("File is too large to edit");
+    }
+    if binary(content.as_bytes()) {
+        return fail("Binary files cannot be edited");
+    }
+    Ok(())
 }
 
 fn binary(bytes: &[u8]) -> bool {

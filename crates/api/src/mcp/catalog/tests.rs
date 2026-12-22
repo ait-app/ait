@@ -107,7 +107,7 @@ fn uses_of_a_retired_name_are_counted() {
 }
 
 #[test]
-fn exactly_the_thirteen_tools_are_marked_for_peers() {
+fn exactly_the_twenty_six_tools_are_marked_for_peers() {
     let marked: BTreeSet<_> = all()
         .iter()
         .filter(|tool| tool.peer)
@@ -126,6 +126,19 @@ fn exactly_the_thirteen_tools_are_marked_for_peers() {
             "agent_archive",
             "workspace_create",
             "workspace_list",
+            "terminal_list",
+            "terminal_create",
+            "terminal_kill",
+            "terminal_capture",
+            "terminal_send",
+            "file_list",
+            "file_search",
+            "file_read",
+            "file_edit",
+            "file_write",
+            "file_create",
+            "file_rename",
+            "file_delete",
             "provider_list",
             "provider_model_list",
             "profile_list",

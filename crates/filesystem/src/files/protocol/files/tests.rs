@@ -34,10 +34,12 @@ fn version_and_write_discriminators_preserve_omission_and_nulls() {
 fn request_shapes_match_paseo() {
     let request: WriteRequest = serde_json::from_value(json!({"cwd":"/repo","path":"a","content":"hello","expectedModifiedAt":"today","expectedRevision":"rev"})).unwrap();
     assert_eq!(request.expected_revision.as_deref(), Some("rev"));
-    assert!(
-        serde_json::from_value::<WriteRequest>(json!({"cwd":"/repo","path":"a","content":"x"}))
-            .is_err()
-    );
+    let create: WriteRequest =
+        serde_json::from_value(json!({"cwd":"/repo","path":"a","content":"x"})).unwrap();
+    assert!(create.expected_modified_at.is_none());
+    assert!(create.expected_revision.is_none());
+    assert!(!create.create_if_missing);
+    assert!(!create.create_parents);
     assert!(
         serde_json::from_value::<CreateRequest>(
             json!({"cwd":"/repo","parentPath":".","name":"x","kind":"link"})

@@ -2,8 +2,8 @@ use std::io::Read;
 
 use super::*;
 use crate::files::ports::{
-    EntryKind, FileEntry, FileKind, FileSearch, FileUpload, FileVersion, FileWrite, FileWritten,
-    UploadedFile,
+    EntryKind, FileCreate, FileEdit, FileEdited, FileEntry, FileKind, FileSearch, FileUpload,
+    FileVersion, FileWrite, FileWritten, UploadedFile,
 };
 
 #[derive(Debug)]
@@ -58,7 +58,10 @@ impl FileSystem for MemoryFiles {
     fn write(&self, _: &FileWrite) -> Result<FileWritten, FileError> {
         Err(FileError("unused".to_owned()))
     }
-    fn create(&self, _: &str, _: &str, _: &str, _: EntryKind) -> Result<String, FileError> {
+    fn edit(&self, _: &FileEdit) -> Result<FileEdited, FileError> {
+        Err(FileError("unused".to_owned()))
+    }
+    fn create(&self, _: &FileCreate) -> Result<String, FileError> {
         Err(FileError("unused".to_owned()))
     }
     fn rename(&self, _: &str, _: &str, _: &str) -> Result<String, FileError> {

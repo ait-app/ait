@@ -7,10 +7,91 @@ use serde_json::{Value, json};
 use crate::Shared;
 use crate::connection::rpc;
 
+use super::scope::Failure;
 use super::{queries, rename, take};
 
 #[cfg(test)]
 mod tests;
+
+/// Resolve `agentId`, `workspaceId`, and `cwd` for terminal and file tools.
+///
+/// Always strips `agentId` so downstream RPCs (such as `terminal.create.request`, which rejects
+/// non-empty `agentId`) never see it. When `require_location` is true, at least one placement
+/// field (or a `caller` Agent) must be present, and when both `workspaceId` and `cwd` are set,
+/// `cwd` must resolve inside that Workspace's directory.
+/// # Errors
+/// Returns a guided refusal for missing/mismatched placement or a `cwd` outside the selected
+/// Workspace, and propagates Agent/Workspace lookup failures.
+pub(super) async fn resolve_placement(
+    state: &Shared,
+    arguments: &mut Value,
+    caller: Option<&Value>,
+    require_location: bool,
+) -> Result<(), Failure> {
+    if let Some(agent_id) = take(arguments, "agentId")? {
+        let id = agent_id.as_str().ok_or(ErrorCode::InvalidMessage)?;
+        let agent = crate::mcp::context(state, id).await?;
+        let agent_ws = agent["workspaceId"].as_str();
+        if let Some(requested_ws) = arguments.get("workspaceId").and_then(Value::as_str) {
+            if agent_ws != Some(requested_ws) {
+                return Err(Failure::Refused(
+                    "agentId and workspaceId refer to different workspaces",
+                ));
+            }
+        } else if let Some(ws) = agent_ws {
+            arguments["workspaceId"] = json!(ws);
+        } else if arguments.get("cwd").is_none()
+            && let Some(cwd) = agent["cwd"].as_str()
+        {
+            arguments["cwd"] = json!(cwd);
+        }
+    }
+    if !require_location {
+        return Ok(());
+    }
+    if arguments.get("workspaceId").is_none() && arguments.get("cwd").is_none() {
+        if let Some(ws) = caller.and_then(|caller| caller.get("workspaceId")) {
+            arguments["workspaceId"] = ws.clone();
+        }
+        if let Some(cwd) = caller.and_then(|caller| caller.get("cwd")) {
+            arguments["cwd"] = cwd.clone();
+        }
+    }
+    if arguments.get("workspaceId").is_none() && arguments.get("cwd").is_none() {
+        return Err(Failure::Refused("Supply workspaceId, agentId, or cwd"));
+    }
+    if let Some(id) = arguments.get("workspaceId").cloned() {
+        let ws_dir = workspace_directory(state, &id).await?;
+        if let Some(cwd) = arguments.get("cwd").and_then(Value::as_str) {
+            let root = ws_dir.as_str().ok_or(ErrorCode::InvalidMessage)?;
+            ensure_inside_workspace(root, cwd).await?;
+        } else {
+            arguments["cwd"] = ws_dir;
+        }
+    }
+    Ok(())
+}
+
+async fn ensure_inside_workspace(workspace_dir: &str, cwd: &str) -> Result<(), Failure> {
+    let root = tokio::fs::canonicalize(workspace_dir)
+        .await
+        .map_err(|_| Failure::Refused("Workspace directory is not accessible"))?;
+    let candidate = std::path::Path::new(cwd);
+    if !candidate.is_absolute() {
+        return Err(Failure::Refused(
+            "cwd must be an absolute path inside the selected workspace",
+        ));
+    }
+    let resolved = tokio::fs::canonicalize(candidate).await.map_err(|_| {
+        Failure::Refused("cwd must be an existing directory inside the selected workspace")
+    })?;
+    if !resolved.starts_with(&root) {
+        return Err(Failure::Refused(
+            "cwd must be inside the selected workspace",
+        ));
+    }
+    Ok(())
+}
 
 /// Fill missing directory and placement in `arguments` from `caller` or an active Workspace.
 /// # Errors

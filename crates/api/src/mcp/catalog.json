@@ -675,7 +675,7 @@
       }
     ],
     "methods": ["terminal.list.request"],
-    "description": "List managed terminals, optionally by working directory or workspace.",
+    "description": "List managed terminals, optionally filtered by working directory, workspaceId, or agentId (resolves that agent's workspace).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -686,12 +686,17 @@
         "workspaceId": {
           "type": "string",
           "minLength": 1
+        },
+        "agentId": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "required": [],
       "additionalProperties": false
     },
-    "readOnly": true
+    "readOnly": true,
+    "peer": true
   },
   {
     "name": "terminal_create",
@@ -702,7 +707,7 @@
       }
     ],
     "methods": ["terminal.create.request"],
-    "description": "Create a managed PTY in a workspace. Supply cwd or workspaceId; X-Ait-Agent-Id inherits the caller directory.",
+    "description": "Create a managed PTY in a workspace. Supply workspaceId, agentId (resolves that agent's workspace), or cwd; X-Ait-Agent-Id inherits the caller directory.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -711,6 +716,10 @@
           "minLength": 1
         },
         "workspaceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agentId": {
           "type": "string",
           "minLength": 1
         },
@@ -732,7 +741,8 @@
       "required": [],
       "additionalProperties": false
     },
-    "readOnly": false
+    "readOnly": false,
+    "peer": true
   },
   {
     "name": "terminal_kill",
@@ -756,7 +766,8 @@
       "additionalProperties": false
     },
     "readOnly": false,
-    "destructive": true
+    "destructive": true,
+    "peer": true
   },
   {
     "name": "terminal_capture",
@@ -791,7 +802,8 @@
       "required": ["terminalId"],
       "additionalProperties": false
     },
-    "readOnly": true
+    "readOnly": true,
+    "peer": true
   },
   {
     "name": "terminal_send",
@@ -802,7 +814,7 @@
       }
     ],
     "methods": ["terminal.input"],
-    "description": "Send literal text or a key token: Enter, Tab, Escape, Space, BSpace, C-c, C-d, C-z, C-l, C-a, C-e. literal=true sends the text unchanged.",
+    "description": "Send literal text or a key token: Enter, Tab, Escape, Space, BSpace, C-c, C-d, C-z, C-l, C-a, C-e. literal=true sends the text unchanged. submit=true appends Enter after keys to execute a command in one call.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -815,12 +827,16 @@
         },
         "literal": {
           "type": "boolean"
+        },
+        "submit": {
+          "type": "boolean"
         }
       },
       "required": ["terminalId", "keys"],
       "additionalProperties": false
     },
-    "readOnly": false
+    "readOnly": false,
+    "peer": true
   },
   {
     "name": "schedule_create",
@@ -2239,5 +2255,345 @@
       "additionalProperties": false
     },
     "readOnly": false
+  },
+  {
+    "name": "file_list",
+    "title": "List files",
+    "methods": ["fs.explorer.request"],
+    "description": "List entries in a workspace directory with pagination. Supply workspaceId, agentId (resolves that agent's workspace), or cwd; X-Ait-Agent-Id inherits the caller directory. offset defaults to 0 and limit defaults to 200 (maximum 1000).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cwd": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "readOnly": true,
+    "peer": true
+  },
+  {
+    "name": "file_search",
+    "title": "Search files",
+    "methods": ["directory.suggestions.request"],
+    "description": "Search files and directories inside a workspace. Supply workspaceId, agentId (resolves that agent's workspace), or cwd; X-Ait-Agent-Id inherits the caller directory. matchMode selects fuzzy (default) or suffix. limit defaults to 30 (maximum 100).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cwd": {
+          "type": "string",
+          "minLength": 1
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "includeFiles": {
+          "type": "boolean"
+        },
+        "includeDirectories": {
+          "type": "boolean"
+        },
+        "matchMode": {
+          "type": "string",
+          "enum": ["fuzzy", "suffix"]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": ["query"],
+      "additionalProperties": false
+    },
+    "readOnly": true,
+    "peer": true
+  },
+  {
+    "name": "file_read",
+    "title": "Read file",
+    "methods": ["fs.file.read.request"],
+    "description": "Read a bounded line page of a UTF-8 text file in a workspace. Supply workspaceId, agentId (resolves that agent's workspace), or cwd; X-Ait-Agent-Id inherits the caller directory. offset is 1-based line number (default 1), limit defaults to 200 lines (maximum 2000), and maxBytes defaults to 65536 (maximum 262144). Returns revision for optimistic edits and writes.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cwd": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2000
+        },
+        "maxBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 262144
+        }
+      },
+      "required": ["path"],
+      "additionalProperties": false
+    },
+    "readOnly": true,
+    "peer": true
+  },
+  {
+    "name": "file_edit",
+    "title": "Edit file",
+    "methods": ["fs.file.edit.request"],
+    "description": "Apply a literal text replacement to an existing UTF-8 text file in a workspace. Supply workspaceId, agentId (resolves that agent's workspace), or cwd; X-Ait-Agent-Id inherits the caller directory. Requires exactly one match unless replaceAll is true. Pass expectedRevision or expectedModifiedAt from file_read to guard against concurrent changes.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cwd": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "oldText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 524288
+        },
+        "newText": {
+          "type": "string",
+          "maxLength": 524288
+        },
+        "replaceAll": {
+          "type": "boolean"
+        },
+        "expectedRevision": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expectedModifiedAt": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["path", "oldText", "newText"],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "peer": true
+  },
+  {
+    "name": "file_write",
+    "title": "Write file",
+    "methods": ["fs.file.write.request"],
+    "description": "Write a UTF-8 text file in a workspace atomically. Supply workspaceId, agentId (resolves that agent's workspace), or cwd; X-Ait-Agent-Id inherits the caller directory. Overwriting an existing file requires expectedRevision or expectedModifiedAt from file_read; when creating a new file omit both (createIfMissing defaults to true when no guard is provided).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cwd": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 524288
+        },
+        "expectedRevision": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expectedModifiedAt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "createIfMissing": {
+          "type": "boolean"
+        },
+        "createParents": {
+          "type": "boolean"
+        }
+      },
+      "required": ["path", "content"],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "peer": true
+  },
+  {
+    "name": "file_create",
+    "title": "Create file or directory",
+    "methods": ["fs.entry.create.request"],
+    "description": "Create a new file or directory inside a workspace without overwriting existing entries. Supply workspaceId, agentId (resolves that agent's workspace), or cwd; X-Ait-Agent-Id inherits the caller directory. content is only allowed when kind is file.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cwd": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["file", "directory"]
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 524288
+        },
+        "createParents": {
+          "type": "boolean"
+        }
+      },
+      "required": ["path", "kind"],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "peer": true
+  },
+  {
+    "name": "file_rename",
+    "title": "Rename file or directory",
+    "methods": ["fs.entry.rename.request"],
+    "description": "Rename a file or directory within its parent directory inside a workspace. Uses git mv for tracked paths. Supply workspaceId, agentId (resolves that agent's workspace), or cwd; X-Ait-Agent-Id inherits the caller directory.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cwd": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["path", "name"],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "peer": true
+  },
+  {
+    "name": "file_delete",
+    "title": "Delete file or directory",
+    "methods": ["fs.entry.delete.request"],
+    "description": "Delete a file or directory inside a workspace. Cannot delete the workspace root or daemon state. Supply workspaceId, agentId (resolves that agent's workspace), or cwd; X-Ait-Agent-Id inherits the caller directory.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cwd": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["path"],
+      "additionalProperties": false
+    },
+    "readOnly": false,
+    "destructive": true,
+    "peer": true
   }
 ]

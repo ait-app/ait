@@ -528,7 +528,7 @@ async fn scoped_sandboxed_and_guest_callers_cannot_route() {
     assert!(
         host_instructions.ends_with(
             " Use host_list to see other hosts on this account; pass hostId to run agent, \
-            workspace and provider tools there."
+            workspace, terminal, file and provider tools there."
         ),
         "{host_instructions}"
     );
@@ -672,7 +672,7 @@ async fn tools_without_the_peer_mark_refuse_host_id() {
 
     rejected(
         &scoped
-            .call(TOKEN, None, "terminal_list", json!({"hostId":host}))
+            .call(TOKEN, None, "schedule_list", json!({"hostId":host}))
             .await,
         MISMATCH,
     );
@@ -706,6 +706,19 @@ async fn tools_without_the_peer_mark_refuse_host_id() {
                 "agent_archive",
                 "workspace_create",
                 "workspace_list",
+                "terminal_list",
+                "terminal_create",
+                "terminal_kill",
+                "terminal_capture",
+                "terminal_send",
+                "file_list",
+                "file_search",
+                "file_read",
+                "file_edit",
+                "file_write",
+                "file_create",
+                "file_rename",
+                "file_delete",
                 "provider_list",
                 "provider_model_list",
                 "profile_list",

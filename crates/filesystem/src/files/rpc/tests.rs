@@ -135,3 +135,140 @@ fn a_timeline_picture_in_the_data_directory_is_read_by_its_absolute_path() {
     assert_eq!(refused["error"], "Access to daemon state is not allowed");
     assert!(refused["file"].is_null());
 }
+
+#[test]
+fn paged_read_supports_line_slices_byte_bounds_utf8_and_guards_boundaries() {
+    use crate::files::local::LocalFiles;
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("local-api.token"), "secret").unwrap();
+    std::fs::write(temp.path().join("notes.txt"), "one\ntwo\n你好\nfour\n").unwrap();
+    std::fs::write(temp.path().join("wide.txt"), "a".repeat(32) + "\nnext\n").unwrap();
+    std::fs::write(temp.path().join("bin.dat"), [0_u8, 1, 2, 3]).unwrap();
+    let mut files = Files::new(Box::new(LocalFiles::new(temp.path().to_path_buf(), &data)));
+
+    let page1 = dispatch(
+        &mut files,
+        "fs.file.read.request",
+        json!({"cwd":temp.path(),"path":"notes.txt","offset":1,"limit":2}),
+    )
+    .unwrap();
+    assert!(page1["error"].is_null(), "{page1}");
+    assert_eq!(page1["content"], "one\ntwo\n");
+    assert_eq!(page1["returnedLines"], 2);
+    assert_eq!(page1["totalLines"], 4);
+    assert_eq!(page1["truncated"], true);
+    assert_eq!(page1["nextOffset"], 3);
+    assert!(page1["revision"].is_string());
+
+    let page2 = dispatch(
+        &mut files,
+        "fs.file.read.request",
+        json!({"cwd":temp.path(),"path":"notes.txt","offset":3,"limit":10}),
+    )
+    .unwrap();
+    assert_eq!(page2["content"], "你好\nfour\n");
+    assert_eq!(page2["truncated"], false);
+    assert!(page2["nextOffset"].is_null());
+
+    // A single line wider than maxBytes truncates cleanly on a UTF-8 boundary and advances.
+    let wide = dispatch(
+        &mut files,
+        "fs.file.read.request",
+        json!({"cwd":temp.path(),"path":"wide.txt","offset":1,"maxBytes":10}),
+    )
+    .unwrap();
+    assert_eq!(wide["content"], "aaaaaaaaaa");
+    assert_eq!(wide["truncated"], true);
+    assert_eq!(wide["nextOffset"], 2);
+
+    // Multibyte boundary check: "你好\n" is 7 bytes; maxBytes=4 cuts cleanly to "你" (3 bytes).
+    let utf8 = dispatch(
+        &mut files,
+        "fs.file.read.request",
+        json!({"cwd":temp.path(),"path":"notes.txt","offset":3,"limit":1,"maxBytes":4}),
+    )
+    .unwrap();
+    assert_eq!(utf8["content"], "你");
+    assert_eq!(utf8["truncated"], true);
+
+    // Invalid parameters return InvalidMessage.
+    assert_eq!(
+        dispatch(
+            &mut files,
+            "fs.file.read.request",
+            json!({"cwd":temp.path(),"path":"notes.txt","offset":0}),
+        ),
+        Err(ErrorCode::InvalidMessage)
+    );
+
+    // Binary, outside-workspace, and daemon-state files are refused inline.
+    for path in ["bin.dat", "../outside.txt", "data/local-api.token"] {
+        let refused = dispatch(
+            &mut files,
+            "fs.file.read.request",
+            json!({"cwd":temp.path(),"path":path}),
+        )
+        .unwrap();
+        assert!(refused["error"].is_string(), "{path}: {refused}");
+        assert!(refused["content"].is_null());
+    }
+}
+
+#[test]
+fn edit_write_and_create_rpcs_round_trip_revision_guards_and_parents() {
+    use crate::files::local::LocalFiles;
+    let temp = tempfile::tempdir().unwrap();
+    let mut files = Files::new(Box::new(LocalFiles::new(
+        temp.path().to_path_buf(),
+        &temp.path().join("data"),
+    )));
+
+    let created = dispatch(
+        &mut files,
+        "fs.entry.create.request",
+        json!({"cwd":temp.path(),"parentPath":"nested/dir","name":"app.txt","kind":"file","content":"alpha beta alpha\n","createParents":true}),
+    )
+    .unwrap();
+    assert_eq!(created["success"], true, "{created}");
+    assert_eq!(created["path"], "nested/dir/app.txt");
+
+    let edited = dispatch(
+        &mut files,
+        "fs.file.edit.request",
+        json!({"cwd":temp.path(),"path":"nested/dir/app.txt","oldText":"alpha","newText":"gamma","replaceAll":true}),
+    )
+    .unwrap();
+    assert_eq!(edited["result"]["status"], "edited", "{edited}");
+    assert_eq!(edited["result"]["replacements"], 2);
+    let rev = edited["result"]["revision"].as_str().unwrap().to_owned();
+
+    // Omitting both version guards with createIfMissing=false is rejected as invalid_message.
+    assert_eq!(
+        dispatch(
+            &mut files,
+            "fs.file.write.request",
+            json!({"cwd":temp.path(),"path":"nested/dir/app.txt","content":"nope"}),
+        ),
+        Err(ErrorCode::InvalidMessage)
+    );
+
+    // Unconditional overwrite of existing file conflicts.
+    let unguarded = dispatch(
+        &mut files,
+        "fs.file.write.request",
+        json!({"cwd":temp.path(),"path":"nested/dir/app.txt","content":"nope","createIfMissing":true}),
+    )
+    .unwrap();
+    assert_eq!(unguarded["result"]["status"], "conflict", "{unguarded}");
+
+    // Guarded write succeeds.
+    let guarded = dispatch(
+        &mut files,
+        "fs.file.write.request",
+        json!({"cwd":temp.path(),"path":"nested/dir/app.txt","content":"done\n","expectedRevision":rev}),
+    )
+    .unwrap();
+    assert_eq!(guarded["result"]["status"], "written", "{guarded}");
+}

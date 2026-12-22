@@ -189,12 +189,13 @@ fn every_catalog_tool_has_an_explicit_access_class() {
 
 #[test]
 fn names_lead_with_a_known_domain_and_end_with_a_known_verb() {
-    const DOMAINS: [&str; 14] = [
+    const DOMAINS: [&str; 15] = [
         "agent",
         "host",
         "workspace",
         "script",
         "terminal",
+        "file",
         "schedule",
         "heartbeat",
         "provider",
@@ -205,10 +206,10 @@ fn names_lead_with_a_known_domain_and_end_with_a_known_verb() {
         "ticket",
         "browser",
     ];
-    const VERBS: [&str; 23] = [
-        "create", "list", "get", "update", "delete", "read", "write", "wait", "start", "stop",
-        "pause", "resume", "run", "cancel", "archive", "rename", "set", "send", "prompt",
-        "capture", "kill", "respond", "report",
+    const VERBS: [&str; 25] = [
+        "create", "list", "get", "update", "delete", "read", "write", "edit", "search", "wait",
+        "start", "stop", "pause", "resume", "run", "cancel", "archive", "rename", "set", "send",
+        "prompt", "capture", "kill", "respond", "report",
     ];
     for tool in catalog::all() {
         let (domain, rest) = tool.name.split_once('_').unwrap();
@@ -241,7 +242,8 @@ fn only_archiving_killing_and_deleting_tools_are_destructive() {
             "terminal_kill",
             "schedule_delete",
             "heartbeat_delete",
-            "browser_close_tab"
+            "browser_close_tab",
+            "file_delete"
         ]
     );
     for tool in catalog::all() {

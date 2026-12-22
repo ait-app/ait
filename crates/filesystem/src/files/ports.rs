@@ -95,9 +95,63 @@ pub struct FileWrite {
     /// Replacement UTF-8 text.
     pub(crate) content: String,
     /// Legacy timestamp guard.
-    pub(crate) expected_modified_at: String,
+    pub(crate) expected_modified_at: Option<String>,
     /// Preferred high precision guard.
     pub(crate) expected_revision: Option<String>,
+    /// Create the file when missing and no expected version guard is supplied.
+    pub(crate) create_if_missing: bool,
+    /// Create missing parent directories inside the workspace root when creating a file.
+    pub(crate) create_parents: bool,
+}
+
+/// Surgical literal replacement edit on an existing UTF-8 text file.
+#[derive(Debug, Clone)]
+pub struct FileEdit {
+    /// Root directory.
+    pub(crate) cwd: String,
+    /// Scoped path.
+    pub(crate) path: String,
+    /// Literal text to find and replace.
+    pub(crate) old_text: String,
+    /// Literal replacement text.
+    pub(crate) new_text: String,
+    /// Replace every non-overlapping match instead of requiring exactly one match.
+    pub(crate) replace_all: bool,
+    /// Legacy timestamp guard.
+    pub(crate) expected_modified_at: Option<String>,
+    /// Preferred high precision guard.
+    pub(crate) expected_revision: Option<String>,
+}
+
+/// Result of a surgical edit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileEdited {
+    /// Atomically replaced and synced file with the number of replacements applied.
+    Edited {
+        /// Updated file metadata.
+        info: FileInfo,
+        /// Number of occurrences replaced.
+        replacements: usize,
+    },
+    /// Existing content was preserved because the file was missing or changed.
+    Conflict(FileVersion),
+}
+
+/// Exclusive creation of a file or directory entry.
+#[derive(Debug, Clone)]
+pub struct FileCreate {
+    /// Root directory.
+    pub(crate) cwd: String,
+    /// Parent directory relative to `cwd`.
+    pub(crate) parent_path: String,
+    /// Entry name without path separators.
+    pub(crate) name: String,
+    /// File or directory discriminator.
+    pub(crate) kind: EntryKind,
+    /// Optional initial UTF-8 content for file entries.
+    pub(crate) content: Option<String>,
+    /// Create missing parent directories inside the workspace root.
+    pub(crate) create_parents: bool,
 }
 
 /// Result of an optimistic write.
@@ -175,22 +229,22 @@ pub trait FileSystem: Debug + Send {
     fn open(&self, cwd: &str, path: &str) -> Result<Box<dyn FileReader>, FileError>;
     /// Read the observable file version without loading content.
     fn version(&self, cwd: &str, path: &str) -> FileVersion;
-    /// Optimistically replace a text file.
+    /// Optimistically replace or create a text file.
     ///
     /// # Errors
     /// Rejects binary, oversized, outside, or unwritable files.
     fn write(&self, request: &FileWrite) -> Result<FileWritten, FileError>;
+    /// Apply a surgical literal replacement to an existing text file.
+    ///
+    /// # Errors
+    /// Rejects invalid replacement requests, missing/ambiguous matches, binary, oversized,
+    /// outside, or unwritable files.
+    fn edit(&self, request: &FileEdit) -> Result<FileEdited, FileError>;
     /// Exclusively create a single child.
     ///
     /// # Errors
-    /// Rejects invalid names, collisions, and outside paths.
-    fn create(
-        &self,
-        cwd: &str,
-        parent: &str,
-        name: &str,
-        kind: EntryKind,
-    ) -> Result<String, FileError>;
+    /// Rejects invalid names, collisions, invalid content, and outside paths.
+    fn create(&self, request: &FileCreate) -> Result<String, FileError>;
     /// Rename one entry, using Git for tracked paths.
     ///
     /// # Errors
