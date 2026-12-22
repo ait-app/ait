@@ -14,10 +14,18 @@ const mock = vi.hoisted(() => ({
   checkoutGithubChange: vi.fn(),
   error: vi.fn(),
 }));
-// Pin the pointer input branch independently of jsdom's window.matchMedia.
-vi.mock("@/hooks/use-fine-pointer", () => ({
-  useHasFinePointer: () => true,
-  hasFinePointer: () => true,
+// Pointer event handling belongs to resize-handle.test.tsx. Exercise this
+// dashboard's pixel conversion, preview and persisted layout independently.
+vi.mock("@/components/resize-handle", () => ({
+  ResizeHandle: (
+    props: React.ComponentProps<typeof import("@/components/resize-handle").ResizeHandle>,
+  ) => (
+    <button
+      data-testid={props.testID}
+      onMouseDown={() => props.onPreviewResizeSplit(props.groupId, [0.45, 0.55])}
+      onMouseUp={() => props.onResizeSplit(props.groupId, [0.45, 0.55])}
+    />
+  ),
 }));
 vi.mock("expo-router", () => ({ router: { push: mock.push } }));
 vi.mock("@/runtime/host-runtime", () => ({
@@ -251,23 +259,12 @@ describe("GitHub work dashboard", () => {
     await renderPulls();
     layout(1001);
     fireEvent.click(screen.getByTestId("github-toggle-list"));
-    const divider = screen.getByTestId("github-list-resize").querySelector('[role="separator"]')!;
+    const divider = screen.getByTestId("github-list-resize");
     const width = () => screen.getByTestId("github-list").style.width;
     expect(width()).toBe("300px");
-    const pointer = (type: string, x: number) => {
-      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x });
-      Object.defineProperty(event, "pointerId", { value: 10 });
-      if (type === "pointerdown") fireEvent(divider, event);
-      else
-        act(() => {
-          window.dispatchEvent(event);
-        });
-    };
-    pointer("pointerdown", 300);
-    expect(document.body.style.cursor).toBe("col-resize");
-    pointer("pointermove", 450);
-    await waitFor(() => expect(width()).toBe("450px"));
-    pointer("pointerup", 450);
+    fireEvent.mouseDown(divider);
+    expect(width()).toBe("450px");
+    fireEvent.mouseUp(divider);
     fireEvent.click(screen.getByTestId("github-toggle-list"));
     expect(screen.queryByTestId("github-list-resize")).toBeNull();
     fireEvent.click(screen.getByTestId("github-toggle-list"));

@@ -112,6 +112,7 @@ export const HighlightedCodeBlock = React.memo(function HighlightedCodeBlock({
               minWidth: "100%",
               margin: 0,
               fontFamily: inheritedStyles.fontFamily,
+              color: String(inheritedStyles.color),
               fontSize: 12,
               lineHeight: "18px",
               whiteSpace: "pre",

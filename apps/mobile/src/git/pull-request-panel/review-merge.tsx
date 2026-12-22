@@ -59,7 +59,9 @@ export function MergeBox({
   const closed = data.state === "merged" || data.state === "closed";
   const passed = checks.filter((c) => c.status === "success").length;
   const approvals = states.filter((v) => v === "APPROVED").length;
-  const ready = clear && !danger && !draft && !required && !pending;
+  const policy = target ? data.summary?.merge : undefined;
+  const ready =
+    (!policy || policy.state === "CLEAN") && clear && !danger && !draft && !required && !pending;
   const Main = draft ? GitPullRequestDraft : GitMerge;
   const Arrow = open ? ChevronDown : ChevronRight;
   function status(value: "ok" | "bad" | "pending" | "neutral", text: string, detail?: string) {
@@ -85,7 +87,7 @@ export function MergeBox({
       </View>
     );
   }
-  const policy = target ? data.summary?.merge : undefined;
+
   if (closed && !policy) return null;
   return (
     <View testID="gh-merge-box" style={styles.row}>
@@ -203,7 +205,9 @@ export function MergeBox({
                   ? status(
                       "ok",
                       tr("No conflicts with the base branch", "与目标分支无冲突"),
-                      tr("Merging can be performed automatically.", "可以自动合并"),
+                      ready
+                        ? tr("Merging can be performed automatically.", "可以自动合并")
+                        : undefined,
                     )
                   : status("neutral", tr("Conflict status unavailable", "暂无法确认是否有冲突"))}
             </View>

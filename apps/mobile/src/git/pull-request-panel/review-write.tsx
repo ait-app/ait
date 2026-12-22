@@ -765,7 +765,7 @@ const styles = StyleSheet.create((theme) => ({
     justifyContent: "center",
     padding: 16,
   },
-  dialog: { maxHeight: "92%", width: "100%", maxWidth: 760 },
+  dialog: { maxHeight: "92%", width: "100%", maxWidth: 650 },
   body: { minHeight: 110, textAlignVertical: "top" },
   line: { width: 64 },
 }));
