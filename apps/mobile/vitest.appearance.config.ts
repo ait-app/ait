@@ -31,7 +31,7 @@ export default defineConfig({
   },
   test: {
     name: "appearance",
-    include: ["src/appearance/system-theme.browser.tsx"],
+    include: ["src/appearance/*.browser.tsx"],
     browser: {
       enabled: true,
       provider: playwright(),

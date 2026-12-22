@@ -52,6 +52,8 @@ const patchedPackages = [
   },
   // Remove after react-native-unistyles ships
   // https://github.com/jpudysz/react-native-unistyles/pull/1203.
+  // The patch also updates the web stylesheet rule by rule instead of rewriting all of it for
+  // each new style. Unistyles 3.9.1 does this itself, so an upgrade can drop that part.
   {
     nodeModulesPath: "node_modules/react-native-unistyles",
     patchPrefix: "react-native-unistyles+",

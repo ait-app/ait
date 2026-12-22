@@ -1,3 +1,177 @@
+diff --git a/node_modules/react-native-unistyles/lib/commonjs/web/css/state.js b/node_modules/react-native-unistyles/lib/commonjs/web/css/state.js
+index 7c7214e..ddd6ec6 100644
+--- a/node_modules/react-native-unistyles/lib/commonjs/web/css/state.js
++++ b/node_modules/react-native-unistyles/lib/commonjs/web/css/state.js
+@@ -16,11 +16,32 @@ const safeGetMap = (map, key) => {
+   }
+   return nextLevelMap;
+ };
++const getRule = (className, properties) => {
++  let rule = `.${className}{`;
++  for (const [propertyKey, value] of properties) {
++    if (value !== undefined) {
++      rule += `${(0, _utils.hyphenate)(propertyKey)}:${value};`;
++    }
++  }
++  return `${rule}}`;
++};
++const insertRule = (parent, rule, index) => {
++  try {
++    parent.insertRule(rule, index);
++  } catch {
++    // A parser skips a rule it doesn't support, insertRule throws. Keep its position
++    parent.insertRule(':not(*){}', index);
++  }
++};
+ class CSSState {
+   mainMap = new Map();
+   mqMap = new Map();
+   styleTag = null;
+   themesCSS = new Map();
++  // The sheet holds every theme, then one media rule per group of mainMap and mqMap
++  sheet = null;
++  groups = new Map();
++  changedClasses = new Map();
+   constructor(services) {
+     this.services = services;
+     if ((0, _utils.isServer)()) {
+@@ -46,14 +67,82 @@ class CSSState {
+     const secondLevelMap = safeGetMap(firstLevelMap, mediaQuery);
+     const thirdLevelMap = safeGetMap(secondLevelMap, className);
+     thirdLevelMap.set(propertyKey, value);
++    const changedClasses = this.changedClasses.get(secondLevelMap) ?? new Set();
++    changedClasses.add(className);
++    this.changedClasses.set(secondLevelMap, changedClasses);
+   };
+   add = (hash, values) => {
+     (0, _core.convertToCSS)(hash, (0, _convert.convertUnistyles)(values, this.services.runtime), this);
+-    this.recreate();
++    this.sync();
+   };
+   recreate = () => {
+-    if (this.styleTag) {
+-      this.styleTag.innerText = this.getStyles();
++    if (!this.styleTag) {
++      return;
++    }
++    this.styleTag.textContent = '';
++    this.sheet = this.styleTag.sheet;
++    this.groups.clear();
++    if (!this.sheet) {
++      return;
++    }
++    // Clearing the text does not remove rules that insertRule added
++    while (this.sheet.cssRules.length > 0) {
++      this.sheet.deleteRule(this.sheet.cssRules.length - 1);
++    }
++    for (const themeCss of this.themesCSS.values()) {
++      insertRule(this.sheet, themeCss, this.sheet.cssRules.length);
++    }
++    for (const map of [this.mainMap, this.mqMap]) {
++      for (const secondLevelMap of map.values()) {
++        this.changedClasses.set(secondLevelMap, new Set(secondLevelMap.keys()));
++      }
++    }
++    this.syncClasses();
++  };
++
++  // Replacing the whole text makes the browser parse every rule and restyle the whole document
++  sync = () => {
++    if (!this.sheet || this.sheet !== this.styleTag?.sheet) {
++      this.recreate();
++      return;
++    }
++    this.syncClasses();
++  };
++  syncClasses = () => {
++    let position = this.themesCSS.size;
++    for (const map of [this.mainMap, this.mqMap]) {
++      for (const [mediaQuery, secondLevelMap] of map) {
++        let group = this.groups.get(secondLevelMap);
++        if (!group) {
++          insertRule(this.sheet, `${mediaQuery || '@media all'}{}`, position);
++          group = {
++            rule: this.sheet.cssRules[position],
++            classNames: []
++          };
++          this.groups.set(secondLevelMap, group);
++        }
++        this.changedClasses.get(secondLevelMap)?.forEach(className => {
++          this.syncClass(group, className, secondLevelMap.get(className));
++        });
++        position += 1;
++      }
++    }
++    this.changedClasses.clear();
++  };
++  syncClass = ({
++    rule,
++    classNames
++  }, className, properties) => {
++    const current = classNames.indexOf(className);
++    const index = current === -1 ? classNames.length : current;
++    if (current !== -1) {
++      rule.deleteRule(index);
++    }
++    if (properties) {
++      insertRule(rule, getRule(className, properties), index);
++      classNames[index] = className;
++    } else if (current !== -1) {
++      classNames.splice(index, 1);
+     }
+   };
+   addTheme = (theme, values) => {
+@@ -71,15 +160,18 @@ class CSSState {
+       this.themesCSS.set(`media ${theme}`, `@media (prefers-color-scheme: ${theme}){:root{${themeVars}}}`);
+     }
+     this.themesCSS.set(theme, `:root.${theme}{${themeVars}}`);
++    // Themes come first in the sheet, so the next update has to rebuild it
++    this.sheet = null;
+   };
+   remove = hash => {
+-    this.mainMap.forEach(styles => {
+-      styles.delete(hash);
+-    });
+-    this.mqMap.forEach(styles => {
+-      styles.delete(hash);
+-    });
+-    this.recreate();
++    for (const map of [this.mainMap, this.mqMap]) {
++      map.forEach(styles => {
++        if (styles.delete(hash)) {
++          this.changedClasses.set(styles, new Set([hash]));
++        }
++      });
++    }
++    this.sync();
+   };
+   getStyles = () => {
+     let styles = Array.from(this.themesCSS.entries()).reduce((acc, [, themeCss]) => {
+@@ -90,14 +182,7 @@ class CSSState {
+         styles += `${mediaQuery}{`;
+       }
+       for (const [className, thirdLevelMap] of secondLevelMap) {
+-        styles += `.${className}{`;
+-        for (const [propertyKey, value] of thirdLevelMap) {
+-          if (value === undefined) {
+-            continue;
+-          }
+-          styles += `${(0, _utils.hyphenate)(propertyKey)}:${value};`;
+-        }
+-        styles += '}';
++        styles += getRule(className, thirdLevelMap);
+       }
+       if (mediaQuery) {
+         styles += '}';
+@@ -155,6 +240,8 @@ class CSSState {
+   reset = () => {
+     this.mqMap.clear();
+     this.mainMap.clear();
++    this.changedClasses.clear();
++    this.sheet = null;
+   };
+ }
+ exports.CSSState = CSSState;
 diff --git a/node_modules/react-native-unistyles/lib/commonjs/web/registry.js b/node_modules/react-native-unistyles/lib/commonjs/web/registry.js
 index 120ff60..d1ff102 100644
 --- a/node_modules/react-native-unistyles/lib/commonjs/web/registry.js
@@ -97,6 +271,181 @@ index 120ff60..d1ff102 100644
      this.stylesCache.clear();
      this.dependenciesMap.clear();
      this.disposeListenersMap.clear();
+diff --git a/node_modules/react-native-unistyles/lib/module/web/css/state.js b/node_modules/react-native-unistyles/lib/module/web/css/state.js
+index 88e02b3..c498a2d 100644
+--- a/node_modules/react-native-unistyles/lib/module/web/css/state.js
++++ b/node_modules/react-native-unistyles/lib/module/web/css/state.js
+@@ -12,11 +12,32 @@ const safeGetMap = (map, key) => {
+   }
+   return nextLevelMap;
+ };
++const getRule = (className, properties) => {
++  let rule = `.${className}{`;
++  for (const [propertyKey, value] of properties) {
++    if (value !== undefined) {
++      rule += `${hyphenate(propertyKey)}:${value};`;
++    }
++  }
++  return `${rule}}`;
++};
++const insertRule = (parent, rule, index) => {
++  try {
++    parent.insertRule(rule, index);
++  } catch {
++    // A parser skips a rule it doesn't support, insertRule throws. Keep its position
++    parent.insertRule(':not(*){}', index);
++  }
++};
+ export class CSSState {
+   mainMap = new Map();
+   mqMap = new Map();
+   styleTag = null;
+   themesCSS = new Map();
++  // The sheet holds every theme, then one media rule per group of mainMap and mqMap
++  sheet = null;
++  groups = new Map();
++  changedClasses = new Map();
+   constructor(services) {
+     this.services = services;
+     if (isServer()) {
+@@ -42,14 +63,82 @@ export class CSSState {
+     const secondLevelMap = safeGetMap(firstLevelMap, mediaQuery);
+     const thirdLevelMap = safeGetMap(secondLevelMap, className);
+     thirdLevelMap.set(propertyKey, value);
++    const changedClasses = this.changedClasses.get(secondLevelMap) ?? new Set();
++    changedClasses.add(className);
++    this.changedClasses.set(secondLevelMap, changedClasses);
+   };
+   add = (hash, values) => {
+     convertToCSS(hash, convertUnistyles(values, this.services.runtime), this);
+-    this.recreate();
++    this.sync();
+   };
+   recreate = () => {
+-    if (this.styleTag) {
+-      this.styleTag.innerText = this.getStyles();
++    if (!this.styleTag) {
++      return;
++    }
++    this.styleTag.textContent = '';
++    this.sheet = this.styleTag.sheet;
++    this.groups.clear();
++    if (!this.sheet) {
++      return;
++    }
++    // Clearing the text does not remove rules that insertRule added
++    while (this.sheet.cssRules.length > 0) {
++      this.sheet.deleteRule(this.sheet.cssRules.length - 1);
++    }
++    for (const themeCss of this.themesCSS.values()) {
++      insertRule(this.sheet, themeCss, this.sheet.cssRules.length);
++    }
++    for (const map of [this.mainMap, this.mqMap]) {
++      for (const secondLevelMap of map.values()) {
++        this.changedClasses.set(secondLevelMap, new Set(secondLevelMap.keys()));
++      }
++    }
++    this.syncClasses();
++  };
++
++  // Replacing the whole text makes the browser parse every rule and restyle the whole document
++  sync = () => {
++    if (!this.sheet || this.sheet !== this.styleTag?.sheet) {
++      this.recreate();
++      return;
++    }
++    this.syncClasses();
++  };
++  syncClasses = () => {
++    let position = this.themesCSS.size;
++    for (const map of [this.mainMap, this.mqMap]) {
++      for (const [mediaQuery, secondLevelMap] of map) {
++        let group = this.groups.get(secondLevelMap);
++        if (!group) {
++          insertRule(this.sheet, `${mediaQuery || '@media all'}{}`, position);
++          group = {
++            rule: this.sheet.cssRules[position],
++            classNames: []
++          };
++          this.groups.set(secondLevelMap, group);
++        }
++        this.changedClasses.get(secondLevelMap)?.forEach(className => {
++          this.syncClass(group, className, secondLevelMap.get(className));
++        });
++        position += 1;
++      }
++    }
++    this.changedClasses.clear();
++  };
++  syncClass = ({
++    rule,
++    classNames
++  }, className, properties) => {
++    const current = classNames.indexOf(className);
++    const index = current === -1 ? classNames.length : current;
++    if (current !== -1) {
++      rule.deleteRule(index);
++    }
++    if (properties) {
++      insertRule(rule, getRule(className, properties), index);
++      classNames[index] = className;
++    } else if (current !== -1) {
++      classNames.splice(index, 1);
+     }
+   };
+   addTheme = (theme, values) => {
+@@ -67,15 +156,18 @@ export class CSSState {
+       this.themesCSS.set(`media ${theme}`, `@media (prefers-color-scheme: ${theme}){:root{${themeVars}}}`);
+     }
+     this.themesCSS.set(theme, `:root.${theme}{${themeVars}}`);
++    // Themes come first in the sheet, so the next update has to rebuild it
++    this.sheet = null;
+   };
+   remove = hash => {
+-    this.mainMap.forEach(styles => {
+-      styles.delete(hash);
+-    });
+-    this.mqMap.forEach(styles => {
+-      styles.delete(hash);
+-    });
+-    this.recreate();
++    for (const map of [this.mainMap, this.mqMap]) {
++      map.forEach(styles => {
++        if (styles.delete(hash)) {
++          this.changedClasses.set(styles, new Set([hash]));
++        }
++      });
++    }
++    this.sync();
+   };
+   getStyles = () => {
+     let styles = Array.from(this.themesCSS.entries()).reduce((acc, [, themeCss]) => {
+@@ -86,14 +178,7 @@ export class CSSState {
+         styles += `${mediaQuery}{`;
+       }
+       for (const [className, thirdLevelMap] of secondLevelMap) {
+-        styles += `.${className}{`;
+-        for (const [propertyKey, value] of thirdLevelMap) {
+-          if (value === undefined) {
+-            continue;
+-          }
+-          styles += `${hyphenate(propertyKey)}:${value};`;
+-        }
+-        styles += '}';
++        styles += getRule(className, thirdLevelMap);
+       }
+       if (mediaQuery) {
+         styles += '}';
+@@ -151,6 +236,8 @@ export class CSSState {
+   reset = () => {
+     this.mqMap.clear();
+     this.mainMap.clear();
++    this.changedClasses.clear();
++    this.sheet = null;
+   };
+ }
+ //# sourceMappingURL=state.js.map
+\ No newline at end of file
 diff --git a/node_modules/react-native-unistyles/lib/module/web/registry.js b/node_modules/react-native-unistyles/lib/module/web/registry.js
 index 6362f43..8e769f8 100644
 --- a/node_modules/react-native-unistyles/lib/module/web/registry.js
@@ -196,6 +545,204 @@ index 6362f43..8e769f8 100644
      this.stylesCache.clear();
      this.dependenciesMap.clear();
      this.disposeListenersMap.clear();
+diff --git a/node_modules/react-native-unistyles/src/web/css/state.ts b/node_modules/react-native-unistyles/src/web/css/state.ts
+index a0eea57..d58e51e 100644
+--- a/node_modules/react-native-unistyles/src/web/css/state.ts
++++ b/node_modules/react-native-unistyles/src/web/css/state.ts
+@@ -29,11 +29,38 @@ const safeGetMap = (map: Map<string, Map<string, any>>, key: string) => {
+     return nextLevelMap
+ }
+ 
++type RuleGroup = { rule: CSSMediaRule; classNames: Array<string> }
++
++const getRule = (className: string, properties: Map<string, any>) => {
++    let rule = `.${className}{`
++
++    for (const [propertyKey, value] of properties) {
++        if (value !== undefined) {
++            rule += `${hyphenate(propertyKey)}:${value};`
++        }
++    }
++
++    return `${rule}}`
++}
++
++const insertRule = (parent: CSSStyleSheet | CSSMediaRule, rule: string, index: number) => {
++    try {
++        parent.insertRule(rule, index)
++    } catch {
++        // A parser skips a rule it doesn't support, insertRule throws. Keep its position
++        parent.insertRule(':not(*){}', index)
++    }
++}
++
+ export class CSSState {
+     mainMap: MapType = new Map()
+     mqMap: MapType = new Map()
+     private styleTag: HTMLStyleElement | null = null
+     private themesCSS = new Map<string, string>()
++    // The sheet holds every theme, then one media rule per group of mainMap and mqMap
++    private sheet: CSSStyleSheet | null = null
++    private groups = new Map<Map<string, Map<string, any>>, RuleGroup>()
++    private changedClasses = new Map<Map<string, Map<string, any>>, Set<string>>()
+ 
+     constructor(private services: UnistylesServices) {
+         if (isServer()) {
+@@ -59,16 +86,96 @@ export class CSSState {
+         const thirdLevelMap = safeGetMap(secondLevelMap, className)
+ 
+         thirdLevelMap.set(propertyKey, value)
++
++        const changedClasses = this.changedClasses.get(secondLevelMap) ?? new Set()
++
++        changedClasses.add(className)
++        this.changedClasses.set(secondLevelMap, changedClasses)
+     }
+ 
+     add = (hash: string, values: UnistylesValues) => {
+         convertToCSS(hash, convertUnistyles(values, this.services.runtime), this)
+-        this.recreate()
++        this.sync()
+     }
+ 
+     recreate = () => {
+-        if (this.styleTag) {
+-            this.styleTag.innerText = this.getStyles()
++        if (!this.styleTag) {
++            return
++        }
++
++        this.styleTag.textContent = ''
++        this.sheet = this.styleTag.sheet
++        this.groups.clear()
++
++        if (!this.sheet) {
++            return
++        }
++
++        // Clearing the text does not remove rules that insertRule added
++        while (this.sheet.cssRules.length > 0) {
++            this.sheet.deleteRule(this.sheet.cssRules.length - 1)
++        }
++
++        for (const themeCss of this.themesCSS.values()) {
++            insertRule(this.sheet, themeCss, this.sheet.cssRules.length)
++        }
++
++        for (const map of [this.mainMap, this.mqMap]) {
++            for (const secondLevelMap of map.values()) {
++                this.changedClasses.set(secondLevelMap, new Set(secondLevelMap.keys()))
++            }
++        }
++
++        this.syncClasses()
++    }
++
++    // Replacing the whole text makes the browser parse every rule and restyle the whole document
++    private sync = () => {
++        if (!this.sheet || this.sheet !== this.styleTag?.sheet) {
++            this.recreate()
++
++            return
++        }
++
++        this.syncClasses()
++    }
++
++    private syncClasses = () => {
++        let position = this.themesCSS.size
++
++        for (const map of [this.mainMap, this.mqMap]) {
++            for (const [mediaQuery, secondLevelMap] of map) {
++                let group = this.groups.get(secondLevelMap)
++
++                if (!group) {
++                    insertRule(this.sheet!, `${mediaQuery || '@media all'}{}`, position)
++                    group = { rule: this.sheet!.cssRules[position] as CSSMediaRule, classNames: [] }
++                    this.groups.set(secondLevelMap, group)
++                }
++
++                this.changedClasses.get(secondLevelMap)?.forEach((className) => {
++                    this.syncClass(group, className, secondLevelMap.get(className))
++                })
++                position += 1
++            }
++        }
++
++        this.changedClasses.clear()
++    }
++
++    private syncClass = ({ rule, classNames }: RuleGroup, className: string, properties?: Map<string, any>) => {
++        const current = classNames.indexOf(className)
++        const index = current === -1 ? classNames.length : current
++
++        if (current !== -1) {
++            rule.deleteRule(index)
++        }
++
++        if (properties) {
++            insertRule(rule, getRule(className, properties), index)
++            classNames[index] = className
++        } else if (current !== -1) {
++            classNames.splice(index, 1)
+         }
+     }
+ 
+@@ -94,16 +201,20 @@ export class CSSState {
+         }
+ 
+         this.themesCSS.set(theme, `:root.${theme}{${themeVars}}`)
++        // Themes come first in the sheet, so the next update has to rebuild it
++        this.sheet = null
+     }
+ 
+     remove = (hash: string) => {
+-        this.mainMap.forEach((styles) => {
+-            styles.delete(hash)
+-        })
+-        this.mqMap.forEach((styles) => {
+-            styles.delete(hash)
+-        })
+-        this.recreate()
++        for (const map of [this.mainMap, this.mqMap]) {
++            map.forEach((styles) => {
++                if (styles.delete(hash)) {
++                    this.changedClasses.set(styles, new Set([hash]))
++                }
++            })
++        }
++
++        this.sync()
+     }
+ 
+     getStyles = () => {
+@@ -117,17 +228,7 @@ export class CSSState {
+             }
+ 
+             for (const [className, thirdLevelMap] of secondLevelMap) {
+-                styles += `.${className}{`
+-
+-                for (const [propertyKey, value] of thirdLevelMap) {
+-                    if (value === undefined) {
+-                        continue
+-                    }
+-
+-                    styles += `${hyphenate(propertyKey)}:${value};`
+-                }
+-
+-                styles += '}'
++                styles += getRule(className, thirdLevelMap)
+             }
+ 
+             if (mediaQuery) {
+@@ -194,5 +295,7 @@ export class CSSState {
+     reset = () => {
+         this.mqMap.clear()
+         this.mainMap.clear()
++        this.changedClasses.clear()
++        this.sheet = null
+     }
+ }
 diff --git a/node_modules/react-native-unistyles/src/web/registry.ts b/node_modules/react-native-unistyles/src/web/registry.ts
 index 39e0d9d..a21ba95 100644
 --- a/node_modules/react-native-unistyles/src/web/registry.ts
