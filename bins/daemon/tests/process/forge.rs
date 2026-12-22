@@ -333,15 +333,17 @@ if [ "$1 $2" = "issue list" ]; then
 elif [ "$1 $2" = "pr list" ]; then
   echo '[{"number":3,"title":"PR","url":"https://github.com/acme/app/pull/3","state":"OPEN","body":null,"labels":[],"baseRefName":"main","headRefName":"feature","updatedAt":"2026-02-01T00:00:00Z"}]'
 elif [ "$1 $2" = "pr view" ] && [ ! -f "$0.ready" ]; then
-  echo '{"number":3,"url":"https://github.com/acme/app/pull/3","title":"PR","state":"OPEN","isDraft":true,"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS","name":"tests","__typename":"CheckRun"}]}'
+  echo '{"number":3,"url":"https://github.com/acme/app/pull/3","title":"PR","state":"OPEN","headRefOid":"'"$(git rev-parse HEAD)"'","isDraft":true,"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS","name":"tests","__typename":"CheckRun"}]}'
 elif [ "$1 $2 $3" = "pr ready https://github.com/acme/app/pull/3" ]; then
   touch "$0.ready"
 elif [ "$1 $2 $3" = "pr close https://github.com/acme/app/pull/3" ]; then
   exit 0
 elif [ "$1 $2" = "pr view" ]; then
-  echo '{"number":3,"url":"https://github.com/acme/app/pull/3","title":"PR","state":"OPEN","isDraft":false,"baseRefName":"main","headRefName":"feature","mergedAt":null,"reviewDecision":"APPROVED","mergeable":"MERGEABLE","statusCheckRollup":[{"__typename":"CheckRun","name":"tests","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://example/check","databaseId":9,"checkSuite":{"workflowRun":{"databaseId":44}}}]}'
-elif [ "$1 $2" = "pr merge" ]; then
-  exit 0
+  echo '{"number":3,"url":"https://github.com/acme/app/pull/3","title":"PR","state":"OPEN","headRefOid":"'"$(git rev-parse HEAD)"'","isDraft":false,"baseRefName":"main","headRefName":"feature","mergedAt":null,"reviewDecision":"APPROVED","mergeable":"MERGEABLE","statusCheckRollup":[{"__typename":"CheckRun","name":"tests","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://example/check","databaseId":9,"checkSuite":{"workflowRun":{"databaseId":44}}}]}'
+elif [ "$1 $2 $3" = "pr merge https://github.com/acme/app/pull/3" ]; then
+  [ "$4 $5 $6" = "--squash --match-head-commit $(git rev-parse HEAD)" ] || exit 2
+elif [ "$1 $2 $3" = "pr merge 3" ]; then
+  [ "$4" = "--auto" ] || [ "$4" = "--disable-auto" ] || exit 2
 elif [ "$1" = "api" ] && [ "$2" = "-X" ]; then
   echo '{"number":3,"html_url":"https://github.com/acme/app/pull/3"}'
 elif [ "$1 $2" = "api graphql" ]; then
