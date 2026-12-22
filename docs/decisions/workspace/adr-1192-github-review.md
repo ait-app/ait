@@ -24,11 +24,14 @@ paths:
 
 修订说明（2026-12-23）见[工作区规格](../../architecture/workspace.md)。第 7、8 条的 github.com 读取改用宿主共享连接。
 逐次启动 gh 会重复建立连接，列表、详情和讨论的开销还会叠加。`filesystem` 用 `octocrab`（MIT OR Apache-2.0）
-处理 REST、GraphQL、鉴权、跳转与错误分类，通过 Tower 接入工作区已有的 reqwest 0.12 连接池和系统代理。
-关闭默认 feature 和 `reqwest` feature，避免引入第二套 reqwest 和 aws-lc-sys，重试由宿主统一控制。
+处理 REST、GraphQL、鉴权、跳转与错误分类，通过 Tower 调用本 crate 定义的 `GithubHttp` 端口。
+daemon 注入使用 reqwest 0.12 共享连接池和系统代理的适配器。HTTP 客户端与回环服务器测试都归 daemon。
+`filesystem` 不直接依赖 reqwest 或 axum。关闭 octocrab 的默认 feature 和 `reqwest` feature，
+避免引入第二套 reqwest 和 aws-lc-sys，重试由 Forge 统一控制。
 
 为沿用本机登录和 gh 的凭据轮换，宿主按快照账号调用 `gh auth token`。令牌仅在内存中缓存至多 60 秒，
-只发往 `https://api.github.com`。中断轮换可能使登录失效，等待超时只结束本次等待。
+只发往 `https://api.github.com`。Forge 逐次核验目标，只有该来源的响应头能更新额度。
+中断轮换可能使登录失效，等待超时只结束本次等待。
 取凭据失败、连接失败或换新凭据后仍返回 401 时回退到 gh。限流、无权限、资源不存在与 GraphQL 业务错误直接返回。
 写入及写前核验、事件监听、账号管理与 Bot 跟进继续使用 gh。
 

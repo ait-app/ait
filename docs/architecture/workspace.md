@@ -249,18 +249,21 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
   时间线、提交、选择器候选项、检查、作业、日志、文件比较所需的版本、远端补丁与文件内容及额度。
   仓库选择遵循 `gh repo set-default`。多远端无法确定默认仓库、主机不明、企业版或无法确认登录名时沿用 gh。
   写入及写前核验、事件监听、登录与账号管理、Bot 跟进继续使用 gh。Git 操作、GitLab 和 CNB 沿用各自的适配器。
-- 同步 Forge 工作线程将读取交给宿主专用的 Tokio 运行时，通过通道接收结果。octocrab 通过 Tower 共用一个
-  reqwest 连接池，遵守系统代理。更换凭据时只重建鉴权客户端。GraphQL 结果按 gh 的字段结构映射，沿用原有解析、
+- `filesystem` 的同步 Forge 工作线程将读取交给专用的 Tokio 运行时，通过通道接收结果。octocrab 经 Tower
+  调用 `filesystem::forge::github_http::GithubHttp`。daemon 在 `bins/daemon/src/host/github.rs` 实现并注入
+  该端口，负责 reqwest 连接池和系统代理。GitHub 请求、凭据、限流和 gh 回退均由 Forge 管理。
+  更换凭据时只重建鉴权客户端。GraphQL 结果按 gh 的字段结构映射，沿用原有解析、
   RPC 和快照键。REST 的 ETag 与响应按账号、请求路径（含查询参数）和 `Accept` 在内存中配对。
   304 只复用对应资源，讨论、评审和检查各自刷新。
 - 宿主按快照对应的登录名调用 `gh auth token --hostname github.com --user <登录名>`。同一账号的并发读取共用
   一次取令牌操作，换账号后重新取令牌。设置 `GH_TOKEN`、`GITHUB_TOKEN` 或对应的企业版令牌环境变量时走 gh 并停用磁盘快照。
   令牌以 `SecretString` 在内存中缓存至多 60 秒，禁止写入磁盘、日志、错误、调试输出、命令参数、子进程环境或 RPC。
-  鉴权头标为敏感，仅限 `https://api.github.com`。reqwest 关闭自动跳转，octocrab 跟随作业日志的跳转时不向外站发送鉴权头。
+  鉴权头标为敏感，仅限 `https://api.github.com`。daemon 关闭 reqwest 自动跳转，由 octocrab 跟随作业日志跳转。
+  Forge 在每次发送前核验协议与主机（含端口），拒绝带鉴权头的跨源请求及非 HTTPS 跳转。
 - gh 自行轮换凭据。取令牌进程独立运行，等待超过 800 毫秒、请求取消、客户端断开或宿主退出都不终止它。
   401 时丢弃该令牌，重新取得后只重试一次。再次 401、令牌不可用或等待超时、连接、代理或证书故障时，
   本次和随后 3 分钟内该账号的读取交给 gh。限流、权限不足、404 和 GraphQL 业务错误按原错误类型返回。
-  适配器统一从响应头读取 `Retry-After` 和 `X-RateLimit-*`，更新宿主的退避时间和预取额度。
+  Forge 只从 GitHub API 同源响应头读取 `Retry-After` 和 `X-RateLimit-*`，更新宿主的退避时间和预取额度。
 - GitHub PR 面板按 URL 与头提交匹配讨论和检查，文件比较还绑定目标分支的提交
   （[ADR-1192](../decisions/workspace/adr-1192-github-review.md)）。打开面板才取评审摘要，
   查看文件时从共同祖先比较到头提交，展开上下文时读同一提交的文件内容。本地缺少对象时按相同版本访问 GitHub，
