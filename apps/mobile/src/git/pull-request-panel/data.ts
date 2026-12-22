@@ -92,6 +92,8 @@ export interface PrPaneData {
   state: PrState;
   url: string;
   reviewDecision: "approved" | "changes_requested" | "pending";
+  mergeable?: "CONFLICTING" | "MERGEABLE" | "UNKNOWN";
+  reviewRequired?: boolean;
   awaitingReviewers: string[];
   summary?: PullRequestTimeline["summary"];
   truncated?: boolean;
@@ -146,6 +148,12 @@ export function mapPrPaneData(
     state: derivePrState(status),
     url: status.url,
     reviewDecision: mapReviewDecision(status.reviewDecision),
+    ...(forge === "github" && summary
+      ? {
+          mergeable: status.mergeable,
+          reviewRequired: status.reviewDecision?.toUpperCase() === "REVIEW_REQUIRED",
+        }
+      : {}),
     baseRefName: status.baseRefName,
     headRefName: status.headRefName,
     summary,

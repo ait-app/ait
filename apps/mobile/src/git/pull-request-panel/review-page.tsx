@@ -1,3 +1,5 @@
+import { Avatar, Label, StateBadge, CopyValue, DiffStat } from "./review-shared";
+import { MergeBox } from "./review-merge";
 import type { JobReading } from "./review-logs";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
@@ -13,13 +15,14 @@ import {
   CircleCheck,
   FileDiff,
   CircleDot,
+  Check,
   ChevronDown,
   ChevronRight,
 } from "lucide-react-native";
 import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
 import { Button } from "@/components/ui/button";
 import { MarkdownRenderer } from "@/components/markdown/renderer";
-import { PullRequestStateIcon } from "@/git/pull-request-state-icon";
+
 import { formatTimeAgo } from "@/utils/time";
 import type { PrPaneCheck, PrPaneData } from "./data";
 import type { PrTimelineEntry } from "./timeline";
@@ -120,17 +123,9 @@ export function ReviewPage(props: PageProps) {
     </View>
   );
   const items = useMemo(() => discussions(props.entries, summary), [props.entries, summary]);
-  const changes = Object.entries(summary.reviewers)
-    .filter(([, state]) => state === "CHANGES_REQUESTED")
-    .map(([login]) => login);
-  const pending = model.checks.filter((c) => c.status === "pending").length;
-  const failed = model.failed.length;
-
-  const blocked =
-    changes.length > 0 ||
-    data.reviewDecision === "changes_requested" ||
-    data.forgeSpecific?.mergeStateStatus === "BLOCKED";
-
+  const workspaceAction = props.navigation ? props.actions : null;
+  const base = data.baseRefName;
+  const head = data.headRefName;
   const tabIcons = { conversation: MessageSquare, checks: CircleCheck, files: FileDiff };
   const refresh = onRefresh ? (
     <Button
@@ -167,11 +162,11 @@ export function ReviewPage(props: PageProps) {
             <Text
               testID="pr-pane-title"
               style={[styles.title, ui.fill, !wide && styles.smallTitle]}
-              numberOfLines={wide && !short ? 2 : 1}
+              numberOfLines={short ? 1 : 3}
             >
-              {data.title}
+              {data.title} <Text style={styles.number}>#{data.number}</Text>
             </Text>
-            {showActions ? props.actions : null}
+            {showActions ? workspaceAction : null}
             <Button
               size="xs"
               variant="outline"
@@ -195,7 +190,7 @@ export function ReviewPage(props: PageProps) {
           </View>
           {more ? (
             <View style={ui.wrap}>
-              {!showActions ? props.actions : null}
+              {!showActions ? workspaceAction : null}
               {refresh}
               {workspaceId ? <FollowOptions serverId={serverId} workspaceId={workspaceId} /> : null}
               {tab !== "files" ? <SubmitReview /> : null}
@@ -203,51 +198,31 @@ export function ReviewPage(props: PageProps) {
             </View>
           ) : null}
           {!short || more ? (
-            <View style={wide || more ? ui.wrap : ui.row}>
-              <View style={[ui.row, ui.pill, styles.state, data.state === "open" && ui.plus]}>
-                <PullRequestStateIcon size={14} state={data.state} />
-                <Text
-                  testID="pr-pane-state"
-                  style={[ui.strong, data.state === "open" && ui.success]}
-                >
-                  {t(`workspace.git.pr.states.${data.state}`)}
-                </Text>
-              </View>
-              {wide || more ? (
-                <>
-                  <Text style={ui.text} numberOfLines={1}>
-                    {data.repoOwner && data.repoName
-                      ? data.repoOwner + "/" + data.repoName
-                      : data.projectPath}
-                  </Text>
-                  <View style={[ui.row, styles.refs]}>
-                    <Text
-                      dataSet={CODE_SURFACE_DATASET}
-                      style={[ui.mono, ui.pill]}
-                      numberOfLines={1}
-                    >
-                      {data.baseRefName}
-                    </Text>
-                    <Text style={ui.muted}>←</Text>
-                    <Text
-                      dataSet={CODE_SURFACE_DATASET}
-                      style={[ui.mono, ui.pill]}
-                      numberOfLines={1}
-                    >
-                      {data.headRefName}
-                    </Text>
-                  </View>
-                </>
-              ) : null}
-              <Text style={ui.success}>+{summary.additions}</Text>
-              <Text style={ui.danger}>−{summary.deletions}</Text>
-              <Text style={ui.muted} numberOfLines={1}>
-                #{data.number} · {summary.author} · {summary.headSha.slice(0, 7)}
+            <View style={[ui.wrap, styles.meta]}>
+              <StateBadge state={data.state} label={t(`workspace.git.pr.states.${data.state}`)} />
+              <Text style={ui.muted}>
+                <Text style={ui.strong}>{summary.author}</Text>{" "}
+                {data.state === "merged"
+                  ? tr("merged into", "已合并到")
+                  : data.state === "closed"
+                    ? tr("proposed merging into", "曾提议合并到")
+                    : tr("wants to merge into", "想合并到")}
               </Text>
-              {wide ? (
+              {base ? (
+                <CopyValue
+                  label={tr("Copy base branch", "复制目标分支")}
+                  branch={(data.repoOwner ? data.repoOwner + ":" : "") + base}
+                  value={base}
+                />
+              ) : null}
+              {head ? (
                 <>
-                  <View style={ui.fill} />
-                  <Text style={ui.muted}>{formatTimeAgo(new Date(summary.updatedAt))}</Text>
+                  <Text style={ui.muted}>{tr("from", "来自")}</Text>
+                  <CopyValue
+                    label={tr("Copy head branch", "复制源分支")}
+                    value={head}
+                    branch={head}
+                  />
                 </>
               ) : null}
             </View>
@@ -272,7 +247,7 @@ export function ReviewPage(props: PageProps) {
                   style={[styles.tab, !wide && styles.smallTab, tab === name && styles.current]}
                 >
                   <Icon
-                    size={13}
+                    size={15}
                     color={tab === name ? theme.colors.foreground : theme.colors.foregroundMuted}
                   />
                   <Text style={tab === name ? ui.strong : ui.muted}>
@@ -281,7 +256,7 @@ export function ReviewPage(props: PageProps) {
                       : t(`${labels}.${name}`)}
                   </Text>
                   {name !== "conversation" || items.length ? (
-                    <Text style={[ui.muted, ui.pill]}>
+                    <Text style={[ui.text, styles.counter]}>
                       {name === "files"
                         ? summary.changedFiles
                         : name === "checks"
@@ -301,43 +276,14 @@ export function ReviewPage(props: PageProps) {
                 <Text style={ui.muted}>{tr("Details", "详情")}</Text>
               </Pressable>
             ) : null}
-          </View>
-        </View>
-        {tab === "conversation" && (failed || pending || (blocked && data.state === "open")) ? (
-          <View style={[ui.row, styles.attention]}>
-            <Pressable
-              accessibilityRole="button"
-              style={ui.fill}
-              onPress={() => {
-                const issue = model.failed[0] ?? model.checks.find((c) => c.status === "pending");
-                if (issue) choose(issue);
-                else if (changes.length) conversation.current?.scrollTo({ y: discussionY.current });
-                else followLink(data.url);
-              }}
-            >
-              <Text numberOfLines={1} style={failed ? ui.danger : ui.warning}>
-                {failed
-                  ? failed + " " + t("workspace.git.pr.checksSummary.failedLabel")
-                  : pending
-                    ? pending + " " + t("workspace.git.pr.checksSummary.runningLabel")
-                    : changes.length
-                      ? changes.join(", ") + " " + t(`${labels}.changes`)
-                      : t(`${labels}.blocked`)}{" "}
-                ›
-              </Text>
-            </Pressable>
-            {failed ? (
-              <Button
-                size="xs"
-                variant="ghost"
-                disabled={model.busy}
-                onPress={() => void model.fix(model.failed)}
-              >
-                {t(`${labels}.fix`)}
-              </Button>
+            {width >= 520 ? (
+              <>
+                <View style={ui.fill} />
+                <DiffStat added={summary.additions} removed={summary.deletions} />
+              </>
             ) : null}
           </View>
-        ) : null}
+        </View>
         <ScrollView
           ref={conversation}
           style={[ui.fill, tab !== "conversation" && styles.hidden]}
@@ -371,6 +317,12 @@ export function ReviewPage(props: PageProps) {
                 dispatch={dispatch}
                 openFile={openFile}
                 addAll={props.addAll}
+              />
+              <MergeBox
+                data={data}
+                model={model}
+                choose={choose}
+                actions={props.navigation ? null : props.actions}
               />
               <ReviewActions />
             </View>
@@ -446,61 +398,82 @@ export function ReviewPage(props: PageProps) {
 function ReviewInfo({ summary }: { summary: Summary }) {
   const { t } = useTranslation();
   const { theme } = useUnistyles();
+  const tr = useGithubText();
+  const reviewers = Object.entries(summary.reviewers);
+  const { colors } = theme;
   return (
-    <View style={ui.column}>
-      <ReviewField field="assignees" title={t(`${labels}.assignees`)} />
-      {summary.assignees.length ? (
-        summary.assignees.map((name) => <Person name={name} key={name} />)
-      ) : (
-        <Text style={ui.muted}>—</Text>
-      )}
-      <ReviewField field="reviewers" title={t(`${labels}.reviewers`)} />
-      {!Object.keys(summary.reviewers).length ? <Text style={ui.muted}>—</Text> : null}
-      {Object.entries(summary.reviewers).map(([name, state]) => (
-        <View key={name} style={ui.row}>
-          <Person name={name} />
-          <View style={ui.fill} />
-          <Text
-            style={
+    <View>
+      <View style={styles.section}>
+        <ReviewField field="reviewers" title={t(`${labels}.reviewers`)} />
+        {reviewers.length ? (
+          reviewers.map(([name, state]) => {
+            const [Icon, color, verb] =
               state === "APPROVED"
-                ? ui.success
+                ? ([Check, colors.statusSuccess, "approved"] as const)
                 : state === "CHANGES_REQUESTED"
-                  ? ui.warning
-                  : ui.muted
-            }
-          >
-            {t(
-              `${labels}.${state === "APPROVED" ? "approved" : state === "CHANGES_REQUESTED" ? "changes" : state === "PENDING" ? "pending" : "reviewed"}`,
-            )}
-          </Text>
-        </View>
-      ))}
-      <ReviewField field="labels" title={t(`${labels}.labels`)} />
-      {summary.labels.length ? (
-        <>
+                  ? ([FileDiff, colors.statusDanger, "changes"] as const)
+                  : state === "PENDING"
+                    ? ([CircleDot, colors.statusWarning, "pending"] as const)
+                    : ([MessageSquare, colors.foregroundMuted, "reviewed"] as const);
+            return (
+              <View key={name} style={ui.row}>
+                <Avatar login={name} size={22} />
+                <Text numberOfLines={1} style={[ui.strong, ui.fill]}>
+                  {name}
+                </Text>
+                <Icon accessibilityLabel={t(`${labels}.${verb}`)} size={16} color={color} />
+              </View>
+            );
+          })
+        ) : (
+          <Text style={ui.muted}>{tr("No reviews", "暂无评审")}</Text>
+        )}
+      </View>
+      <View style={styles.section}>
+        <ReviewField field="assignees" title={t(`${labels}.assignees`)} />
+        {summary.assignees.length ? (
+          summary.assignees.map((name) => (
+            <View key={name} style={ui.row}>
+              <Avatar login={name} size={22} />
+              <Text style={ui.strong}>{name}</Text>
+            </View>
+          ))
+        ) : (
+          <Text style={ui.muted}>{tr("No one assigned", "无人负责")}</Text>
+        )}
+      </View>
+      <View style={styles.section}>
+        <ReviewField field="labels" title={t(`${labels}.labels`)} />
+        {summary.labels.length ? (
           <View style={ui.wrap}>
             {summary.labels.map((label) => (
-              <Text
-                key={label.name}
-                style={[ui.text, ui.pill, { borderWidth: 1, borderColor: "#" + label.color }]}
-              >
-                {label.name}
-              </Text>
+              <Label key={label.name} {...label} />
             ))}
           </View>
-        </>
-      ) : null}
-      {summary.issues.length ? <Text style={ui.muted}>{t(`${labels}.issues`)}</Text> : null}
-      {summary.issues.map((issue) => (
-        <Pressable key={issue.url} accessibilityRole="link" onPress={() => followLink(issue.url)}>
-          <View style={ui.row}>
-            <CircleDot size={13} color={theme.colors.statusSuccess} />
-            <Text style={ui.text}>
-              #{issue.number} {issue.title}
-            </Text>
-          </View>
-        </Pressable>
-      ))}
+        ) : (
+          <Text style={ui.muted}>{tr("None", "暂无")}</Text>
+        )}
+      </View>
+      <View style={styles.section}>
+        <Text style={[ui.muted, styles.caption]}>{tr("Development", "关联 Issue")}</Text>
+        {summary.issues.length ? (
+          summary.issues.map((issue) => (
+            <Pressable
+              key={issue.url}
+              style={ui.row}
+              accessibilityRole="link"
+              onPress={() => followLink(issue.url)}
+            >
+              <CircleDot size={14} color={colors.statusSuccess} />
+              <Text style={ui.text}>
+                #{issue.number} {issue.title}
+              </Text>
+            </Pressable>
+          ))
+        ) : (
+          <Text style={ui.muted}>{tr("None", "暂无")}</Text>
+        )}
+      </View>
     </View>
   );
 }
@@ -708,9 +681,9 @@ const styles = StyleSheet.create((theme) => ({
   filter: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6 },
   select: { padding: 6 },
   header: {
-    gap: 6,
+    gap: 10,
     paddingHorizontal: 20,
-    paddingTop: 12,
+    paddingTop: 16,
     borderBottomWidth: 1,
     borderColor: theme.colors.border,
   },
@@ -723,33 +696,40 @@ const styles = StyleSheet.create((theme) => ({
     borderWidth: 1,
     borderColor: theme.colors.border,
   },
-  state: { gap: 4, paddingHorizontal: 8, paddingVertical: 3 },
-  refs: { flexShrink: 1, gap: 5 },
+
   content: { paddingHorizontal: 20, paddingVertical: 16 },
   checkColumns: { flexDirection: "row" },
   checkNav: { width: 264, borderRightWidth: 1, borderColor: theme.colors.border, padding: 8 },
-  title: { fontSize: 20, fontWeight: "600", color: theme.colors.foreground },
+  number: { color: theme.colors.foregroundMuted, fontWeight: "400" },
+  section: { paddingVertical: 12, borderBottomWidth: 1, borderColor: theme.colors.border, gap: 8 },
+  caption: { fontWeight: "600", fontSize: 12 },
+  counter: {
+    fontSize: 12,
+    lineHeight: 19,
+    paddingHorizontal: 6,
+    minWidth: 19,
+    textAlign: "center",
+    backgroundColor: theme.colors.surface2,
+    borderRadius: 99,
+    overflow: "hidden",
+  },
+  meta: { gap: 6, paddingBottom: 6 },
+  title: { fontSize: 27, fontWeight: "400", color: theme.colors.foreground },
   tab: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
     paddingHorizontal: 6,
-    paddingVertical: 9,
+    paddingVertical: 11,
     borderBottomWidth: 2,
     borderColor: "transparent",
     flexShrink: 1,
   },
-  current: { borderColor: theme.colors.foreground },
-  aside: { width: "26%", minWidth: 255, maxWidth: 360 },
+  current: { borderColor: theme.colors.link },
+  aside: { width: "26%", minWidth: 194, maxWidth: 360 },
   tight: { paddingHorizontal: 10, paddingTop: 5, gap: 3 },
-  smallTitle: { fontSize: 16 },
+  smallTitle: { fontSize: 21 },
   smallTab: { paddingVertical: 6, paddingHorizontal: 2, gap: 3 },
-  attention: {
-    paddingHorizontal: 14,
-    minHeight: 32,
-    borderBottomWidth: 1,
-    borderColor: theme.colors.border,
-  },
   columns: { flexDirection: "row", gap: 18 },
   hidden: { display: "none" },
   snippet: { maxHeight: 300 },

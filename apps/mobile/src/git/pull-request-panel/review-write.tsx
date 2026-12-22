@@ -4,7 +4,7 @@ import { Modal, View, Text, ScrollView, TextInput } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { GithubComposer } from "./github-composer";
 import type { CheckoutGithubChangeRequest } from "@ait/protocol/messages";
-import { Pencil, SmilePlus, Reply } from "lucide-react-native";
+import { Pencil, Settings, SmilePlus, Reply } from "lucide-react-native";
 import { Button } from "@/components/ui/button";
 import { MarkdownRenderer } from "@/components/markdown/renderer";
 import { useHostRuntimeClient } from "@/runtime/host-runtime";
@@ -391,13 +391,13 @@ export function ReviewField({
   const tr = useGithubText();
   return (
     <View style={ui.row}>
-      <Text style={[ui.fill, ui.muted]}>{title}</Text>
+      <Text style={[ui.fill, ui.muted, { fontWeight: "600", fontSize: 12 }]}>{title}</Text>
       {writer ? (
         <Button
           size="xs"
           variant="ghost"
           accessibilityLabel={tr("Edit ", "编辑") + title}
-          leftIcon={Pencil}
+          leftIcon={Settings}
           onPress={() => writer.edit(field)}
         />
       ) : null}

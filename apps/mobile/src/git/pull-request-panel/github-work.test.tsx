@@ -168,13 +168,13 @@ describe("GitHub work dashboard", () => {
     fireEvent.click(screen.getByTestId("github-toggle-list"));
     expect(screen.queryByTestId("github-list")).toBeNull();
     expect(screen.getByTestId("pr-pane")).toBe(review);
-    expect(screen.getByTestId("pr-pane-title").textContent).toBe("Pull 48");
+    expect(screen.getByTestId("pr-pane-title").textContent).toContain("Pull 48");
     fireEvent.click(screen.getByTestId("github-toggle-list"));
     expect(screen.getByTestId("pr-pane")).toBe(review);
     expect(mock.pullRequestTimeline).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId("github-row-47")).toBeTruthy();
     fireEvent.change(screen.getByTestId("github-search"), { target: { value: "#47" } });
-    expect(screen.getByTestId("pr-pane-title").textContent).toBe("Pull 48");
+    expect(screen.getByTestId("pr-pane-title").textContent).toContain("Pull 48");
     fireEvent.click(screen.getByTestId("github-row-47"));
     expect(await screen.findByText("Body for 47")).toBeTruthy();
     expect(screen.queryByTestId("github-row-48")).toBeNull();
@@ -239,7 +239,8 @@ describe("GitHub work dashboard", () => {
     layout(1200);
     fireEvent.click(screen.getByTestId("github-toggle-table"));
     expect(screen.getByTestId("github-table-header")).toBeTruthy();
-    expect(screen.getByText("2 failed")).toBeTruthy();
+    expect(screen.getByTestId("github-checks-48").getAttribute("aria-label")).toContain("2 failed");
+    expect(screen.getByTestId("github-checks-48").textContent).toBe("");
     expect(screen.getByTestId("github-checks-47").textContent).toBe("");
     expect(screen.getByText("+1")).toBeTruthy();
     expect(screen.getByText("Blocked")).toBeTruthy();

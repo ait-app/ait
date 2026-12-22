@@ -1,13 +1,15 @@
+import { Avatar, Label } from "./review-shared";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import {
   ArrowRight,
+  MessageSquare,
   ChevronDown,
-  CircleAlert,
-  CircleCheck,
+  X,
+  Check,
   CircleSlash,
-  Clock3,
+  Circle,
   FolderOpen,
   GitMerge,
   CircleDot,
@@ -24,7 +26,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip
 import { PullRequestStateIcon } from "@/git/pull-request-state-icon";
 import { formatTimeAgo } from "@/utils/time";
 import { displayInitial } from "@/utils/display-initial";
-import { themeColorWithAlpha } from "@/utils/color";
+
 import { deriveAvatarColor } from "./data";
 import type { GithubItem } from "./github";
 import { work } from "./github-work-styles";
@@ -67,10 +69,10 @@ function Checks({
   const checks = row.checkStatuses;
   if (!checks?.length) return compact ? null : <Text style={styles.meta}>—</Text>;
   const states = [
-    ["failure", CircleAlert, colors.statusDanger, tr("failed", "失败")],
-    ["pending", Clock3, colors.statusWarning, tr("pending", "待处理")],
+    ["failure", X, colors.statusDanger, tr("failed", "失败")],
+    ["pending", Circle, colors.statusWarning, tr("pending", "待处理")],
     ["cancelled", CircleSlash, colors.foregroundMuted, tr("cancelled", "已取消")],
-    ["success", CircleCheck, colors.statusSuccess, tr("passed", "通过")],
+    ["success", Check, colors.statusSuccess, tr("passed", "通过")],
     ["skipped", CircleSlash, colors.foregroundMuted, tr("skipped", "跳过")],
   ] as const;
   const [state, Icon, color, text] = states.find(([key]) => checks.includes(key)) ?? states[4];
@@ -82,23 +84,14 @@ function Checks({
       accessibilityRole="button"
       accessibilityLabel={"#" + row.number + " " + label}
       onPress={() => select("checks")}
-      style={({ hovered }) => [
-        styles.badge,
-        compact && styles.small,
-        {
-          backgroundColor: themeColorWithAlpha(
-            color,
-            hovered ? 0.17 : state === "success" ? 0 : 0.07,
-          ),
-        },
-      ]}
+      style={({ hovered }) => [styles.ci, hovered && work.hover]}
     >
-      <Icon color={color} size={12} />
-      {state !== "success" ? (
-        <Text numberOfLines={1} style={[styles.badgeLabel, { color }]}>
-          {compact ? count : label}
-        </Text>
-      ) : null}
+      <Icon
+        size={state === "pending" ? 9 : 15}
+        color={color}
+        fill={state === "pending" ? color : "none"}
+        strokeWidth={2.5}
+      />
     </Pressable>
   );
 }
@@ -115,14 +108,34 @@ function Title({
     theme: { colors },
   } = useUnistyles();
   const tr = useGithubText();
-  const date = row.updatedAt ?? row.createdAt;
+  const date = row.createdAt ?? row.updatedAt;
   const time = date ? formatTimeAgo(new Date(date)) : "";
+  const decision = row.reviewDecision?.toUpperCase();
+  const review =
+    decision === "APPROVED"
+      ? tr("Approved", "已批准")
+      : decision === "CHANGES_REQUESTED"
+        ? tr("Changes requested", "请求修改")
+        : decision === "REVIEW_REQUIRED" || Object.values(row.reviewers ?? {}).includes("PENDING")
+          ? tr("Review required", "需要评审")
+          : "";
   const id = (
     <View style={[styles.inline, table && styles.id]}>
       {issue ? (
         <CircleDot size={14} color={colors.statusSuccess} />
       ) : (
-        <PullRequestStateIcon state={row.isDraft ? "draft" : "open"} size={14} />
+        <PullRequestStateIcon
+          state={
+            row.state === "MERGED"
+              ? "merged"
+              : row.state === "CLOSED"
+                ? "closed"
+                : row.isDraft
+                  ? "draft"
+                  : "open"
+          }
+          size={14}
+        />
       )}
       {table ? <Text style={styles.number}>#{row.number}</Text> : null}
     </View>
@@ -140,30 +153,35 @@ function Title({
         >
           {id}
           <View style={styles.context}>
-            <Text
-              testID={"github-title-" + row.number}
-              style={styles.title}
-              numberOfLines={1}
-              ellipsizeMode="tail"
-            >
-              {row.title}
-            </Text>
+            <View style={[styles.inline, styles.subject]}>
+              <Text
+                testID={"github-title-" + row.number}
+                style={[styles.title, styles.flexTitle]}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
+                {row.title}
+              </Text>
+              {!table
+                ? (row.labels ?? []).slice(0, 2).map((tag) => <Label {...tag} key={tag.name} />)
+                : null}
+              {!table && !issue ? <Checks compact row={row} select={select} /> : null}
+            </View>
             <View style={styles.inline}>
-              {!table ? (
-                <Text numberOfLines={1} style={styles.meta}>
-                  #{row.number}
-                </Text>
-              ) : null}
-              {row.author?.login ? (
-                <Text style={[styles.meta, styles.author]} numberOfLines={1}>
-                  {row.author.login}
-                </Text>
-              ) : null}
-              {!table ? (
-                <Text style={styles.meta} numberOfLines={1}>
-                  {time}
-                </Text>
-              ) : null}
+              <Text numberOfLines={1} style={[styles.meta, styles.author]}>
+                {table
+                  ? row.author?.login
+                  : [
+                      "#" + row.number,
+                      [row.author?.login, time ? tr("opened " + time, time + "创建") : ""]
+                        .filter(Boolean)
+                        .join(" "),
+                      row.isDraft ? tr("Draft", "草稿") : "",
+                      review,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+              </Text>
               {table && linked ? (
                 <FolderOpen
                   size={13}
@@ -172,11 +190,7 @@ function Title({
                 />
               ) : null}
               {table
-                ? (row.labels ?? []).slice(0, 3).map((tag) => (
-                    <Text key={tag.name} style={[work.tag, styles.tag]} numberOfLines={1}>
-                      {tag.name}
-                    </Text>
-                  ))
+                ? (row.labels ?? []).slice(0, 3).map((tag) => <Label {...tag} key={tag.name} />)
                 : null}
             </View>
           </View>
@@ -191,7 +205,7 @@ function Title({
 }
 
 export function CompactRow(props: RowProps & { issue: boolean }) {
-  const { active, issue, linked, open } = props;
+  const { active, linked, open } = props;
   const tr = useGithubText();
   const { theme } = useUnistyles();
   const [hover, setHover] = useState(false);
@@ -202,7 +216,15 @@ export function CompactRow(props: RowProps & { issue: boolean }) {
       style={[styles.row, hover && work.hover, active && work.selected]}
     >
       <Title {...props} table={false} />
-      {!issue ? <Checks {...props} compact /> : null}
+      {props.row.assignees?.slice(0, 2).map(({ login }) => (
+        <Avatar key={login} login={login} size={21} />
+      ))}
+      {props.row.comments?.length ? (
+        <View style={styles.inline}>
+          <MessageSquare size={13} color={theme.colors.foregroundMuted} />
+          <Text style={styles.meta}>{props.row.comments.length}</Text>
+        </View>
+      ) : null}
       {linked ? (
         <Pressable
           accessibilityRole="button"
@@ -387,14 +409,17 @@ const styles = StyleSheet.create((theme) => ({
     gap: 10,
   },
   context: { flex: 1, minWidth: 0, gap: 4 },
-  title: { color: theme.colors.foreground, fontSize: 13, fontWeight: "500", lineHeight: 19 },
+  ci: { height: 20, minWidth: 20, alignItems: "center", justifyContent: "center", borderRadius: 4 },
+  subject: { height: 23 },
+  flexTitle: { flexShrink: 1, minWidth: 0 },
+  title: { color: theme.colors.foreground, fontSize: 14, fontWeight: "600", lineHeight: 20 },
   inline: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
     minWidth: 0,
     overflow: "hidden",
-    height: 19,
+    height: 21,
   },
   meta: { fontSize: 12, color: theme.colors.foregroundMuted, lineHeight: 17 },
   author: { flexShrink: 1, minWidth: 0 },
