@@ -40,7 +40,7 @@ import {
 } from "lucide-react-native";
 import { SelectField } from "@/components/ui/select-field";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { formatTimeAgo } from "@/utils/time";
+import { useTimeAgo } from "@/hooks/use-time-ago";
 import { work } from "./github-work-styles";
 const TABLE_MIN_WIDTH = 840;
 type Host = { serverId: string; label: string };
@@ -345,7 +345,7 @@ function Repository(
     void list.refetch();
     if (active) void detail.refetch();
   };
-  const time = list.dataUpdatedAt ? formatTimeAgo(new Date(list.dataUpdatedAt)) : "";
+  const time = useTimeAgo(list.dataUpdatedAt ? new Date(list.dataUpdatedAt) : null);
   const options = projects.map((p) => (p.id === projectId && repo ? { ...p, label: repo } : p));
   // List responses omit comment counts. Reuse only complete timelines we already loaded.
   function commentCount(row: GithubItem) {

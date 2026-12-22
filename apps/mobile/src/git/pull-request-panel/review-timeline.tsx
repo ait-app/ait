@@ -17,7 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
-import { formatTimeAgo } from "@/utils/time";
+import { useTimeAgo } from "@/hooks/use-time-ago";
 import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
 import { Avatar } from "./review-shared";
 import type { PrPaneActivity } from "./data";
@@ -42,7 +42,7 @@ function CommentCard({
   body: string;
   url: string;
   uri?: string | null;
-  age: string;
+  age: ReactNode;
   description?: boolean;
   children?: ReactNode;
   attach?: () => void;
@@ -60,9 +60,7 @@ function CommentCard({
         <View style={s.head}>
           <Text style={[ui.muted, ui.fill]} numberOfLines={1}>
             <Text style={ui.strong}>{name}</Text>{" "}
-            {description
-              ? tr("updated " + age, "更新于 " + age)
-              : tr("commented " + age, "评论于 " + age)}
+            {description ? tr("updated", "更新于") : tr("commented", "评论于")} {age}
           </Text>
           {name.toLowerCase() === author?.toLowerCase() ? (
             <Text style={s.role}>{tr("Author", "作者")}</Text>
@@ -110,14 +108,14 @@ export function Description({ summary }: { summary: Summary }) {
       description
       name={summary.author ?? "—"}
       author={summary.author}
-      age={formatTimeAgo(new Date(summary.updatedAt))}
+      age={useTimeAgo(new Date(summary.updatedAt))}
       body={summary.body ?? ""}
       url={summary.url}
     />
   );
 }
-function age(a: PrPaneActivity) {
-  return a.createdAt ? formatTimeAgo(new Date(a.createdAt)) : a.age;
+function ActivityAge({ activity }: { activity: PrPaneActivity }) {
+  return useTimeAgo(activity.createdAt ? new Date(activity.createdAt) : null) || activity.age;
 }
 
 // A review hunk ends at the commented line. Never infer absolute numbers without its header.
@@ -175,7 +173,7 @@ export function TimelineItem({
             author={author}
             name={a.author}
             body={a.body}
-            age={age(a)}
+            age={<ActivityAge activity={a} />}
             uri={a.avatarUrl}
             url={a.url}
             attach={attach}
@@ -213,7 +211,7 @@ export function TimelineItem({
                 : changes
                   ? tr("requested changes", "请求修改")
                   : tr("reviewed", "已评审")}{" "}
-              · {age(a)}
+              · {<ActivityAge activity={a} />}
             </Text>
             {attach ? (
               <Button variant="ghost" size="xs" onPress={attach}>
@@ -306,7 +304,7 @@ export function TimelineItem({
               <View style={[ui.fill, s.comment]}>
                 <View style={ui.row}>
                   <Text style={ui.strong}>{a.author}</Text>
-                  <Text style={ui.muted}>{age(a)}</Text>
+                  <Text style={ui.muted}>{<ActivityAge activity={a} />}</Text>
                   {a.author === author ? <Text style={s.role}>{tr("Author", "作者")}</Text> : null}
                 </View>
                 <GithubMarkdown text={a.body} />

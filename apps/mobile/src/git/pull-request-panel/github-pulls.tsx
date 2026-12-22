@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { PullRequestStateIcon } from "@/git/pull-request-state-icon";
-import { formatTimeAgo } from "@/utils/time";
+import { useTimeAgo } from "@/hooks/use-time-ago";
 import { displayInitial } from "@/utils/display-initial";
 
 import { deriveAvatarColor } from "./data";
@@ -109,7 +109,7 @@ function Title({
   } = useUnistyles();
   const tr = useGithubText();
   const date = row.createdAt ?? row.updatedAt;
-  const time = date ? formatTimeAgo(new Date(date)) : "";
+  const time = useTimeAgo(date && !table ? new Date(date) : null);
   const decision = row.reviewDecision?.toUpperCase();
   const review =
     decision === "APPROVED"
@@ -308,6 +308,7 @@ export function PullRow(props: RowProps) {
   } = useUnistyles();
   const [hover, setHover] = useState(false);
   const date = row.updatedAt ?? row.createdAt;
+  const time = useTimeAgo(date ? new Date(date) : null);
   const label = mergeLabel(row, tr);
   return (
     <View
@@ -347,7 +348,7 @@ export function PullRow(props: RowProps) {
         </DropdownMenu>
       </View>
       <Text numberOfLines={1} style={[styles.time, styles.meta]}>
-        {date ? formatTimeAgo(new Date(date)) : "—"}
+        {time || "—"}
       </Text>
       <View style={[styles.action, styles.split]}>
         <Pressable

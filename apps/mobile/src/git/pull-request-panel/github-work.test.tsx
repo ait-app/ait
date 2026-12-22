@@ -3,7 +3,7 @@ import React from "react";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { act, render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import "@/i18n/i18next";
+import { i18n } from "@/i18n/i18next";
 import { GithubWork } from "./github-work";
 const mock = vi.hoisted(() => ({
   push: vi.fn(),
@@ -154,6 +154,24 @@ async function renderPulls() {
   expect(await screen.findByText("Body for 47")).toBeTruthy();
 }
 describe("GitHub work dashboard", () => {
+  it("updates the displayed description time when the language changes while reading", async () => {
+    await renderPulls();
+    const start = i18n.language;
+    try {
+      await act(async () => {
+        await i18n.changeLanguage("zh-CN");
+      });
+      expect(screen.getByTestId("pr-pane").textContent).toMatch(/更新于.*月/);
+      await act(async () => {
+        await i18n.changeLanguage("en");
+      });
+      expect(screen.getByTestId("pr-pane").textContent).toMatch(/updated Feb 1/);
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage(start);
+      });
+    }
+  });
   it("starts with a full-width PR and keeps the same review when toggling the list", async () => {
     await renderPulls();
     expect(screen.getAllByText("upstream/repo").length).toBeGreaterThan(0);
