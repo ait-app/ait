@@ -289,7 +289,7 @@ fn creates_files_and_directories_and_rejects_invalid_names() {
     let (_temp, files, cwd) = fixture();
     assert_eq!(
         files
-            .create(&cwd, ".", " folder ", EntryKind::Directory)
+            .create(&cwd, ".", "folder", EntryKind::Directory)
             .unwrap(),
         "folder"
     );
@@ -315,6 +315,27 @@ fn creates_files_and_directories_and_rejects_invalid_names() {
             .is_err()
     );
     assert!(files.list(&cwd, "folder/a.txt").is_err());
+}
+
+#[test]
+fn create_and_rename_keep_surrounding_whitespace_in_names() {
+    let (_temp, files, cwd) = fixture();
+    let root = Path::new(&cwd);
+    fs::create_dir(root.join("folder")).unwrap();
+
+    assert_eq!(
+        files
+            .create(&cwd, ".", " folder ", EntryKind::Directory)
+            .unwrap(),
+        " folder "
+    );
+    assert!(root.join(" folder ").is_dir());
+
+    fs::write(root.join("note"), "text").unwrap();
+    fs::write(root.join("taken"), "other").unwrap();
+    assert_eq!(files.rename(&cwd, "note", " taken").unwrap(), " taken");
+    assert_eq!(fs::read_to_string(root.join(" taken")).unwrap(), "text");
+    assert_eq!(fs::read_to_string(root.join("taken")).unwrap(), "other");
 }
 
 #[test]

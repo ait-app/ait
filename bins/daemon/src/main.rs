@@ -93,6 +93,9 @@ async fn run(
     .await
     .context("join daemon startup preparation")?
     .context("load daemon configuration")?;
+    // Child processes inherit the working directory and Provider defaults read it. The directory
+    // the daemon was started from can be deleted while it runs; its data directory stays.
+    std::env::set_current_dir(&config.data_dir).context("enter data directory")?;
     let diagnostics = diagnostics::Diagnostics::start(
         config.data_dir.join("diagnostics"),
         provider_builtin::providers(&config.data_dir).harness_evidence(),

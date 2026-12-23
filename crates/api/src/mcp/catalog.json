@@ -1242,7 +1242,7 @@
       }
     ],
     "methods": ["provider.models.list.request"],
-    "description": "Discover models for one provider, optionally scoped to cwd. Each model's providerModel is the exact provider/model pair that selects it wherever a tool takes provider, such as agent_create; copy it verbatim. Its id alone is the value for a separate model argument.",
+    "description": "Discover models for one provider. cwd defaults to the X-Ait-Agent-Id caller directory, or the daemon directory when no caller is supplied. Each model's providerModel is the exact provider/model pair that selects it wherever a tool takes provider, such as agent_create; copy it verbatim. Its id alone is the value for a separate model argument.",
     "inputSchema": {
       "type": "object",
       "properties": {

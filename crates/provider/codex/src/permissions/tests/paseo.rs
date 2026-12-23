@@ -28,6 +28,7 @@ fn session() -> CodexSession {
         active_turn: Some("turn".to_owned()),
         last_message: None,
         last_failure: None,
+        refused_prompt: None,
         history: false,
         cwd: "/offline-fixture".to_owned(),
         confinement: None,

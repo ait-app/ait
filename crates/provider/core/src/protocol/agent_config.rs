@@ -79,6 +79,28 @@ impl ConfigPatch {
         self.system_prompt.apply(&mut next.system_prompt);
         next
     }
+
+    /// This patch, extended to return the thinking level to the model's default.
+    ///
+    /// A level stored in `current` was chosen for the model stored with it. It carries over to a
+    /// newly selected model that offers it; callers use this patch when the new model does not.
+    /// Returns `None` when the patch names a level itself, keeps the model, or `current` stores
+    /// no level.
+    #[must_use]
+    pub fn with_default_level(&self, current: &StoredAgentConfig) -> Option<Self> {
+        let model_changes = match &self.model_id {
+            NullableSetting::Unchanged => false,
+            NullableSetting::Clear => current.model.is_some(),
+            NullableSetting::Set(model) => current.model.as_ref() != Some(model),
+        };
+        (model_changes
+            && self.thinking_option_id == NullableSetting::Unchanged
+            && current.thinking_option_id.is_some())
+        .then(|| Self {
+            thinking_option_id: NullableSetting::Clear,
+            ..self.clone()
+        })
+    }
 }
 
 #[cfg(test)]

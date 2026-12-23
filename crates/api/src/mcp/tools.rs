@@ -243,7 +243,7 @@ async fn dispatch(
         "profile_list" => queries::profiles(state).await,
         "host_list" => Ok(super::hosts::list(state).await),
         "agent_activity_read" => queries::activity(state, arguments).await,
-        "provider_model_list" => queries::models(state, arguments).await,
+        "provider_model_list" => queries::models(state, arguments, caller).await,
         "provider_get" => queries::provider(state, arguments, caller).await,
         "provider_usage_get" => queries::usage(state, arguments, caller).await,
         "agent_update" => update_agent(state, arguments).await,

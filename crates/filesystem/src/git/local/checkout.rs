@@ -992,6 +992,11 @@ fn run_git_raw(
         .args(["-c", "core.quotepath=false"])
         .args(["-c", "diff.noprefix=false"])
         .args(["-c", "diff.mnemonicPrefix=false"])
+        // An empty context line must keep its leading space: the parser reads the first
+        // byte of every hunk line as its kind.
+        .args(["-c", "diff.suppressBlankEmpty=false"])
+        // A root commit lists and diffs its files like any other commit.
+        .args(["-c", "log.showRoot=true"])
         .args(arguments);
     if options.noninteractive {
         process::disable_git_prompts(&mut command, cwd, arguments);
@@ -1781,10 +1786,13 @@ fn discard_paths(cwd: &Path, paths: &[&str]) -> Result<(), CheckoutRuntimeError>
         remove.extend_from_slice(paths);
         git_write(cwd, &remove)?;
     }
+    // Explicit, so `status.showUntrackedFiles=no` cannot hide the files to clean. `normal`
+    // reports an untracked directory as one entry, which `git clean` then removes whole.
     let mut status = vec![
         "--literal-pathspecs",
         "status",
         "--porcelain=v1",
+        "--untracked-files=normal",
         "-z",
         "--",
     ];

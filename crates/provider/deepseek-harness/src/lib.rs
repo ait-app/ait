@@ -341,7 +341,13 @@ impl AgentClient for DeepSeekHarnessClient {
             let details = native::discovery::discover(self, &spec.cwd).await?;
             return native::presets::validate_selection(&details, &spec.config);
         }
-        self.probe(spec).await.map(|_| ())
+        // Opening a session leaves a thought level the model lacks at the model's own level;
+        // a selection is refused for it.
+        let mut session = session::open(self, spec, None).await?;
+        let confirmed = config::confirm_level(&session.options, &spec.config);
+        let closed = session.close().await;
+        confirmed?;
+        closed
     }
 
     async fn create_session(

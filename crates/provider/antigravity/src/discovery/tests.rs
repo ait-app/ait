@@ -124,13 +124,12 @@ fn resolves_variant_slugs_saved_before_grouping() {
 }
 
 #[test]
-fn rejects_models_and_efforts_the_cli_does_not_offer() {
+fn rejects_models_and_variant_slugs_the_cli_does_not_offer() {
     for (model, effort) in [
         ("missing-test", None),
-        ("gemini-test", Some("medium")),
+        ("missing-test", Some("low")),
         ("gemini-test-medium", None),
-        ("gemini-test-low", Some("max")),
-        ("plain-test", Some("low")),
+        ("gemini-test-medium", Some("max")),
         ("plain-test-low", None),
     ] {
         assert_eq!(
@@ -139,6 +138,37 @@ fn rejects_models_and_efforts_the_cli_does_not_offer() {
             "{model} {effort:?}"
         );
     }
+}
+
+#[test]
+fn an_effort_the_model_lacks_opens_at_the_model_level_and_fails_validation() {
+    for (model, effort, applied) in [
+        ("gemini-test", "medium", None),
+        ("gemini-test-low", "max", Some("low")),
+        ("plain-test", "low", None),
+    ] {
+        let config = StoredAgentConfig {
+            model: Some(model.to_owned()),
+            thinking_option_id: Some(effort.to_owned()),
+            ..StoredAgentConfig::default()
+        };
+        let catalog = parse_catalog(LISTING).unwrap();
+
+        let selected = catalog.select(&config).unwrap();
+
+        assert_eq!(selected.effort.as_deref(), applied, "{model} {effort}");
+        assert_eq!(
+            catalog.validate(&config),
+            Err(AgentSessionError::Rejected),
+            "{model} {effort}"
+        );
+    }
+    let offered = StoredAgentConfig {
+        model: Some("gemini-test".to_owned()),
+        thinking_option_id: Some("xhigh".to_owned()),
+        ..StoredAgentConfig::default()
+    };
+    assert_eq!(parse_catalog(LISTING).unwrap().validate(&offered), Ok(()));
 }
 
 #[test]

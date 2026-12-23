@@ -132,7 +132,7 @@ async fn a_running_session_shows_the_configured_toggle_before_the_next_turn() {
 }
 
 #[tokio::test]
-async fn thinking_off_ignores_a_level_that_thinking_on_rejects() {
+async fn a_level_the_model_lacks_is_ignored_with_thinking_off_and_on() {
     let (_root, client, mut spec) = variants();
     spec.config.model = Some(M3.into());
     spec.config.thinking_option_id = Some("low".into());
@@ -143,8 +143,8 @@ async fn thinking_off_ignores_a_level_that_thinking_on_rejects() {
     let on = runtime(&client, &spec).await;
 
     assert_eq!(off.unwrap(), (Some(M3.into()), None, Some(false)));
-    // M3's reasoning variant offers no levels, so an explicit one is unknown.
-    assert!(matches!(on, Err(AgentSessionError::Rejected)));
+    // M3's reasoning variant offers no levels, so one carried over from Flash is not applied.
+    assert_eq!(on.unwrap(), (Some(M3.into()), None, Some(true)));
 }
 
 #[tokio::test]
@@ -254,23 +254,27 @@ async fn stored_native_variants_and_unknown_thinking_identities() {
         Err(AgentSessionError::Rejected)
     ));
 
-    for (model, level) in [
-        (FLASH, "ultra"),
-        (FLASH, "thinking:ultra"),
-        (M3, "thinking:low"),
-        (M3, "fast"),
-        ("m:minimax:MiniMax-M9", "low"),
+    // A level the model does not offer leaves the model at its own level.
+    for (model, level, confirmed) in [
+        (FLASH, "ultra", Some("default")),
+        (FLASH, "thinking:ultra", Some("default")),
+        (M3, "thinking:low", None),
+        (M3, "fast", None),
     ] {
         spec.config.model = Some(model.into());
         spec.config.thinking_option_id = Some(level.into());
 
-        let result = runtime(&client, &spec).await;
+        let (selected, applied, _) = runtime(&client, &spec).await.unwrap();
 
-        assert!(
-            matches!(result, Err(AgentSessionError::Rejected)),
-            "{model} {level}"
-        );
+        assert_eq!(selected.as_deref(), Some(model), "{model} {level}");
+        assert_eq!(applied.as_deref(), confirmed, "{model} {level}");
     }
+    spec.config.model = Some("m:minimax:MiniMax-M9".into());
+    spec.config.thinking_option_id = Some("low".into());
+    assert!(matches!(
+        runtime(&client, &spec).await,
+        Err(AgentSessionError::Rejected)
+    ));
 }
 
 #[test]

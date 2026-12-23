@@ -4,6 +4,7 @@ mod async_questions;
 mod commands;
 pub(crate) mod controls;
 mod discovery;
+mod hooks;
 mod inspection;
 mod metadata;
 mod native_sessions;
@@ -270,6 +271,7 @@ impl CodexClient {
                     unsaved,
                     last_message: None,
                     last_failure: None,
+                    refused_prompt: None,
                     history,
                     cwd: spec.cwd.clone(),
                     confinement: spec.confinement.clone(),
@@ -722,6 +724,8 @@ struct CodexSession {
     unsaved: bool,
     last_message: Option<String>,
     last_failure: Option<String>,
+    /// Why a hook kept the active turn's prompt from the model ([`hooks::refusal`]).
+    refused_prompt: Option<String>,
     history: bool,
     cwd: String,
     confinement: Option<WriteConfinement>,
@@ -780,6 +784,24 @@ impl CodexSession {
     /// for minutes without any other event. Its key carries the host failure prefix, so the
     /// runtime keeps the notice when it reconciles native history; Codex does not identify the
     /// error, so every notice gets its own key.
+    /// Observe an `error` or `hook/completed` notification of the active turn, returning the
+    /// notice to show for an error Codex retries. A hook that refuses the prompt is kept for
+    /// [`Self::finish_turn`].
+    fn observe_turn_signal(
+        &mut self,
+        method: &str,
+        params: &Value,
+        turn: Option<&str>,
+    ) -> Option<AgentTurnEvent> {
+        if method == "hook/completed" {
+            if let Some(reason) = hooks::refusal(params) {
+                self.refused_prompt = Some(reason);
+            }
+            return None;
+        }
+        self.observe_turn_error(params, turn)
+    }
+
     fn observe_turn_error(&mut self, params: &Value, turn: Option<&str>) -> Option<AgentTurnEvent> {
         let error = &params["error"];
         let mut diagnostic = provider_native::diagnostics::native(error, "notification");
@@ -824,7 +846,13 @@ impl CodexSession {
         self.stream = streaming::Stream::default();
         self.stream.events = queued;
         self.manual_compactions = 0;
+        let refused = self.refused_prompt.take();
         let terminal = match params.pointer("/turn/status").and_then(Value::as_str) {
+            // Codex reports a turn whose prompt a hook refused as completed, with no items.
+            Some("completed") if refused.is_some() => {
+                self.last_failure = refused;
+                AgentTurnEvent::Failed
+            }
             Some("completed") => AgentTurnEvent::Completed(self.last_message.take()),
             Some("interrupted") => AgentTurnEvent::Cancelled,
             _ => AgentTurnEvent::Failed,
@@ -1271,6 +1299,7 @@ impl AgentSession for CodexSession {
         }
         self.preflight_plan(prompt)?;
         self.last_failure = None;
+        self.refused_prompt = None;
         if let Some(transport) = &mut self.transport {
             transport.diagnostics.clear();
             transport.failure.clear();
@@ -1479,8 +1508,8 @@ impl AgentSession for CodexSession {
                 continue;
             };
             self.timing.observe(turn, method, &message);
-            if method == "error" {
-                if let Some(notice) = self.observe_turn_error(params, turn_id) {
+            if matches!(method, "error" | "hook/completed") {
+                if let Some(notice) = self.observe_turn_signal(method, params, turn_id) {
                     return Ok(Some(notice));
                 }
                 continue;

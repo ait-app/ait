@@ -61,6 +61,37 @@ async fn failed_native_turns_preserve_safe_classified_reasons() {
 }
 
 #[tokio::test]
+async fn native_session_leaves_an_effort_the_model_lacks_to_the_host() {
+    let mut fixture = Fixture::new().await;
+    fixture.spec.config.model = Some("local/test".into());
+    // The model offers `low` and `high`; `max` is a level carried over from another model.
+    fixture.spec.config.thinking_option_id = Some("max".into());
+
+    let mut session = fixture.client.create_session(&fixture.spec).await.unwrap();
+    session
+        .start_turn("hello", &fixture.spec.config)
+        .await
+        .unwrap();
+
+    assert!(
+        fixture
+            .requests("session/selectModel")
+            .iter()
+            .all(|selected| selected["request"].get("reasoningEffort").is_none())
+    );
+    assert!(
+        fixture
+            .client
+            .validate_selection(&fixture.spec)
+            .await
+            .is_err()
+    );
+    session.close().await.unwrap();
+    fixture.spec.config.model = Some("local/missing".into());
+    assert!(fixture.client.create_session(&fixture.spec).await.is_err());
+}
+
+#[tokio::test]
 async fn native_permissions_questions_order_and_resume_use_exact_session() {
     let mut fixture = Fixture::new().await;
     fixture.spec.config.mode_id = Some("read-only".into());

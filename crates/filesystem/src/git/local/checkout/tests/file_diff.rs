@@ -1,4 +1,5 @@
 use super::*;
+use crate::git::ports::checkout::DiffLineKind;
 
 #[test]
 fn committed_renames_and_subdirectory_reads_keep_repository_paths() {
@@ -126,4 +127,84 @@ fn binary_marker_in_text_does_not_hide_a_commit_diff() {
     assert_eq!(file.additions, 1);
     assert_eq!(file.deletions, 1);
     assert!(file.status.is_none());
+}
+
+#[test]
+fn blank_context_lines_survive_suppress_blank_empty() {
+    let fixture = Fixture::new();
+    git(
+        &fixture.repo,
+        &["config", "diff.suppressBlankEmpty", "true"],
+    );
+    std::fs::write(fixture.repo.join("tracked.txt"), "one\n\nthree\n").unwrap();
+    git(&fixture.repo, &["commit", "-am", "blank line"]);
+    std::fs::write(fixture.repo.join("tracked.txt"), "one\n\nchanged\n").unwrap();
+    let runtime = LocalCheckout::new(fixture.temp.path().join("managed"));
+    let diff = runtime
+        .diff(
+            fixture.repo.to_str().unwrap(),
+            &CheckoutDiffCompare {
+                mode: CheckoutDiffMode::Uncommitted,
+                base_ref: None,
+                ignore_whitespace: false,
+            },
+        )
+        .unwrap();
+    let lines = diff.files[0].hunks[0]
+        .lines
+        .iter()
+        .map(|line| (line.kind, line.content.as_str()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        lines[1..],
+        [
+            (DiffLineKind::Context, "one"),
+            (DiffLineKind::Context, ""),
+            (DiffLineKind::Remove, "three"),
+            (DiffLineKind::Add, "changed"),
+        ]
+    );
+}
+
+#[test]
+fn discard_removes_untracked_files_hidden_by_show_untracked_files() {
+    let fixture = Fixture::new();
+    git(
+        &fixture.repo,
+        &["config", "status.showUntrackedFiles", "no"],
+    );
+    std::fs::create_dir(fixture.repo.join("scratch")).unwrap();
+    std::fs::write(fixture.repo.join("scratch/note.txt"), "remove me\n").unwrap();
+    std::fs::write(fixture.repo.join("untracked.txt"), "remove me\n").unwrap();
+    std::fs::write(fixture.repo.join("kept.txt"), "keep me\n").unwrap();
+    let runtime = LocalCheckout::new(fixture.temp.path().join("managed"));
+    runtime
+        .discard_changes(
+            fixture.repo.to_str().unwrap(),
+            &["untracked.txt".to_owned(), "scratch".to_owned()],
+        )
+        .unwrap();
+    assert!(!fixture.repo.join("untracked.txt").exists());
+    assert!(!fixture.repo.join("scratch").exists());
+    assert!(fixture.repo.join("kept.txt").exists());
+}
+
+#[test]
+fn root_commit_lists_its_files_when_show_root_is_off() {
+    let fixture = Fixture::new();
+    git(&fixture.repo, &["config", "log.showRoot", "false"]);
+    let runtime = LocalCheckout::new(fixture.temp.path().join("managed"));
+    let cwd = fixture.repo.to_str().unwrap();
+    let commits = runtime.commits(cwd).unwrap();
+    let root = commits.commits.last().unwrap();
+    assert_eq!(root.subject, "base subject");
+    assert_eq!(root.files.len(), 1);
+    assert_eq!(root.files[0].path, "tracked.txt");
+    assert_eq!(root.files[0].status, Some(CheckoutCommitFileStatus::Added));
+    let file = runtime
+        .commit_file_diff(cwd, &root.sha, "tracked.txt")
+        .unwrap()
+        .unwrap();
+    assert!(file.is_new);
+    assert_eq!(file.additions, 1);
 }

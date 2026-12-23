@@ -124,11 +124,13 @@ pub(super) fn runtime(id: &str, options: &Value) -> StoredAgentRuntimeInfo {
     }
 }
 
-/// Apply selected ACP options and verify their confirmed values; unsupported choices reject.
+/// Apply selected ACP options and verify their confirmed values; an unsupported model, mode or
+/// permission rejects.
 /// Updates the catalog of `native` with acknowledged `config` and records every model variant
 /// the native agent accepted or refused.
 /// The host model, thinking toggle and thinking level resolve to native model variants and an
-/// effort first; the effort is skipped when the confirmed variant has reasoning switched off.
+/// effort first; the effort is skipped when the confirmed variant has reasoning switched off or
+/// does not offer it, so a level carried over from another model does not refuse the session.
 /// When `apply_defaults` is true and no `permissionMode` is specified, selects `auto` if offered.
 /// Returns a transport/protocol error if native acknowledgement fails.
 pub(super) async fn apply(
@@ -183,6 +185,11 @@ pub(super) async fn apply(
         .effort
         .as_deref()
         .filter(|_| current_model(options).is_none_or(|model| !catalog::disabled(model)));
+    // An effort the confirmed variant does not offer stays at the variant's own level.
+    let effort = match effort {
+        Some(effort) if !offers(options, "thought_level", effort)? => None,
+        effort => effort,
+    };
     for (category, selected) in [
         ("thought_level", effort),
         ("mode", config.mode_id.as_deref()),
@@ -208,6 +215,16 @@ fn thinking(config: &StoredAgentConfig) -> Option<bool> {
 /// Native model value confirmed for the session, when the agent offers a model select.
 fn current_model(options: &Value) -> Option<&str> {
     option(options, "model")?["currentValue"].as_str()
+}
+
+/// Whether the session's current options advertise `value` for `category`.
+fn offers(options: &Value, category: &str, value: &str) -> Result<bool, AgentSessionError> {
+    let Some(native) = option(options, category) else {
+        return Ok(false);
+    };
+    Ok(choices(native)?
+        .iter()
+        .any(|choice| choice["value"] == value))
 }
 
 fn default_permission(options: &Value) -> Option<&'static str> {

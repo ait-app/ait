@@ -580,6 +580,27 @@ for line in sys.stdin:
                     **({"turnId":turn} if turn else {}), "tokenUsage":{"total":{"totalTokens":total},
                     "last":{"inputTokens":100,"cachedInputTokens":30,"outputTokens":7,
                     "reasoningOutputTokens":3,"totalTokens":107},"modelContextWindow":200000}})
+        if text in ("hook-blocked", "hook-stopped", "hook-context"):
+            # The order Codex 0.179 sends for a UserPromptSubmit hook. One that blocks or stops
+            # the prompt ends the turn as completed, with no user message and no other item.
+            status, entry = {
+                "hook-blocked": ("blocked", {"kind": "feedback", "text": "prompt refused by policy"}),
+                "hook-stopped": ("stopped", {"kind": "stop", "text": "halted by policy"}),
+                "hook-context": ("completed", {"kind": "context", "text": "extra context"}),
+            }[text]
+            run = {"id": "user-prompt-submit:0:/hooks.json", "eventName": "userPromptSubmit",
+                   "handlerType": "command", "executionMode": "sync", "scope": "turn",
+                   "sourcePath": "/hooks.json", "source": "user", "displayOrder": 0,
+                   "statusMessage": None, "startedAt": 1700000000}
+            emit({"method": "hook/started", "params": {"threadId": thread_id, "turnId": pending,
+                "run": {**run, "status": "running", "completedAt": None, "durationMs": None, "entries": []}}})
+            emit({"method": "hook/completed", "params": {"threadId": thread_id, "turnId": pending,
+                "run": {**run, "status": status, "completedAt": 1700000000, "durationMs": 3, "entries": [entry]}}})
+            if status != "completed":
+                emit({"method": "turn/completed", "params": {"threadId": thread_id,
+                    "turn": {"id": pending, "items": [], "status": "completed", "error": None}}})
+                pending = None
+                continue
         save_turn(pending, None, "inProgress")
         emit({"method": "item/completed", "params": {"threadId": thread_id, "turnId": pending,
             "item": {"type": "userMessage", "id": pending + "-user", "clientId": turn_client_id, "content": turn_content if mode == "rich-user-images" else [{"type": "text", "text": turn_text}]}}})

@@ -17,20 +17,59 @@ import {
 describe("workspace label projection", () => {
   test("does not treat a failed online catalog as authoritative", () => {
     expect(
-      hasAuthoritativeWorkspaceLabelCatalog([
-        { serverId: "host-a", status: "online", error: "request failed", labels: [] },
-      ]),
+      hasAuthoritativeWorkspaceLabelCatalog(
+        [{ serverId: "host-a", status: "online", error: "request failed", labels: [] }],
+        ["host-a"],
+      ),
     ).toBe(false);
     expect(
-      hasAuthoritativeWorkspaceLabelCatalog([
-        {
-          serverId: "host-a",
-          status: "online",
-          error: null,
-          labels: [{ name: "Urgent", color: "red" }],
-        },
-      ]),
+      hasAuthoritativeWorkspaceLabelCatalog(
+        [
+          {
+            serverId: "host-a",
+            status: "online",
+            error: null,
+            labels: [{ name: "Urgent", color: "red" }],
+          },
+        ],
+        ["host-a"],
+      ),
     ).toBe(true);
+  });
+
+  test("waits for every known host before calling the catalogs authoritative", () => {
+    const loaded: WorkspaceLabelHostSnapshot = {
+      serverId: "host-a",
+      status: "online",
+      error: null,
+      labels: [{ name: "Urgent", color: "red" }],
+    };
+    // A host that has not published a catalog yet is absent from the snapshots.
+    expect(hasAuthoritativeWorkspaceLabelCatalog([loaded], ["host-a", "host-b"])).toBe(false);
+    expect(
+      hasAuthoritativeWorkspaceLabelCatalog(
+        [loaded, { serverId: "host-b", status: "offline", error: null, labels: [] }],
+        ["host-a", "host-b"],
+      ),
+    ).toBe(false);
+    expect(
+      hasAuthoritativeWorkspaceLabelCatalog(
+        [loaded, { serverId: "host-b", status: "online", error: null, labels: [] }],
+        ["host-a", "host-b"],
+      ),
+    ).toBe(true);
+    // A host without the feature has no labels to wait for, and proves nothing alone.
+    const unsupported: WorkspaceLabelHostSnapshot = {
+      serverId: "host-b",
+      status: "unsupported",
+      error: null,
+      labels: [],
+    };
+    expect(hasAuthoritativeWorkspaceLabelCatalog([loaded, unsupported], ["host-a", "host-b"])).toBe(
+      true,
+    );
+    expect(hasAuthoritativeWorkspaceLabelCatalog([unsupported], ["host-b"])).toBe(false);
+    expect(hasAuthoritativeWorkspaceLabelCatalog([], [])).toBe(false);
   });
 
   test("merges normalized names deterministically and lets the target host definition win", () => {

@@ -138,6 +138,15 @@ pub(super) fn runtime(id: &str, options: &Value) -> StoredAgentRuntimeInfo {
     }
 }
 
+/// Select the configured model and thought level on the ACP session.
+///
+/// A thought level the selected model does not offer is left at the model's own level, so a
+/// level carried over from another model does not refuse the session or the turn.
+///
+/// # Errors
+///
+/// Returns `AgentSessionError::Rejected` for a model the Harness does not offer, and the
+/// transport or protocol error when the Harness does not acknowledge a selection.
 pub(super) async fn apply(
     transport: &mut Transport,
     id: &str,
@@ -150,7 +159,13 @@ pub(super) async fn apply(
         ("thought_level", &config.thinking_option_id),
     ] {
         let Some(selected) = selected else { continue };
-        let option = option(options, category).ok_or(AgentSessionError::Rejected)?;
+        let optional = category == "thought_level";
+        let Some(option) = option(options, category) else {
+            if optional {
+                continue;
+            }
+            return Err(AgentSessionError::Rejected);
+        };
         // A selection names Ait's id, for a model in either stored form; the Harness receives
         // its own value for it.
         let selected = option_id(category, selected);
@@ -163,8 +178,13 @@ pub(super) async fn apply(
                     .map(|value| option_id(category, value))
                     .as_ref()
                     == Some(&selected)
-            })
-            .ok_or(AgentSessionError::Rejected)?;
+            });
+        let Some(value) = value else {
+            if optional {
+                continue;
+            }
+            return Err(AgentSessionError::Rejected);
+        };
         if option["currentValue"] == *value {
             continue;
         }
@@ -178,6 +198,25 @@ pub(super) async fn apply(
         *options = state(&result)?;
     }
     Ok(())
+}
+
+/// Refuse a thought level of `config` that the session did not take, which [`apply`] leaves at
+/// the model's own level; an explicit selection is checked with this after it is applied.
+///
+/// # Errors
+///
+/// Returns `AgentSessionError::Rejected` when `options` do not confirm the level.
+pub(super) fn confirm_level(
+    options: &Value,
+    config: &StoredAgentConfig,
+) -> Result<(), AgentSessionError> {
+    let confirmed = option(options, "thought_level").map(|option| &option["currentValue"]);
+    match &config.thinking_option_id {
+        Some(level) if confirmed.is_none_or(|confirmed| confirmed != level) => {
+            Err(AgentSessionError::Rejected)
+        }
+        _ => Ok(()),
+    }
 }
 
 #[cfg(test)]

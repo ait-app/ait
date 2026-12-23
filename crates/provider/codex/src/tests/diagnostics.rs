@@ -57,6 +57,46 @@ async fn unknown_subagent_activity_and_state_keep_parent_completion_and_next_tur
 }
 
 #[tokio::test]
+async fn a_prompt_a_hook_refuses_fails_the_turn_with_the_hook_reason() {
+    let fixture = Fixture::new();
+    let spec = fixture.spec();
+    let mut session = fixture.client().create_session(&spec).await.unwrap();
+    for (prompt, reason) in [
+        (
+            "hook-blocked",
+            "A Codex UserPromptSubmit hook blocked this prompt before it reached the model: \
+             prompt refused by policy",
+        ),
+        (
+            "hook-stopped",
+            "A Codex UserPromptSubmit hook stopped this prompt before it reached the model: \
+             halted by policy",
+        ),
+    ] {
+        session.start_turn(prompt, &spec.config).await.unwrap();
+
+        assert_eq!(
+            terminal(session.as_mut()).await.unwrap(),
+            AgentTurnEvent::Failed,
+            "{prompt}"
+        );
+        assert_eq!(session.failure_message().as_deref(), Some(reason));
+    }
+
+    // A hook that only adds context leaves the turn to the model, and the reason is gone.
+    session
+        .start_turn("hook-context", &spec.config)
+        .await
+        .unwrap();
+    assert_eq!(
+        terminal(session.as_mut()).await.unwrap(),
+        AgentTurnEvent::Completed(Some("Echo: hook-context".into()))
+    );
+    assert_eq!(session.failure_message(), None);
+    session.close().await.unwrap();
+}
+
+#[tokio::test]
 async fn invalid_subagent_events_preserve_protocol_failure_context_after_close() {
     let fixture = Fixture::new();
     let spec = fixture.spec();

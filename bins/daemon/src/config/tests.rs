@@ -52,6 +52,15 @@ fn environment(name: &str) -> Option<OsString> {
 }
 
 #[test]
+fn relative_data_directory_resolves_against_the_launch_directory() {
+    let cli = Cli::parse_from(["server", "--data-dir", "relative/state"]);
+    assert_eq!(
+        data_directory(&cli, environment).unwrap(),
+        std::env::current_dir().unwrap().join("relative/state")
+    );
+}
+
+#[test]
 fn defaults_are_isolated_and_secrets_are_redacted() {
     let config = load(Cli::parse_from(["server"]), environment).unwrap();
     assert_eq!(

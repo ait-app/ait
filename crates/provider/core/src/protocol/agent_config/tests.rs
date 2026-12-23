@@ -42,3 +42,38 @@ fn advanced_patch_replaces_or_clears_only_present_configuration() {
     );
     assert_eq!(ConfigPatch::default().apply(&current), current);
 }
+
+#[test]
+fn default_level_patch_exists_only_for_a_model_change_that_leaves_a_stored_level_alone() {
+    let current = StoredAgentConfig {
+        model: Some("previous".to_owned()),
+        thinking_option_id: Some("xhigh".to_owned()),
+        ..Default::default()
+    };
+    let patch = |value| serde_json::from_value::<ConfigPatch>(value).unwrap();
+
+    for model_change in [json!({"modelId":"next"}), json!({"modelId":null})] {
+        let next = patch(model_change.clone())
+            .with_default_level(&current)
+            .unwrap()
+            .apply(&current);
+        assert_eq!(next.model, patch(model_change).apply(&current).model);
+        assert_eq!(next.thinking_option_id, None);
+    }
+    for kept in [
+        json!({"modelId":"previous"}),
+        json!({"modelId":"next","thinkingOptionId":"low"}),
+        json!({"modelId":"next","thinkingOptionId":null}),
+        json!({"systemPrompt":"other"}),
+    ] {
+        assert_eq!(patch(kept).with_default_level(&current), None);
+    }
+    let without_level = StoredAgentConfig {
+        thinking_option_id: None,
+        ..current
+    };
+    assert_eq!(
+        patch(json!({"modelId":"next"})).with_default_level(&without_level),
+        None
+    );
+}

@@ -15,6 +15,50 @@
   instead of waiting for it to end. `/btw`, Orchestrator phases and controls for Antigravity
   subagents work again too. Update the Host daemon and reopen the session to use it.
 
+- With Git's `diff.suppressBlankEmpty` turned on, a workspace diff no longer drops blank
+  unchanged lines, so its line numbers and syntax colors match the file again.
+
+- Discarding changes removes untracked files again when Git is configured with
+  `status.showUntrackedFiles=no`. Before, those files stayed in the workspace.
+
+- With Git's `log.showRoot` turned off, the first commit of a repository shows its files and
+  their diffs in the commit history instead of an empty file list.
+
+- On macOS, the change counts of a workspace in the sidebar no longer stay out of date for up
+  to five minutes when a file changes while the counts are being read. They follow within a
+  few seconds.
+
+- A workspace with a conversation that waits for a permission answer keeps showing that it
+  needs input when a newer conversation in the same workspace starts running. The newer one
+  used to hide it until the Host's next workspace update.
+
+- The sidebar's label filter keeps a label that only an offline or still-loading Host defines.
+  It used to drop that label as soon as another Host had loaded its labels. A label is removed
+  from the filter once every Host has loaded its labels and none of them has it.
+
+- An agent that calls the MCP tool `provider_model_list` without `cwd` gets the models of its
+  own directory, as `provider_usage_get` already did, instead of those of the Host's default
+  directory. Update the Host daemon to use it.
+
+- The Host daemon keeps working after the directory it was started from is deleted. It now
+  runs from its data directory; before, Provider commands could fail to start until the daemon
+  was restarted. A Provider usage query without a directory now reads the data directory
+  instead of the start directory. Update the Host daemon to use it.
+
+- Switching an agent to a model that does not offer its current thinking level no longer fails
+  when the request names only the model, as older apps and the MCP tool `agent_update` do. The
+  agent uses the new model's default level; a level the new model offers is kept as before.
+  Update the Host daemon to use it.
+
+- Creating an agent, sending it a message or reopening it no longer fails with OpenCode,
+  DeepSeek Harness, MiniMax Code or Antigravity when the thinking level it carries is one the
+  selected model does not offer, for example a level remembered from another model. The agent
+  runs at the model's own level instead. Update the Host daemon to use it.
+
+- When a Codex `UserPromptSubmit` hook blocks or stops a prompt, the turn now fails and shows
+  the hook's reason. Before, it ended as a completed turn with no reply, so a schedule or
+  another agent waiting for the result saw an empty success. Update the Host daemon to use it.
+
 ## 0.3.26 - 2026-12-23
 
 - An automatic switch between the dark and light system themes no longer rebuilds open panels on

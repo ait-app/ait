@@ -160,6 +160,8 @@ struct FakeState {
     create_specs: Vec<AgentSessionSpec>,
     start_configs: Vec<StoredAgentConfig>,
     validate_configs: Vec<StoredAgentConfig>,
+    /// A model and a thinking level it does not offer, refused when selected together.
+    unsupported_level: Option<(&'static str, &'static str)>,
     available: bool,
     fail_info: bool,
     runtime_info: Option<StoredAgentRuntimeInfo>,
@@ -223,6 +225,7 @@ impl Default for FakeState {
             create_specs: Vec::new(),
             start_configs: Vec::new(),
             validate_configs: Vec::new(),
+            unsupported_level: None,
             available: true,
             fail_info: false,
             runtime_info: None,
@@ -325,8 +328,17 @@ impl AgentClient for FakeClient {
         self.0.lock().unwrap().interrupted_turns == InterruptedTurns::Continue
     }
 
-    fn validate_config(&self, _: &StoredAgentConfig) -> Result<(), AgentSessionError> {
-        Ok(())
+    fn validate_config(&self, config: &StoredAgentConfig) -> Result<(), AgentSessionError> {
+        let selected = (
+            config.model.as_deref(),
+            config.thinking_option_id.as_deref(),
+        );
+        match self.0.lock().expect("state").unsupported_level {
+            Some((model, level)) if selected == (Some(model), Some(level)) => {
+                Err(AgentSessionError::Rejected)
+            }
+            _ => Ok(()),
+        }
     }
 
     async fn is_available(&self) -> Result<bool, AgentSessionError> {
@@ -1161,6 +1173,50 @@ async fn cancelled_internal_archived_and_deleted_agents_do_not_publish_attention
         }
         manager.close_all().await.unwrap();
     }
+}
+
+#[tokio::test]
+async fn model_change_keeps_an_offered_thinking_level_and_defaults_one_the_model_lacks() {
+    use provider_core::protocol::agent_config::NullableSetting;
+
+    let (manager, registry, client) = make_manager();
+    let mut record = stored_record();
+    record.config.as_mut().unwrap().thinking_option_id = Some("xhigh".to_owned());
+    registry.upsert(&record).unwrap();
+    client.0.lock().unwrap().unsupported_level = Some(("limited", "xhigh"));
+    let select = |model: &str, thinking_option_id| ConfigPatch {
+        model_id: NullableSetting::Set(model.to_owned()),
+        thinking_option_id,
+        ..ConfigPatch::default()
+    };
+    let stored = || {
+        let config = registry.get("agent-1").unwrap().unwrap().config.unwrap();
+        (config.model.unwrap(), config.thinking_option_id)
+    };
+
+    manager
+        .configure("agent-1", &select("capable", NullableSetting::Unchanged))
+        .await
+        .unwrap();
+    assert_eq!(stored(), ("capable".to_owned(), Some("xhigh".to_owned())));
+
+    // A level named together with the model is the caller's own choice and stays refused.
+    assert_eq!(
+        manager
+            .configure(
+                "agent-1",
+                &select("limited", NullableSetting::Set("xhigh".to_owned()))
+            )
+            .await,
+        Err(AgentManagerError::InvalidRequest)
+    );
+    assert_eq!(stored(), ("capable".to_owned(), Some("xhigh".to_owned())));
+
+    manager
+        .configure("agent-1", &select("limited", NullableSetting::Unchanged))
+        .await
+        .unwrap();
+    assert_eq!(stored(), ("limited".to_owned(), None));
 }
 
 #[tokio::test]

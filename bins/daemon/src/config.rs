@@ -79,8 +79,10 @@ fn parse_secret(value: &str) -> Result<SecretString, String> {
     Ok(value.to_owned().into())
 }
 
-/// Resolve the explicit data directory, or the first existing default under `HOME`.
-/// Returns an error when no directory can be chosen or it is empty.
+/// Resolve the explicit data directory, or the first existing default under `HOME`, to an
+/// absolute path: the daemon leaves the directory it was started from, and a relative path
+/// would then name another place.
+/// Returns an error when no directory can be chosen, it is empty or it cannot be made absolute.
 pub(super) fn data_directory(
     cli: &Cli,
     env: impl Fn(&str) -> Option<OsString>,
@@ -94,7 +96,7 @@ pub(super) fn data_directory(
     if path.as_os_str().is_empty() {
         bail!("data directory must not be empty");
     }
-    Ok(path)
+    std::path::absolute(&path).context("resolve data directory")
 }
 
 #[derive(Debug, Default, Deserialize)]

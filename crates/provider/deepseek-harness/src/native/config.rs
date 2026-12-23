@@ -157,6 +157,7 @@ impl Selection {
     }
 
     /// Apply only explicitly requested, advertised selections; permission scope stays native.
+    /// A reasoning effort the selected model does not advertise is not requested.
     pub(super) async fn apply(
         &mut self,
         api: &Api,
@@ -181,17 +182,13 @@ impl Selection {
             .find(|model| model["id"] == id)
             .ok_or(AgentSessionError::Rejected)?;
         let mut model = json!({"provider":route[0],"model":route[1]});
-        if let Some(effort) = config
-            .thinking_option_id
-            .as_deref()
-            .filter(|effort| !effort.is_empty())
-        {
-            if !selected["thinkingOptions"]
+        // An effort the selected model does not offer, such as one carried over from another
+        // model, is left to the Host; `presets::validate_selection` refuses it as a selection.
+        if let Some(effort) = config.thinking_option_id.as_deref().filter(|effort| {
+            selected["thinkingOptions"]
                 .as_array()
-                .is_some_and(|options| options.iter().any(|option| option["id"] == effort))
-            {
-                return Err(AgentSessionError::Rejected);
-            }
+                .is_some_and(|options| options.iter().any(|option| option["id"] == *effort))
+        }) {
             model["reasoningEffort"] = json!(effort);
         }
         if config.thinking_option_id.is_none()

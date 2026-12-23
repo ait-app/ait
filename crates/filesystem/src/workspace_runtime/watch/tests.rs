@@ -1,10 +1,21 @@
 //! Path relevance rules and recursive-watch coverage for checkout invalidation.
 
-use std::path::{Path, PathBuf};
-
-use super::{WatchRoots, cover};
-use crate::git::ports::summary::GitDirs;
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Instant;
+
+use super::{WatchRoots, admit, cover};
+use crate::forge::local::forge::LocalForge;
+use crate::git::local::checkout::LocalCheckout;
+use crate::git::ports::checkout::CheckoutRuntimeError;
+use crate::git::ports::summary::{CheckoutIdentity, GitDirs, GitSummary, SummaryRuntime};
+use crate::workspace_runtime::reads::read_git;
+use crate::workspace_runtime::tests::git;
+use crate::workspace_runtime::{
+    Entry, ReadState, WATCHED_GIT_REFRESH, WorkspaceRuntime, WorkspaceRuntimeSnapshot,
+};
 
 fn linked() -> WatchRoots {
     WatchRoots::new(
@@ -96,4 +107,117 @@ fn recursive_watch_cover_drops_nested_and_duplicate_roots() {
         covered.into_iter().collect::<Vec<_>>(),
         [PathBuf::from("/repo"), PathBuf::from("/work/feature")]
     );
+}
+
+/// Git reads whose first summary is held back after it has looked at the checkout.
+#[derive(Debug)]
+struct HeldRead {
+    git: LocalCheckout,
+    /// Taken by the first read: it reports that it has read Git, then waits to be released.
+    gate: Mutex<Option<(Sender<()>, Receiver<()>)>>,
+}
+
+impl SummaryRuntime for HeldRead {
+    fn sidebar_summary(&self, cwd: &str) -> Result<GitSummary, CheckoutRuntimeError> {
+        let summary = self.git.sidebar_summary(cwd);
+        if let Some((read, released)) = self.gate.lock().unwrap().take() {
+            read.send(()).unwrap();
+            released.recv().unwrap();
+        }
+        summary
+    }
+
+    fn identity(&self, cwd: &Path) -> Result<CheckoutIdentity, CheckoutRuntimeError> {
+        self.git.identity(cwd)
+    }
+}
+
+fn additions(source: &WorkspaceRuntime, cwd: &Path) -> Option<u64> {
+    source.inner.cache.lock().unwrap()[cwd]
+        .value
+        .git
+        .as_ref()
+        .and_then(|git| git.diff_stat)
+        .map(|stat| stat.additions)
+}
+
+#[test]
+fn an_edit_during_a_git_read_keeps_the_checkout_due_for_another_read() {
+    let root = tempfile::tempdir().unwrap();
+    let cwd = root.path().canonicalize().unwrap();
+    git(&cwd, &["init", "-q", "-b", "main"]);
+    std::fs::write(cwd.join("tracked"), "base\n").unwrap();
+    git(&cwd, &["add", "."]);
+    git(&cwd, &["commit", "-q", "-m", "base"]);
+    let (read, has_read) = channel();
+    let (release, released) = channel();
+    let source = WorkspaceRuntime::new(
+        Box::new(HeldRead {
+            git: LocalCheckout::new(root.path().join("managed")),
+            gate: Mutex::new(Some((read, released))),
+        }),
+        Box::new(LocalForge::new()),
+    );
+    let git_dir = cwd.join(".git");
+    source.inner.cache.lock().unwrap().insert(
+        cwd.clone(),
+        Entry {
+            requested: cwd.to_string_lossy().into_owned(),
+            value: WorkspaceRuntimeSnapshot::default(),
+            head: None,
+            base_ref: None,
+            tracking_head: None,
+            forge_identity: CheckoutIdentity::default(),
+            flight: None,
+            pull_request: None,
+            forge_seen: false,
+            git_read: ReadState {
+                running: true,
+                ..ReadState::default()
+            },
+            forge_read: ReadState::default(),
+            accessed_at: Instant::now(),
+            roots: Some(WatchRoots::new(
+                &cwd,
+                Some(GitDirs {
+                    work_tree: cwd.clone(),
+                    git_dir: git_dir.clone(),
+                    common_dir: git_dir,
+                }),
+            )),
+            watched: true,
+        },
+    );
+
+    std::thread::scope(|scope| {
+        let reading = scope.spawn(|| read_git(&source.inner, &cwd));
+        has_read.recv().unwrap();
+        std::fs::write(cwd.join("tracked"), "base\nedit\n").unwrap();
+        assert!(
+            admit(&source.inner, &[cwd.join("tracked")], false).is_empty(),
+            "one checkout runs one read at a time"
+        );
+        release.send(()).unwrap();
+        reading.join().unwrap();
+    });
+    assert_eq!(
+        additions(&source, &cwd),
+        None,
+        "the read looked before the edit"
+    );
+
+    let due = {
+        let mut cache = source.inner.cache.lock().unwrap();
+        let entry = cache.get_mut(&cwd).unwrap();
+        // Push the polling backoff far out, so only the edit can make the next read due.
+        entry.watched = true;
+        entry.git_read.unchanged = 16;
+        entry.git_read.completed_at = Instant::now().checked_sub(WATCHED_GIT_REFRESH.base);
+        let due = entry.git_read.due(WATCHED_GIT_REFRESH);
+        entry.git_read.start();
+        due
+    };
+    assert!(due, "the edit outlives the read that missed it");
+    read_git(&source.inner, &cwd);
+    assert_eq!(additions(&source, &cwd), Some(1));
 }
