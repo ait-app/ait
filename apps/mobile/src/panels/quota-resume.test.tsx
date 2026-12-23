@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DaemonClient } from "@ait/client/internal/daemon-client";
 import { i18n } from "@/i18n/i18next";
@@ -14,6 +14,29 @@ const motion = vi.hoisted(() => ({
   withTiming: vi.fn(),
   cancelAnimation: vi.fn(),
 }));
+
+const layout = vi.hoisted(() => ({
+  cardWidth: 640,
+  setCardWidth: null as ((width: number) => void) | null,
+}));
+
+// jsdom lays nothing out, so the card's measured width is supplied by the test while
+// exercising the card's own compact threshold.
+vi.mock("@/hooks/use-container-width", async () => {
+  const { useEffect, useState } = await import("react");
+  return {
+    useContainerWidthBelow: (threshold: number) => {
+      const [isBelow, setIsBelow] = useState(layout.cardWidth < threshold);
+      useEffect(() => {
+        layout.setCardWidth = (width) => setIsBelow(width < threshold);
+        return () => {
+          layout.setCardWidth = null;
+        };
+      }, [threshold]);
+      return { onLayout: () => {}, isBelow };
+    },
+  };
+});
 
 vi.mock("react-native-reanimated", async () => {
   const { View } = await import("react-native");
@@ -81,6 +104,8 @@ beforeEach(async () => {
   motion.reduced = false;
   motion.withTiming.mockClear();
   motion.cancelAnimation.mockClear();
+  layout.cardWidth = 640;
+  layout.setCardWidth = null;
   await i18n.changeLanguage("zh-CN");
   queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   useSessionStore.getState().initializeSession("host", client as unknown as DaemonClient);
@@ -251,4 +276,26 @@ it("animates card entrance, custom editor reveal, and failure notice chevron unl
   expect(motion.withTiming).not.toHaveBeenCalled();
   reducedNotice.unmount();
   reducedView.unmount();
+});
+
+it("stacks summary above full-width actions on narrow cards and restores the single row on wide cards", async () => {
+  layout.cardWidth = 358;
+  mount();
+  const header = await screen.findByTestId("quota-resume-header");
+  const editButton = await screen.findByRole("button", { name: "指定时间" });
+  const confirmButton = screen.getByRole("button", { name: /\d{2}:\d{2} 继续/ });
+
+  expect(header.style.flexDirection).toBe("column");
+  expect(editButton.style.borderTopWidth).toBe("1px");
+  expect(confirmButton.style.flexGrow).toBe("1");
+
+  fireEvent.click(editButton);
+  expect(screen.getByTestId("quota-resume-edit").style.flexDirection).toBe("column");
+
+  act(() => {
+    layout.setCardWidth?.(640);
+  });
+  expect(screen.getByTestId("quota-resume-header").style.flexDirection).toBe("row");
+  expect(screen.getByTestId("quota-resume-edit").style.flexDirection).toBe("row");
+  expect(screen.getByRole("button", { name: /\d{2}:\d{2} 继续/ }).style.flexGrow).toBe("");
 });

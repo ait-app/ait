@@ -30,7 +30,9 @@ import {
 } from "@/components/ui/icon-color";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { COMPACT_FORM_FACTOR_WIDTH, useIsCompactFormFactor } from "@/constants/layout";
 import { isWeb } from "@/constants/platform";
+import { useContainerWidthBelow } from "@/hooks/use-container-width";
 import { useScheduleMutations } from "@/hooks/use-schedule-mutations";
 import { canManageBackgroundTasks } from "@/hosts/background-task-access";
 import { useHostRuntimeIsConnected, useHosts } from "@/runtime/host-runtime";
@@ -99,6 +101,17 @@ function iconActionStyle({
   pressed = false,
 }: PressableStateCallbackType & { hovered?: boolean }) {
   return [styles.iconAction, (hovered || pressed) && styles.iconActionActive];
+}
+
+function compactIconActionStyle({
+  hovered = false,
+  pressed = false,
+}: PressableStateCallbackType & { hovered?: boolean }) {
+  return [
+    styles.iconAction,
+    styles.iconActionCompact,
+    (hovered || pressed) && styles.iconActionActive,
+  ];
 }
 
 function RevealSection({
@@ -247,6 +260,11 @@ function ResumeOffer({
   title,
 }: Props & { failure: z.infer<typeof failureSchema>; title: string }) {
   const { t } = useTranslation();
+  const isCompactFormFactor = useIsCompactFormFactor();
+  const { onLayout: onCardLayout, isBelow: isCompact } = useContainerWidthBelow(
+    COMPACT_FORM_FACTOR_WIDTH,
+    { initialIsBelow: isCompactFormFactor },
+  );
   const schedules = useWorkspaceSchedules(serverId, workspaceId);
   const { createSchedule, deleteSchedule } = useScheduleMutations({ serverId });
   const [now, setNow] = useState(Date.now);
@@ -337,16 +355,27 @@ function ResumeOffer({
   const toggleLabel = custom ? t("common.actions.back") : t("agentPanel.quotaResume.custom");
   const actions = !schedules.data ? (
     schedules.isError ? (
-      <Button variant="outline" size="sm" onPress={() => void schedules.refetch()}>
+      <Button
+        variant="outline"
+        size="sm"
+        style={isCompact ? styles.fullWidthAction : styles.wideAction}
+        onPress={() => void schedules.refetch()}
+      >
         {t("schedules.loadError")} · {t("common.actions.retry")}
       </Button>
     ) : null
   ) : scheduled ? (
-    <Button variant="outline" size="sm" loading={busy} onPress={submit}>
+    <Button
+      variant="outline"
+      size="sm"
+      style={isCompact ? styles.fullWidthAction : styles.wideAction}
+      loading={busy}
+      onPress={submit}
+    >
       {t("agentPanel.quotaResume.cancel")}
     </Button>
   ) : (
-    <View style={styles.actions}>
+    <View style={[styles.actions, isCompact && styles.actionsCompact]}>
       {canUseReset ? (
         <Tooltip delayDuration={300} enabledOnDesktop enabledOnMobile={false}>
           <TooltipTrigger
@@ -358,7 +387,7 @@ function ResumeOffer({
               setCustom(!custom);
               setError(null);
             }}
-            style={iconActionStyle}
+            style={isCompact ? compactIconActionStyle : iconActionStyle}
           >
             {({ hovered }: PressableStateCallbackType & { hovered?: boolean }) => {
               const Icon = custom ? ThemedX : ThemedPencil;
@@ -379,6 +408,7 @@ function ResumeOffer({
         size="sm"
         variant="default"
         leftIcon={Clock3}
+        style={isCompact ? styles.primaryActionCompact : undefined}
         textStyle={styles.confirmLabel}
         disabled={!valid || busy}
         loading={busy}
@@ -394,9 +424,9 @@ function ResumeOffer({
       duration={CARD_ENTER_DURATION_MS}
       style={plainStyles.cardHost}
     >
-      <View style={styles.card} testID="quota-resume-card">
-        <View style={styles.row}>
-          <View style={styles.summary}>
+      <View style={styles.card} testID="quota-resume-card" onLayout={onCardLayout}>
+        <View style={[styles.row, isCompact && styles.rowCompact]} testID="quota-resume-header">
+          <View style={[styles.summary, !isCompact && styles.summaryWide]}>
             <View style={styles.icon}>
               <StatusIcon size={ICON_SIZE.md} uniProps={statusIconColor} />
             </View>
@@ -412,8 +442,8 @@ function ResumeOffer({
         </View>
         {editing ? (
           <RevealSection offset={SECTION_REVEAL_OFFSET_PX} duration={SECTION_REVEAL_DURATION_MS}>
-            <View style={styles.edit}>
-              <View style={styles.field}>
+            <View style={[styles.edit, isCompact && styles.editCompact]} testID="quota-resume-edit">
+              <View style={[styles.field, !isCompact && styles.fieldWide]}>
                 <Field
                   label={t("schedules.cadence.localTime", { timezone: getDeviceTimeZone() })}
                   error={
@@ -467,28 +497,39 @@ const styles = StyleSheet.create((theme) => ({
   },
   row: {
     flexDirection: "row",
-    flexWrap: "wrap",
     alignItems: "center",
-    justifyContent: "flex-end",
+    justifyContent: "space-between",
     gap: theme.spacing[3],
+  },
+  rowCompact: {
+    flexDirection: "column",
+    alignItems: "stretch",
   },
   summary: {
     flexDirection: "row",
     alignItems: "center",
-    flexBasis: 238,
-    flexGrow: 1,
-    flexShrink: 1,
+    minWidth: 0,
     gap: theme.spacing[3],
   },
-  copy: { flex: 1, gap: theme.spacing[1] },
+  summaryWide: {
+    flex: 1,
+  },
+  copy: {
+    flex: 1,
+    minWidth: 0,
+    gap: theme.spacing[1],
+  },
   headerRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
-    gap: theme.spacing[2],
+    columnGap: theme.spacing[2],
+    rowGap: theme.spacing[1],
   },
   icon: {
     width: 36,
     height: 36,
+    flexShrink: 0,
     borderRadius: theme.borderRadius.full,
     borderWidth: theme.borderWidth[1],
     borderColor: theme.colors.border,
@@ -525,11 +566,22 @@ const styles = StyleSheet.create((theme) => ({
   },
   actions: {
     flexDirection: "row",
-    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "flex-end",
     gap: theme.spacing[2],
-    flexShrink: 1,
+    flexShrink: 0,
+  },
+  actionsCompact: {
+    width: "100%",
+  },
+  wideAction: {
+    flexShrink: 0,
+  },
+  fullWidthAction: {
+    width: "100%",
+  },
+  primaryActionCompact: {
+    flex: 1,
   },
   confirmLabel: {
     fontVariant: ["tabular-nums"],
@@ -537,11 +589,17 @@ const styles = StyleSheet.create((theme) => ({
   iconAction: {
     width: 32,
     height: 32,
+    flexShrink: 0,
     borderRadius: theme.borderRadius.md,
     alignItems: "center",
     justifyContent: "center",
     outlineWidth: 0,
     outlineColor: "transparent",
+  },
+  iconActionCompact: {
+    borderWidth: theme.borderWidth[1],
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface2,
   },
   iconActionActive: {
     backgroundColor: theme.colors.interactionHighlight,
@@ -552,11 +610,19 @@ const styles = StyleSheet.create((theme) => ({
   },
   edit: {
     flexDirection: "row",
-    flexWrap: "wrap",
     alignItems: "flex-end",
-    justifyContent: "flex-end",
+    justifyContent: "space-between",
     gap: theme.spacing[3],
   },
-  field: { flexBasis: 224, flexGrow: 1, flexShrink: 1 },
+  editCompact: {
+    flexDirection: "column",
+    alignItems: "stretch",
+  },
+  field: {
+    minWidth: 0,
+  },
+  fieldWide: {
+    flex: 1,
+  },
   error: { color: theme.colors.statusDanger, fontSize: theme.fontSize.sm },
 }));
