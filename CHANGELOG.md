@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- On GitLab, a workspace shows its merge request when the branch was pushed under another
+  name, such as `git push -u origin HEAD:fix/login`. The sidebar and the PR panel used to look
+  for a merge request from the local branch name only and showed none. Now they also look at
+  the remote branch the local one tracks, unless that is the default branch. On CNB this
+  already worked, except with Git settings such as `push.default=upstream`; it works with
+  those too now. On both, an open merge request from the local branch name is shown in
+  preference to one from the tracked branch. Update the Host daemon to use it.
+
 - On mobile and in narrow panes, the quota limit banner above the composer now stacks its
   summary above the action row instead of squeezing the provider title into narrow lines beside
   the resume controls. The custom-time editor stacks the same way on narrow widths.

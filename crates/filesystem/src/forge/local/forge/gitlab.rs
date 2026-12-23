@@ -117,6 +117,7 @@ fn view(
 }
 
 /// Resolve a branch's MR; an old closed MR only matches the current HEAD SHA.
+/// The MR's source is the local branch name or, failing an open MR there, the tracked branch.
 /// Uses `forge` in `cwd` with the resolved `context`, retaining GitLab setup states.
 /// # Errors
 /// Returns local Git, malformed-response or non-authentication CLI failures.
@@ -151,6 +152,40 @@ pub(super) fn status(
     }
 }
 
+/// MRs of every state whose source branch is exactly `branch`, most recently updated first.
+fn from_branch(
+    forge: &LocalForge,
+    cwd: &Path,
+    context: &ForgeContext,
+    branch: &str,
+) -> Result<Vec<Value>, ForgeRuntimeError> {
+    let value = read(
+        forge,
+        cwd,
+        context,
+        &strings(&[
+            "mr",
+            "list",
+            "--all",
+            "--source-branch",
+            branch,
+            "--order",
+            "updated_at",
+            "--sort",
+            "desc",
+            "--per-page",
+            "100",
+            "-F",
+            "json",
+        ]),
+    )?;
+    Ok(array(&value)?
+        .iter()
+        .filter(|mr| mr.get("source_branch").and_then(Value::as_str) == Some(branch))
+        .cloned()
+        .collect())
+}
+
 fn current(
     forge: &LocalForge,
     cwd: &Path,
@@ -165,42 +200,26 @@ fn current(
         return Ok(None);
     };
     let sha = git_optional(cwd, &["rev-parse", "HEAD"], READ_TIMEOUT)?;
-    let value = read(
-        forge,
-        cwd,
-        context,
-        &strings(&[
-            "mr",
-            "list",
-            "--all",
-            "--source-branch",
-            &head,
-            "--order",
-            "updated_at",
-            "--sort",
-            "desc",
-            "--per-page",
-            "100",
-            "-F",
-            "json",
-        ]),
-    )?;
-    let candidates = array(&value)?;
     let reset_at = super::workspace_reset_at(cwd, &head)?;
-    let matches_branch = |mr: &&Value| {
-        mr.get("source_branch").and_then(Value::as_str) == Some(head.as_str())
-            && !super::predates_reset(mr["created_at"].as_str(), reset_at)
-    };
-    let candidate = candidates
-        .iter()
-        .filter(matches_branch)
-        .find(|mr| mr.get("state").and_then(Value::as_str) == Some("opened"))
-        .or_else(|| {
-            candidates.iter().filter(matches_branch).find(|mr| {
-                sha.as_deref()
-                    .is_some_and(|sha| mr.get("sha").and_then(Value::as_str) == Some(sha))
-            })
-        });
+    let is_open = |mr: &Value| mr.get("state").and_then(Value::as_str) == Some("opened");
+    let tracked = super::tracked_branch(cwd, &head)?;
+    let mut candidates = Vec::new();
+    for branch in std::iter::once(head.as_str()).chain(tracked.as_deref()) {
+        candidates.extend(
+            from_branch(forge, cwd, context, branch)?
+                .into_iter()
+                .filter(|mr| !super::predates_reset(mr["created_at"].as_str(), reset_at)),
+        );
+        if candidates.iter().any(is_open) {
+            break;
+        }
+    }
+    let candidate = candidates.iter().find(|mr| is_open(mr)).or_else(|| {
+        candidates.iter().find(|mr| {
+            sha.as_deref()
+                .is_some_and(|sha| mr.get("sha").and_then(Value::as_str) == Some(sha))
+        })
+    });
     let Some(candidate) = candidate else {
         return Ok(None);
     };

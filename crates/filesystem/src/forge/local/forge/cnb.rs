@@ -291,9 +291,10 @@ fn pulls(
 }
 
 /// Read the current branch's merge request, preferring an open one and otherwise a closed one
-/// whose source commit is still HEAD. A fork's merge request counts only when the branch tracks
-/// a remote other than origin, as a checkout of that merge request does; any fork may name its
-/// branch like this one.
+/// whose source commit is still HEAD. Its source is the local branch name or the tracked branch;
+/// of the open ones read, one from the local name comes first. A fork's merge request counts
+/// only when the branch tracks a remote other than origin, as a checkout of that merge request
+/// does; any fork may name its branch like this one.
 ///
 /// # Errors
 /// Returns local Git, CLI, authentication or malformed-response failures.
@@ -312,7 +313,7 @@ fn current(
     };
     let sha = git_optional(cwd, &["rev-parse", "HEAD"], READ_TIMEOUT)?;
     let mut candidates = vec![head.clone()];
-    candidates.extend(super::renamed_upstream(cwd, &head)?);
+    candidates.extend(super::tracked_branch(cwd, &head)?);
     let tracks_fork = git_optional(
         cwd,
         &[
@@ -346,10 +347,15 @@ fn current(
             }
         }
     }
+    let position = |pull: &&Value| {
+        branch(pull, "head").and_then(|branch| candidates.iter().position(|name| *name == branch))
+    };
     let candidate = listed
         .iter()
         .filter(matches_branch)
-        .find(|pull| is_open(pull))
+        .filter(|pull| is_open(pull))
+        // The first of equals: the most recently updated request of the earlier candidate.
+        .min_by_key(position)
         .or_else(|| {
             listed.iter().filter(matches_branch).find(|pull| {
                 sha.as_deref().is_some_and(|sha| {
