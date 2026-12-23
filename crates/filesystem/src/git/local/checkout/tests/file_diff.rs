@@ -165,3 +165,26 @@ fn blank_context_lines_survive_suppress_blank_empty() {
         ]
     );
 }
+
+#[test]
+fn discard_removes_untracked_files_hidden_by_show_untracked_files() {
+    let fixture = Fixture::new();
+    git(
+        &fixture.repo,
+        &["config", "status.showUntrackedFiles", "no"],
+    );
+    std::fs::create_dir(fixture.repo.join("scratch")).unwrap();
+    std::fs::write(fixture.repo.join("scratch/note.txt"), "remove me\n").unwrap();
+    std::fs::write(fixture.repo.join("untracked.txt"), "remove me\n").unwrap();
+    std::fs::write(fixture.repo.join("kept.txt"), "keep me\n").unwrap();
+    let runtime = LocalCheckout::new(fixture.temp.path().join("managed"));
+    runtime
+        .discard_changes(
+            fixture.repo.to_str().unwrap(),
+            &["untracked.txt".to_owned(), "scratch".to_owned()],
+        )
+        .unwrap();
+    assert!(!fixture.repo.join("untracked.txt").exists());
+    assert!(!fixture.repo.join("scratch").exists());
+    assert!(fixture.repo.join("kept.txt").exists());
+}

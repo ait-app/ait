@@ -13,6 +13,9 @@
 - With Git's `diff.suppressBlankEmpty` turned on, a workspace diff no longer drops blank
   unchanged lines, so its line numbers and syntax colors match the file again.
 
+- Discarding changes removes untracked files again when Git is configured with
+  `status.showUntrackedFiles=no`. Before, those files stayed in the workspace.
+
 ## 0.3.26 - 2026-12-23
 
 - An automatic switch between the dark and light system themes no longer rebuilds open panels on

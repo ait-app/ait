@@ -1784,10 +1784,13 @@ fn discard_paths(cwd: &Path, paths: &[&str]) -> Result<(), CheckoutRuntimeError>
         remove.extend_from_slice(paths);
         git_write(cwd, &remove)?;
     }
+    // Explicit, so `status.showUntrackedFiles=no` cannot hide the files to clean. `normal`
+    // reports an untracked directory as one entry, which `git clean` then removes whole.
     let mut status = vec![
         "--literal-pathspecs",
         "status",
         "--porcelain=v1",
+        "--untracked-files=normal",
         "-z",
         "--",
     ];
