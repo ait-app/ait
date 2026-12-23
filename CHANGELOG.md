@@ -7,6 +7,10 @@
   sessions alone. Clear the command to restore automatic discovery. Update the Host daemon
   to use this setting.
 
+- A prompt no longer appears below its own replies when you send it, switch to another
+  workspace, and return after the session has produced a long response. It used to stay at the
+  bottom until you scrolled up far enough to load earlier messages.
+
 ## 0.3.27 - 2026-12-24
 
 - DeepSeek Harness 0.3.0 works again. Its models could not be listed, so conversations did not
