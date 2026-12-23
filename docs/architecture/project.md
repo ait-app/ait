@@ -47,6 +47,8 @@ Project 是主机上登记的一个根目录：一个 Git 仓库或一个普通�
 
 - 项目配置：项目根目录下的 `ait.json`，随仓库走而不在 daemon 数据目录中。读写用文件的修改时间和大小
   作为乐观并发的修订号（[`domain::storage::project`](../../crates/domain/src/storage/project.rs)）。
+  宿主可在配置读写成功时返回 `hasUncommittedWorktreeSetupChanges`。它只比较当前配置和 HEAD
+  中的 `worktree.setup` 命令。无法读取或解析提交时省略该字段，客户端应将缺失视为未知。
 - 自定义图标：图片字节由 `persistence` 的图标存储保存，记录里只留 `customIconRevision`。
 
 ## 嵌入其他结构时的形状

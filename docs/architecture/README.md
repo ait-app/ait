@@ -209,6 +209,7 @@ RPC envelope 的 JSON 编解码由 `model::rpc` 统一提供；metadata 与 file
   GitHub 时间线的只读事件和可回复讨论分开传输。
   GitHub 提交页按版本和分页游标隔离缓存。
   仓库候选项通过同一 GitHub 读取边界按需分页。
+  从 PR 创建工作区时，Git 适配器负责分支跟踪和已提交的 setup 比较，目录服务负责首次派发时的活动状态。
   同一份 GitHub 评审摘要为任务和工作区提供作者及分支信息。
   可见的 GitHub 页面使用限定时长的 CLI 监听和前台轮询刷新。
   GitHub 短期版本凭据只允许复用不可变文件读取。

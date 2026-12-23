@@ -150,6 +150,10 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
 - 新建托管 worktree 时，Git 之后、登记之前按源 checkout 根目录的 `.worktreeinclude`（gitignore 语法）
   复制 Git 忽略的本地文件，不覆盖已有文件，目标上级目录是符号链接时创建失败；fork PR 和恢复归档的
   worktree 不复制（[ADR-342](../decisions/workspace/adr-342-worktreeinclude-local-files.md)）。
+- 带初始 Agent 的创建请求从预留 Workspace ID 起贡献 `running` 状态。协调器完成首次派发、
+  失败或被取消后释放临时状态并通知订阅者。后续状态由 Agent 和终端提供，空工作区不受影响。
+- 从 PR 创建工作区时，若单分支克隆只跟踪目标分支，宿主在 PR 专属远端跟踪来源分支，
+  保留 `origin` 的抓取范围和独立推送地址。镜像重写为本地路径时仍用配置的 GitHub 地址识别链接。
 - 只有首次成功创建 worktree 才启动 metadata `workspace_automation` 中的 setup；setup 失败不撤销创建，
   创建完成也不表示 setup 已完成（[ADR-060](../decisions/workspace/adr-060-workspace-create-worktree.md)、
   [ADR-130](../decisions/workspace/adr-130-workspace-methods-owned-by-metadata.md)）。
