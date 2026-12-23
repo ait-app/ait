@@ -264,6 +264,18 @@ pub(super) async fn select(
     Err(AgentSessionError::Failed)
 }
 
+/// Apply the latest captured `config_option_update` for `id` to the session's native state.
+pub(super) fn captured_update(
+    options: &mut Value,
+    id: &str,
+    message: &Value,
+) -> Result<(), AgentSessionError> {
+    if let Some(updated) = config_update(message, id)? {
+        *options = updated;
+    }
+    Ok(())
+}
+
 fn config_update(message: &Value, id: &str) -> Result<Option<Value>, AgentSessionError> {
     if message["method"] != "session/update"
         || message["params"]["update"]["sessionUpdate"] != "config_option_update"

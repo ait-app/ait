@@ -102,6 +102,7 @@ impl Rewind<'_> {
             &self.spec.cwd,
             self.images(),
             self.client.startup_timeout,
+            None,
         )
         .await?;
         if !same_directory(&location, &self.spec.cwd).await {
@@ -122,6 +123,7 @@ impl Rewind<'_> {
             &location,
             self.images(),
             self.client.startup_timeout,
+            None,
         )
         .await?;
         let mut copy = history::entries(&mut replay, &BTreeMap::new());
