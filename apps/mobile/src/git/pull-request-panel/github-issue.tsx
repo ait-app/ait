@@ -1,5 +1,5 @@
-import { draftScope } from "./review-drafts";
-import { useState, type ReactNode } from "react";
+import { MessageSquare } from "lucide-react-native";
+import { useRef, useState, type ReactNode } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 
@@ -12,10 +12,12 @@ import { useHostRuntimeClient } from "@/runtime/host-runtime";
 import { useSessionStore } from "@/stores/session-store";
 import { formatTimeAgo } from "@/utils/time";
 import type { GithubItem } from "./github";
-import { ui, followLink } from "./review-ui";
-import { useGithubText } from "./review-ui";
+import { draftScope } from "./review-drafts";
+import { ui, followLink, useGithubText } from "./review-ui";
 import { GithubComposer } from "./github-composer";
 import { work } from "./github-work-styles";
+
+const cardGap = 16;
 
 interface IssueProps {
   stale?: boolean;
@@ -43,7 +45,20 @@ export function IssueConversation({
     (s) => s.sessions[serverId]?.serverInfo?.features?.checkoutGithubChange,
   );
   const [wide, setWide] = useState(false);
+  const conversation = useRef<ScrollView>(null);
+  const discussionY = useRef(0);
   const comments = item.comments ?? [];
+  const renderCard = (message: GithubItem | (typeof comments)[number], index: number) => (
+    <CommentCard
+      key={message.url ?? index}
+      association={message.authorAssociation}
+      name={message.author?.login || tr("Deleted user", "已注销用户")}
+      author={item.author?.login}
+      url={message.url}
+      age={message.createdAt ? formatTimeAgo(new Date(message.createdAt)) : null}
+      body={message.body ?? ""}
+    />
+  );
   const send = async (body: string) => {
     if (stale || !client || !writable) return false;
     const result = await client.checkoutGithubChange({
@@ -71,6 +86,20 @@ export function IssueConversation({
             state={item.state === "OPEN" ? "open" : "closed"}
             label={item.state === "OPEN" ? tr("Open", "开启") : tr("Closed", "已关闭")}
           />
+          {loaded && item.comments ? (
+            <Button
+              size="xs"
+              variant="ghost"
+              testID="github-issue-jump"
+              leftIcon={MessageSquare}
+              onPress={() => conversation.current?.scrollTo({ y: discussionY.current })}
+            >
+              {tr(
+                comments.length === 1 ? "1 comment" : `${comments.length} comments`,
+                `${comments.length} 条评论`,
+              )}
+            </Button>
+          ) : null}
           <View style={ui.fill} />
           {actions}
         </View>
@@ -80,24 +109,27 @@ export function IssueConversation({
           <LoadingSpinner color={theme.colors.foregroundMuted} />
         </View>
       ) : (
-        <ScrollView style={ui.fill} contentContainerStyle={work.body}>
+        <ScrollView
+          ref={conversation}
+          testID="github-issue-scroll"
+          style={ui.fill}
+          contentContainerStyle={work.body}
+        >
           <View style={{ flexDirection: wide ? "row" : "column", gap: 24 }}>
             <View
-              style={[wide && ui.fill, { minWidth: 0, gap: 16 }]}
+              style={[wide && ui.fill, { minWidth: 0, gap: cardGap }]}
               testID="github-issue-comments"
             >
               <View style={timeline.track} />
-              {[item, ...comments].map((message, i) => (
-                <CommentCard
-                  key={message.url ?? i}
-                  association={message.authorAssociation}
-                  name={message.author?.login || tr("Deleted user", "已注销用户")}
-                  author={item.author?.login}
-                  url={message.url}
-                  age={message.createdAt ? formatTimeAgo(new Date(message.createdAt)) : null}
-                  body={message.body ?? ""}
-                />
-              ))}
+              <View
+                testID="github-issue-description"
+                onLayout={({ nativeEvent }) => {
+                  discussionY.current = nativeEvent.layout.height + cardGap;
+                }}
+              >
+                {renderCard(item, 0)}
+              </View>
+              {comments.map(renderCard)}
               {!comments.length ? (
                 <Text style={[ui.muted, timeline.nested]}>{tr("No comments yet", "暂无评论")}</Text>
               ) : null}
@@ -142,5 +174,4 @@ const styles = StyleSheet.create((theme) => ({
     borderBottomWidth: 1,
     borderColor: theme.colors.border,
   },
-  jump: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 28 },
 }));

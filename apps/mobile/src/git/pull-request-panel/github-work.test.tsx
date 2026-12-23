@@ -4,9 +4,12 @@ import { afterEach, describe, it, expect, vi } from "vitest";
 import { act, render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { i18n } from "@/i18n/i18next";
+import { useGithubTarget } from "./github-target";
 import { GithubWork } from "./github-work";
+import { GithubLinks, GithubMarkdown } from "./review-markdown";
 const mock = vi.hoisted(() => ({
   cache: false,
+  workspaces: new Map<string, unknown>(),
   push: vi.fn(),
   createWorkspace: vi.fn(),
   checkoutGithubBrowse: vi.fn(),
@@ -57,6 +60,7 @@ vi.mock("@/stores/session-store", () => ({
     select({
       sessions: {
         host: {
+          workspaces: mock.workspaces,
           serverInfo: {
             features: {
               githubCache: mock.cache,
@@ -103,7 +107,9 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
 }));
 afterEach(() => {
   cleanup();
+  useGithubTarget.setState({ target: undefined });
   mock.cache = false;
+  mock.workspaces.clear();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
@@ -367,23 +373,49 @@ describe("GitHub work dashboard", () => {
     fireEvent.click(screen.getByTestId("github-checks-48"));
     expect(screen.getByTestId("pr-tab-checks").getAttribute("aria-selected")).toBe("true");
   });
-  it("resolves references absent from the open list before navigating", async () => {
-    await renderPulls(new QueryClient(), "See #1101");
-    const data = {
-      title: "Resolved issue",
-      number: 1101,
+  it.each([false, true])(
+    "returns to the source PR from an unlisted issue (linked workspace: %s)",
+    async (linked) => {
+      if (linked) {
+        mock.workspaces.set("linked", {
+          id: "linked",
+          projectId: "p",
+          github: { linkedWork: { url: "https://github.com/upstream/repo/pull/47" } },
+        });
+      }
+      await renderPulls(new QueryClient(), "See #1101");
+      layout(1200);
+      const data = {
+        title: "Resolved issue",
+        number: 1101,
+        url: "https://github.com/upstream/repo/issues/1101",
+        state: "CLOSED",
+        body: "Archived discussion",
+      };
+      mock.checkoutGithubBrowse.mockResolvedValueOnce({ data });
+      fireEvent.click(await screen.findByText(/See .*issues\/1101/));
+      expect(await screen.findByText("Archived discussion")).toBeTruthy();
+      expect(mock.push).not.toHaveBeenCalled();
+      expect(screen.getByTestId("github-back").textContent).toContain("#47");
+      fireEvent.click(screen.getByTestId("github-back"));
+      expect(await screen.findByText("Body for 47")).toBeTruthy();
+      expect(screen.queryByTestId("github-back")).toBeNull();
+      expect(mock.checkoutGithubChange).not.toHaveBeenCalled();
+    },
+  );
+  it("opens references in Tasks when the PR is in a standalone workspace", () => {
+    const workspace = { serverId: "host", projectId: "p" };
+    render(
+      <GithubLinks url="https://github.com/upstream/repo/pull/47" workspace={workspace}>
+        <GithubMarkdown text="See #1101" />
+      </GithubLinks>,
+    );
+    fireEvent.click(screen.getByText(/See .*issues\/1101/));
+    expect(mock.push).toHaveBeenCalledWith("/tasks");
+    expect(useGithubTarget.getState().target).toEqual({
+      ...workspace,
       url: "https://github.com/upstream/repo/issues/1101",
-      state: "CLOSED",
-      body: "Archived discussion",
-    };
-    mock.checkoutGithubBrowse.mockResolvedValueOnce({ data });
-    fireEvent.click(await screen.findByText(/See .*issues\/1101/));
-    expect(await screen.findByText("Archived discussion")).toBeTruthy();
-    layout(1200);
-    fireEvent.click(screen.getByTestId("github-back"));
-    expect(await screen.findByText("Body for 47")).toBeTruthy();
-    expect(screen.queryByTestId("github-back")).toBeNull();
-    expect(mock.checkoutGithubChange).not.toHaveBeenCalled();
+    });
   });
   it("shows a full table and opens checks on the correct PR without starting a workspace", async () => {
     await renderPulls();
@@ -535,6 +567,7 @@ describe("GitHub work dashboard", () => {
     );
     fireEvent.click(screen.getByTestId("github-tab-issue"));
     expect(await screen.findByText("No comments yet")).toBeTruthy();
+    expect(screen.getByTestId("github-issue-jump").textContent).toContain("0 comments");
     expect(screen.getByText("Issue body")).toBeTruthy();
     expect(screen.queryByText("Review requested")).toBeNull();
     let send = screen.getByTestId("github-issue-send");
@@ -554,6 +587,18 @@ describe("GitHub work dashboard", () => {
     expect(screen.getByDisplayValue(draft)).toBeTruthy();
     fireEvent.click(send);
     expect(await screen.findByText("owner")).toBeTruthy();
+    const jump = screen.getByTestId("github-issue-jump");
+    expect(jump.textContent).toContain("1 comment");
+    const description = screen.getByTestId("github-issue-description") as HTMLElement & {
+      __reactLayoutHandler: (event: { nativeEvent: { layout: { height: number } } }) => void;
+    };
+    const scroll = vi.spyOn(screen.getByTestId("github-issue-scroll"), "scrollTo");
+    // The description can grow after images load or the pane is resized.
+    for (const height of [400, 980]) {
+      act(() => description.__reactLayoutHandler({ nativeEvent: { layout: { height } } }));
+      fireEvent.click(jump);
+      expect(scroll).toHaveBeenLastCalledWith({ y: height + 16 });
+    }
     expect(screen.getByText(draft)).toBeTruthy();
     expect(screen.queryByText("No comments yet")).toBeNull();
     expect(mock.checkoutGithubChange).toHaveBeenCalledTimes(2);

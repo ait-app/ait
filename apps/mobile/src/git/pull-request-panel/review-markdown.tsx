@@ -31,7 +31,7 @@ export function GithubLinks({
       }
     : undefined;
   return (
-    <Context.Provider value={{ repository, open: open ?? launch ?? parent.open }}>
+    <Context.Provider value={{ repository, open: open ?? parent.open ?? launch }}>
       {children}
     </Context.Provider>
   );
