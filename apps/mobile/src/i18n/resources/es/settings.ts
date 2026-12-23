@@ -665,6 +665,13 @@ export const settings = {
       error: "Comprueba que el nombre sea único y revisa la URL, el modelo y la clave.",
       remove: "Las sesiones que usan esta conexión necesitarán otro modelo.",
     },
+    launchCommand: {
+      title: "Comando de inicio",
+      automatic: "Automático",
+      hint: "Deja el campo vacío para buscar dsh automáticamente. Al guardar, se ejecuta el comando en este host para actualizar los modelos. npx puede descargar paquetes.",
+      failed:
+        "No se pudo guardar el comando de inicio. Revisa la ruta del programa y las comillas.",
+    },
     promptSuggestions: {
       title: "Sugerir el siguiente mensaje",
       hint: "Al terminar un turno, predice tu siguiente mensaje en el cuadro vacío. Cada sugerencia consume una solicitud más al modelo de tu plan.",

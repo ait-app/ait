@@ -688,6 +688,12 @@ export const settings = {
       error: "Connection failed. Check the URL, model ID and key, or reopen settings.",
       remove: "Sessions using this connection will need another model.",
     },
+    launchCommand: {
+      title: "Launch command",
+      automatic: "Automatic",
+      hint: "Leave blank to find dsh automatically. Saving runs the command on this host to refresh models. npx may download packages.",
+      failed: "Could not save the launch command. Check the program path and quotes.",
+    },
     promptSuggestions: {
       title: "Suggest a follow-up prompt",
       hint: "After a turn finishes, predict your next prompt in the empty message box. Each suggestion uses one more model request on your plan.",

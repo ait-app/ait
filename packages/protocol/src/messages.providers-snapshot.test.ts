@@ -10,6 +10,15 @@ import {
 } from "./messages.js";
 
 describe("provider snapshot message schemas", () => {
+  test("retains the command setting capability even when the provider is unavailable", () => {
+    const entry = { provider: "deepseek-harness", status: "unavailable" };
+    expect(ProviderSnapshotEntrySchema.parse(entry).supportsLaunchCommand).toBeUndefined();
+    expect(
+      ProviderSnapshotEntrySchema.parse({ ...entry, supportsLaunchCommand: true })
+        .supportsLaunchCommand,
+    ).toBe(true);
+  });
+
   test("keeps bot session support in provider snapshot entries", () => {
     const entry = ProviderSnapshotEntrySchema.parse({
       provider: "minimax",

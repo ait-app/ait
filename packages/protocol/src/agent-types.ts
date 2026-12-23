@@ -129,6 +129,8 @@ export interface ProviderSnapshotEntry {
   supportsSessionPreview?: boolean;
   /** Whether the host adapter natively predicts follow-up prompts after turns. */
   supportsPromptSuggestions?: boolean;
+  /** Whether the host can change this provider's launch command. */
+  supportsLaunchCommand?: boolean;
   provider: AgentProvider;
   status: ProviderStatus;
   enabled: boolean;

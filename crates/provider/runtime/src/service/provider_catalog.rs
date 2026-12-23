@@ -316,6 +316,7 @@ async fn discover(client: &dyn AgentClient, cwd: &str) -> Entry {
         "supportsSessionImport":client.supports_session_import(),
         "supportsSessionPreview":client.supports_session_preview(),
         "supportsPromptSuggestions":client.supports_prompt_suggestions(),
+        "supportsLaunchCommand":client.supports_launch_command(),
         "botSession":client.bot_session_support(),
         "supportsRealtimeVoice":client.settings(&domain::agent_runtime::StoredAgentConfig::default())["capabilities"]["supportsRealtimeVoice"] == true,
         "models":details.models,"modes":details.modes,"fetchedAt":Utc::now().to_rfc3339()});

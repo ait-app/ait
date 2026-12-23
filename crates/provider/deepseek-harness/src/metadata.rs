@@ -21,7 +21,8 @@ impl DeepSeekHarnessClient {
             .as_deref()
             .and_then(provider_native::model_route::split)
             .ok_or(AgentSessionError::Rejected)?;
-        let mut probe = self.metadata_command(&spec.cwd);
+        let client = self.pinned()?;
+        let mut probe = client.metadata_command(&spec.cwd)?;
         probe.args(["--profile", "headless", "--dump-config"]);
         // A wedged native command must not hold the summary call forever.
         let configuration =
@@ -43,7 +44,7 @@ impl DeepSeekHarnessClient {
         tokio::fs::write(&patch_path, patch.to_string())
             .await
             .map_err(|_| AgentSessionError::Failed)?;
-        let mut command = self.metadata_command(&spec.cwd);
+        let mut command = client.metadata_command(&spec.cwd)?;
         command
             .args(["--profile", "headless", "--patch"])
             .arg(&patch_path);
@@ -53,10 +54,10 @@ impl DeepSeekHarnessClient {
         Ok(output)
     }
 
-    fn metadata_command(&self, cwd: &str) -> Command {
-        let mut command = self.command();
+    fn metadata_command(&self, cwd: &str) -> Result<Command, AgentSessionError> {
+        let mut command = self.command()?;
         command.current_dir(cwd);
-        command
+        Ok(command)
     }
 }
 

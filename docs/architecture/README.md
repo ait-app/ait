@@ -217,9 +217,9 @@ metadata 和 filesystem 内部按能力组组织，组间只引用 ports/protoco
 
 ## Provider 与工作区生命周期
 
-`provider_builtin::providers` 组装内置 adapter：从空容器 `provider::Providers::empty` 开始，
-通过 `Providers::with` 依次追加 `provider-codex` 的 Codex、`provider-antigravity` 的 Antigravity、
-`provider-claude` 的 Claude Code、`provider-deepseek-harness` 的 DeepSeek Harness、`provider-minimax` 的 MiniMax Code、`provider-omp` 的 Oh My Pi、`provider-opencode` 的 OpenCode 与 `provider-pi` 的 Pi；daemon 只调用这一入口（[ADR-249](../decisions/providers/adr-249-omp-adapter-crate.md)、
+`provider-builtin` 从空容器 `provider::Providers::empty` 开始，通过 `Providers::with` 组装[内置 adapter](provider.md#边界与装配)。
+daemon 传入主机配置的读取函数，DeepSeek Harness 在启动时读取用户设置的命令，前台会话与辅助生成共享此配置
+（[ADR-249](../decisions/providers/adr-249-omp-adapter-crate.md)、
 [ADR-270](../decisions/providers/adr-270-provider-crate-family.md)）。可用性、模型和原生版本支持由运行时发现；操作说明见[文档索引](../README.md#agent-与工作区)。
 OMP 的 Vibe coordinator 与会话私有 Ait MCP 桥在 adapter 内执行，共享子 Agent 投影；
 归属已确认的配置命令经 runtime 的统一 configure/收据路径持久化

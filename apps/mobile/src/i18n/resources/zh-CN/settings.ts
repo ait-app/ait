@@ -680,6 +680,12 @@ export const settings = {
       error: "操作失败，请检查接口地址、模型 ID 和密钥，或重新打开设置。",
       remove: "更改或移除此模型提供方后，使用它的会话需要重新选择模型。",
     },
+    launchCommand: {
+      title: "启动命令",
+      automatic: "自动查找",
+      hint: "留空时自动查找 dsh。保存后主机会运行命令并刷新模型，npx 可能会下载软件包。",
+      failed: "无法保存启动命令，请检查程序路径和引号。",
+    },
     promptSuggestions: {
       title: "建议后续提示词",
       hint: "一轮结束后，在空输入框中预测你接下来可能发送的提示词。每条建议会多消耗一次套餐内的模型请求。",
