@@ -93,12 +93,14 @@ async fn discovers_native_models_modes_and_confirmed_configuration() {
     );
     session.close().await.unwrap();
 
-    // Native effort choices disappear when selecting a model without effort control.
+    // Native effort choices disappear when selecting a model without effort control, so a
+    // level carried over from another model is not applied.
     spec.config.thinking_option_id = Some("low".into());
-    assert!(matches!(
-        client.create_session(&spec).await,
-        Err(AgentSessionError::Rejected)
-    ));
+    let mut session = client.create_session(&spec).await.unwrap();
+    let info = session.runtime_info().await.unwrap();
+    assert_eq!(info.model.as_deref(), Some("minimax/pro"));
+    assert_eq!(info.thinking_option_id, None);
+    session.close().await.unwrap();
     spec.config.model = Some("minimax/flash".into());
     let mut session = client.create_session(&spec).await.unwrap();
     assert_eq!(

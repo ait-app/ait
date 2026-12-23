@@ -98,7 +98,8 @@ pub(super) fn runtime(id: &str, options: &Value) -> StoredAgentRuntimeInfo {
     }
 }
 
-/// Apply explicit selected values, ignoring a thought level the selected model no longer offers.
+/// Apply explicit selected values. A thought level the selected model does not offer, as a
+/// whole option or as one of its values, is left at the model's own level.
 pub(super) async fn apply(
     transport: &mut Transport,
     id: &str,
@@ -112,12 +113,22 @@ pub(super) async fn apply(
         ("mode", &config.mode_id),
     ] {
         let Some(value) = selected else { continue };
-        if category == "thought_level" && option(options, category).is_none() {
+        if category == "thought_level" && !offers(options, category, value)? {
             continue;
         }
         select(transport, id, options, category, value).await?;
     }
     Ok(())
+}
+
+/// Whether the session's current options advertise `value` for `category`.
+fn offers(options: &Value, category: &str, value: &str) -> Result<bool, AgentSessionError> {
+    let Some(native) = option(options, category) else {
+        return Ok(false);
+    };
+    Ok(choices(native)?
+        .iter()
+        .any(|choice| choice["value"] == value))
 }
 
 /// Select a native value and await its confirmed state, including asynchronous option updates.

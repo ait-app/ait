@@ -1193,6 +1193,28 @@ async fn acp_ignores_a_thought_level_removed_by_the_selected_model() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn acp_leaves_a_thought_level_the_selected_model_lacks_at_its_default() {
+    let (_root, client, mut spec) = fixture("fewer-thinking");
+    spec.config.model = Some("local/second".into());
+    spec.config.thinking_option_id = Some("high".into());
+
+    let mut session = client.create_session(&spec).await.unwrap();
+
+    let runtime = session.runtime_info().await.unwrap();
+    assert_eq!(runtime.model.as_deref(), Some("local/second"));
+    assert_eq!(runtime.thinking_option_id.as_deref(), Some("default"));
+    session.start_turn("hello", &spec.config).await.unwrap();
+    completed(session.as_mut()).await;
+    spec.config.model = Some("missing/model".into());
+    assert_eq!(
+        session.start_turn("hello", &spec.config).await,
+        Err(AgentSessionError::Rejected)
+    );
+    session.close().await.unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn acp_image_rejection_is_visible_and_text_retry_recovers_the_session() {
     use domain::agent_runtime::registry::AgentRuntimeRegistry;
     use persistence::storage::agent_runtime::FileBackedAgentRuntimeRegistry;

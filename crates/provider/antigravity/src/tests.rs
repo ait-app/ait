@@ -128,28 +128,25 @@ async fn discovers_native_models_and_labels_without_a_prompt() {
 }
 
 #[tokio::test]
-async fn rejects_a_thinking_level_the_model_does_not_offer() {
+async fn a_thinking_level_the_model_lacks_fails_validation_but_not_the_session() {
     let (directory, client, mut spec) = fixture();
-    let mut session = client.create_session(&spec).await.unwrap();
     spec.config.model = Some("gemini-test".to_owned());
+    // The model offers `low` and `high`; `medium` is a level carried over from another model.
     spec.config.thinking_option_id = Some("medium".to_owned());
     assert_eq!(
         client.validate_selection(&spec).await,
         Err(AgentSessionError::Rejected)
     );
-    assert_eq!(
-        session.start_turn("hello", &spec.config).await,
-        Err(AgentSessionError::Rejected)
-    );
-    assert!(
-        session
-            .failure_message()
-            .is_some_and(|message| message.contains("thinking level"))
-    );
+
+    let mut session = client.create_session(&spec).await.unwrap();
+    session.start_turn("hello", &spec.config).await.unwrap();
+    completed(session.as_mut()).await;
+
+    assert!(session.failure_message().is_none());
     assert!(
         logs(&directory)
             .iter()
-            .all(|call| call["rpc"]["method"] != "session/prompt")
+            .any(|call| call["rpc"]["method"] == "session/prompt")
     );
     spec.config.thinking_option_id = Some("low".to_owned());
     session.start_turn("hello", &spec.config).await.unwrap();

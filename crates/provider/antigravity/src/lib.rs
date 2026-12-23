@@ -247,8 +247,7 @@ impl AgentClient for AntigravityClient {
         config::validate_spec(spec)?;
         discovery::catalog(self, &spec.cwd)
             .await?
-            .select(&spec.config)
-            .map(drop)
+            .validate(&spec.config)
     }
 
     async fn list_sessions(

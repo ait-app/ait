@@ -123,11 +123,7 @@ impl AgentManager {
             workspace_id: None,
         };
         validate_identity(agent_id, &spec)?;
-        self.available_client(&record.provider)
-            .await?
-            .validate_selection(&spec)
-            .await
-            .map_err(|_| AgentManagerError::InvalidRequest)?;
+        self.validate_restored(&spec, overrides).await?;
         self.close(agent_id).await?;
         let permit = self.reserve_session()?;
         // Closing may have saved a newer provider handle; resume exactly that history.
@@ -169,6 +165,38 @@ impl AgentManager {
             Err(error) => Err(error),
         };
         self.retain_overlay(agent_id, opened, overlay)
+    }
+}
+
+impl AgentManager {
+    /// Check the selection an explicit restore resumes with.
+    ///
+    /// A stored thinking level the model no longer offers does not keep the Agent closed: the
+    /// provider opens its session at the model's own level. A level `overrides` names is the
+    /// caller's choice and is checked as given.
+    ///
+    /// # Errors
+    /// Returns `InvalidRequest` for a refused selection and `ProviderUnavailable` without a
+    /// usable adapter for the provider.
+    async fn validate_restored(
+        &self,
+        spec: &AgentSessionSpec,
+        overrides: &Overrides,
+    ) -> Result<(), AgentManagerError> {
+        let client = self.available_client(&spec.provider).await?;
+        if client.validate_selection(spec).await.is_ok() {
+            return Ok(());
+        }
+        if overrides.config.thinking_option_id.is_some() || spec.config.thinking_option_id.is_none()
+        {
+            return Err(AgentManagerError::InvalidRequest);
+        }
+        let mut defaulted = spec.clone();
+        defaulted.config.thinking_option_id = None;
+        client
+            .validate_selection(&defaulted)
+            .await
+            .map_err(|_| AgentManagerError::InvalidRequest)
     }
 }
 

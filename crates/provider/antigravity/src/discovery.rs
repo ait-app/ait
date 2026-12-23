@@ -120,12 +120,14 @@ impl Catalog {
     ///
     /// A model may be a grouped model ID, or a full native variant slug such as
     /// `gemini-test-low` saved before variants were grouped; an explicit thinking option
-    /// overrides the effort named by such a slug.
+    /// overrides the effort named by such a slug. A thinking option the model does not offer,
+    /// such as one carried over from another model, is not applied: the slug's effort or the
+    /// model's own default stands, so a session still opens. [`Self::validate`] refuses it.
     ///
     /// # Errors
     ///
-    /// Returns [`AgentSessionError::Rejected`] when the model is not offered or does not offer
-    /// the requested effort.
+    /// Returns [`AgentSessionError::Rejected`] when the model is not offered, or a variant
+    /// slug names an effort the model does not offer.
     pub(super) fn select(
         &self,
         config: &StoredAgentConfig,
@@ -138,15 +140,34 @@ impl Catalog {
             });
         };
         let (model, named) = self.find(id).ok_or(AgentSessionError::Rejected)?;
-        let effort = requested.or(named);
-        if effort.is_some_and(|effort| model.efforts.iter().all(|own| EFFORTS[own.rank] != effort))
-        {
-            return Err(AgentSessionError::Rejected);
-        }
+        let offers = |effort: &str| model.efforts.iter().any(|own| EFFORTS[own.rank] == effort);
+        let effort = match requested.filter(|effort| offers(effort)) {
+            Some(effort) => Some(effort),
+            None if named.is_some_and(|effort| !offers(effort)) => {
+                return Err(AgentSessionError::Rejected);
+            }
+            None => named,
+        };
         Ok(Selection {
             model: Some(model.id.clone()),
             effort: effort.map(str::to_owned),
         })
+    }
+
+    /// Check a selection made for `config`: the model and the thinking option it names.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AgentSessionError::Rejected`] when [`Self::select`] refuses the model, or the
+    /// model does not offer the thinking option.
+    pub(super) fn validate(&self, config: &StoredAgentConfig) -> Result<(), AgentSessionError> {
+        let selection = self.select(config)?;
+        match config.thinking_option_id.as_deref() {
+            Some(requested) if selection.effort.as_deref() != Some(requested) => {
+                Err(AgentSessionError::Rejected)
+            }
+            _ => Ok(()),
+        }
     }
 
     /// The model with this ID, or the model and effort named by a full native variant slug.

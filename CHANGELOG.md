@@ -45,6 +45,11 @@
   agent uses the new model's default level; a level the new model offers is kept as before.
   Update the Host daemon to use it.
 
+- Creating an agent, sending it a message or reopening it no longer fails with OpenCode,
+  DeepSeek Harness, MiniMax Code or Antigravity when the thinking level it carries is one the
+  selected model does not offer, for example a level remembered from another model. The agent
+  runs at the model's own level instead. Update the Host daemon to use it.
+
 ## 0.3.26 - 2026-12-23
 
 - An automatic switch between the dark and light system themes no longer rebuilds open panels on

@@ -147,6 +147,9 @@ def options():
         choices[0]["options"] = [{"value": "local/model", "name": "Renamed model"},
                                  {"value": "local/third", "name": "Third model"}]
         choices[2]["options"] = [{"value": "review", "name": "Review"}]
+    if scenario == "fewer-thinking" and model == "local/second":
+        choices[1]["options"] = [{"value": "default", "name": "default"}]
+        choices[1]["currentValue"] = "default"
     if scenario == "no-thinking" and model == "local/second":
         return [choice for choice in choices if choice["category"] != "thought_level"]
     return choices

@@ -241,6 +241,33 @@ async fn streams_tools_approvals_text_and_usage_then_resumes_and_cancels() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn leaves_an_effort_the_selected_model_lacks_at_the_model_level() {
+    let (directory, client, mut spec) = fixture();
+    spec.config.model = Some(FLASH.to_owned());
+    // Flash offers `off` and `high`; `low` is a level carried over from Pro.
+    spec.config.thinking_option_id = Some("low".to_owned());
+
+    let mut session = client.create_session(&spec).await.unwrap();
+
+    let info = session.runtime_info().await.unwrap();
+    assert_eq!(info.model.as_deref(), Some(FLASH));
+    assert_eq!(info.thinking_option_id.as_deref(), Some("high"));
+    session.start_turn("hello", &spec.config).await.unwrap();
+    assert!(
+        requests(&directory)
+            .iter()
+            .all(|request| request["params"]["configId"] != "reasoning_effort")
+    );
+    session.close().await.unwrap();
+    spec.config.model = Some("deepseek-official/missing".to_owned());
+    assert_eq!(
+        client.create_session(&spec).await.err(),
+        Some(AgentSessionError::Rejected)
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn validates_dynamic_efforts_and_rejects_invalid_resume_and_images() {
     let (_directory, client, mut spec) = fixture();
     spec.config.model = Some(FLASH.to_owned());

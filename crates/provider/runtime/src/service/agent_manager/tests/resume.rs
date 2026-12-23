@@ -139,6 +139,32 @@ async fn explicit_restore_merges_only_supplied_fields_and_preserves_concurrent_m
 }
 
 #[tokio::test]
+async fn restore_opens_an_agent_whose_stored_thinking_level_the_model_no_longer_offers() {
+    let (mut manager, registry, client) = make_manager();
+    let mut record = stored_record();
+    record.archived_at = Some("2026-09-21T10:00:00Z".to_owned());
+    let config = record.config.as_mut().unwrap();
+    config.model = Some("limited".to_owned());
+    config.thinking_option_id = Some("xhigh".to_owned());
+    registry.upsert(&record).unwrap();
+    client.0.lock().unwrap().unsupported_level = Some(("limited", "xhigh"));
+
+    // A level the caller names for the restore is still refused.
+    let named: Overrides = serde_json::from_value(json!({"thinkingOptionId":"xhigh"})).unwrap();
+    assert_eq!(
+        manager.restore(&record.id, &named).await,
+        Err(AgentManagerError::InvalidRequest)
+    );
+    let restored = manager
+        .restore(&record.id, &Overrides::default())
+        .await
+        .unwrap();
+
+    assert!(restored.archived_at.is_none());
+    assert_eq!(client.0.lock().unwrap().resume_specs.len(), 1);
+}
+
+#[tokio::test]
 async fn failed_restore_registration_closes_the_new_session_without_committing_overrides() {
     let (mut manager, registry, client) = make_manager();
     let mut record = stored_record();
