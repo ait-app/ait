@@ -166,9 +166,10 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 ## Provider、Agent 与会话
 
+- [ADR-1207：排队输入投影暴露会话启动重试状态](providers/adr-1207-queued-input-start-retry-status.md)
 - [ADR-1174：AGY 经同进程 harness 接通主会话轮中插话与原生步骤编号对齐](providers/adr-1174-agy-harness-root-steering.md)
 - [ADR-1171：当前会话的聊天用量与生成速度](providers/adr-1171-agent-chat-statistics.md)
-- [ADR-1167：宿主托管输入队列投影、投递落位与队列控制](providers/adr-1167-host-owned-input-queue-projection.md)
+- [ADR-1167：宿主托管输入队列投影、投递落位与队列控制](providers/adr-1167-host-owned-input-queue-projection.md)（经 [ADR-1207](providers/adr-1207-queued-input-start-retry-status.md) 修订）
 - [ADR-1165：AGY 同进程 harness 默认开启，仅在捕获运行期错误时关闭](providers/adr-1165-agy-harness-runtime-gating.md)
 - [ADR-1092：轮次结束时记录 Git 工作树的净改动](providers/adr-1092-turn-changes.md)
 - [ADR-1086：按轮次确定 AIT Agent 的文件和命令审批权限](providers/adr-1086-ait-agent-tool-modes.md)
