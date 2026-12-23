@@ -315,3 +315,24 @@ async fn steer_root_posts_once_with_client_message_id_and_validates_text() {
     assert_eq!(requests[0].1["items"], json!([{"text": "adjust plan"}]));
     assert_eq!(requests[1].1["clientMessageId"], "msg-2");
 }
+
+#[test]
+fn connect_error_detail_extracts_status_code_and_message_without_control_chars() {
+    let body = br#"{"code":"unauthenticated","message":"unauthenticated:\nmissing CSRF token","extra":"ignored"}"#;
+    assert_eq!(
+        connect_error_detail(
+            "GetConversationMetadata",
+            reqwest::StatusCode::UNAUTHORIZED,
+            body
+        ),
+        "GetConversationMetadata HTTP 401: unauthenticated (unauthenticated:missing CSRF token)"
+    );
+    assert_eq!(
+        connect_error_detail(
+            "GetConversationMetadata",
+            reqwest::StatusCode::NOT_FOUND,
+            b"not-json"
+        ),
+        "GetConversationMetadata HTTP 404"
+    );
+}

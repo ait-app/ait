@@ -45,8 +45,11 @@ struct ControlSnapshot {
     persistence: Option<AgentPersistenceHandle>,
     config: Option<StoredAgentConfig>,
     runtime: Option<StoredAgentRuntimeInfo>,
+    internal: bool,
+    archived: bool,
     modes: Value,
     features: Value,
+    capabilities: Option<Value>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -78,6 +81,8 @@ impl ControlSnapshot {
             && self.persistence == record.persistence
             && self.config == record.config
             && self.runtime == record.runtime_info
+            && self.internal == record.internal
+            && self.archived == record.archived_at.is_some()
     }
 }
 
@@ -188,6 +193,10 @@ impl Owners {
     /// Retain the owner's safe control projection with its exact configuration and runtime facts.
     /// Configuration is private in-memory state and never added to a response or event.
     pub(crate) fn publish_controls(&self, record: &PersistedAgentRuntimeRecord, snapshot: &Value) {
+        let capabilities = snapshot
+            .get("capabilities")
+            .filter(|value| value.is_object())
+            .cloned();
         let mut controls = self
             .controls
             .lock()
@@ -196,6 +205,7 @@ impl Owners {
             controls.matches(record)
                 && controls.modes == snapshot["availableModes"]
                 && controls.features == snapshot["features"]
+                && controls.capabilities == capabilities
         }) {
             return;
         }
@@ -206,8 +216,11 @@ impl Owners {
                 persistence: record.persistence.clone(),
                 config: record.config.clone(),
                 runtime: record.runtime_info.clone(),
+                internal: record.internal,
+                archived: record.archived_at.is_some(),
                 modes: snapshot["availableModes"].clone(),
                 features: snapshot["features"].clone(),
+                capabilities,
             },
         );
     }
@@ -228,6 +241,9 @@ impl Owners {
         {
             snapshot["availableModes"] = controls.modes.clone();
             snapshot["features"] = controls.features.clone();
+            if let Some(capabilities) = &controls.capabilities {
+                snapshot["capabilities"] = capabilities.clone();
+            }
         }
     }
 

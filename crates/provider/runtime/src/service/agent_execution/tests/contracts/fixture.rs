@@ -268,10 +268,15 @@ impl AgentSession for Session {
     }
 
     fn control_settings(&self, config: &StoredAgentConfig) -> Option<Value> {
-        Some(
-            json!({"availableModes":[{"id":"native", "label":"Native mode"}],
-            "features":[{"id":"fastMode", "value":config.model.as_deref() == Some("fast")}]}),
-        )
+        let supports_live_controls = config.model.as_deref() != Some("fast");
+        Some(json!({
+            "availableModes":[{"id":"native", "label":"Native mode"}],
+            "features":[{"id":"fastMode", "value":!supports_live_controls}],
+            "capabilities":{
+                "supportsSteer":supports_live_controls,
+                "supportsChildGuide":supports_live_controls
+            }
+        }))
     }
 
     async fn start_input(
