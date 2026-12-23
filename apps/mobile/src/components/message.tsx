@@ -344,6 +344,9 @@ const userMessageStylesheet = StyleSheet.create((theme) => ({
     paddingVertical: theme.spacing[4],
     minWidth: 0,
     flexShrink: 1,
+    // The column aligns the bubble to its end, which sizes it to its content. A table or code
+    // block cannot wrap below its own width, so without a cap it pushes the bubble past the stream.
+    maxWidth: "100%",
   },
   origin: {
     color: theme.colors.foregroundMuted,
