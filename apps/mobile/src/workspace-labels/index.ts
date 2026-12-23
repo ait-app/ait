@@ -49,17 +49,27 @@ export interface WorkspaceLabelProjection {
 }
 
 /**
- * A connected host with a failed catalog request can still accept label mutations, but its
- * replica is not evidence that a persisted filter names a deleted label. Reconciliation is
- * destructive, so wait until every connected catalog has loaded successfully.
+ * Whether the catalogs together prove that a label no host lists was deleted.
+ *
+ * Reconciliation is destructive, so every host in `knownServerIds` has to be settled first: its
+ * catalog loaded without error, or the host does not offer labels at all. A host that is
+ * offline, has not answered yet or failed its catalog request may be the one that defines the
+ * label a persisted filter names; its replica, if it has one, is not evidence either way. A
+ * connected host with a failed request can still accept label mutations.
  */
 export function hasAuthoritativeWorkspaceLabelCatalog(
   hosts: readonly WorkspaceLabelHostSnapshot[],
+  knownServerIds: readonly string[],
 ): boolean {
-  return (
-    hosts.some((host) => host.status === "online") &&
-    !hosts.some((host) => host.status === "online" && host.error !== null)
-  );
+  const hostsById = new Map(hosts.map((host) => [host.serverId, host]));
+  let loaded = false;
+  for (const serverId of knownServerIds) {
+    const host = hostsById.get(serverId);
+    if (host?.status === "unsupported") continue;
+    if (host?.status !== "online" || host.error !== null) return false;
+    loaded = true;
+  }
+  return loaded;
 }
 
 export function projectWorkspaceLabels(

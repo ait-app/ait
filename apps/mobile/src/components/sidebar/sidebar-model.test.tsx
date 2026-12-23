@@ -12,7 +12,13 @@ import { SidebarModelProvider, useSidebarModel } from "./sidebar-model";
 const source = vi.hoisted(() => ({
   projects: [] as SidebarProjectEntry[],
   entries: new Map<string, SidebarWorkspaceEntry>(),
-  labelHosts: [] as { status: string; error: string | null; labels: { name: string }[] }[],
+  hosts: [] as { serverId: string }[],
+  labelHosts: [] as {
+    serverId: string;
+    status: string;
+    error: string | null;
+    labels: { name: string }[];
+  }[],
 }));
 
 vi.mock("@react-native-async-storage/async-storage", () => ({
@@ -32,6 +38,7 @@ vi.mock("@/hooks/use-sidebar-workspaces-list", () => ({
 vi.mock("@/hooks/use-sidebar-workspace-entries", () => ({
   useSidebarWorkspaceEntries: () => source.entries,
 }));
+vi.mock("@/runtime/host-runtime", () => ({ useHosts: () => source.hosts }));
 vi.mock("@/workspace-labels", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/workspace-labels")>()),
   useWorkspaceLabelProjection: () => ({ hosts: source.labelHosts }),
@@ -100,6 +107,7 @@ beforeEach(() => {
   model = null;
   source.projects = [project("alpha", alpha), project("beta", beta)];
   source.entries = new Map([...alpha, ...beta].map((entry) => [entry.workspaceKey, entry]));
+  source.hosts = [{ serverId: "host" }];
   source.labelHosts = [];
   useSidebarViewStore.setState({
     groupMode: "project",
@@ -144,7 +152,9 @@ describe("SidebarModelProvider", () => {
 
   it("drops labels the hosts no longer define once their catalogs are known", () => {
     useSidebarViewStore.setState({ labelFilter: { labels: ["bug", "gone"] } });
-    source.labelHosts = [{ status: "online", error: null, labels: [{ name: "bug" }] }];
+    source.labelHosts = [
+      { serverId: "host", status: "online", error: null, labels: [{ name: "bug" }] },
+    ];
 
     renderModel();
 
@@ -153,11 +163,43 @@ describe("SidebarModelProvider", () => {
 
   it("keeps the label filter while any host's catalog is still unknown", () => {
     useSidebarViewStore.setState({ labelFilter: { labels: ["gone"] } });
-    source.labelHosts = [{ status: "connecting", error: null, labels: [] }];
+    source.labelHosts = [{ serverId: "host", status: "connecting", error: null, labels: [] }];
 
     renderModel();
 
     expect(useSidebarViewStore.getState().labelFilter.labels).toEqual(["gone"]);
+  });
+
+  it("keeps a label only a slow or offline host may define until that host has answered", () => {
+    useSidebarViewStore.setState({ labelFilter: { labels: ["bug", "elsewhere"] } });
+    source.hosts = [{ serverId: "host" }, { serverId: "slow" }, { serverId: "away" }];
+    const loaded = { serverId: "host", status: "online", error: null, labels: [{ name: "bug" }] };
+    const away = { serverId: "away", status: "offline", error: null, labels: [] };
+    source.labelHosts = [loaded, away];
+
+    const first = render(
+      <SidebarModelProvider>
+        <Probe />
+      </SidebarModelProvider>,
+    );
+    expect(useSidebarViewStore.getState().labelFilter.labels).toEqual(["bug", "elsewhere"]);
+
+    const slow = { serverId: "slow", status: "online", error: null, labels: [] };
+    source.labelHosts = [loaded, slow, away];
+    first.rerender(
+      <SidebarModelProvider>
+        <Probe />
+      </SidebarModelProvider>,
+    );
+    expect(useSidebarViewStore.getState().labelFilter.labels).toEqual(["bug", "elsewhere"]);
+
+    source.labelHosts = [loaded, slow, { ...away, status: "online" }];
+    first.rerender(
+      <SidebarModelProvider>
+        <Probe />
+      </SidebarModelProvider>,
+    );
+    expect(useSidebarViewStore.getState().labelFilter.labels).toEqual(["bug"]);
   });
 });
 

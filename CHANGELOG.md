@@ -27,6 +27,10 @@
   needs input when a newer conversation in the same workspace starts running. The newer one
   used to hide it until the Host's next workspace update.
 
+- The sidebar's label filter keeps a label that only an offline or still-loading Host defines.
+  It used to drop that label as soon as another Host had loaded its labels. A label is removed
+  from the filter once every Host has loaded its labels and none of them has it.
+
 ## 0.3.26 - 2026-12-23
 
 - An automatic switch between the dark and light system themes no longer rebuilds open panels on

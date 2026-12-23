@@ -7,6 +7,7 @@ import {
   type SidebarWorkspacesListResult,
 } from "@/hooks/use-sidebar-workspaces-list";
 import { useSidebarWorkspaceEntries } from "@/hooks/use-sidebar-workspace-entries";
+import { useHosts } from "@/runtime/host-runtime";
 import { usePinnedSidebarKeys, type PinnedSidebarGroups } from "@/hooks/use-sidebar-pins";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import {
@@ -75,7 +76,15 @@ export function SidebarModelProvider({
     () => labelHosts.flatMap((host) => host.labels.map((label) => label.name)),
     [labelHosts],
   );
-  const hasAuthoritativeLabelCatalog = hasAuthoritativeWorkspaceLabelCatalog(labelHosts);
+  const knownHosts = useHosts();
+  const hasAuthoritativeLabelCatalog = useMemo(
+    () =>
+      hasAuthoritativeWorkspaceLabelCatalog(
+        labelHosts,
+        knownHosts.map((host) => host.serverId),
+      ),
+    [knownHosts, labelHosts],
+  );
   useEffect(() => {
     if (!hasAuthoritativeLabelCatalog) return;
     reconcileLabelFilter(availableLabelNames);
