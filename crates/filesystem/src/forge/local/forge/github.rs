@@ -563,6 +563,14 @@ impl Github<'_> {
                 head,
             };
             let base = field(input, "baseSha")?;
+            // A cached diff can still match the submitted version after the base moved.
+            // Only the live write preflight may authorize a comment's line coordinates.
+            if pr["baseRefOid"] != base {
+                return Err(forge_error(
+                    ForgeFailureKind::Invalid,
+                    "The PR base changed. Refresh and review the affected lines again.",
+                ));
+            }
             let ReviewContent::Files(diff) = review::review_content(
                 self.forge,
                 &self.cwd.to_string_lossy(),

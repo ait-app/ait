@@ -516,6 +516,126 @@ fn check_identity_is_validated_before_requesting_remote_data() {
 }
 
 #[test]
+fn matrix_jobs_outside_the_first_page_share_a_verified_lookup() {
+    use crate::forge::ports::CheckDetailsQuery;
+
+    let fixture = Fixture::new(
+        r#"
+case "$2" in
+  */annotations*) echo '[]' ;;
+  */runs/*/jobs?per_page=100) cat "$root/page" ;;
+  */jobs/101) cat "$root/selected" ;;
+  */jobs/101/logs) echo 'test output' ;;
+  */check-runs/101) echo '{"id":101,"name":"matrix","status":"completed"}' ;;
+  *) exit 1 ;;
+esac"#,
+    );
+    let jobs = (1..=100)
+        .map(|id| json!({"id":id,"name":"matrix","conclusion":"failure"}))
+        .collect::<Vec<_>>();
+    fixture.payload("page", &json!({"total_count":101,"jobs":jobs}));
+    let selected = json!({
+        "id":101,"run_id":42,"name":"matrix","status":"completed","conclusion":"failure",
+        "steps":[{"name":"last shard","conclusion":"failure"}]
+    });
+    fixture.payload("selected", &selected);
+    let read = |part, run, scope| {
+        fixture.forge.check_details(
+            fixture.cwd(),
+            CheckDetailsQuery {
+                part,
+                scope,
+                repo_owner: Some("acme"),
+                repo_name: Some("app"),
+                check_run_id: Some(101),
+                workflow_run_id: Some(run),
+                ..Default::default()
+            },
+        )
+    };
+    let overview = read(Some("overview"), 42, Some("user")).unwrap();
+    assert!(overview.truncated);
+    assert_eq!(overview.steps[0].name, "last shard");
+    assert!(overview.failed_jobs.iter().any(|job| job.job_id == 101));
+    let log = read(Some("log"), 42, Some("user")).unwrap();
+    assert_eq!(log.log_tail.as_deref(), Some("test output"));
+    let calls = fixture.calls();
+    assert_eq!(calls.matches("/runs/42/jobs?").count(), 1);
+    assert_eq!(calls.matches("/jobs/101\n").count(), 1);
+
+    // A cached job must still belong to the requested run.
+    assert!(read(Some("log"), 43, Some("user")).is_err());
+    let legacy = read(None, 42, None).unwrap();
+    let failed = legacy
+        .failed_jobs
+        .iter()
+        .find(|job| job.job_id == 101)
+        .unwrap();
+    assert_eq!(failed.log_tail.as_deref(), Some("test output"));
+    for (key, value) in [
+        ("id", json!(102)),
+        ("run_id", json!(43)),
+        ("status", json!("in_progress")),
+        ("conclusion", Value::Null),
+    ] {
+        let mut invalid = selected.clone();
+        invalid[key] = value;
+        fixture.payload("selected", &invalid);
+        assert!(read(Some("log"), 42, None).is_err(), "{key}");
+        assert!(read(Some("overview"), 42, None).is_err(), "{key}");
+    }
+}
+
+#[test]
+fn cli_limit_blocks_timeline_and_actions_across_readers_without_reprobing() {
+    let fixture = Fixture::new(
+        r#"
+if [ "$2" = rate_limit ]; then
+  echo '{"resources":{}}'
+else
+  echo "HTTP 429" >&2
+  exit 1
+fi"#,
+    );
+    let reader = fixture.forge.clone();
+    let cwd = fixture.cwd();
+    assert!(
+        fixture
+            .forge
+            .pull_request_timeline(cwd, 7, "acme", "app")
+            .is_err()
+    );
+    let calls = fixture.calls();
+    assert_eq!(calls.matches("api\nrate_limit\n").count(), 1);
+    assert!(reader.pull_request_timeline(cwd, 8, "acme", "app").is_err());
+    for part in [Some("overview"), Some("log"), None] {
+        let result = reader.check_details(
+            cwd,
+            crate::forge::ports::CheckDetailsQuery {
+                part,
+                repo_owner: Some("acme"),
+                repo_name: Some("app"),
+                check_run_id: Some(9),
+                workflow_run_id: Some(42),
+                ..Default::default()
+            },
+        );
+        assert!(result.unwrap_err().message.contains("rate limit"));
+    }
+    assert_eq!(fixture.calls(), calls);
+    let context = reader.read_context(&fixture.repository).unwrap();
+    reader
+        .fetch_gh(
+            &fixture.repository,
+            &context,
+            read::Request::Rest("rate_limit", "application/vnd.github+json"),
+            &strings(&["api", "rate_limit"]),
+        )
+        .unwrap();
+    assert_eq!(fixture.calls().matches("api\nrate_limit\n").count(), 2);
+}
+
+#[test]
 fn standalone_checks_do_not_request_an_unrelated_workflow() {
     let fixture = Fixture::new(
         "case \"$2\" in */annotations?per_page=20) printf '[]';; *) printf '{\"id\":9,\"name\":\"lint\"}';; esac",
@@ -1100,6 +1220,60 @@ esac"#,
 }
 
 #[test]
+fn review_writes_reject_a_moved_base_even_with_a_pinned_diff() {
+    let fixture = Fixture::new(
+        r#"
+case "$1 $2" in
+  "pr view") cat "$root/pr" ;;
+  "config get") echo test-user ;;
+  "api -X") cat > "$root/input"; echo '{}' ;;
+  *) exit 1 ;;
+esac"#,
+    );
+    let cwd = &fixture.repository;
+    let base = git_required(cwd, &["rev-parse", "HEAD"], READ_TIMEOUT).unwrap();
+    fs::write(cwd.join("tracked.txt"), "feature\n").unwrap();
+    run(cwd, &["commit", "-am", "feature"]);
+    let head = git_required(cwd, &["rev-parse", "HEAD"], READ_TIMEOUT).unwrap();
+    let url = "https://github.com/acme/app/pull/7";
+    let mut pr = json!({
+        "number":7,"url":url,"title":"PR","state":"OPEN","baseRefOid":base,"headRefOid":head
+    });
+    fixture.payload("pr", &pr);
+    fixture
+        .forge
+        .github(
+            fixture.cwd(),
+            &json!({"action":"detail","kind":"pr","number":7}),
+            false,
+        )
+        .unwrap();
+    let apply = |action| {
+        let request = json!({
+            "action":action,"prNumber":7,"expectedUrl":url,"headSha":head,"baseSha":base,
+            "event":"COMMENT","body":"Review",
+            "comments":[{"path":"tracked.txt","line":1,"side":"RIGHT","body":"Note"}]
+        });
+        fixture
+            .forge
+            .github_operation(fixture.cwd(), &request, true)
+    };
+    for action in ["inline", "review"] {
+        apply(action).unwrap();
+    }
+    let calls = fixture.calls();
+    assert_eq!(calls.matches("pr\nview").count(), 3);
+    assert_eq!(calls.matches("POST").count(), 2);
+
+    pr["baseRefOid"] = json!("a".repeat(40));
+    fixture.payload("pr", &pr);
+    for action in ["inline", "review"] {
+        assert!(apply(action).is_err());
+    }
+    assert_eq!(fixture.calls().matches("POST").count(), 2);
+}
+
+#[test]
 fn repository_review_checks_the_selected_number_url_and_revision_before_writing() {
     let fixture = Fixture::new(
         r#"
@@ -1488,6 +1662,12 @@ esac"#,
             json!({"cwd":fixture.cwd(),"repoOwner":"acme","repoName":"app","part":part,"checkRunId":job,"workflowRunId":42})).unwrap()
     };
     fs::write(fixture.root.path().join("login"), "alex").unwrap();
+    let scope = fixture.forge.github_scope(fixture.cwd()).unwrap();
+    let old_key = json!([scope, "actions", "overview", "acme", "app", 42, 9]).to_string();
+    crate::forge::cache::Cache::open(fixture.root.path())
+        .unwrap()
+        .store(&old_key, &json!({"details":{"truncated":true,"steps":[]}}))
+        .unwrap();
     assert_eq!(run("overview", 9)["details"]["steps"][0]["name"], "compile");
     assert!(!fixture.calls().contains("/logs"));
     assert_eq!(run("log", 9)["details"]["logTail"], "log text");

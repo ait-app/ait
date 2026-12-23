@@ -481,6 +481,18 @@ fn timeline(
     }
 }
 
+// Older hosts stored empty steps when the selected job was beyond the first page.
+// Ignore those incomplete overviews without invalidating unrelated jobs or logs.
+fn reusable_check_part(part: Option<&str>, details: &Value) -> bool {
+    match part {
+        Some("log") => details["logTail"].is_string(),
+        Some("overview") if details["truncated"] == true => details["steps"]
+            .as_array()
+            .is_some_and(|steps| !steps.is_empty()),
+        _ => true,
+    }
+}
+
 fn check_details(
     forge: &Forge,
     request: protocol::CheckDetailsRequest,
@@ -528,6 +540,7 @@ fn check_details(
     });
     if let Some((cache, key)) = &entry
         && let Some(mut cached) = cache.read(key)
+        && reusable_check_part(part, &cached["details"])
     {
         cached["cwd"] = Value::String(request.cwd);
         return Ok(cached);
@@ -573,7 +586,7 @@ fn check_details(
     if let Some((cache, key)) = entry
         && detail["checkRunId"].as_u64() == request.check_run_id
         && detail["status"] == "completed"
-        && (part != Some("log") || detail["logTail"].is_string())
+        && reusable_check_part(part, detail)
     {
         let _ = cache.store(&key, &response);
     }

@@ -141,6 +141,14 @@ impl LocalForge {
         cli: impl FnOnce() -> Result<String>,
     ) -> Result<String> {
         let operation_name = request.label();
+        // CLI-only hosts and environment credentials take early returns below.
+        // A quota probe is the only read allowed to discover a new reset time.
+        let quota_probe = matches!(request, Request::Rest("rate_limit", _));
+        if !quota_probe {
+            self.limits
+                .check(&context.host)
+                .inspect_err(|_| route(operation_name, "blocked", "rate_limit"))?;
+        }
         let via_gh = |reason| {
             route(operation_name, "gh", reason);
             cli()
@@ -160,9 +168,6 @@ impl LocalForge {
                 "no_account"
             });
         };
-        self.limits
-            .check(&context.host)
-            .inspect_err(|_| route(operation_name, "blocked", "rate_limit"))?;
         let session = Session {
             pool: pool.clone(),
             login: login.clone(),
@@ -170,6 +175,11 @@ impl LocalForge {
             limits: self.limits.clone(),
         };
         let fallback = |reason| {
+            if !quota_probe {
+                self.limits
+                    .check_login(&login)
+                    .inspect_err(|_| route(operation_name, "blocked", "rate_limit"))?;
+            }
             if current().as_ref() != Some(&login) {
                 route(operation_name, "blocked", "account_changed");
                 return Err(changed());

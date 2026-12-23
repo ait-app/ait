@@ -654,6 +654,43 @@ async fn secondary_limits_block_only_the_current_login() {
 }
 
 #[tokio::test]
+async fn a_paused_login_blocks_direct_reads_and_cli_fallback_but_can_probe_quota() {
+    let dir = fake("echo local-sample");
+    let (http, hits) = server(|i, uri, _, _| {
+        if i == 0 {
+            return response(429, &json!({"message":"rate limit exceeded"}));
+        }
+        assert_eq!(uri.path(), "/rate_limit");
+        response(200, &json!({"resources":{}}))
+    });
+    let forge = pinned(&session(dir.path(), http));
+    tokio::task::spawn_blocking(move || {
+        let fetch = |request| {
+            forge.fetch(dir.path(), &context(), request, || {
+                panic!("unexpected CLI read")
+            })
+        };
+        let accept = "application/vnd.github+json";
+        assert!(fetch(Request::Rest("repos/a/b/actions/jobs/7", accept)).is_err());
+        assert!(fetch(Request::Graph("query PullRequestTimeline", json!({}))).is_err());
+        // No Git repository in this directory, so this selector normally falls back to gh.
+        assert!(
+            fetch(Request::Items(Items {
+                kind: "pr",
+                fields: "title",
+                target: Target::Number(7),
+            }))
+            .is_err()
+        );
+        assert!(fetch(Request::Rest("rate_limit", accept)).is_ok());
+        assert!(fetch(Request::Rest("repos/a/b/actions/jobs/8", accept)).is_err());
+    })
+    .await
+    .unwrap();
+    assert_eq!(hits.load(Ordering::Relaxed), 2);
+}
+
+#[tokio::test]
 async fn exhausted_paginated_query_is_not_replayed() {
     let dir = fake("echo local-sample");
     let (http, hits) = server(|_, _, _, _| {

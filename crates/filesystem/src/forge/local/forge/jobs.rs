@@ -22,18 +22,17 @@ struct Entry {
 #[derive(Clone, Debug, Default)]
 pub(super) struct RunCache(Arc<Mutex<VecDeque<Entry>>>);
 impl RunCache {
-    fn slot(&self, key: String, job: u64) -> Snapshot {
+    fn slot(&self, key: String, reusable: impl FnOnce(&Value) -> bool) -> Snapshot {
         let Ok(mut entries) = self.0.lock() else {
             return Snapshot::default();
         };
         entries.retain(|entry| entry.since.elapsed() < Duration::from_secs(60));
         if let Some(i) = entries.iter().position(|entry| entry.key == key) {
             let snapshot = &entries[i].snapshot;
-            if snapshot.get().is_none_or(|data| {
-                data.as_ref().is_ok_and(|jobs| {
-                    review::selected_job(jobs, job).is_some_and(|v| v["conclusion"].is_string())
-                })
-            }) {
+            if snapshot
+                .get()
+                .is_none_or(|data| data.as_ref().is_ok_and(|jobs| reusable(jobs)))
+            {
                 return snapshot.clone();
             }
             entries.remove(i);
@@ -49,6 +48,15 @@ impl RunCache {
         });
         snapshot
     }
+}
+
+fn has_more_jobs(page: &Value) -> bool {
+    page["jobs"].as_array().is_some_and(|jobs| {
+        jobs.len() >= CHECK_JOB_LIMIT
+            || page["total_count"]
+                .as_u64()
+                .is_some_and(|n| n > jobs.len() as u64)
+    })
 }
 
 pub(super) struct Overview {
@@ -78,21 +86,40 @@ impl Actions<'_> {
         )?)
     }
 
-    fn jobs(&self, run: u64, job: u64) -> Result<Arc<Value>> {
-        let fetch = || {
-            self.fetch(&format!(
-                "actions/runs/{run}/jobs?per_page={CHECK_JOB_LIMIT}"
-            ))
-            .map(Arc::new)
-        };
+    fn cached(&self, path: &str, reusable: impl FnOnce(&Value) -> bool) -> Result<Arc<Value>> {
+        let fetch = || self.fetch(path).map(Arc::new);
         let Some(scope) = self.scope else {
             return fetch();
         };
         self.forge
             .jobs
-            .slot(format!("{scope}/{}/{run}", self.repo), job)
+            .slot(format!("{scope}/{}/{path}", self.repo), reusable)
             .get_or_init(fetch)
             .clone()
+    }
+
+    fn jobs(&self, run: u64, job: u64) -> Result<Arc<Value>> {
+        let path = format!("actions/runs/{run}/jobs?per_page={CHECK_JOB_LIMIT}");
+        let mut page = self.cached(&path, |page| {
+            review::selected_job(page, job)
+                .map_or_else(|| has_more_jobs(page), |v| v["conclusion"].is_string())
+        })?;
+        if !has_more_jobs(&page) || review::selected_job(&page, job).is_some() {
+            return Ok(page);
+        }
+
+        // A matrix can span many pages. Share one targeted lookup between the
+        // overview and log requests and verify membership even on cache hits.
+        let completed = |row: &Value| row["status"] == "completed" && row["conclusion"].is_string();
+        let selected = self.cached(&format!("actions/jobs/{job}"), completed)?;
+        if selected["id"] != job || selected["run_id"] != run || !completed(&selected) {
+            return Err(malformed("No completed job in this workflow run"));
+        }
+        Arc::make_mut(&mut page)["jobs"]
+            .as_array_mut()
+            .ok_or_else(|| malformed("Workflow jobs response is missing jobs"))?
+            .push(selected.as_ref().clone());
+        Ok(page)
     }
 
     /// Obtain annotations and the run alongside the check. Legacy requests may omit the run ID.

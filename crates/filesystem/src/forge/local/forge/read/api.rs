@@ -148,7 +148,10 @@ impl tower::Service<Request<OctoBody>> for Session {
             let base = Uri::from_static(API);
             let api =
                 parts.uri.authority() == base.authority() && parts.uri.scheme() == base.scheme();
-            if api && session.limits.check_login(&session.login).is_err() {
+            if api
+                && parts.uri.path() != "/rate_limit"
+                && session.limits.check_login(&session.login).is_err()
+            {
                 return Err("GitHub quota exceeded".into());
             }
             if !api
@@ -193,7 +196,8 @@ impl Session {
     }
 
     pub(super) async fn execute(&self, operation: Operation) -> Result<String> {
-        if self.limits.check_login(&self.login).is_err() {
+        let quota_probe = matches!(&operation, Operation::Rest(path, _) if path == "rate_limit");
+        if !quota_probe && self.limits.check_login(&self.login).is_err() {
             return Err(Failure::Limited);
         }
         if self.pool.cooldown.lock().is_ok_and(|state| {
