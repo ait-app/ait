@@ -12,6 +12,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::AgentManagerError;
+use crate::storage::timeline::inbox::QueuedInputRetry;
 
 /// Attempts to start the session for one queued input before the failure is final.
 const MAX_ATTEMPTS: u32 = 5;
@@ -102,6 +103,28 @@ impl StartRetries {
             },
         );
         Some((failed, delay))
+    }
+
+    /// Return retry progress when `message` is waiting after a transient session-start failure.
+    pub(crate) fn state(&self, agent: &str, message: &str) -> Option<QueuedInputRetry> {
+        self.lock()
+            .get(agent)
+            .filter(|attempts| attempts.message == message)
+            .map(|attempts| QueuedInputRetry {
+                attempt: attempts.failed,
+                max_attempts: MAX_ATTEMPTS,
+            })
+    }
+
+    /// Forget the attempts of `agent` only when they belong to `message`.
+    pub(crate) fn clear_if_message(&self, agent: &str, message: &str) {
+        let mut retries = self.lock();
+        if retries
+            .get(agent)
+            .is_some_and(|attempts| attempts.message == message)
+        {
+            retries.remove(agent);
+        }
     }
 
     /// Forget the attempts of `agent`: its session started, or its queue head was settled.

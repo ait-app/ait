@@ -9,6 +9,7 @@ import {
   ChevronUp,
   Paperclip,
   Pencil,
+  RefreshCw,
   Trash2,
   X,
 } from "lucide-react-native";
@@ -16,11 +17,13 @@ import {
   accentForegroundIconColorMapping,
   foregroundIconColorMapping,
   mutedIconColorMapping,
+  statusWarningIconColorMapping,
 } from "@/components/ui/icon-color";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 
 export interface HostQueueDockLabels {
   queuedCount: (count: number) => string;
+  startRetryStatus: (attempt: number, maxAttempts: number) => string;
   showAll: string;
   hideExtra: string;
   edit: string;
@@ -33,6 +36,7 @@ export interface HostQueueDockLabels {
 
 export interface HostQueueDockProps {
   items: readonly AgentQueuedInput[];
+  showSteer?: boolean;
   canSteer: boolean;
   onEdit: (messageId: string, text: string) => Promise<boolean>;
   onSteer: (messageId: string) => Promise<void>;
@@ -42,6 +46,7 @@ export interface HostQueueDockProps {
 
 export function HostQueueDock({
   items,
+  showSteer = true,
   canSteer,
   onEdit,
   onSteer,
@@ -123,9 +128,18 @@ export function HostQueueDock({
 
   const visibleItems = expanded || items.length <= 1 ? items : [items[0]];
   const hasCollapsedItems = items.length > 1;
+  const headRetry = items[0]?.startRetry;
 
   return (
     <View style={styles.container} testID="host-queue-dock">
+      {headRetry ? (
+        <View style={styles.retryHeader} testID="host-queue-retry-status">
+          <ThemedRefreshCw size={ICON_SIZE.sm} uniProps={statusWarningIconColorMapping} />
+          <Text style={styles.retryHeaderText}>
+            {labels.startRetryStatus(headRetry.attempt, headRetry.maxAttempts)}
+          </Text>
+        </View>
+      ) : null}
       {hasCollapsedItems ? (
         <Pressable
           onPress={toggleExpanded}
@@ -219,25 +233,27 @@ export function HostQueueDock({
                   >
                     <ThemedPencil size={ICON_SIZE.sm} uniProps={foregroundIconColorMapping} />
                   </Pressable>
-                  <Pressable
-                    onPress={() => {
-                      void handleSteer(item.messageId);
-                    }}
-                    disabled={isBusy || !canSteer}
-                    style={[
-                      styles.actionButton,
-                      styles.primaryButton,
-                      (isBusy || !canSteer) && styles.disabled,
-                    ]}
-                    accessibilityLabel={labels.steer}
-                    accessibilityRole="button"
-                    testID={`host-queue-steer-${item.messageId}`}
-                  >
-                    <ThemedArrowUp
-                      size={ICON_SIZE.sm}
-                      uniProps={accentForegroundIconColorMapping}
-                    />
-                  </Pressable>
+                  {showSteer ? (
+                    <Pressable
+                      onPress={() => {
+                        void handleSteer(item.messageId);
+                      }}
+                      disabled={isBusy || !canSteer}
+                      style={[
+                        styles.actionButton,
+                        styles.primaryButton,
+                        (isBusy || !canSteer) && styles.disabled,
+                      ]}
+                      accessibilityLabel={labels.steer}
+                      accessibilityRole="button"
+                      testID={`host-queue-steer-${item.messageId}`}
+                    >
+                      <ThemedArrowUp
+                        size={ICON_SIZE.sm}
+                        uniProps={accentForegroundIconColorMapping}
+                      />
+                    </Pressable>
+                  ) : null}
                   <Pressable
                     onPress={() => {
                       void handleRemove(item.messageId);
@@ -275,6 +291,17 @@ const styles = StyleSheet.create((theme: Theme) => ({
   headerText: {
     fontSize: theme.fontSize.sm,
     color: theme.colors.foregroundMuted,
+  },
+  retryHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1.5],
+    paddingHorizontal: theme.spacing[2],
+    paddingVertical: theme.spacing[0.5],
+  },
+  retryHeaderText: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.statusWarning,
   },
   row: {
     flexDirection: "row",
@@ -341,5 +368,6 @@ const ThemedChevronDown = withUnistyles(ChevronDown);
 const ThemedChevronUp = withUnistyles(ChevronUp);
 const ThemedPaperclip = withUnistyles(Paperclip);
 const ThemedPencil = withUnistyles(Pencil);
+const ThemedRefreshCw = withUnistyles(RefreshCw);
 const ThemedTrash2 = withUnistyles(Trash2);
 const ThemedX = withUnistyles(X);

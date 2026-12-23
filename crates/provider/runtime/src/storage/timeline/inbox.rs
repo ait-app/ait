@@ -28,6 +28,16 @@ pub(crate) struct QueuedInput {
     pub(crate) creation: bool,
 }
 
+/// Current transient session-start retry progress for a queued input head.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct QueuedInputRetry {
+    /// Failed session-start attempts recorded so far (`1..max_attempts`).
+    pub(crate) attempt: u32,
+    /// Total session-start attempts allowed before failing the input.
+    pub(crate) max_attempts: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct QueuedInputSummary {
@@ -38,6 +48,8 @@ pub(crate) struct QueuedInputSummary {
     pub(crate) created_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) author: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) start_retry: Option<QueuedInputRetry>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
@@ -71,6 +83,7 @@ pub(crate) fn summarize(
         attachment_count: prompt.attachments.len(),
         created_at,
         author,
+        start_retry: None,
     })
 }
 

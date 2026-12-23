@@ -128,4 +128,27 @@ describe("canonical turn membership", () => {
       durationMs: 8000,
     });
   });
+
+  it("closes a tagged turn before an untagged host error notification", () => {
+    const items: StreamItem[] = [
+      user("prompt", 1, "turn-1"),
+      assistant("done", 9, "turn-1"),
+      {
+        kind: "notification",
+        sourceType: "error",
+        id: "host-error",
+        timestamp: at(55),
+        level: "error",
+        message: "Queued input could not be admitted: provider session failed",
+      },
+    ];
+
+    expect(continuesTurn(items[1] ?? null, items[2] ?? null)).toBe(false);
+    const completed = layoutFor(items, false);
+    expect(completedFooterIds(completed.layout)).toEqual(["done"]);
+    expect(completed.model.turnTiming.byAssistantId.get("done")).toEqual({
+      completedAt: at(9),
+      durationMs: 8000,
+    });
+  });
 });

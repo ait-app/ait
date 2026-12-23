@@ -52,6 +52,8 @@ export const composer = {
     sendQueuedMessageNow: "Envoyer le message en file d'attente maintenant",
     removeQueuedMessage: "Supprimer le message en file d'attente",
     queuedCount: "{{count}} en attente",
+    startRetryStatus:
+      "Échec du démarrage de la session, nouvelle tentative ({{attempt}}/{{maxAttempts}})",
     showQueuedMessages: "Afficher tous les messages en file d'attente",
     hideQueuedMessages: "Masquer les messages en file d'attente",
     saveQueuedMessage: "Enregistrer le message en file d'attente",

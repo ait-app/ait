@@ -384,6 +384,14 @@ test("host-owned input queue, placement, and keepQueue cancel remain wire compat
         attachmentCount: 0,
         createdAt: "2026-12-21T00:00:00Z",
       },
+      {
+        messageId: "m-3",
+        text: "retrying",
+        imageCount: 0,
+        attachmentCount: 0,
+        createdAt: "2026-12-21T00:00:01Z",
+        startRetry: { attempt: 2, maxAttempts: 5 },
+      },
     ],
     nextStep: [],
   };

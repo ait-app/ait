@@ -506,6 +506,11 @@ const AgentCapabilityFlagsSchema: z.ZodType<AgentCapabilityFlags> = z
 
 export const AgentMessagePlacementSchema = z.enum(["started", "steering", "queued"]);
 
+export const AgentQueuedInputRetrySchema = z.object({
+  attempt: z.number().int().positive(),
+  maxAttempts: z.number().int().positive(),
+});
+
 export const AgentQueuedInputSchema = z.object({
   messageId: z.string(),
   text: z.string(),
@@ -513,6 +518,7 @@ export const AgentQueuedInputSchema = z.object({
   attachmentCount: z.number().int().nonnegative(),
   createdAt: z.string().nullable(),
   author: z.unknown().optional(),
+  startRetry: AgentQueuedInputRetrySchema.optional(),
 });
 
 export const AgentInputQueueSchema = z.object({

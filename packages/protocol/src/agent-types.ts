@@ -190,6 +190,11 @@ export interface AgentCapabilityFlags {
 
 export type AgentMessagePlacement = "started" | "steering" | "queued";
 
+export interface AgentQueuedInputRetry {
+  attempt: number;
+  maxAttempts: number;
+}
+
 export interface AgentQueuedInput {
   messageId: string;
   text: string;
@@ -197,6 +202,7 @@ export interface AgentQueuedInput {
   attachmentCount: number;
   createdAt: string | null;
   author?: unknown;
+  startRetry?: AgentQueuedInputRetry;
 }
 
 export interface AgentInputQueue {

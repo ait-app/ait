@@ -52,6 +52,7 @@ export const composer = {
     sendQueuedMessageNow: "キューに入れたメッセージを今すぐ送信",
     removeQueuedMessage: "キューに入れたメッセージを削除",
     queuedCount: "{{count}} 件待機中",
+    startRetryStatus: "セッションの開始に失敗しました。再試行中 ({{attempt}}/{{maxAttempts}})",
     showQueuedMessages: "すべての待機中メッセージを表示",
     hideQueuedMessages: "待機中メッセージを折りたたむ",
     saveQueuedMessage: "待機中メッセージを保存",

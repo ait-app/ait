@@ -52,6 +52,7 @@ export const composer = {
     sendQueuedMessageNow: "立即发送排队消息",
     removeQueuedMessage: "删除排队消息",
     queuedCount: "{{count}} 条排队",
+    startRetryStatus: "会话启动失败，等待重试（{{attempt}}/{{maxAttempts}}）",
     showQueuedMessages: "展开全部排队消息",
     hideQueuedMessages: "收起排队消息",
     saveQueuedMessage: "保存排队消息",

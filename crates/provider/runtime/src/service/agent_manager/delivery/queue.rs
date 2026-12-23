@@ -119,6 +119,7 @@ impl AgentManager {
                 self.input_queue(agent)?,
             ));
         }
+        self.start_retries.clear_if_message(agent, message_id);
         if self.active_turn(agent).is_none() && !timeline.has_queued_input(agent)? {
             let committed = self
                 .registry

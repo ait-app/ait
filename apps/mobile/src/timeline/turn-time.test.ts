@@ -218,4 +218,33 @@ describe("deriveStreamTurnTiming", () => {
       durationMs: 3000,
     });
   });
+
+  it("does not extend a tagged turn's duration with a later untagged error", () => {
+    const userAt = new Date("2026-12-23T03:01:29.000Z");
+    const assistantAt = new Date("2026-12-23T03:02:51.000Z");
+    const errorAt = new Date("2026-12-23T03:14:34.000Z");
+
+    const timing = deriveStreamTurnTiming({
+      isTurnActive: false,
+      activeTurnStartedAt: null,
+      tail: [
+        { ...user("u1", userAt), turnId: "turn-1" },
+        { ...assistant("a1", assistantAt), turnId: "turn-1" },
+        {
+          kind: "notification",
+          sourceType: "error",
+          id: "err-1",
+          timestamp: errorAt,
+          level: "error",
+          message: "Queued input could not be admitted: provider session failed",
+        },
+      ],
+      head: [],
+    });
+
+    assert.deepEqual(timing.byAssistantId.get("a1"), {
+      completedAt: assistantAt,
+      durationMs: 82_000,
+    });
+  });
 });
