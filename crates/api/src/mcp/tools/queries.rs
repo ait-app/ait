@@ -311,10 +311,17 @@ pub(super) async fn activity(state: &Shared, arguments: Value) -> Result<Value, 
     )
 }
 
-/// List the models `arguments` select in `state`, each with its `providerModel`.
+/// List the models `arguments` select in `state`, each with its `providerModel`. Without a
+/// directory the models are those of the `caller` Agent's directory; with neither, runtime
+/// resolves the daemon's default directory.
 /// # Errors
 /// Propagates existing discovery failures.
-pub(super) async fn models(state: &Shared, arguments: Value) -> Result<Value, ErrorCode> {
+pub(super) async fn models(
+    state: &Shared,
+    mut arguments: Value,
+    caller: Option<&Value>,
+) -> Result<Value, ErrorCode> {
+    inherit_directory(&mut arguments, caller);
     let mut value = rpc::execute(
         state,
         Method::from("provider.models.list.request"),
@@ -323,6 +330,17 @@ pub(super) async fn models(state: &Shared, arguments: Value) -> Result<Value, Er
     .await?;
     pair_models(&mut value);
     Ok(value)
+}
+
+/// Give object `arguments` without a `cwd` the directory of the `caller` Agent, so discovery
+/// reads the project the caller works in instead of the daemon's default directory.
+pub(super) fn inherit_directory(arguments: &mut Value, caller: Option<&Value>) {
+    if let Some(arguments) = arguments.as_object_mut()
+        && !arguments.contains_key("cwd")
+        && let Some(cwd) = caller.and_then(|caller| caller["cwd"].as_str())
+    {
+        arguments.insert("cwd".to_owned(), json!(cwd));
+    }
 }
 
 /// Query account quota and model health in `state` for `arguments` and the resolved `caller`.
@@ -351,19 +369,14 @@ pub(super) fn usage_arguments(
     caller: Option<&Value>,
 ) -> Result<Value, ErrorCode> {
     super::rename(&mut arguments, "provider", "providerId")?;
-    if let Some(caller) = caller {
-        if arguments.get("cwd").is_none()
-            && let Some(cwd) = caller["cwd"].as_str()
-        {
-            arguments["cwd"] = json!(cwd);
-        }
-        if caller["provider"] == arguments["providerId"]
-            && caller["cwd"].is_string()
-            && caller["cwd"] == arguments["cwd"]
-            && let Some(id) = caller["id"].as_str()
-        {
-            arguments["agentId"] = json!(id);
-        }
+    inherit_directory(&mut arguments, caller);
+    if let Some(caller) = caller
+        && caller["provider"] == arguments["providerId"]
+        && caller["cwd"].is_string()
+        && caller["cwd"] == arguments["cwd"]
+        && let Some(id) = caller["id"].as_str()
+    {
+        arguments["agentId"] = json!(id);
     }
     Ok(arguments)
 }

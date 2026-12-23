@@ -31,6 +31,10 @@
   It used to drop that label as soon as another Host had loaded its labels. A label is removed
   from the filter once every Host has loaded its labels and none of them has it.
 
+- An agent that calls the MCP tool `provider_model_list` without `cwd` gets the models of its
+  own directory, as `provider_usage_get` already did, instead of those of the Host's default
+  directory. Update the Host daemon to use it.
+
 ## 0.3.26 - 2026-12-23
 
 - An automatic switch between the dark and light system themes no longer rebuilds open panels on

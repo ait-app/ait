@@ -58,6 +58,44 @@ async fn provider_usage_inherits_host_caller_directory_and_accepts_an_explicit_o
 }
 
 #[tokio::test]
+async fn model_listing_inherits_host_caller_directory_and_accepts_an_explicit_override() {
+    let scoped = Scoped::start().await;
+    // The offline Codex lists these models only where the file is.
+    let model = |id: &str| {
+        json!({"id":id,"model":id,"displayName":id,"isDefault":id == "offline-model",
+            "hidden":false,"description":"Offline fixture","serviceTiers":[],
+            "supportedReasoningEfforts":[{"reasoningEffort":"high","description":"High effort"}],
+            "defaultReasoningEffort":"high"})
+    };
+    std::fs::write(
+        scoped.other_cwd.join("speed-models.json"),
+        json!({"data":[model("offline-model"),model("directory-model")],"nextCursor":null})
+            .to_string(),
+    )
+    .unwrap();
+    let agent = scoped
+        .agent_in(&scoped.other, &scoped.other_cwd, json!({}), None)
+        .await;
+
+    for (arguments, listed) in [
+        (json!({"provider":"codex"}), true),
+        (json!({"provider":"codex","cwd":scoped.cwd}), false),
+    ] {
+        let response = scoped
+            .call(TOKEN, Some(&agent), "provider_model_list", arguments)
+            .await;
+        assert!(succeeded(&response), "{response}");
+        let models = structured(&response)["models"].as_array().unwrap();
+        assert_eq!(
+            models.iter().any(|model| model["id"] == "directory-model"),
+            listed,
+            "{response}"
+        );
+    }
+    scoped.stop().await;
+}
+
+#[tokio::test]
 async fn scoped_tools_hide_directory_arguments_and_keep_bot_only_ticket_assignment() {
     let scoped = Scoped::start().await;
     scoped

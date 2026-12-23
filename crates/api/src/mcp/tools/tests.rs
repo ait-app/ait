@@ -88,6 +88,38 @@ fn usage_query_inherits_caller_directory_and_only_reuses_its_own_account() {
 }
 
 #[test]
+fn discovery_inherits_the_caller_directory_only_when_none_is_given() {
+    let caller = json!({"id":"canonical-agent","provider":"codex","cwd":"/repo"});
+    for (caller, arguments, expected) in [
+        (
+            Some(&caller),
+            json!({"provider":"codex"}),
+            json!({"provider":"codex","cwd":"/repo"}),
+        ),
+        (
+            Some(&caller),
+            json!({"provider":"codex","cwd":"/other"}),
+            json!({"provider":"codex","cwd":"/other"}),
+        ),
+        (
+            None,
+            json!({"provider":"codex"}),
+            json!({"provider":"codex"}),
+        ),
+        (
+            Some(&json!({"id":"detached"})),
+            json!({"provider":"codex"}),
+            json!({"provider":"codex"}),
+        ),
+        (Some(&caller), Value::Null, Value::Null),
+    ] {
+        let mut arguments = arguments;
+        queries::inherit_directory(&mut arguments, caller);
+        assert_eq!(arguments, expected);
+    }
+}
+
+#[test]
 fn usage_query_preserves_runtime_default_and_explicit_host_directory() {
     for arguments in [
         json!({"provider":"codex"}),
