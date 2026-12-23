@@ -52,6 +52,7 @@ export const composer = {
     sendQueuedMessageNow: "إرسال رسالة في قائمة الانتظار الآن",
     removeQueuedMessage: "إزالة الرسالة من قائمة الانتظار",
     queuedCount: "{{count}} في الانتظار",
+    startRetryStatus: "فشل بدء الجلسة، جارٍ إعادة المحاولة ({{attempt}}/{{maxAttempts}})",
     showQueuedMessages: "عرض جميع الرسائل في قائمة الانتظار",
     hideQueuedMessages: "إخفاء الرسائل في قائمة الانتظار",
     saveQueuedMessage: "حفظ الرسالة في قائمة الانتظار",

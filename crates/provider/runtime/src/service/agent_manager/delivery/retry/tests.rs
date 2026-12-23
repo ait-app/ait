@@ -76,3 +76,26 @@ async fn clones_share_the_count() {
 
     assert!(retries.clone().waiting("agent-1", "m1", now));
 }
+
+#[tokio::test(start_paused = true)]
+async fn state_and_clear_if_message_match_only_the_tracked_input() {
+    let retries = StartRetries::default();
+    let now = Instant::now();
+    retries.failed("agent-1", "m1", now);
+
+    assert_eq!(
+        retries.state("agent-1", "m1"),
+        Some(QueuedInputRetry {
+            attempt: 1,
+            max_attempts: MAX_ATTEMPTS,
+        })
+    );
+    assert_eq!(retries.state("agent-1", "other"), None);
+    assert_eq!(retries.state("agent-2", "m1"), None);
+
+    retries.clear_if_message("agent-1", "other");
+    assert!(retries.state("agent-1", "m1").is_some());
+
+    retries.clear_if_message("agent-1", "m1");
+    assert_eq!(retries.state("agent-1", "m1"), None);
+}

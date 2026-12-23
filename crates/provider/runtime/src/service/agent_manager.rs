@@ -1363,12 +1363,15 @@ impl AgentManager {
         &self,
         agent_id: &str,
     ) -> Result<crate::storage::timeline::inbox::InputQueueSnapshot, crate::rpc::ErrorCode> {
-        let next_turn = self
+        let mut next_turn = self
             .timeline
             .as_ref()
             .map(|timeline| timeline.queued_summaries(agent_id, recovery::RESTART_INPUT_PREFIX))
             .transpose()?
             .unwrap_or_default();
+        if let Some(head) = next_turn.first_mut() {
+            head.start_retry = self.start_retries.state(agent_id, &head.message_id);
+        }
         let next_step = self
             .live
             .get(agent_id)

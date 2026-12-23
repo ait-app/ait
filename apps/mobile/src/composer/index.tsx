@@ -98,6 +98,7 @@ import { restoreSentContextAttachments } from "@/composer/attachments/workspace-
 import { resolveComposerInputMode, type ComposerInputMode } from "@/composer/input-mode";
 import { ComposerKeyboardScopeProvider, useComposerKeyboardScope } from "@/composer/keyboard-scope";
 import { createMessageSubmissionWriter } from "@/composer/submission/writer";
+import { isDeliveredSendError } from "@/stores/message-submission-model";
 import {
   joinRestoredText,
   readLiveDraftText,
@@ -1689,11 +1690,21 @@ function ComposerContentImpl({
         const targetAgentId = agentIdRef.current;
         replaceUserInput("");
         setSelectedAttachments([]);
-        resetSuppression();
-        clearSentAttachments(queuedAttachments);
         void sendAgentMessageRef
           .current(targetAgentId, trimmed, queuedAttachments, "queue")
+          .then(() => {
+            resetSuppression();
+            clearSentAttachments(queuedAttachments);
+          })
           .catch((error: unknown) => {
+            if (!isDeliveredSendError(error)) {
+              const currentText = readLiveDraftText(messageInputRef.current, textSource);
+              replaceUserInput(joinRestoredText(trimmed, currentText));
+              setSelectedAttachments([
+                ...composerWorkspaceAttachment.userAttachmentsOnly(queuedAttachments),
+                ...latestUserAttachmentsRef.current,
+              ]);
+            }
             const message = resolveErrorMessage(error);
             setSendError(message || t("composer.errors.failedToSend"));
           });
@@ -1721,6 +1732,7 @@ function ComposerContentImpl({
       supportsAgentInputQueue,
       replaceUserInput,
       t,
+      textSource,
     ],
   );
 
@@ -2782,12 +2794,15 @@ function ComposerContentImpl({
       return (
         <HostQueueDock
           items={hostNextTurn}
+          showSteer={isAgentRunning}
           canSteer={isAgentRunning && effectiveSupportsSteer && isConnected}
           onEdit={handleEditHostQueued}
           onSteer={handleSteerHostQueued}
           onRemove={handleRemoveHostQueued}
           labels={{
             queuedCount: (count) => t("composer.attachments.queuedCount", { count }),
+            startRetryStatus: (attempt, maxAttempts) =>
+              t("composer.attachments.startRetryStatus", { attempt, maxAttempts }),
             showAll: t("composer.attachments.showQueuedMessages"),
             hideExtra: t("composer.attachments.hideQueuedMessages"),
             edit: t("composer.attachments.editQueuedMessage"),

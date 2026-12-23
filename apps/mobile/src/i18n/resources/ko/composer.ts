@@ -52,6 +52,7 @@ export const composer = {
     sendQueuedMessageNow: "대기 중인 메시지 지금 보내기",
     removeQueuedMessage: "대기 중인 메시지 삭제",
     queuedCount: "{{count}}개 대기 중",
+    startRetryStatus: "세션 시작 실패, 재시도 중 ({{attempt}}/{{maxAttempts}})",
     showQueuedMessages: "모든 대기 중인 메시지 보기",
     hideQueuedMessages: "대기 중인 메시지 접기",
     saveQueuedMessage: "대기 중인 메시지 저장",

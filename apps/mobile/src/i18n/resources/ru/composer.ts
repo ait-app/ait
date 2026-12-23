@@ -52,6 +52,7 @@ export const composer = {
     sendQueuedMessageNow: "Отправить сообщение из очереди сейчас",
     removeQueuedMessage: "Удалить сообщение из очереди",
     queuedCount: "В очереди: {{count}}",
+    startRetryStatus: "Не удалось запустить сеанс, повтор ({{attempt}}/{{maxAttempts}})",
     showQueuedMessages: "Показать все сообщения в очереди",
     hideQueuedMessages: "Скрыть сообщения в очереди",
     saveQueuedMessage: "Сохранить сообщение из очереди",

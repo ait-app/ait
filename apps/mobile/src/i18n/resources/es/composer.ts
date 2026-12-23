@@ -52,6 +52,7 @@ export const composer = {
     sendQueuedMessageNow: "Enviar mensaje en cola ahora",
     removeQueuedMessage: "Eliminar mensaje en cola",
     queuedCount: "{{count}} en cola",
+    startRetryStatus: "No se pudo iniciar la sesión, reintentando ({{attempt}}/{{maxAttempts}})",
     showQueuedMessages: "Mostrar todos los mensajes en cola",
     hideQueuedMessages: "Ocultar mensajes en cola",
     saveQueuedMessage: "Guardar mensaje en cola",

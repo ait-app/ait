@@ -6,8 +6,42 @@ use std::time::Duration;
 use provider_core::protocol::prompt::AgentPrompt;
 
 use super::*;
-use crate::protocol::agent_execution::ActiveTurnBehavior;
+use crate::protocol::agent_execution::{ActiveTurnBehavior, QueueUpdateAction, QueueUpdateRequest};
 use crate::storage::timeline::Timeline;
+use crate::storage::timeline::inbox::QueuedInputRetry;
+
+fn subscribe_queue(
+    timeline: &Timeline,
+) -> (
+    tokio::sync::mpsc::Receiver<model::outbound::Queued>,
+    model::events::Subscription,
+) {
+    let (outbound, receiver) = model::outbound::Outbound::new();
+    let subscription = timeline.events().subscribe(
+        "observer".into(),
+        std::collections::BTreeSet::from(["agent-1".into()]),
+        outbound,
+    );
+    subscription.activate().unwrap();
+    (receiver, subscription)
+}
+
+fn drain_queue_events(
+    receiver: &mut tokio::sync::mpsc::Receiver<model::outbound::Queued>,
+) -> Vec<Value> {
+    let mut events = Vec::new();
+    while let Ok(frame) = receiver.try_recv() {
+        let model::outbound::Frame::Text(text) = frame.message else {
+            continue;
+        };
+        let value: Value = serde_json::from_str(&text).unwrap();
+        if value["method"] == "agent_stream" && value["params"]["event"]["type"] == "queue_updated"
+        {
+            events.push(value["params"]["event"]["queue"].clone());
+        }
+    }
+    events
+}
 
 fn message(id: &str) -> AgentPrompt {
     AgentPrompt {
@@ -48,7 +82,13 @@ async fn a_start_timeout_keeps_the_input_queued_and_retries_it_after_a_wait() {
         .deliver("agent-1", &message("m1"), ActiveTurnBehavior::Queue)
         .await;
 
-    assert!(delivered.is_ok(), "the input is admitted and stays queued");
+    assert_eq!(
+        delivered,
+        Ok(crate::service::agent_manager::delivery::DeliveryOutcome {
+            message_id: "m1".into(),
+            placement: crate::service::agent_manager::delivery::DeliveryPlacement::Queued,
+        })
+    );
     assert_eq!(state(&timeline, "m1").as_deref(), Some("queued"));
     assert!(manager.has_pending_input("agent-1").unwrap());
     assert_eq!(resumes(&client), 1);
@@ -98,11 +138,25 @@ async fn an_unavailable_provider_keeps_the_input_and_the_queue_order() {
 async fn a_start_that_keeps_failing_fails_the_input_after_five_attempts() {
     let (mut manager, registry, timeline, client) = closed().await;
     let mut attention = manager.events().subscribe_committed_attention();
+    let (mut events, _subscription) = subscribe_queue(&timeline);
     client.0.lock().unwrap().resume_error = Some(AgentSessionError::Unavailable);
     manager
         .deliver("agent-1", &message("m1"), ActiveTurnBehavior::Queue)
         .await
         .unwrap();
+
+    assert_eq!(
+        manager.input_queue("agent-1").unwrap().next_turn[0].start_retry,
+        Some(QueuedInputRetry {
+            attempt: 1,
+            max_attempts: 5,
+        })
+    );
+    let initial = drain_queue_events(&mut events);
+    assert_eq!(
+        initial.last().unwrap()["nextTurn"][0]["startRetry"],
+        json!({"attempt": 1, "maxAttempts": 5})
+    );
 
     // The waits double: 2, 4, 8 and 16 seconds.
     for (attempt, wait) in [(2, 2), (3, 4), (4, 8)] {
@@ -110,17 +164,32 @@ async fn a_start_that_keeps_failing_fails_the_input_after_five_attempts() {
         manager.dispatch_pending_inputs().await.unwrap();
         assert_eq!(resumes(&client), attempt);
         assert_eq!(state(&timeline, "m1").as_deref(), Some("queued"));
+        let pushed = drain_queue_events(&mut events);
+        assert_eq!(
+            pushed.last().unwrap()["nextTurn"][0]["startRetry"],
+            json!({"attempt": attempt, "maxAttempts": 5})
+        );
     }
     tokio::time::advance(Duration::from_secs(16)).await;
     manager.dispatch_pending_inputs().await.unwrap();
 
     assert_eq!(resumes(&client), 5);
     assert_eq!(state(&timeline, "m1").as_deref(), Some("uncertain"));
+    assert_eq!(manager.input_queue("agent-1").unwrap().next_turn, []);
+    let final_events = drain_queue_events(&mut events);
+    assert_eq!(final_events.last().unwrap()["nextTurn"], json!([]));
     let record = registry.get("agent-1").unwrap().unwrap();
     assert_eq!(record.last_status, AgentRuntimeStatus::Error);
     assert_eq!(
         record.last_error.as_deref(),
         Some("Queued input could not be admitted: provider session failed")
+    );
+    let rows = timeline.read("agent-1").unwrap().1;
+    let error_entry = rows.last().unwrap();
+    assert_eq!(error_entry.entry.item["type"], "error");
+    assert_eq!(
+        error_entry.entry.item["message"],
+        "Queued input could not be admitted: provider session failed\n\nUnsent message:\nm1"
     );
     let (_, payload) = attention.try_recv().expect("the failure is reported");
     assert_eq!(payload["reason"], "error");
@@ -215,5 +284,36 @@ async fn a_cancelled_input_is_not_retried() {
     manager.dispatch_pending_inputs().await.unwrap();
 
     assert_eq!(resumes(&client), 1);
+    assert_eq!(state(&timeline, "m1").as_deref(), Some("cancelled"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn removing_a_retrying_input_clears_its_retry_state() {
+    let (mut manager, _, timeline, client) = closed().await;
+    client.0.lock().unwrap().resume_error = Some(AgentSessionError::Unavailable);
+    manager
+        .deliver("agent-1", &message("m1"), ActiveTurnBehavior::Queue)
+        .await
+        .unwrap();
+    assert!(
+        manager.input_queue("agent-1").unwrap().next_turn[0]
+            .start_retry
+            .is_some()
+    );
+
+    let removed = manager
+        .update_queue(
+            "agent-1",
+            QueueUpdateRequest {
+                agent_id: "agent-1".into(),
+                message_id: "m1".into(),
+                action: QueueUpdateAction::Remove,
+                text: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(removed.accepted);
+    assert_eq!(removed.queue.next_turn, []);
     assert_eq!(state(&timeline, "m1").as_deref(), Some("cancelled"));
 }

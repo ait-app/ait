@@ -698,11 +698,17 @@ impl AgentManager {
                 error_kind = %error,
                 "Queued Agent input kept: its session could not start"
             );
+            if selected.is_none() {
+                self.publish_queue_updated(&input.agent);
+            }
             return Ok(false);
         }
         self.start_retries.clear(&input.agent);
         timeline.claim_input(&input.agent, &input.message)?;
         self.fail_queued_input(timeline, input, &error)?;
+        if selected.is_none() {
+            self.publish_queue_updated(&input.agent);
+        }
         if selected.is_some() {
             return Err(ErrorCode::AgentIo);
         }
@@ -842,20 +848,25 @@ impl AgentManager {
             record.last_status == domain::agent_runtime::AgentRuntimeStatus::Error
                 && record.last_error.is_some()
         });
+        let is_restart = input
+            .message
+            .starts_with(super::recovery::RESTART_INPUT_PREFIX);
         let message = previous
             .as_ref()
             .filter(|record| record.last_status == domain::agent_runtime::AgentRuntimeStatus::Error)
             .and_then(|record| record.last_error.clone())
             .unwrap_or_else(|| {
-                if input
-                    .message
-                    .starts_with(super::recovery::RESTART_INPUT_PREFIX)
-                {
+                if is_restart {
                     format!("Execution could not resume after the host restarted: {error}")
                 } else {
                     format!("Queued input could not be admitted: {error}")
                 }
             });
+        let timeline_message = if !is_restart && !input.prompt.text.trim().is_empty() {
+            format!("{message}\n\nUnsent message:\n{}", input.prompt.text)
+        } else {
+            message.clone()
+        };
         let now = now_timestamp();
         if !queued
             && previous
@@ -871,7 +882,7 @@ impl AgentManager {
                     key: format!("host:provider-failure:input:{}", input.message),
                     turn_id: None,
                     timestamp: now.clone(),
-                    item: serde_json::json!({"type":"error","message":message}),
+                    item: serde_json::json!({"type":"error","message":timeline_message}),
                 }],
             )?;
         }

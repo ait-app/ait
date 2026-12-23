@@ -52,6 +52,7 @@ export const composer = {
     sendQueuedMessageNow: "Send queued message now",
     removeQueuedMessage: "Remove queued message",
     queuedCount: "{{count}} queued",
+    startRetryStatus: "Session failed to start, retrying ({{attempt}}/{{maxAttempts}})",
     showQueuedMessages: "Show all queued messages",
     hideQueuedMessages: "Hide queued messages",
     saveQueuedMessage: "Save queued message",

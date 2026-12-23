@@ -52,6 +52,7 @@ export const composer = {
     sendQueuedMessageNow: "Enviar mensagem da fila agora",
     removeQueuedMessage: "Remover mensagem da fila",
     queuedCount: "{{count}} na fila",
+    startRetryStatus: "Falha ao iniciar a sessão, tentando novamente ({{attempt}}/{{maxAttempts}})",
     showQueuedMessages: "Mostrar todas as mensagens na fila",
     hideQueuedMessages: "Ocultar mensagens na fila",
     saveQueuedMessage: "Salvar mensagem na fila",
