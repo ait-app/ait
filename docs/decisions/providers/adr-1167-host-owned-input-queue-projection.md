@@ -30,6 +30,7 @@ paths:
 - 关系：修订 [ADR-346](adr-346-agent-messages-steer-by-default.md) 与
   [ADR-052](adr-052-native-provider-capabilities.md)：把输入队列、`steer` 是否可用及投递的实际落位从宿主内部状态提升为公开协议契约，
   并允许取消当前轮次时显式保留排队输入。
+- 后续修订：[ADR-1207](adr-1207-queued-input-start-retry-status.md) 为 `AgentQueuedInput` 增加可选 `startRetry` 字段以区分会话启动重试与普通排队。
 
 ## 背景
 

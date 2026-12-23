@@ -78,7 +78,8 @@ adapter 报告完成、取消或失败这三种终止事件之一，轮次才算
 `inputQueue: { nextTurn, nextStep }`，变更经 `queue_updated` 流事件推送（线协议外层为 `agent.stream`）：
 
 - `nextTurn` 来自 SQLite `input_receipts`（schema v10 新增 `policy`、`delivery`、`created_at`）中未认领、非创建、非重启续跑的 FIFO 行；
-  摘要剥离 `author.deviceKind`，只带图片和附件计数。
+  摘要剥离 `author.deviceKind`，只带图片和附件计数。队首若因会话启动临时失败等待退避重试，摘要额外携带可选 `startRetry: { attempt, maxAttempts }`
+  （仅存进程内，重试推进或失败出队时推送 `queue_updated`；非重启续跑在耗尽失败时在时间线错误条目保留未发送正文，但 `lastError` 仍保持简短失败原因）。
 - `nextStep` 记录进程内已接纳、等待原生规范 `user_message` 确认的 `steer` 摘要，在规范条目落库、轮次结束或会话释放时退役。
 - `agent.queue.update.request` 支持对未认领的 `nextTurn` 输入执行 `edit`（原地改写文本、保留顺序与附件并拒绝空白文本）、
   `remove` 与 `steer`，失败返回 `queue-item-not-found`、`steer-unavailable` 或 `invalid-input`。
