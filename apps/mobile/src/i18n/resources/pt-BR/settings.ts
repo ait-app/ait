@@ -663,6 +663,13 @@ export const settings = {
       error: "Verifique se o nome é único e confira a URL, o modelo e a chave.",
       remove: "As sessões que usam esta conexão precisarão de outro modelo.",
     },
+    launchCommand: {
+      title: "Comando de inicialização",
+      automatic: "Automático",
+      hint: "Deixe em branco para localizar o dsh automaticamente. Ao salvar, o host executa o comando para atualizar os modelos. O npx pode baixar pacotes.",
+      failed:
+        "Não foi possível salvar o comando de inicialização. Confira o caminho do programa e as aspas.",
+    },
     promptSuggestions: {
       title: "Sugerir a próxima mensagem",
       hint: "Ao final de um turno, prevê sua próxima mensagem na caixa de texto vazia. Cada sugestão usa mais uma solicitação ao modelo no seu plano.",

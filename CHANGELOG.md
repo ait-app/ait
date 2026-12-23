@@ -1,5 +1,12 @@
 # Ait changelog
 
+## Unreleased
+
+- In **Settings → Host → Providers → DeepSeek Harness**, choose `dsh`, `npx @deepseek-ai/dsh`,
+  or enter a custom launch command. Saving refreshes the model list and leaves running
+  sessions alone. Clear the command to restore automatic discovery. Update the Host daemon
+  to use this setting.
+
 ## 0.3.27 - 2026-12-24
 
 - DeepSeek Harness 0.3.0 works again. Its models could not be listed, so conversations did not

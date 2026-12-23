@@ -95,6 +95,18 @@ async fn concurrent_acp_fixtures_keep_sessions_and_logs_isolated() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn launch_command_prefix_precedes_the_acp_profile() {
+    let (_directory, mut client, spec) = fixture();
+    let script = client.program.display().to_string();
+    client.program = "missing-dsh".into();
+    let client = client.with_launch_command(move |_| Some(vec!["node".into(), script.clone()]));
+    assert!(client.is_available().await.unwrap());
+    let mut session = client.create_session(&spec).await.unwrap();
+    session.close().await.unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn missing_acp_program_is_unavailable() {
     let (directory, mut client, spec) = fixture();
     client.program = directory.path().join("missing-dsh");

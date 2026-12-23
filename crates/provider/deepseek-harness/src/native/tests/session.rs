@@ -3,6 +3,43 @@ use provider_core::ports::agent_session::{AgentClient, AgentResumePurpose, Agent
 use serde_json::json;
 
 #[tokio::test]
+async fn launch_command_reaches_discovery_and_sessions_and_stays_with_the_account() {
+    let fixture = Fixture::new().await;
+    let args = fixture.root().join("dsh.args");
+    let program = fixture.client.program.display().to_string();
+    let command = std::sync::Arc::new(std::sync::Mutex::new(vec![
+        program,
+        "@deepseek-ai/dsh".to_owned(),
+    ]));
+    let settings = command.clone();
+    let client = fixture
+        .client
+        .clone()
+        .with_launch_command(move |_| Some(settings.lock().unwrap().clone()));
+    let observed = || std::fs::read_to_string(&args).unwrap();
+
+    client.discover(&fixture.spec.cwd).await.unwrap();
+    assert!(observed().starts_with("@deepseek-ai/dsh\n--profile\nweb\n--no-open\n"));
+    let mut session = client.create_session(&fixture.spec).await.unwrap();
+    assert!(observed().starts_with("@deepseek-ai/dsh\n--profile\nweb\n"));
+    let handle = session.persistence().unwrap();
+    command.lock().unwrap().clear();
+    session.account_usage().await.unwrap();
+    assert_eq!(
+        observed(),
+        "@deepseek-ai/dsh\n--profile\nweb\n--dump-config\n"
+    );
+    session.close().await.unwrap();
+
+    let mut resumed = client
+        .resume_session(&handle, &fixture.spec, AgentResumePurpose::Interactive)
+        .await
+        .unwrap();
+    assert!(observed().starts_with("--profile\nweb\n"));
+    resumed.close().await.unwrap();
+}
+
+#[tokio::test]
 async fn idle_native_manual_compaction_emits_loading_and_completed_without_a_foreground_turn() {
     let fixture = Fixture::new().await;
     let mut session = fixture.client.create_session(&fixture.spec).await.unwrap();

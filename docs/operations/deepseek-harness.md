@@ -5,6 +5,24 @@
 Ait daemon 注册 `deepseek-harness`；客户端模型选择器显示 **DeepSeek Harness**，
 模型和推理等级从本机 Harness 的实际配置目录发现。
 
+## 启动命令
+
+在 **设置 → 主机 → 提供方 → DeepSeek Harness → 启动命令** 中选择快捷命令或直接编辑，然后点 **保存**。
+未安装全局 CLI 时也能从提供方列表打开此设置。保存后主机立即用新命令刷新模型，后续启动和恢复会话也使用它。
+已运行的会话不受影响。选择 **自动查找** 或清空输入后保存即可恢复默认。
+
+- `dsh` 直接启动主机 PATH 中的程序。
+- `npx @deepseek-ai/dsh` 通过 npx 启动。npx 可能下载软件包，首次运行需要主机能访问 npm 源。
+- 自定义命令可以使用程序名或绝对路径，路径或参数含空格时加引号，例如 `"/opt/My Tools/dsh"`。
+  Ait 直接传递参数，不展开环境变量或执行 shell 语法。只填写可信命令，不要在命令中放凭据。
+
+Ait 会追加相应的 profile、端口和会话参数，无需填写 `web` 或 `--profile`。
+命令保存在主机配置的 `providers.deepseek-harness.launchCommand`。指定命令不可用时不会自动改用其他安装。
+若 daemon 启动时已设置 `AIT_SERVER_DEEPSEEK_HARNESS_BIN`，该路径优先，界面隐藏命令设置。
+要改用界面配置，移除此环境变量并重启 daemon。旧版主机需先更新 daemon。
+
+## 自动查找
+
 默认优先从 PATH 启动 `dsh`。缺失时，通过 PATH 中的 npm 查询实际全局 prefix 和缓存目录，
 按 npm 返回的 prefix 查找全局 CLI；不猜测用户的安装目录。
 找不到 CLI 时，Ait 自动检查 DSH 桌面安装包：
@@ -38,7 +56,7 @@ npm 自己处理用户配置、全局配置、userconfig/globalconfig 覆盖和�
 扫描最多 256 个缓存目录，校验包身份，并从包的 `package.json` 的 `bin` 声明读取可执行入口，
 有多个有效缓存时选择包目录最近修改的一项；需要固定版本时可使用本文的显式 CLI 路径覆盖。
 配置查询最多等待三秒，只读取 prefix 和 cache 两个路径，不读取完整配置输出；失败时不猜测目录。
-Ait 直接启动缓存中的 CLI，不执行 npx、不下载依赖，也不连接外部命令已启动的 Web Host。
+自动查找时，Ait 直接启动缓存中的 CLI，不执行 npx、不下载依赖，也不连接外部命令已启动的 Web Host。
 首次 npx 下载完成后重启 Ait daemon，即可重新发现；原生 Host 不必保持运行。
 
 也可以在运行 Ait daemon 的主机和用户下使用 npm 全局安装 CLI：

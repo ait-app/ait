@@ -2,12 +2,47 @@
 mod npm;
 mod npm_config;
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use tokio::process::Command;
 
-use super::DeepSeekHarnessClient;
+use super::{DeepSeekHarnessClient, PROVIDER};
+use provider_core::ports::agent_session::AgentSessionError;
 use provider_native::configuration::executable;
+
+type ReadCommand = dyn Fn(&str) -> Option<Vec<String>> + Send + Sync;
+
+#[derive(Clone)]
+pub(super) enum Launch {
+    Default,
+    Live(Arc<ReadCommand>),
+    Fixed(Arc<[String]>),
+}
+
+impl std::fmt::Debug for Launch {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // A custom command's arguments are private to the host.
+        formatter.write_str(match self {
+            Self::Default => "Default",
+            Self::Live(_) => "Live",
+            Self::Fixed(_) => "Fixed",
+        })
+    }
+}
+
+impl Launch {
+    pub(super) fn words(&self) -> Result<Cow<'_, [String]>, AgentSessionError> {
+        match self {
+            Self::Default => Ok(Cow::Borrowed(&[])),
+            Self::Live(read) => read(PROVIDER)
+                .map(Cow::Owned)
+                .ok_or(AgentSessionError::Failed),
+            Self::Fixed(words) => Ok(Cow::Borrowed(words)),
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub(super) struct Desktop {
@@ -16,6 +51,29 @@ pub(super) struct Desktop {
 }
 
 impl DeepSeekHarnessClient {
+    /// Read the Host command before each launch. `read` takes the provider id and returns the
+    /// program and literal arguments, an empty list for automatic discovery, or `None` on error.
+    /// Returns a client sharing the same settings with its auxiliary generation clone.
+    #[must_use]
+    pub fn with_launch_command(
+        mut self,
+        read: impl Fn(&str) -> Option<Vec<String>> + Send + Sync + 'static,
+    ) -> Self {
+        self.launch = Launch::Live(Arc::new(read));
+        self
+    }
+
+    // A Host and its later credential probes, or both passes of a summary, use one command
+    // even if the setting changes between them.
+    pub(super) fn pinned(&self) -> Result<Cow<'_, Self>, AgentSessionError> {
+        let Launch::Live(read) = &self.launch else {
+            return Ok(Cow::Borrowed(self));
+        };
+        let mut client = self.clone();
+        client.launch = Launch::Fixed(read(PROVIDER).ok_or(AgentSessionError::Failed)?.into());
+        Ok(Cow::Owned(client))
+    }
+
     /// Prefer the installed CLI, then a desktop bundle, then an existing npx installation.
     /// Returns an unavailable `dsh` launcher when no installation can be resolved.
     #[must_use]
@@ -60,7 +118,13 @@ impl DeepSeekHarnessClient {
         )
     }
 
-    pub(super) fn command(&self) -> Command {
+    pub(super) fn command(&self) -> Result<Command, AgentSessionError> {
+        let words = self.launch.words()?;
+        if let Some((program, args)) = words.split_first() {
+            let mut command = Command::new(program);
+            command.args(args).envs(self.environment.entries());
+            return Ok(command);
+        }
         let mut command = Command::new(&self.program);
         command.envs(self.environment.entries());
         if let Some(desktop) = &self.desktop {
@@ -69,7 +133,7 @@ impl DeepSeekHarnessClient {
                 command.env("ELECTRON_RUN_AS_NODE", "1");
             }
         }
-        command
+        Ok(command)
     }
 }
 

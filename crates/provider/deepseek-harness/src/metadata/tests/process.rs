@@ -32,6 +32,20 @@ fn fixture() -> (tempfile::TempDir, DeepSeekHarnessClient, AgentSessionSpec) {
 }
 
 #[tokio::test]
+async fn launch_command_is_read_once_for_both_metadata_processes() {
+    let (_directory, mut client, spec) = fixture();
+    let script = std::sync::Mutex::new(Some(client.program.display().to_string()));
+    client.program = "missing-dsh".into();
+    let client = client
+        .with_launch_command(move |_| Some(vec!["node".into(), script.lock().unwrap().take()?]));
+    let result = client
+        .generate_summary(&spec, "Summarize", &json!({"type":"object"}))
+        .await
+        .unwrap();
+    assert_eq!(result.trim(), r#"{"title":"fixture summary"}"#);
+}
+
+#[tokio::test]
 async fn metadata_process_uses_an_isolated_patch_and_optional_reasoning_effort() {
     for effort in [None, Some("high")] {
         let (root, client, mut spec) = fixture();

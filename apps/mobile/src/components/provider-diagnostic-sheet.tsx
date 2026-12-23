@@ -13,6 +13,7 @@ import {
   type SheetHeader,
 } from "@/components/adaptive-modal-sheet";
 import { Button } from "@/components/ui/button";
+import { Field, FormTextInput } from "@/components/ui/form-field";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { ScrollableCodeSurface, SurfaceCard } from "@/components/ui/scrollable-code-surface";
 import { Switch } from "@/components/ui/switch";
@@ -604,6 +605,83 @@ function renderProviderSheetFooter({
   );
 }
 
+function DeepSeekLaunchCommand({
+  saved,
+  onSave,
+  onRefresh,
+}: {
+  saved: string;
+  onSave: (command: string) => Promise<unknown>;
+  onRefresh: () => void;
+}) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const value = draft ?? saved;
+  const next = value.trim();
+  const canSave = !saving && next !== saved;
+  const label = t("settings.providers.launchCommand.title");
+  const automatic = t("settings.providers.launchCommand.automatic");
+
+  const save = async () => {
+    if (!canSave) return;
+    setSaving(true);
+    try {
+      await onSave(next);
+      setDraft(null);
+      setRevision((current) => current + 1);
+      onRefresh();
+    } catch {
+      toast.error(t("settings.providers.launchCommand.failed"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <View style={[sheetStyles.section, settingsStyles.panel, sheetStyles.launchForm]}>
+      <Field label={label} hint={t("settings.providers.launchCommand.hint")}>
+        <FormTextInput
+          key={`${revision}-${saved}`}
+          testID="provider-launch-command"
+          accessibilityLabel={label}
+          initialValue={value}
+          placeholder={automatic}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="off"
+          editable={!saving}
+          maxLength={4096}
+          onChangeText={setDraft}
+          onSubmitEditing={save}
+          returnKeyType="done"
+        />
+      </Field>
+      <View style={sheetStyles.launchActions}>
+        {["", "dsh", "npx @deepseek-ai/dsh"].map((command) => (
+          <Button
+            key={command}
+            size="sm"
+            variant={value === command ? "secondary" : "outline"}
+            disabled={saving}
+            onPress={() => {
+              setDraft(command);
+              setRevision((current) => current + 1);
+            }}
+          >
+            {command || automatic}
+          </Button>
+        ))}
+        <Button size="sm" onPress={save} disabled={!canSave} loading={saving}>
+          {t("common.actions.save")}
+        </Button>
+      </View>
+    </View>
+  );
+}
+
 function ProviderPromptSuggestionsSection({
   provider,
   providerLabel,
@@ -853,7 +931,10 @@ export function ProviderDiagnosticSheet({
     providerEntry?.supportsPromptSuggestions === true && config?.promptSuggestions !== undefined;
   const providerSnapshotRefreshing = providerEntry?.status === "loading";
   const providerErrorMessage =
-    providerEntry?.status === "error"
+    providerEntry?.status === "error" ||
+    (providerEntry?.status === "unavailable" &&
+      providerEntry.supportsLaunchCommand &&
+      providerEntry.error)
       ? (providerEntry.error ?? t("settings.providers.diagnostic.unknownError"))
       : null;
   const modelsRefreshing = isRefreshing || providerSnapshotRefreshing || presetRefreshing;
@@ -1049,6 +1130,19 @@ export function ProviderDiagnosticSheet({
             key={serverId}
             serverId={serverId}
             onChanged={() => refresh([provider])}
+          />
+        ) : null}
+        {visible &&
+        provider === "deepseek-harness" &&
+        providerEntry?.supportsLaunchCommand &&
+        config ? (
+          <DeepSeekLaunchCommand
+            key={serverId}
+            saved={config.providers?.[provider]?.launchCommand ?? ""}
+            onSave={(launchCommand) =>
+              patchConfig({ providers: { [provider]: { launchCommand } } })
+            }
+            onRefresh={handleRefreshModels}
           />
         ) : null}
         {showPromptSuggestionsToggle ? (
@@ -1276,6 +1370,16 @@ const sheetStyles = StyleSheet.create((theme) => ({
   },
   formGroup: {
     gap: theme.spacing[3],
+  },
+  launchForm: {
+    padding: theme.spacing[4],
+    gap: theme.spacing[3],
+  },
+  launchActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: theme.spacing[2],
   },
   formLabel: {
     fontSize: theme.fontSize.base,

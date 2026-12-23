@@ -546,6 +546,11 @@ pub trait AgentClient: Debug + Send + Sync {
         false
     }
 
+    /// Whether this adapter accepts a launch command from the Host's provider settings.
+    fn supports_launch_command(&self) -> bool {
+        false
+    }
+
     /// Whether a session of this adapter receives `StoredAgentConfig::system_prompt` as model
     /// instructions, so the runtime may append the Host's own instructions to it.
     ///

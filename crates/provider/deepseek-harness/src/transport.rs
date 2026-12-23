@@ -10,7 +10,7 @@ pub(super) fn spawn(
     cwd: &str,
     workspace_id: Option<&str>,
 ) -> Result<Transport, AgentSessionError> {
-    let mut command = client.command();
+    let mut command = client.command()?;
     command.args(["--profile", "acp"]);
     provider_native::workspace::export(&mut command, workspace_id);
     Transport::spawn(command, cwd, client.deadline, "deepseek-harness")

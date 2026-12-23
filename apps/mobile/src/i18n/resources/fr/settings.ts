@@ -672,6 +672,13 @@ export const settings = {
       error: "Vérifiez que le nom est unique, ainsi que l’URL, le modèle et la clé.",
       remove: "Les sessions qui utilisent cette connexion devront changer de modèle.",
     },
+    launchCommand: {
+      title: "Commande de lancement",
+      automatic: "Automatique",
+      hint: "Laissez ce champ vide pour rechercher dsh automatiquement. À l’enregistrement, l’hôte exécute la commande pour actualiser les modèles. npx peut télécharger des paquets.",
+      failed:
+        "Impossible d’enregistrer la commande de lancement. Vérifiez le chemin du programme et les guillemets.",
+    },
     promptSuggestions: {
       title: "Suggérer le message suivant",
       hint: "À la fin d’un tour, prédit votre prochain message dans la zone de saisie vide. Chaque suggestion utilise une requête supplémentaire sur votre forfait.",
