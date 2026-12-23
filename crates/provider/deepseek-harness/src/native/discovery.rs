@@ -13,7 +13,7 @@ pub(crate) async fn discover(
 ) -> Result<Details, AgentSessionError> {
     let mut runtime = Runtime::open(client, cwd).await?;
     let result = async {
-        let catalog = runtime.api.call("session/modelCatalog", json!({})).await?;
+        let catalog = runtime.api.model_catalog().await?;
         let mut permissions = runtime
             .api
             .call("permissionPresets/catalog", json!({}))

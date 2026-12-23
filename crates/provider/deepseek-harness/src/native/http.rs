@@ -180,6 +180,16 @@ impl Api {
         }
     }
 
+    /// Read the Host's model catalog without selecting a model or opening a session.
+    /// DSH 0.2.3 moved this read from the `session` namespace to `models`; a Host that answers
+    /// 404 for the current name is older and is asked under the previous one.
+    pub(super) async fn model_catalog(&self) -> Result<Value, AgentSessionError> {
+        match self.optional_call("models/catalog", json!({})).await? {
+            Some(catalog) => Ok(catalog),
+            None => self.call("session/modelCatalog", json!({})).await,
+        }
+    }
+
     fn transport_error(
         &self,
         error: &reqwest::Error,

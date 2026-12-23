@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- DeepSeek Harness 0.3.0 works again. Its models could not be listed, so conversations did not
+  start or reopen. Automatic titles and other generated text, which did not work with 0.2.2
+  either, are back as well. Update the Host daemon to use it.
+
+- Claude Code's **Fast mode** switch now appears for every model that Claude Code offers it on,
+  such as Fable 5.2 and Opus 5.5, and **Off** is listed as a thinking level only where Claude
+  Code accepts it. Update the Host daemon to use it.
+
 - On GitLab, a workspace shows its merge request when the branch was pushed under another
   name, such as `git push -u origin HEAD:fix/login`. The sidebar and the PR panel used to look
   for a merge request from the local branch name only and showed none. Now they also look at

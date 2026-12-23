@@ -150,7 +150,8 @@ async fn discovery_does_not_require_session_permissions_or_create_native_history
             .iter()
             .any(|option| option["id"] == "read-only")
     );
-    assert_eq!(fixture.requests("session/modelCatalog").len(), 1);
+    assert_eq!(fixture.requests("models/catalog").len(), 1);
+    assert!(fixture.requests("session/modelCatalog").is_empty());
     for method in [
         "session/create",
         "session/selectModel",
@@ -160,6 +161,25 @@ async fn discovery_does_not_require_session_permissions_or_create_native_history
         assert!(
             fixture.requests(method).is_empty(),
             "{method} must not run during discovery"
+        );
+    }
+}
+
+#[tokio::test]
+async fn only_a_host_without_the_models_namespace_is_asked_for_the_older_catalog() {
+    let fixture = fixture::Fixture::new().await;
+    fixture.fail("models/catalog", "404");
+    let details = fixture.client.discover(&fixture.spec.cwd).await.unwrap();
+    assert_eq!(details.models[0]["id"], "local/test");
+    assert_eq!(fixture.requests("session/modelCatalog").len(), 1);
+
+    for scenario in ["500", "rejected"] {
+        let fixture = fixture::Fixture::new().await;
+        fixture.fail("models/catalog", scenario);
+        assert!(fixture.client.discover(&fixture.spec.cwd).await.is_err());
+        assert!(
+            fixture.requests("session/modelCatalog").is_empty(),
+            "{scenario}"
         );
     }
 }

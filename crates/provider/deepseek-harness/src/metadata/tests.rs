@@ -88,6 +88,91 @@ fn disables_every_unknown_plugin_and_uses_in_memory_sessions() {
     );
 }
 
+/// The composed `headless` roots every supported release has, as `--dump-config` prints them.
+const CORE_ROOTS: &str = "\
+- id: timer
+- id: llm
+- id: deepseek-llm-api-extensions
+- id: session
+- id: session-log-deepseek
+- id: session-title
+- id: agent
+- id: agent-default-model
+- id: llm-retry
+- id: credentials
+- id: llm-pi-ai
+- id: llm-deepseek
+- id: session-projection
+- id: tools
+- id: system-prompt
+- id: headless-runner
+";
+
+/// The configuration each root ends up with: later patch entries override earlier ones.
+fn composed(roots: &str) -> std::collections::BTreeMap<String, Value> {
+    let patch = isolated_patch(
+        &format!("{CORE_ROOTS}{roots}"),
+        &["p".into(), "m".into()],
+        "source",
+        &json!({}),
+    )
+    .unwrap();
+    let mut composed = std::collections::BTreeMap::<String, Value>::new();
+    for entry in patch.as_array().unwrap() {
+        let root = composed
+            .entry(entry["id"].as_str().unwrap().to_owned())
+            .or_insert_with(|| json!({}));
+        for (key, value) in entry.as_object().unwrap() {
+            root[key] = value.clone();
+        }
+    }
+    composed
+}
+
+#[test]
+fn keeps_the_roots_and_settings_each_release_composes() {
+    // DSH 0.2.0: `tools` selects native schemas itself.
+    let oldest = composed("- id: agent-loop\n  config:\n    agents: []\n");
+    assert_eq!(oldest["tools"]["config"], json!({"mode":"native"}));
+    assert_eq!(oldest["agent-loop"]["config"], json!({"agents":[]}));
+    assert!(!oldest.contains_key("session-data-persisted"));
+
+    // DSH 0.2.2: a separate root owns native schemas, and `tools` refuses `mode`.
+    let executor =
+        composed("- id: tool-executor-native\n- id: agent-loop\n  config:\n    agents: []\n");
+    assert_eq!(executor["tool-executor-native"]["disabled"], false);
+    assert!(executor["tools"].get("config").is_none());
+    assert_eq!(executor["agent-loop"]["config"], json!({"agents":[]}));
+
+    // DSH 0.3.0: session data and DeepSeek credentials are roots too, and `agents` is refused.
+    let current = composed(
+        "- id: tool-registry-native\n- id: tool-registry-ptc\n- id: session-data-persisted\n\
+         - id: authorization\n- id: deepseek-auth\n- id: deepseek-account\n\
+         - id: llm-deepseek-account\n- id: session-persistence-jsonl\n- id: agent-loop\n\
+         - id: user-agents\n  config:\n    agents: []\n",
+    );
+    for enabled in [
+        "tool-registry-native",
+        "session-data-persisted",
+        "authorization",
+        "deepseek-auth",
+        "deepseek-account",
+        "llm-deepseek-account",
+        "agent-loop",
+    ] {
+        assert_eq!(current[enabled]["disabled"], false, "{enabled}");
+    }
+    for disabled in [
+        "tool-registry-ptc",
+        "session-persistence-jsonl",
+        "user-agents",
+    ] {
+        assert_eq!(current[disabled]["disabled"], true, "{disabled}");
+    }
+    assert!(current["tools"].get("config").is_none());
+    assert!(current["agent-loop"].get("config").is_none());
+}
+
 #[cfg(unix)]
 #[tokio::test]
 #[ignore = "requires AIT_TEST_DSH_BIN; loopback model and temporary native profile only"]

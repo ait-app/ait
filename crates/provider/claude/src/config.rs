@@ -17,17 +17,24 @@ pub(super) fn validate_spec(spec: &AgentSessionSpec) -> Result<(), AgentSessionE
     validate_shape(&spec.config)
 }
 
-pub(super) fn validate(config: &StoredAgentConfig) -> Result<(), AgentSessionError> {
+/// Check `config` against what its model supports; see [`Capabilities`] for where that comes from.
+///
+/// # Errors
+/// Returns [`AgentSessionError::Rejected`] for a malformed configuration, or one that asks for
+/// fast mode or disabled thinking on a model without it.
+pub(super) fn validate(
+    config: &StoredAgentConfig,
+    capabilities: Capabilities,
+) -> Result<(), AgentSessionError> {
     validate_shape(config)?;
     super::roles::check_size(config)?;
-    let (fast, disabled) = model_capabilities(config.model.as_deref());
     if (config
         .feature_values
         .as_ref()
         .and_then(|values| values.get("fast_mode"))
         == Some(&Value::Bool(true))
-        && !fast)
-        || (config.thinking_option_id.as_deref() == Some("off") && !disabled)
+        && !capabilities.fast)
+        || (config.thinking_option_id.as_deref() == Some("off") && !capabilities.thinking_off)
     {
         return Err(AgentSessionError::Rejected);
     }
@@ -79,8 +86,12 @@ pub(super) fn modes() -> Vec<Value> {
     .collect()
 }
 
-pub(super) fn features(config: &StoredAgentConfig, models: &[Value]) -> Vec<Value> {
-    if !model_capabilities(config.model.as_deref()).0 {
+pub(super) fn features(
+    config: &StoredAgentConfig,
+    capabilities: Capabilities,
+    models: &[Value],
+) -> Vec<Value> {
+    if !capabilities.fast {
         return super::roles::features(config, models);
     }
     let mut features = vec![json!({"id":"fast_mode","type":"toggle","label":"Fast mode",
@@ -90,29 +101,58 @@ pub(super) fn features(config: &StoredAgentConfig, models: &[Value]) -> Vec<Valu
     features
 }
 
-// Capabilities follow the pinned Paseo manifest. Custom gateway aliases do not inherit
-// first-party billing or thinking guarantees merely by containing a model name.
-fn model_capabilities(model: Option<&str>) -> (bool, bool) {
-    let normalized = model
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase()
-        .replace(['_', ' ', '.'], "-");
-    let normalized = normalized
-        .strip_prefix("claude-")
-        .unwrap_or(&normalized)
-        .replace("[1m]", "");
-    let normalized = normalized
-        .rsplit_once('-')
-        .filter(|(_, suffix)| {
-            suffix.len() == 8 && suffix.bytes().all(|value| value.is_ascii_digit())
-        })
-        .map_or(normalized.as_str(), |(base, _)| base);
-    let fast = matches!(normalized, "opus-5" | "opus-4-8" | "opus-4-7" | "opus-4-6");
-    (
-        fast,
-        fast || matches!(normalized, "sonnet-5" | "sonnet-4-6"),
-    )
+/// The controls a model offers beyond its effort levels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Capabilities {
+    fast: bool,
+    thinking_off: bool,
+}
+
+impl Capabilities {
+    /// Read one entry of the CLI's model list, whose own answer follows model releases.
+    /// The CLI leaves `supportsFastMode` out when it is false. One that reports
+    /// `supportsThinkingOff` knows both; anything an older CLI leaves out comes from the model id.
+    pub(super) fn reported(model: &Value) -> Self {
+        let known = Self::of_model(
+            model["resolvedModel"]
+                .as_str()
+                .or_else(|| model["value"].as_str()),
+        );
+        let thinking_off = model["supportsThinkingOff"].as_bool();
+        Self {
+            fast: model["supportsFastMode"]
+                .as_bool()
+                .unwrap_or(thinking_off.is_none() && known.fast),
+            thinking_off: thinking_off.unwrap_or(known.thinking_off),
+        }
+    }
+
+    /// Look up a first-party model id. Custom gateway aliases do not inherit first-party
+    /// billing or thinking guarantees merely by containing a model name.
+    pub(super) fn of_model(model: Option<&str>) -> Self {
+        let normalized = model
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase()
+            .replace(['_', ' ', '.'], "-");
+        let normalized = normalized
+            .strip_prefix("claude-")
+            .unwrap_or(&normalized)
+            .replace("[1m]", "");
+        let normalized = normalized
+            .rsplit_once('-')
+            .filter(|(_, suffix)| {
+                suffix.len() == 8 && suffix.bytes().all(|value| value.is_ascii_digit())
+            })
+            .map_or(normalized.as_str(), |(base, _)| base);
+        let (fast, thinking_off) = match normalized {
+            "opus-5" | "opus-4-8" | "opus-4-7" | "opus-4-6" => (true, true),
+            "opus-5-5" | "fable-5-2" => (true, false),
+            "sonnet-5" | "sonnet-4-6" => (false, true),
+            _ => (false, false),
+        };
+        Self { fast, thinking_off }
+    }
 }
 
 pub(super) fn models(response: &Value) -> Result<Vec<Value>, AgentSessionError> {
@@ -137,8 +177,8 @@ pub(super) fn models(response: &Value) -> Result<Vec<Value>, AgentSessionError> 
                     Ok(json!({"id":id,"label":id}))
                 })
                 .collect::<Result<Vec<_>, AgentSessionError>>()?;
-            let (fast, disabled) = model_capabilities(model["resolvedModel"].as_str().or(Some(id)));
-            if disabled {
+            let capabilities = Capabilities::reported(model);
+            if capabilities.thinking_off {
                 options.insert(0, json!({"id":"off","label":"Off"}));
             }
             if options.iter().any(|option| option["id"] == "xhigh") {
@@ -146,7 +186,7 @@ pub(super) fn models(response: &Value) -> Result<Vec<Value>, AgentSessionError> 
             }
             Ok(json!({"provider":"claude","id":id,"label":label,
             "description":model["description"].as_str().unwrap_or(""),"isSelectable":true,
-            "isDefault":id=="default","thinkingOptions":options,"supportsFastMode":fast}))
+            "isDefault":id=="default","thinkingOptions":options,"supportsFastMode":capabilities.fast}))
         })
         .collect()
 }

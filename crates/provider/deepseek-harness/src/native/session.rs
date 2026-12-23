@@ -53,7 +53,7 @@ pub(crate) async fn open(
     let overlay = super::mcp::Overlay::write(&spec.config)?;
     let mut runtime =
         Runtime::open_with(client, &spec.cwd, spec.workspace_id.as_deref(), overlay).await?;
-    let catalog = runtime.api.call("session/modelCatalog", json!({})).await?;
+    let catalog = runtime.api.model_catalog().await?;
     let presets = runtime.api.call("agentPresets/list", json!({})).await?;
     let mut request = json!({"cwd":spec.cwd});
     if let Some(mode) = spec
@@ -412,7 +412,7 @@ impl Session {
 }
 
 // `accepts_images` keeps its `false` default. The Host refuses pictures for a text-only model,
-// which costs `start` the session, and `session/modelCatalog` does not say which models those are.
+// which costs `start` the session, and the model catalog does not say which models those are.
 #[async_trait::async_trait]
 impl AgentSession for Session {
     fn validate_config_update(&self, config: &StoredAgentConfig) -> Result<(), AgentSessionError> {

@@ -68,11 +68,15 @@ fn isolated_patch(
 ) -> Result<Value, AgentSessionError> {
     let mut ids = BTreeSet::new();
     let mut patch = Vec::new();
-    for line in configuration
-        .lines()
-        .filter_map(|line| line.strip_prefix("- id: "))
-    {
-        let id = line.trim().trim_matches(['\'', '"']);
+    // DSH before 0.3 composes `agents: []`; later releases refuse the key, even when empty.
+    let mut declares_agents = false;
+    let mut root = "";
+    for line in configuration.lines() {
+        let Some(id) = line.strip_prefix("- id: ") else {
+            declares_agents |= root == "agent-loop" && line.trim_start().starts_with("agents:");
+            continue;
+        };
+        let id = id.trim().trim_matches(['\'', '"']);
         if id.is_empty()
             || !id
                 .bytes()
@@ -81,6 +85,7 @@ fn isolated_patch(
         {
             return Err(AgentSessionError::Failed);
         }
+        root = id;
         // Disable every composed root first, including user tool/persistence plugins.
         patch.push(json!({"id":id,"disabled":true}));
     }
@@ -106,15 +111,35 @@ fn isolated_patch(
     if !core.iter().all(|id| ids.contains(id)) {
         return Err(AgentSessionError::Unavailable);
     }
-    patch.extend(core.iter().map(|id| json!({"id":id,"disabled":false})));
+    // Roots that only some releases compose: native tool schemas, in-memory session data and
+    // DeepSeek credentials. The API key and the signed-in account are separate model routes.
+    let optional = [
+        "tool-executor-native",
+        "tool-registry-native",
+        "session-data-persisted",
+        "authorization",
+        "deepseek-auth",
+        "deepseek-account",
+        "llm-deepseek-account",
+    ];
+    patch.extend(
+        core.iter()
+            .chain(optional.iter().filter(|id| ids.contains(*id)))
+            .map(|id| json!({"id":id,"disabled":false})),
+    );
     patch.extend([
         json!({"id":"headless-runner","inject":[],"config":{"task":format!("{prompt}\nReturn only JSON matching this schema: {schema}")}}),
         json!({"id":"agent-default-model","config":{"provider":model[0],"model":model[1]}}),
-        json!({"id":"tools","config":{"mode":"native"}}),
-        json!({"id":"agent-loop","config":{"agents":[]}}),
         json!({"id":"system-prompt","config":{"includeHarnessIdentity":false,"includeRuntimeContext":false,
             "personaPrefix":"Generate only the requested metadata from the supplied text.","personaSuffix":""}}),
     ]);
+    // A separate native tool root replaced the `mode` setting, which `tools` then refuses.
+    if !ids.contains("tool-executor-native") && !ids.contains("tool-registry-native") {
+        patch.push(json!({"id":"tools","config":{"mode":"native"}}));
+    }
+    if declares_agents {
+        patch.push(json!({"id":"agent-loop","config":{"agents":[]}}));
+    }
     Ok(Value::Array(patch))
 }
 

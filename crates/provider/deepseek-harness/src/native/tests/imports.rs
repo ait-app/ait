@@ -284,7 +284,7 @@ async fn import_preserves_explicit_model_effort_and_custom_native_permissions() 
     assert_eq!(imported.config.thinking_option_id.as_deref(), Some("high"));
     assert_eq!(imported.config.mode_id, None);
     assert_eq!(imported.descriptor.title.as_deref(), Some("Imported title"));
-    assert_eq!(fixture.requests("session/modelCatalog"), [] as [Value; 0]);
+    assert_eq!(fixture.requests("models/catalog"), [] as [Value; 0]);
 }
 
 #[tokio::test]
