@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::transport::{connect, request};
-use super::{Process, TOKEN, ready, start, start_with_path, terminate};
+use super::{Process, TOKEN, command, ready, start, start_with_path, terminate};
 
 const READ_CAPABILITIES: &[&str] = &[
     "daemon.get_status.request",
@@ -70,6 +70,46 @@ async fn missing_provider_is_reported_and_editors_return_migration_responses() {
             .contains("desktop app")
     );
     drop(socket);
+    terminate(&mut process).await;
+}
+
+/// The working directory of process `pid`, as the operating system reports it.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn working_directory(pid: u32) -> std::path::PathBuf {
+    if cfg!(target_os = "linux") {
+        return std::fs::read_link(format!("/proc/{pid}/cwd")).unwrap();
+    }
+    let output = std::process::Command::new("lsof")
+        .args(["-a", "-p", &pid.to_string(), "-d", "cwd", "-Fn"])
+        .output()
+        .unwrap();
+    let fields = String::from_utf8(output.stdout).unwrap();
+    fields
+        .lines()
+        .find_map(|field| field.strip_prefix('n'))
+        .unwrap_or_else(|| panic!("no working directory in {fields:?}"))
+        .into()
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn daemon_works_from_its_data_directory_so_the_launch_directory_can_go() {
+    let root = tempfile::tempdir().unwrap();
+    let log = root.path().join("server.log");
+    let launch = root.path().join("launch");
+    std::fs::create_dir(&launch).unwrap();
+    let mut process = Process(
+        command(&root.path().join("state"), &log)
+            .current_dir(&launch)
+            .spawn()
+            .unwrap(),
+    );
+    let address = ready(&mut process, &log).await;
+
+    let state = root.path().join("state").canonicalize().unwrap();
+    assert_eq!(working_directory(process.0.id()), state);
+    std::fs::remove_dir(&launch).unwrap();
+    assert!(info(&address).await["server_id"].is_string());
     terminate(&mut process).await;
 }
 

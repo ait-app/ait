@@ -35,6 +35,11 @@
   own directory, as `provider_usage_get` already did, instead of those of the Host's default
   directory. Update the Host daemon to use it.
 
+- The Host daemon keeps working after the directory it was started from is deleted. It now
+  runs from its data directory; before, Provider commands could fail to start until the daemon
+  was restarted. A Provider usage query without a directory now reads the data directory
+  instead of the start directory. Update the Host daemon to use it.
+
 ## 0.3.26 - 2026-12-23
 
 - An automatic switch between the dark and light system themes no longer rebuilds open panels on

@@ -20,6 +20,16 @@ fn start(directory: &Path, log: &Path) -> Process {
 }
 
 fn start_with_path(directory: &Path, log: &Path, path: Option<&std::ffi::OsStr>) -> Process {
+    let mut command = command(directory, log);
+    if let Some(path) = path {
+        command.current_dir(directory.parent().unwrap());
+        command.env("PATH", path);
+    }
+    Process(command.spawn().unwrap())
+}
+
+/// The daemon command for data `directory` with offline Provider settings, logging to `log`.
+fn command(directory: &Path, log: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_aitd"));
     command
         .args([
@@ -72,11 +82,7 @@ fn start_with_path(directory: &Path, log: &Path, path: Option<&std::ffi::OsStr>)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(std::fs::File::create(log).unwrap());
-    if let Some(path) = path {
-        command.current_dir(directory.parent().unwrap());
-        command.env("PATH", path);
-    }
-    Process(command.spawn().unwrap())
+    command
 }
 
 #[path = "transport.rs"]
