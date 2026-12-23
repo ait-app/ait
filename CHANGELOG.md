@@ -1,15 +1,13 @@
 # Ait changelog
 
-## 0.3.27 - 2026-12-24
+## Unreleased
 
-- DeepSeek Harness 0.3.0 works again. Its models could not be listed, so conversations did not
-  start or reopen. Automatic titles and other generated text, which did not work with 0.2.2
-  either, are back as well. Update the Host daemon to use it.
-
-- Claude Code's **Fast mode** switch now appears for every model that Claude Code offers it on,
-  such as Fable 5.2 and Opus 5.5, and **Off** is listed as a thinking level only where Claude
-  Code accepts it. Update the Host daemon to use it.
-
+- Create a workspace from a GitHub pull request even when Git uses a local mirror or
+  the checkout was cloned with only the default branch.
+- Keep new workspaces in progress while the first agent starts and retry checkout status
+  after restoring an archived worktree. Detect uncommitted changes to setup commands.
+- Codex commands such as `/goal clear` now finish sending and remain visible after reload.
+- Keep generated links out of copied inline code and reduce cache writes during long replies.
 - Reuse connections when loading GitHub.com pull requests, issues and check logs. The host uses your
   existing GitHub CLI sign-in and falls back to the CLI if it cannot connect directly.
   Forks with several remotes follow the CLI’s repository selection even without a configured default.
@@ -38,6 +36,16 @@
 - Post comments, reply to threads, submit a review and mark files as viewed from the PR page.
   **Host settings** shows GitHub usage and lets you opt into PR notifications, local CI repairs
   and automatic archive after merge. Cancel a pending archive in the sidebar.
+
+## 0.3.27 - 2026-12-24
+
+- DeepSeek Harness 0.3.0 works again. Its models could not be listed, so conversations did not
+  start or reopen. Automatic titles and other generated text, which did not work with 0.2.2
+  either, are back as well. Update the Host daemon to use it.
+
+- Claude Code's **Fast mode** switch now appears for every model that Claude Code offers it on,
+  such as Fable 5.2 and Opus 5.5, and **Off** is listed as a thinking level only where Claude
+  Code accepts it. Update the Host daemon to use it.
 
 - On GitLab, a workspace shows its merge request when the branch was pushed under another
   name, such as `git push -u origin HEAD:fix/login`. The sidebar and the PR panel used to look
