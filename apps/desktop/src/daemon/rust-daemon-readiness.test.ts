@@ -19,6 +19,12 @@ interface ReadinessConfig {
 
 const fixtures: ReturnType<typeof create>[] = [];
 
+/** A child process starts in its own time on a busy machine; nothing here measures how fast. */
+const CHILD_DEADLINE_MS = 20_000;
+/** Covers the manager's default startup deadline, which `startUntilDeadline` lets pass. */
+const STARTUP_DEADLINE_MS = 30_000;
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+
 beforeEach(() => vi.stubEnv("AIT_SERVER_TOKEN", undefined));
 
 function create(config: ReadinessConfig = {}) {
@@ -40,18 +46,56 @@ function create(config: ReadinessConfig = {}) {
       binary: executable,
       home,
       listen: "127.0.0.1:0",
-      timeoutMs: 800,
     });
     managers.push(instance);
     return instance;
   };
   const lines = (name: string) =>
     existsSync(path.join(home, name))
-      ? readFileSync(path.join(home, name), "utf8").trim().split("\n")
+      ? readFileSync(path.join(home, name), "utf8").split("\n").filter(Boolean)
       : [];
   const fixture = { home, configure, manager, managers, lines };
   fixtures.push(fixture);
   return fixture;
+}
+
+/**
+ * Start against a daemon that never answers. The deadline passes in virtual time, and only once
+ * `reached` shows that the child got to the point where it stays silent.
+ */
+async function startUntilDeadline(manager: RustDaemonManager, reached: () => boolean) {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    const outcome = manager.start().then(
+      () => null,
+      (error: unknown) => error,
+    );
+    await vi.waitFor(() => expect(reached()).toBe(true), { timeout: CHILD_DEADLINE_MS });
+    await vi.advanceTimersByTimeAsync(STARTUP_DEADLINE_MS); // virtual time
+    return await outcome;
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+/** Start and expect the failure that `config` configures, not one from an earlier phase. */
+async function expectStartFailure(
+  fixture: ReturnType<typeof create>,
+  manager: RustDaemonManager,
+  config: ReadinessConfig,
+) {
+  if (config.waitForReady) {
+    const error = await startUntilDeadline(manager, () => fixture.lines("pids").length > 0);
+    expect(error).toMatchObject({ message: "Timed out waiting for Rust daemon readiness." });
+  } else if (config.silent) {
+    const greeted = fixture.lines("hellos").length;
+    const error = await startUntilDeadline(manager, () => fixture.lines("hellos").length > greeted);
+    expect(error).toMatchObject({ message: "Rust daemon handshake timed out." });
+  } else {
+    await expect(manager.start()).rejects.toThrow(
+      config.closeHello ? "closed before readiness handshake" : "Rust daemon rejected",
+    );
+  }
 }
 
 afterEach(async () => {
@@ -93,7 +137,7 @@ describe.skipIf(process.platform === "win32")("daemon readiness and process owne
     async (config) => {
       const fixture = create(config);
       const manager = fixture.manager();
-      await expect(manager.start()).rejects.toThrow();
+      await expectStartFailure(fixture, manager, config);
       const pid = Number(fixture.lines("pids")[0]);
       expect(() => process.kill(pid, 0)).not.toThrow();
       expect(manager.status()).toMatchObject({ status: "errored", pid, ownedByDesktop: true });
@@ -110,7 +154,7 @@ describe.skipIf(process.platform === "win32")("daemon readiness and process owne
   it("still stops an unresponsive child when explicitly requested", async () => {
     const fixture = create({ silent: true });
     const manager = fixture.manager();
-    await expect(manager.start()).rejects.toThrow();
+    await expectStartFailure(fixture, manager, { silent: true });
     const pid = Number(fixture.lines("pids")[0]);
     await expect(manager.stop()).resolves.toMatchObject({ status: "stopped", pid: null });
     expect(fixture.lines("terminations")).toEqual([String(pid)]);
@@ -120,7 +164,7 @@ describe.skipIf(process.platform === "win32")("daemon readiness and process owne
   it("replaces an unresponsive child only on explicit restart", async () => {
     const fixture = create({ silent: true });
     const manager = fixture.manager();
-    await expect(manager.start()).rejects.toThrow();
+    await expectStartFailure(fixture, manager, { silent: true });
     const pid = Number(fixture.lines("pids")[0]);
     fixture.configure({});
     const next = await manager.restart();
@@ -133,7 +177,7 @@ describe.skipIf(process.platform === "win32")("daemon readiness and process owne
   it("does not hand over a child that never reported ready", async () => {
     const fixture = create({ waitForReady: true });
     const manager = fixture.manager();
-    await expect(manager.start()).rejects.toThrow();
+    await expectStartFailure(fixture, manager, { waitForReady: true });
     const pid = Number(fixture.lines("pids")[0]);
     await expect(manager.retainForNextSession()).resolves.toBe(false);
     expect(existsSync(path.join(fixture.home, "desktop-daemon.json"))).toBe(false);
@@ -147,7 +191,7 @@ describe.skipIf(process.platform === "win32")("daemon readiness and process owne
     async (config) => {
       const fixture = create(config);
       const first = fixture.manager();
-      await expect(first.start()).rejects.toThrow();
+      await expectStartFailure(fixture, first, config);
       const pid = Number(fixture.lines("pids")[0]);
       await expect(first.retainForNextSession()).resolves.toBe(true);
       await first.stop();
@@ -168,7 +212,7 @@ describe.skipIf(process.platform === "win32")("daemon readiness and process owne
       fixture.configure(config);
       const next = fixture.manager();
       expect(next.adoptionPending()).toBe(false);
-      await expect(next.start()).rejects.toThrow();
+      await expectStartFailure(fixture, next, config);
       expect(next.adoptionPending()).toBe(true);
       expect(existsSync(path.join(fixture.home, "desktop-daemon.json"))).toBe(true);
       expect(fixture.lines("pids")).toHaveLength(1);
@@ -197,8 +241,9 @@ describe.skipIf(process.platform === "win32")("daemon readiness and process owne
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       const adopted = next.start();
-      await vi.waitFor(() =>
-        expect(fixture.lines("requests")).toContain("daemon.get_status.request"),
+      await vi.waitFor(
+        () => expect(fixture.lines("requests")).toContain("daemon.get_status.request"),
+        { timeout: CHILD_DEADLINE_MS },
       );
       vi.advanceTimersByTime(6_000); // virtual time
       fixture.configure({});
@@ -231,14 +276,17 @@ describe.skipIf(process.platform === "win32")("daemon readiness and process owne
     await first.retainForNextSession();
     process.kill(running.pid!, "SIGTERM");
     await expect
-      .poll(() => {
-        try {
-          process.kill(running.pid!, 0);
-          return true;
-        } catch {
-          return false;
-        }
-      })
+      .poll(
+        () => {
+          try {
+            process.kill(running.pid!, 0);
+            return true;
+          } catch {
+            return false;
+          }
+        },
+        { timeout: CHILD_DEADLINE_MS },
+      )
       .toBe(false);
     const next = await fixture.manager().start();
     expect(next.status).toBe("running");
@@ -251,7 +299,11 @@ describe.skipIf(process.platform === "win32")("daemon readiness and process owne
     const fixture = create({ exitBeforeReady: true });
     const manager = fixture.manager();
     await expect(manager.start()).rejects.toThrow();
-    expect(manager.status()).toMatchObject({ status: "errored", pid: null, ownedByDesktop: false });
+    expect(manager.status()).toMatchObject({
+      status: "errored",
+      pid: null,
+      ownedByDesktop: false,
+    });
     fixture.configure({});
     await expect(manager.start()).resolves.toMatchObject({ status: "running" });
     expect(fixture.lines("pids")).toHaveLength(2);
