@@ -4,6 +4,10 @@ import type { PrPaneCheck, PrPaneData, ReviewState } from "./data";
 import type { PrTimelineEntry } from "./timeline";
 
 export type Summary = NonNullable<PrPaneData["summary"]>;
+export function reviewRevision({ url, headSha, baseSha }: Summary) {
+  return JSON.stringify([url, headSha, baseSha]);
+}
+
 export type Detail = NonNullable<CheckoutForgeGetCheckDetailsResponse["payload"]["details"]>;
 export type ReviewEntry = Exclude<PrTimelineEntry, { kind: "review" }>;
 export interface Discussion {

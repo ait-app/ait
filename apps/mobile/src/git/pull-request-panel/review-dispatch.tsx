@@ -37,7 +37,7 @@ export function DispatchPreview({
   const toast = useToast();
   const client = useHostRuntimeClient(serverId);
   const connected = useHostRuntimeIsConnected(serverId);
-  const behavior = useSettings((s) => s.sendBehavior);
+  const activeTurnBehavior = useSettings((s) => s.sendBehavior);
   const agents = useSessionStore((s) => s.sessions[serverId]?.agents);
   const candidates = Array.from(agents?.values() ?? [])
     .filter(
@@ -69,7 +69,7 @@ export function DispatchPreview({
   const context = promptContext(
     summary.url,
     summary.headSha,
-    cwd,
+    agent?.cwd || cwd,
     selected,
     i18n.language,
     push,
@@ -97,7 +97,6 @@ export function DispatchPreview({
     if (!agent || !client || !connected) return;
     setSending(true);
     try {
-      const activeTurnBehavior = behavior === "steer" ? "steer" : "interrupt";
       await dispatchComposerAgentMessage({
         client,
         agentId: agent.id,

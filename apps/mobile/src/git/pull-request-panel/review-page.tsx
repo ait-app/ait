@@ -33,6 +33,7 @@ import { getCheckIdentity } from "./checks-section";
 import {
   discussions,
   reviewData,
+  reviewRevision,
   type Discussion,
   type Handoff,
   type Summary,
@@ -118,9 +119,10 @@ const labels = "workspace.git.pr.reviewPage";
 export function ReviewPage(props: PageProps) {
   const { t } = useTranslation();
   const { data, summary, serverId, cwd, onRefresh, workspaceId, pending } = props;
-  const projectId = useSessionStore((s) =>
-    workspaceId ? s.sessions[serverId]?.workspaces?.get(workspaceId)?.projectId : undefined,
+  const workspace = useSessionStore((s) =>
+    workspaceId ? s.sessions[serverId]?.workspaces?.get(workspaceId) : undefined,
   );
+  const projectId = workspace?.projectId;
   const commits = useSessionStore(
     (s) => s.sessions[serverId]?.serverInfo?.features?.githubCommits === true,
   );
@@ -150,7 +152,10 @@ export function ReviewPage(props: PageProps) {
   const setTab = props.navigation?.select ?? setLocalTab;
   const [job, setJob] = useState("");
   const [focus, setFocus] = useState<{ path: string; line?: number; side?: string }>();
-  const [request, dispatch] = useState<Handoff>();
+  const [request, setRequest] = useState<{ revision: string; material: Handoff }>();
+  const revision = reviewRevision(summary);
+  // An asynchronous job read retains the revision from the selection, not the latest render.
+  const dispatch = (material: Handoff) => setRequest({ revision, material });
   const model = useChecks({
     serverId,
     cwd,
@@ -542,14 +547,26 @@ export function ReviewPage(props: PageProps) {
               <ReviewInfo summary={summary} partial={!!pending} />
             </GithubDialog>
           ) : null}
-          {request ? (
+          {request && (request.revision !== revision || props.stale) ? (
+            <GithubDialog
+              title={tr("Pull request changed", "拉取请求已更新")}
+              close={() => setRequest(undefined)}
+            >
+              <Text style={ui.warning}>
+                {tr(
+                  "Refresh and select the checks or comments again before sending.",
+                  "请刷新并重新选择检查或评论，再交给 Agent。",
+                )}
+              </Text>
+            </GithubDialog>
+          ) : request ? (
             <DispatchPreview
               serverId={serverId}
-              cwd={cwd}
+              cwd={workspace?.workspaceDirectory ?? cwd}
               workspaceId={workspaceId}
               summary={summary}
-              request={request}
-              close={() => dispatch(undefined)}
+              request={request.material}
+              close={() => setRequest(undefined)}
             />
           ) : null}
         </View>

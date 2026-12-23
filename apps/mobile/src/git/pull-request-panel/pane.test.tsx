@@ -8,6 +8,7 @@ import { useWorkspaceAttachmentsStore } from "@/attachments/workspace-attachment
 import type { ToastApi } from "@/components/toast-host";
 import { ToastApiProvider } from "@/contexts/toast-context";
 import { useCheckoutGitActionsStore } from "@/git/actions-store";
+import { APP_SETTINGS_QUERY_KEY, DEFAULT_CLIENT_SETTINGS } from "@/hooks/use-settings/storage";
 import { useSessionStore, type Agent } from "@/stores/session-store";
 import * as composerActions from "@/composer/actions";
 import { useDraftStore } from "@/stores/draft-store";
@@ -1249,13 +1250,17 @@ describe("GitHub review snapshot", () => {
         comment("two", { author: "robot" }),
       ],
     });
-    render(
-      <QueryClientProvider client={new QueryClient()}>
+    const queryClient = new QueryClient();
+    const view = (
+      revision: Partial<NonNullable<PrPaneData["summary"]>> = {},
+      workspaceId = repository ? undefined : "ws",
+    ) => (
+      <QueryClientProvider client={queryClient}>
         <ToastApiProvider api={toastApi()}>
           <PullRequestPane
-            data={data}
+            data={{ ...data, summary: data.summary && { ...data.summary, ...revision } }}
             serverId={serverId}
-            workspaceId={repository ? undefined : "ws"}
+            workspaceId={workspaceId}
             repositoryReview={
               repository
                 ? { actions: <span>Open task workspace</span>, refresh: vi.fn(), refreshing: false }
@@ -1265,9 +1270,12 @@ describe("GitHub review snapshot", () => {
             activityLoading={false}
           />
         </ToastApiProvider>
-      </QueryClientProvider>,
+      </QueryClientProvider>
     );
+    const { rerender } = render(view());
     return {
+      queryClient,
+      refreshReview: (...args: Parameters<typeof view>) => rerender(view(...args)),
       checkoutPrDiff,
       checkoutPrRerun,
       checkoutForgeGetCheckDetails,
@@ -1487,6 +1495,37 @@ describe("GitHub review snapshot", () => {
     expect(screen.getByText("Finish your review")).toBeTruthy();
     fireEvent.click(screen.getByText("Remove"));
   });
+  it.each(["headSha", "baseSha"] as const)(
+    "keeps the review body and queued lines together as read-only drafts when %s changes",
+    async (field) => {
+      const { refreshReview, checkoutGithubChange } = renderReview(2, true);
+      fireEvent.click(screen.getByTestId("pr-tab-files"));
+      fireEvent.click(await screen.findByTestId("pr-gutter-new-2"));
+      fireEvent.change(screen.getByTestId("pr-line-draft"), {
+        target: { value: "Check this line" },
+      });
+      fireEvent.click(screen.getByText("Start a review"));
+      fireEvent.click(screen.getByText(/Review changes.*1/));
+      fireEvent.change(await screen.findByTestId("pr-write-body"), {
+        target: { value: "Original review" },
+      });
+      fireEvent.click(screen.getByText("Approve"));
+
+      refreshReview({ [field]: "new" });
+      expect(screen.getByText("Pull request changed")).toBeTruthy();
+      expect(screen.queryByTestId("pr-write-submit")).toBeNull();
+      expect(screen.queryByTestId("pr-write-body")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.click(screen.getByText("View drafts"));
+      expect(screen.getByText("Original review")).toBeTruthy();
+      expect(screen.getByText(/Check this line/)).toBeTruthy();
+      fireEvent.click(screen.getByText("Discard this revision’s drafts"));
+      fireEvent.click(screen.getByText(/Review changes/));
+      expect(await screen.findByTestId("pr-write-body")).toHaveProperty("value", "");
+      expect(screen.queryByText(/Check this line/)).toBeNull();
+      expect(checkoutGithubChange).not.toHaveBeenCalled();
+    },
+  );
   it("keeps a comment local through editing and writes against the displayed head", async () => {
     const { checkoutGithubChange } = renderReview(2, true);
     const box = screen.getByTestId("pr-write-comment-input") as HTMLTextAreaElement;
@@ -1633,6 +1672,64 @@ describe("GitHub review snapshot", () => {
       }),
     );
   });
+  it.each(["reading", "previewing"])(
+    "rejects previous-head CI evidence while %s",
+    async (stage) => {
+      const { refreshReview, checkoutForgeGetCheckDetails: get } = renderReview();
+      const log = Promise.withResolvers<Awaited<ReturnType<typeof get>>>();
+      const result = await get();
+      get.mockClear().mockReturnValueOnce(log.promise);
+      fireEvent.click(screen.getByText("Fix with Agent"));
+      await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+      if (stage === "previewing") {
+        log.resolve(result);
+        await screen.findByTestId("pr-send-confirm");
+      }
+      refreshReview({ headSha: "new-head" });
+      if (stage === "reading") log.resolve(result);
+      expect(await screen.findByText("Pull request changed")).toBeTruthy();
+      expect(screen.queryByTestId("pr-send-confirm")).toBeNull();
+      expect(screen.queryByText(/error: unused/)).toBeNull();
+    },
+  );
+  it("uses the linked worktree or selected agent directory for task handoffs only", async () => {
+    const { refreshReview, checkoutForgeGetCheckDetails: get } = renderReview(
+      2,
+      false,
+      "failure",
+      true,
+    );
+    act(() =>
+      useSessionStore.setState((state) => ({
+        sessions: {
+          [serverId]: {
+            ...state.sessions[serverId],
+            workspaces: new Map([["linked", { workspaceDirectory: "/worktrees/linked" }]]),
+            agents: new Map([
+              [
+                "worker",
+                {
+                  id: "worker",
+                  workspaceId: "linked",
+                  title: "Linked worker",
+                  cwd: "/worktrees/linked/subdir",
+                  lastActivityAt: new Date(),
+                },
+              ],
+            ]),
+          } as unknown as (typeof state.sessions)[string],
+        },
+      })),
+    );
+    refreshReview({}, "linked");
+    fireEvent.click(screen.getByText("Fix with Agent"));
+    await screen.findByTestId("pr-send-confirm");
+    expect(get).toHaveBeenCalledWith(expect.objectContaining({ cwd }));
+    expect(screen.getByText(/Do not commit/).textContent).toContain("/worktrees/linked/subdir");
+    fireEvent.click(screen.getByText("New agent draft"));
+    expect(screen.getByText(/Do not commit/).textContent).toContain("/worktrees/linked");
+    expect(screen.getByText(/Do not commit/).textContent).not.toContain("/subdir");
+  });
   it("previews the failed log with safety instructions before creating a draft", async () => {
     const { checkoutPrRerun } = renderReview();
     fireEvent.click(screen.getByText("Fix with Agent"));
@@ -1662,18 +1759,23 @@ describe("GitHub review snapshot", () => {
       open.mockRestore();
     }
   });
-  it("only offers live workspace agents and dispatches the edited prompt on confirmation", async () => {
+  it("only offers live workspace agents and queues the edited prompt on confirmation", async () => {
     const send = vi
       .spyOn(composerActions, "dispatchComposerAgentMessage")
       .mockResolvedValue(undefined);
     try {
-      renderReview();
+      const { queryClient } = renderReview();
+      queryClient.setQueryData(APP_SETTINGS_QUERY_KEY, {
+        ...DEFAULT_CLIENT_SETTINGS,
+        sendBehavior: "queue",
+      });
       act(() =>
         useSessionStore.setState((state) => {
           const session = state.sessions[serverId];
           const agent = {
             id: "worker",
             title: "Workspace worker",
+            status: "running" as const,
             workspaceId: "ws",
             cwd,
             lastActivityAt: new Date(),
@@ -1720,6 +1822,8 @@ describe("GitHub review snapshot", () => {
       expect(send).toHaveBeenCalledWith(
         expect.objectContaining({
           agentId: "worker",
+          activeTurnBehavior: "queue",
+          activeTurnId: undefined,
           text: expect.stringMatching(/^Fix lint only[\s\S]*error: unused/),
         }),
       );

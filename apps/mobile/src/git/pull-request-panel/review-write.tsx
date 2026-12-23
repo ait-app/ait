@@ -22,7 +22,7 @@ import { MarkdownRenderer } from "@/components/markdown/renderer";
 import { useHostRuntimeClient } from "@/runtime/host-runtime";
 import { useSessionStore } from "@/stores/session-store";
 import { useToast } from "@/contexts/toast-context";
-import type { Summary } from "./review-model";
+import { reviewRevision, type Summary } from "./review-model";
 import type { PrTimelineEntry } from "./timeline";
 import { ui, followLink, useGithubText } from "./review-ui";
 export { useGithubText } from "./review-ui";
@@ -34,7 +34,13 @@ type Change = Omit<
 type Inline = NonNullable<Change["comments"]>[number];
 type Editor = "description" | "labels" | "assignees" | "reviewers" | "review";
 type Anchor = { right: number; top: number };
-type Edit = { originalBody?: string; head: string; anchor?: Anchor; action: Editor; body: string };
+type Edit = {
+  originalBody?: string;
+  revision: string;
+  anchor?: Anchor;
+  action: Editor;
+  body: string;
+};
 type Writer = {
   metadata: boolean;
   scope: string;
@@ -187,12 +193,14 @@ export function GithubWriter({
       lock.current = false;
     }
   };
+  const revision = (action: Editor) =>
+    action === "review" ? reviewRevision(summary) : summary.headSha;
   const edit = (action: Editor, anchor?: Anchor) => {
     if (action !== "review" && !metadata) return;
     const originalBody = action === "description" ? (summary.body ?? "") : undefined;
     setEvent("COMMENT");
     setDraft({
-      head: summary.headSha,
+      revision: revision(action),
       action,
       anchor,
       originalBody,
@@ -201,9 +209,9 @@ export function GithubWriter({
   };
   const list = draft && ["labels", "assignees", "reviewers"].includes(draft.action);
   const review = draft?.action === "review";
+  const changed = !!draft && draft.revision !== revision(draft.action);
   const submit = async () => {
-    if (stale || draft?.head !== summary.headSha) return;
-    if (!draft) return;
+    if (!draft || stale || changed) return;
     const change: Change = review
       ? { action: "review", body: draft.body, event, comments: queue }
       : { action: "description", body: draft.body, originalBody: draft.originalBody };
@@ -301,11 +309,23 @@ export function GithubWriter({
             source={{ serverId, cwd, scope: accountScope }}
             field={draft.action as OptionField}
             summary={summary}
-            disabled={busy || !!stale || draft.head !== summary.headSha}
+            disabled={busy || !!stale || changed}
             save={async (delta) => {
               if (await send({ action: draft.action, ...delta })) setDraft(undefined);
             }}
           />
+        </GithubDialog>
+      ) : review && changed ? (
+        <GithubDialog
+          title={tr("Pull request changed", "拉取请求已更新")}
+          close={() => setDraft(undefined)}
+        >
+          <Text style={ui.warning}>
+            {tr(
+              "Review the updated diff before submitting. Earlier drafts are available under View drafts.",
+              "请重新核对差异再提交。关闭后可通过「查看旧稿」复制先前的评审内容。",
+            )}
+          </Text>
         </GithubDialog>
       ) : draft ? (
         <GithubDialog
@@ -321,12 +341,7 @@ export function GithubWriter({
                 size="sm"
                 testID="pr-write-submit"
                 loading={busy}
-                disabled={
-                  draft.head !== summary.headSha ||
-                  stale ||
-                  busy ||
-                  (!!required && !draft.body.trim())
-                }
+                disabled={changed || stale || busy || (!!required && !draft.body.trim())}
                 onPress={() => void submit()}
               >
                 {review ? labels.review : tr("Publish to GitHub", "发布到 GitHub")}
