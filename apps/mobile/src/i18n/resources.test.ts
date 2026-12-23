@@ -198,6 +198,16 @@ describe("translation resources", () => {
     }
   });
 
+  it("explains each chat search failure in every supported language", () => {
+    for (const key of ["connectionFailure", "historyChangedFailure", "revealFailure"] as const) {
+      expect(en.paneFind[key]).not.toBe("");
+      for (const [, resource] of nativeResources) {
+        expect(resource.paneFind[key]).not.toBe(en.paneFind[key]);
+        expect(resource.paneFind[key]).not.toBe("");
+      }
+    }
+  });
+
   it("localizes the pull request empty state in every supported language", () => {
     for (const [, resource] of nativeResources) {
       expect(resource.panels.pullRequest.emptyTitle).not.toBe(en.panels.pullRequest.emptyTitle);

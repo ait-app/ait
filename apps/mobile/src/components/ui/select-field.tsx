@@ -10,7 +10,12 @@ import {
 import { ChevronDown } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { Combobox, ComboboxItem, type ComboboxOption } from "@/components/ui/combobox";
+import {
+  Combobox,
+  ComboboxItem,
+  type ComboboxOption,
+  type ComboboxProps,
+} from "@/components/ui/combobox";
 import {
   createControlGeometry,
   resolveControlInteractionStyles,
@@ -58,6 +63,7 @@ export interface SelectFieldProps<TValue> {
   hint?: string;
   error?: string | null;
   searchable?: boolean;
+  desktopPlacement?: ComboboxProps["desktopPlacement"];
   searchPlaceholder?: string;
   title?: string;
   size?: FieldControlSize;
@@ -190,6 +196,7 @@ export function SelectField<TValue>({
   hint,
   error,
   searchable = false,
+  desktopPlacement,
   searchPlaceholder,
   title,
   size = "md",
@@ -328,6 +335,7 @@ export function SelectField<TValue>({
         value={selectedOptionId}
         onSelect={handleSelect}
         searchable={searchable}
+        desktopPlacement={desktopPlacement}
         searchPlaceholder={searchPlaceholder}
         emptyText={loading && visibleOptions.length === 0 ? t("common.states.loading") : emptyText}
         title={title ?? label}

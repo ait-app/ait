@@ -14,7 +14,7 @@ import { MarkdownBlockStack } from "./block-stack";
 import { GITHUB_RENDERERS, WEB_RENDERERS } from "./renderers";
 import { createMarkdownStyles } from "./styles";
 import { PENDING_MARKDOWN_IMAGE } from "./source";
-import { splitStreamingMarkdown } from "./streaming";
+import { previewStreamingMarkdown, splitStreamingMarkdown } from "./streaming";
 import { useMarkdownSource, type MarkdownImageContext } from "./images";
 import { MermaidFence, MermaidStreamingContext, splitMermaidFences } from "./fence/mermaid";
 import { VisualizationPreview } from "./visualization";
@@ -103,7 +103,8 @@ const MarkdownPart = memo(function MarkdownPart({
     (environment.client?.readFile
       ? { readFile: environment.client.readFile.bind(environment.client) }
       : undefined);
-  const { markdown, imageSources, linkRecognition, linkSource } = useMarkdownSource(text, {
+  const sourceText = streaming ? previewStreamingMarkdown(text) : text;
+  const { markdown, imageSources, linkRecognition, linkSource } = useMarkdownSource(sourceText, {
     workspaceRoot: environment.workspaceRoot,
     serverId: environment.serverId,
     ...imageContext,

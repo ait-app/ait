@@ -2,6 +2,9 @@ export const paneFind = {
   searching: "جارٍ البحث…",
   loading: "جارٍ التحميل…",
   failed: "فشل",
+  connectionFailure: "تعذر البحث في هذه المحادثة. تحقق من الاتصال بالمضيف وحاول مجددًا.",
+  historyChangedFailure: "تغيّر سجل المحادثة. أعد البحث.",
+  revealFailure: "تعذر عرض هذه النتيجة. حاول مرة أخرى.",
   retry: "إعادة المحاولة",
 
   title: "بحث",

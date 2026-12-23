@@ -20,9 +20,11 @@ const options = Array.from({ length: 20 }, (_, index) => ({
 function Picker({
   onSelect,
   fixedHeight,
+  placement = "top-start",
 }: {
   onSelect: (id: string) => void;
-  fixedHeight: number;
+  fixedHeight?: number;
+  placement?: "top-start" | "auto";
 }) {
   const anchorRef = useRef<View>(null);
   return (
@@ -31,7 +33,7 @@ function Picker({
       <Combobox
         anchorRef={anchorRef}
         open
-        desktopPlacement="top-start"
+        desktopPlacement={placement}
         desktopFixedHeight={fixedHeight}
         options={options}
         value=""
@@ -96,5 +98,31 @@ it("uses the roomier side only when the full picker cannot fit above the compose
   } finally {
     flushSync(() => root.unmount());
     container.remove();
+  }
+});
+
+it("keeps an auto-sized picker's options reachable at either edge of the viewport", async () => {
+  await i18n.changeLanguage("en");
+  await page.viewport(900, 600);
+  for (const top of [30, 530]) {
+    const container = document.createElement("div");
+    container.style.cssText = `position:fixed;top:${top}px;left:48px`;
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      const onSelect = vi.fn();
+      flushSync(() => root.render(<Picker onSelect={onSelect} placement="auto" />));
+      const panel = page.getByTestId("combobox-desktop-container");
+      const first = panel.getByRole("button", { name: "Model 1", exact: true });
+      await expect.element(first).toBeVisible();
+      await first.click({ timeout: 3000 });
+      expect(onSelect).toHaveBeenCalledExactlyOnceWith("0");
+      const anchor = page.getByTestId("trigger").element().getBoundingClientRect();
+      const frame = panel.element().getBoundingClientRect();
+      expect(top === 30 ? frame.top - anchor.bottom : anchor.top - frame.bottom).toBeCloseTo(5);
+    } finally {
+      flushSync(() => root.unmount());
+      container.remove();
+    }
   }
 });
