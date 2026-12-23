@@ -378,6 +378,81 @@ fn a_fork_branch_of_the_same_name_is_not_the_current_merge_request() {
 }
 
 #[test]
+fn status_also_matches_a_tracked_branch_named_differently_from_the_local_one() {
+    let renamed = ["branch.feature.merge=refs/heads/claude/fix"].as_slice();
+    let same_name = ["branch.feature.merge=refs/heads/feature"].as_slice();
+    let default_branch = ["branch.feature.merge=refs/heads/main"].as_slice();
+    // `feature@{push}` resolves here; only `gh` finds a pull request through it.
+    let push_upstream = [
+        "branch.feature.merge=refs/heads/claude/fix",
+        "push.default=upstream",
+    ]
+    .as_slice();
+    for (settings, source, found) in [
+        (&[][..], "claude/fix", false),
+        (renamed, "claude/fix", true),
+        (same_name, "claude/fix", false),
+        (default_branch, "main", false),
+        (push_upstream, "claude/fix", true),
+    ] {
+        let fixture = Fixture::new();
+        let main = fixture.git(&["rev-parse", "main"]);
+        for reference in ["refs/remotes/origin/main", "refs/remotes/origin/claude/fix"] {
+            fixture.git(&["update-ref", reference, &main]);
+        }
+        fixture.git(&[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ]);
+        fixture.git(&["config", "branch.feature.remote", "origin"]);
+        for setting in settings {
+            let (key, value) = setting.split_once('=').unwrap();
+            fixture.git(&["config", key, value]);
+        }
+        let mut request = pull();
+        request["head"]["ref"] = json!(format!("refs/heads/{source}"));
+        fixture.payload("list", &json!([request]));
+        fixture.payload("pull", &request);
+
+        assert_eq!(
+            fixture.status().status.map(|status| status.head_ref_name),
+            found.then(|| source.to_owned()),
+            "{settings:?}"
+        );
+    }
+}
+
+#[test]
+fn an_open_request_from_the_local_name_wins_and_a_closed_tracked_one_must_match_head() {
+    let fixture = Fixture::new();
+    fixture.git(&["config", "branch.feature.remote", "origin"]);
+    fixture.git(&["config", "branch.feature.merge", "refs/heads/claude/fix"]);
+    let mut tracked = pull();
+    tracked["number"] = json!("7");
+    tracked["head"]["ref"] = json!("refs/heads/claude/fix");
+    // The tracked branch's request is the more recently updated of the two.
+    fixture.payload("list", &json!([tracked, pull()]));
+
+    fixture.status();
+    let calls = fixture.calls();
+    assert!(calls.contains("get-pull\n--repo\ngroup/team/project\n--number\n42\n"));
+    assert!(!calls.contains("--number\n7\n"), "{calls}");
+
+    tracked["state"] = json!("merged");
+    tracked["head"]["sha"] = json!("outdated");
+    fixture.payload("list", &json!([tracked]));
+    assert!(fixture.status().status.is_none());
+    tracked["head"]["sha"] = json!(fixture.git(&["rev-parse", "HEAD"]));
+    fixture.payload("list", &json!([tracked]));
+    fixture.payload("pull", &tracked);
+    let status = fixture.status().status.unwrap();
+    assert!(status.is_merged);
+    assert_eq!(status.number, Some(7));
+    assert_eq!(status.head_ref_name, "claude/fix");
+}
+
+#[test]
 fn an_open_merge_request_past_the_first_page_is_still_found() {
     let fixture = Fixture::new();
     let mut other = pull();

@@ -335,6 +335,92 @@ fn branch_reuse_does_not_revive_a_stale_merged_request() {
     assert!(fixture.status().status.is_none());
 }
 
+/// Source branches `glab mr list` was asked about, in call order.
+fn asked_branches(calls: &str) -> Vec<&str> {
+    calls
+        .lines()
+        .zip(calls.lines().skip(1))
+        .filter_map(|(flag, branch)| (flag == "--source-branch").then_some(branch))
+        .collect()
+}
+
+#[test]
+fn status_also_asks_for_a_tracked_branch_named_differently_from_the_local_one() {
+    let renamed = ["branch.feature.merge=refs/heads/claude/fix"].as_slice();
+    let same_name = ["branch.feature.merge=refs/heads/feature"].as_slice();
+    let default_branch = ["branch.feature.merge=refs/heads/main"].as_slice();
+    // `feature@{push}` resolves here; only `gh` finds a pull request through it.
+    let push_upstream = [
+        "branch.feature.merge=refs/heads/claude/fix",
+        "push.default=upstream",
+    ]
+    .as_slice();
+    for (settings, source, asked) in [
+        (&[][..], "claude/fix", &["feature"][..]),
+        (renamed, "claude/fix", &["feature", "claude/fix"]),
+        (same_name, "claude/fix", &["feature"]),
+        (default_branch, "main", &["feature"]),
+        (push_upstream, "claude/fix", &["feature", "claude/fix"]),
+    ] {
+        let fixture = Fixture::new();
+        let main = fixture.git(&["rev-parse", "main"]);
+        for reference in ["refs/remotes/origin/main", "refs/remotes/origin/claude/fix"] {
+            fixture.git(&["update-ref", reference, &main]);
+        }
+        fixture.git(&[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ]);
+        fixture.git(&["config", "branch.feature.remote", "origin"]);
+        for setting in settings {
+            let (key, value) = setting.split_once('=').unwrap();
+            fixture.git(&["config", key, value]);
+        }
+        let mut request = mr();
+        request["source_branch"] = json!(source);
+        fixture.payload("list", &json!([request]));
+        fixture.payload("mr", &request);
+
+        let status = fixture.status().status;
+
+        assert_eq!(asked_branches(&fixture.calls()), asked, "{settings:?}");
+        assert_eq!(
+            status.map(|status| status.head_ref_name),
+            (asked.len() > 1).then(|| source.to_owned()),
+            "{settings:?}"
+        );
+    }
+}
+
+#[test]
+fn an_open_request_from_the_local_name_wins_and_a_closed_tracked_one_must_match_head() {
+    let fixture = Fixture::new();
+    fixture.git(&["config", "branch.feature.remote", "origin"]);
+    fixture.git(&["config", "branch.feature.merge", "refs/heads/claude/fix"]);
+    let mut tracked = mr();
+    tracked["iid"] = json!(7);
+    tracked["source_branch"] = json!("claude/fix");
+    fixture.payload("list", &json!([tracked, mr()]));
+
+    assert_eq!(fixture.status().status.unwrap().number, Some(42));
+    let calls = fixture.calls();
+    assert_eq!(asked_branches(&calls), ["feature"]);
+    assert!(calls.contains("mr\nview\n42\n"), "{calls}");
+
+    tracked["state"] = json!("merged");
+    tracked["sha"] = json!("outdated");
+    fixture.payload("list", &json!([tracked]));
+    assert!(fixture.status().status.is_none());
+    tracked["sha"] = json!(fixture.git(&["rev-parse", "HEAD"]));
+    fixture.payload("list", &json!([tracked]));
+    fixture.payload("mr", &tracked);
+    let status = fixture.status().status.unwrap();
+    assert!(status.is_merged);
+    assert_eq!(status.number, Some(7));
+    assert_eq!(status.head_ref_name, "claude/fix");
+}
+
 #[test]
 fn search_uses_issue_output_and_mr_json_flags_with_literal_user_arguments() {
     let fixture = Fixture::new();
