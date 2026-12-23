@@ -82,6 +82,9 @@ function MarkdownLink({
         <InlineLinkTrigger>
           <a
             {...anchorProps}
+            data-paseo-markdown-unwrap={
+              link.sourceType === "inline-code" || link.sourceType === "text" ? "true" : undefined
+            }
             style={anchorStyle}
             onMouseEnter={handleMouseEnter}
             onMouseLeave={handleMouseLeave}

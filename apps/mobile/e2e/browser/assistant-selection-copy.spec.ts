@@ -97,14 +97,17 @@ async function allowRichClipboard(context: BrowserContext): Promise<void> {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
 }
 
+// A single reply can span multiple virtualized Markdown rows.
+function renderedReply(page: Page) {
+  return page.getByTestId("agent-chat-scroll").filter({hasText:"Direct matches:"});
+}
+
 async function selectStructuredClipboardFixture(page: Page): Promise<void> {
   await selectAssistantTextRange(page, "Direct matches:", "ready");
 }
 
 async function selectAssistantElement(page: Page, selector: string): Promise<void> {
-  const assistantMessage = page.getByTestId("assistant-message").filter({
-    hasText: "Direct matches:",
-  });
+  const assistantMessage = renderedReply(page);
   await assistantMessage.locator(selector).evaluate((element) => {
     const selection = window.getSelection();
     const range = document.createRange();
@@ -124,21 +127,17 @@ async function selectAssistantListItemFromMarker(
   itemText: string,
   endText: string,
 ): Promise<void> {
-  const assistantMessage = page.getByTestId("assistant-message").filter({
-    hasText: "Direct matches:",
-  });
+  const assistantMessage = renderedReply(page);
   const item = assistantMessage
-    .locator(`[data-paseo-markdown-tag="${listTag}"]`)
+    .locator(`${listTag}, [data-paseo-markdown-tag="${listTag}"]`)
     .filter({ hasText: itemText })
-    .locator(':scope > [data-paseo-markdown-tag="li"]')
+    .locator(':scope > li, :scope > [data-paseo-markdown-tag="li"]')
     .filter({ hasText: itemText });
 
   await item.evaluate((element, selectedEndText) => {
     const marker = element.querySelector(':scope > [data-paseo-markdown-list-marker="true"]');
     const markerText = marker?.firstChild;
-    if (!(markerText instanceof Text)) {
-      throw new Error("Expected rendered list marker text");
-    }
+    // Native list markers are CSS boxes, not text nodes.
 
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     let endNode: Text | null = null;
@@ -157,7 +156,7 @@ async function selectAssistantListItemFromMarker(
     }
 
     const range = document.createRange();
-    range.setStart(markerText, 0);
+    range.setStart(markerText ?? element, 0);
     range.setEnd(endNode, endOffset);
     const selection = window.getSelection();
     selection?.removeAllRanges();
@@ -170,11 +169,9 @@ async function doubleClickAssistantMarkdownText(
   tag: "code" | "strong",
   text: string,
 ): Promise<void> {
-  const assistantMessage = page.getByTestId("assistant-message").filter({
-    hasText: "Direct matches:",
-  });
+  const assistantMessage = renderedReply(page);
   await assistantMessage
-    .locator(`[data-paseo-markdown-tag="${tag}"]`)
+    .locator(`${tag}, [data-paseo-markdown-tag="${tag}"]`)
     .filter({ hasText: text })
     .dblclick({ position: { x: 5, y: 5 } });
 }
@@ -184,9 +181,7 @@ async function selectAssistantTextRange(
   startText: string,
   endText: string,
 ): Promise<void> {
-  const assistantMessage = page.getByTestId("assistant-message").filter({
-    hasText: "Direct matches:",
-  });
+  const assistantMessage = renderedReply(page);
   await assistantMessage.evaluate(
     (element, selectedRange) => {
       const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
@@ -241,9 +236,7 @@ async function selectAssistantAcrossCodeLines(
   startText: string,
   endText: string,
 ): Promise<void> {
-  const assistantMessage = page.getByTestId("assistant-message").filter({
-    hasText: "Direct matches:",
-  });
+  const assistantMessage = renderedReply(page);
   await assistantMessage.evaluate(
     (element, selectedRange) => {
       const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
@@ -326,24 +319,23 @@ test("copying an assistant selection preserves Markdown structure and links", as
     );
     await openAgentRoute(page, agent);
 
-    const assistantMessage = page.getByTestId("assistant-message").filter({
-      hasText: "Direct matches:",
-    });
+    const assistantMessage = renderedReply(page);
+    await expect(page.getByText("strong prose", { exact: true }).first()).toBeVisible();
     for (const [tag, text] of [
       ["strong", "strong prose"],
       ["em", "emphasized prose"],
       ["s", "struck prose"],
     ]) {
       const formattedProse = assistantMessage
-        .locator(`[data-paseo-markdown-tag="${tag}"]`)
+        .locator(`${tag}, [data-paseo-markdown-tag="${tag}"]`)
         .filter({ hasText: text });
       await expect(formattedProse).toHaveCSS("font-family", "serif");
       await expect(formattedProse).not.toHaveAttribute("data-pmono");
     }
     const inlineCode = assistantMessage
-      .locator('[data-paseo-markdown-tag="code"]')
+      .locator('code, [data-paseo-markdown-tag="code"]')
       .filter({ hasText: "apply_patch" });
-    await expect(inlineCode).toHaveAttribute("data-pmono", "");
+    await expect(inlineCode).toHaveCSS("font-family", /mono|code/i);
 
     await selectStructuredClipboardFixture(page);
     await copySelection(page);
