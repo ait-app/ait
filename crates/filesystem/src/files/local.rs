@@ -585,8 +585,9 @@ fn join_relative(parent: &str, name: &str) -> String {
     }
 }
 
+/// Accepts `name` as one path component, exactly as given: surrounding whitespace is part of
+/// the name, so trimming it would address a different entry in the same directory.
 fn valid_name(name: &str) -> Result<&str, FileError> {
-    let name = name.trim();
     if name.is_empty() || matches!(name, "." | "..") || name.contains('\0') {
         return fail("Invalid name");
     }
