@@ -380,6 +380,9 @@ async function replaySteeredSleepTurnInBrowser(
 
 async function queueMessage(page: Page, prompt: string): Promise<void> {
   await fillComposerDraft(page, prompt);
+  // The running indicator can precede the first send acknowledgement. Until then
+  // the composer ignores the alternate send shortcut, even with a visible draft.
+  await expect(page.getByRole("button", { name: "Send and steer", exact: true })).toBeEnabled();
   await sendDraftToQueue(page);
 }
 
