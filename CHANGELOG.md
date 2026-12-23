@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.27 - 2026-12-24
 
 - DeepSeek Harness 0.3.0 works again. Its models could not be listed, so conversations did not
   start or reopen. Automatic titles and other generated text, which did not work with 0.2.2
@@ -78,6 +78,22 @@
 - When a Codex `UserPromptSubmit` hook blocks or stops a prompt, the turn now fails and shows
   the hook's reason. Before, it ended as a completed turn with no reply, so a schedule or
   another agent waiting for the result saw an empty success. Update the Host daemon to use it.
+
+- On Linux, signing in no longer silently forgets your credentials under window managers such
+  as Hyprland, Sway and i3, where Chromium cannot pick a keyring on its own. Ait now looks for
+  a running Secret Service at startup and stores credentials with it. When credentials cannot be
+  saved at all, the log and the online service panel say so, instead of signing you out on the
+  next start with no explanation.
+
+- Switching workspaces and tabs, opening Settings and the command palette, and typing while an
+  agent is streaming are faster, most visibly in large workspaces with hundreds of agents. The
+  interface and the protocol are unchanged.
+
+- An agent's live abilities, such as steering a turn that is still running, no longer disappear
+  when the agent is opened or listed from a host that does not own its session, when its
+  workspace is synced, or when the app restores it from its cache. Before, agents that declare
+  those abilities at runtime lost them and the app showed no control. Update the Host daemon to
+  use it.
 
 ## 0.3.26 - 2026-12-23
 
