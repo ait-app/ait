@@ -118,6 +118,23 @@ impl WorkspaceActivitySource for Running {
 }
 
 #[test]
+fn only_the_starting_workspace_is_running_until_initial_dispatch_finishes() {
+    let directory = directory().with_changes(model::changes::Changes::default());
+    let mut other = workspace();
+    other.workspace_id = "wks_b".into();
+    let records = [workspace(), other];
+    let guard = directory.clone().starting_agent("wks_a");
+    let initial = directory.workspace_statuses(&records, "first").unwrap();
+    assert_eq!(initial["wks_a"].bucket, WorkspaceStateBucket::Running);
+    assert_eq!(initial["wks_b"].bucket, WorkspaceStateBucket::Done);
+    let changes = directory.workspace_changes().unwrap().subscribe();
+    drop(guard);
+    assert!(changes.has_changed().unwrap());
+    let done = directory.workspace_status(&records[0], "failed").unwrap();
+    assert_eq!(done.bucket, WorkspaceStateBucket::Done);
+}
+
+#[test]
 fn directory_target_preserves_other_workspace_transition_history() {
     let directory = directory().with_activity_source(Arc::new(Running));
     let mut other = workspace();

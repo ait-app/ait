@@ -241,6 +241,7 @@ fn project_config_read(
             };
             encode(
                 ProjectConfigReadResult::Success {
+                    uncommitted_setup: result.uncommitted_setup,
                     repo_root: result.repo_root,
                     config,
                     revision: result.revision.map(protocol_revision),
@@ -296,6 +297,7 @@ fn project_config_write(
     ) {
         Ok(result) => encode(
             ProjectConfigWriteResult::Success {
+                uncommitted_setup: result.uncommitted_setup,
                 repo_root: result.repo_root,
                 config: PaseoConfigRaw::new(result.config).map_err(|_| ErrorCode::RegistryIo)?,
                 revision: protocol_revision(result.revision),
@@ -446,6 +448,7 @@ pub struct WorkspaceCreated {
     pub created_worktree_id: Option<String>,
     /// Fresh Workspace receipt awaiting its initial Agent, owned by the API coordinator.
     pub pending_agent: Option<domain::creation::protocol::Snapshot>,
+    _starting: Option<crate::directory::service::directory::InitialAgent>,
 }
 
 /// Create or replay a Workspace intent using the metadata creation coordinator.
@@ -471,6 +474,16 @@ pub fn workspace_creation_with_agent(
     create_workspace_intent(directory, params, Some(agent_intent))
 }
 
+fn initial_context(intent: &Value) -> domain::workspace::protocol::directory::FirstAgentContext {
+    domain::workspace::protocol::directory::FirstAgentContext {
+        prompt: intent["initialPrompt"].as_str().map(str::to_owned),
+        attachments: intent["attachments"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default(),
+    }
+}
+
 fn create_workspace_intent(
     directory: &Directory,
     mut params: Value,
@@ -487,14 +500,7 @@ fn create_workspace_intent(
     }
     let has_agent = agent_intent.is_some();
     if let Some(intent) = agent_intent {
-        request.first_agent_context =
-            Some(domain::workspace::protocol::directory::FirstAgentContext {
-                prompt: intent["initialPrompt"].as_str().map(str::to_owned),
-                attachments: intent["attachments"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default(),
-            });
+        request.first_agent_context = Some(initial_context(&intent));
         request.agent = None;
         params["agent"] = intent;
     }
@@ -508,6 +514,12 @@ fn create_workspace_intent(
     }
     let creations = directory.creations();
     let admission = creations.begin(Kind::Workspace, &key, params)?;
+    let starting = admission
+        .snapshot
+        .workspace_id
+        .as_deref()
+        .filter(|_| has_agent && admission.execute)
+        .map(|id| directory.starting_agent(id));
     if admission.snapshot.phase == Phase::Completed
         && let Some(id) = &admission.snapshot.workspace_id
         && !directory
@@ -521,6 +533,7 @@ fn create_workspace_intent(
             value: serde_json::json!({"workspace":admission.snapshot.workspace,"agent":admission.snapshot.agent,"setupTerminalId":null,"error":admission.snapshot.error,"creation":admission.snapshot}),
             created_worktree_id: None,
             pending_agent: admission.execute.then_some(admission.snapshot),
+            _starting: starting,
         });
     }
     request
@@ -561,6 +574,7 @@ fn create_workspace_intent(
                 value,
                 created_worktree_id,
                 pending_agent,
+                _starting: starting,
             })
         }
         Err(error) => {

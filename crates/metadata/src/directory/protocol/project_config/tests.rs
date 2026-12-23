@@ -126,6 +126,7 @@ fn canonical_requests_use_camel_case_and_require_expected_revision() {
 fn result_boolean_discriminator_matches_paseo_payload() {
     assert_eq!(
         serde_json::to_value(ProjectConfigReadResult::Success {
+            uncommitted_setup: None,
             repo_root: "/repo".to_owned(),
             config: None,
             revision: None,
@@ -135,6 +136,7 @@ fn result_boolean_discriminator_matches_paseo_payload() {
     );
     assert_eq!(
         serde_json::to_string(&ProjectConfigWriteResult::Success {
+            uncommitted_setup: Some(true),
             repo_root: "/repo".to_owned(),
             config: PaseoConfigRaw::new(json!({"scripts":{}})).unwrap(),
             revision: PaseoConfigRevision {
@@ -143,7 +145,7 @@ fn result_boolean_discriminator_matches_paseo_payload() {
             },
         })
         .unwrap(),
-        r#"{"ok":true,"repoRoot":"/repo","config":{"scripts":{}},"revision":{"mtimeMs":12.5,"size":42.0}}"#
+        r#"{"ok":true,"repoRoot":"/repo","config":{"scripts":{}},"revision":{"mtimeMs":12.5,"size":42.0},"hasUncommittedWorktreeSetupChanges":true}"#
     );
     assert_eq!(
         serde_json::to_value(ProjectConfigWriteResult::Failure {
