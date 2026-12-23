@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- On mobile and in narrow panes, the quota limit banner above the composer now stacks its
+  summary above the action row instead of squeezing the provider title into narrow lines beside
+  the resume controls. The custom-time editor stacks the same way on narrow widths.
+
 - On desktop and web, a sent message that holds a wide table no longer grows past the
   conversation, where its left side was cut off. The message stays as wide as the conversation
   and the table scrolls sideways inside it. This was most visible in **Agent notice** messages,
