@@ -64,7 +64,6 @@ test("opens a timeline image in a zoomable lightbox", async ({
   const lightboxImage = page.getByTestId("attachment-lightbox-image");
   const canvas = page.getByTestId("attachment-lightbox-canvas");
   await expect(lightboxImage).toBeVisible();
-  await canvas.hover();
   const transformedContent = canvas.locator(":scope > div").first();
   const initialBox = await transformedContent.boundingBox();
   const canvasBox = await canvas.boundingBox();
@@ -72,6 +71,10 @@ test("opens a timeline image in a zoomable lightbox", async ({
   expect(canvasBox).not.toBeNull();
   expect(initialBox!.width).toBeLessThan(canvasBox!.width);
   const zoomIn = page.getByRole("button", { name: "Zoom in", exact: true });
+  // The lightbox can open under the pointer without a mouseenter. Focus exposes
+  // the toolbar independently of the pointer's position on the previous screen.
+  await zoomIn.focus();
+  await expect(zoomIn).toHaveCSS("pointer-events", "auto");
   await zoomIn.click();
   await zoomIn.click();
   await zoomIn.click();
