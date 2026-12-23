@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- On desktop and web, a sent message that holds a wide table no longer grows past the
+  conversation, where its left side was cut off. The message stays as wide as the conversation
+  and the table scrolls sideways inside it. This was most visible in **Agent notice** messages,
+  which quote another agent's final reply.
+
 - **Run now** on a schedule no longer shows a timeout error when the agent works for more than a
   minute. It returns as soon as the run starts, and the schedule's details show the progress and
   result. Update the Host daemon to use it.
