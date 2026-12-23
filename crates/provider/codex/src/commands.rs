@@ -58,8 +58,21 @@ impl CodexSession {
             timestamp: discovery::timestamp(),
             item: json!({"type":"assistant_message","messageId":format!("control:{message_id}"),"text":message}),
         };
+        // Controls have a client receipt but no native user turn to rewind. Codex
+        // never echoes this input, so persist the same pair that live clients see.
+        let command = NativeItem {
+            key: format!("native:codex:command:{message_id}"),
+            turn_id: entry.turn_id.clone(),
+            timestamp: entry.timestamp.clone(),
+            item: json!({
+                "type": "user_message",
+                "clientMessageId": message_id,
+                "text": prompt.text,
+            }),
+        };
         // Capacity validation precedes any native mutation, so rejection is definitive.
         let mut notes = self.notes.clone();
+        notes.push(command.clone())?;
         notes.push(entry.clone())?;
         let goal_wait = method == Some("thread/goal/set")
             && params["status"] == "active"
@@ -86,6 +99,9 @@ impl CodexSession {
             self.pending_goal_start = goal_wait;
         }
         self.notes = notes;
+        self.stream
+            .events
+            .push_back(AgentTurnEvent::Timeline(command));
         self.stream
             .events
             .push_back(AgentTurnEvent::Timeline(entry));
