@@ -39,7 +39,8 @@ export AIT_SERVER_CLAUDE_BIN=/absolute/path/to/claude
 省略 `model` 和 `thinkingOptionId` 时使用 Claude 默认配置。
 
 模型/模式切换在下一轮生效；服务重启或取消后继续使用同一原生 Session UUID。
-原生模型别名按 CLI 的 `resolvedModel` 展示 fast mode 和关闭思考等能力。
+fast mode 和关闭思考按 CLI 模型列表中的 `supportsFastMode`、`supportsThinkingOff` 展示；旧版 CLI 没有报告的，
+以及不在列表中的模型，按 `resolvedModel` 或模型 ID 对应的官方模型判断。
 
 运行中发送消息的处理见[轮次规格](../architecture/turn.md#输入)：RPC 缺省中断当前轮次，
 MCP `agent_prompt` 缺省 steer，`queue` 等当前轮次结束。`messageId` 用于幂等重试，必须在重试时保持内容和投递方式不变。

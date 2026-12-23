@@ -29,6 +29,13 @@ use provider_core::ports::bot_session::{BotSessionSupport, InstructionDelivery};
 use provider_core::ports::native_history::{ListOptions, SessionDescriptor, SessionHistory};
 use provider_core::protocol::{provider::Details, timeline::NativeItem};
 
+/// What the CLI's model list says about one selectable model.
+#[derive(Debug)]
+struct ResolvedModel {
+    id: String,
+    capabilities: config::Capabilities,
+}
+
 /// Local Claude Code executable; credentials and native tools remain owned by Claude Code.
 #[derive(Debug, Clone)]
 pub struct ClaudeClient {
@@ -39,7 +46,8 @@ pub struct ClaudeClient {
     deadline: Duration,
     images: provider_native::images::ImageStore,
     environment: provider_core::ports::environment::AgentEnvironment,
-    resolved_models: std::sync::Arc<std::sync::RwLock<std::collections::BTreeMap<String, String>>>,
+    resolved_models:
+        std::sync::Arc<std::sync::RwLock<std::collections::BTreeMap<String, ResolvedModel>>>,
 }
 
 impl ClaudeClient {
@@ -98,7 +106,13 @@ impl ClaudeClient {
                     .as_str()
                     .filter(|value| value.len() <= 256),
             ) {
-                models.insert(alias.to_owned(), resolved.to_owned());
+                models.insert(
+                    alias.to_owned(),
+                    ResolvedModel {
+                        id: resolved.to_owned(),
+                        capabilities: config::Capabilities::reported(model),
+                    },
+                );
             }
         }
         Ok(())
@@ -142,22 +156,23 @@ impl ClaudeClient {
             |models| {
                 models
                     .iter()
-                    .map(|(alias, resolved)| json!({"id":alias,"label":resolved}))
+                    .map(|(alias, resolved)| json!({"id":alias,"label":resolved.id}))
                     .collect()
             },
         )
     }
 
-    fn resolved_config(&self, config: &StoredAgentConfig) -> StoredAgentConfig {
-        let mut resolved = config.clone();
-        if let Some(model) = self.resolved_models.read().ok().and_then(|models| {
-            models
-                .get(config.model.as_deref().unwrap_or("default"))
-                .cloned()
-        }) {
-            resolved.model = Some(model);
-        }
-        resolved
+    /// The capabilities of the model `config` selects, as last reported by the CLI.
+    fn capabilities(&self, config: &StoredAgentConfig) -> config::Capabilities {
+        self.resolved_models
+            .read()
+            .ok()
+            .and_then(|models| {
+                models
+                    .get(config.model.as_deref().unwrap_or("default"))
+                    .map(|model| model.capabilities)
+            })
+            .unwrap_or_else(|| config::Capabilities::of_model(config.model.as_deref()))
     }
 }
 
@@ -271,7 +286,7 @@ impl AgentClient for ClaudeClient {
     }
 
     fn validate_config(&self, config: &StoredAgentConfig) -> Result<(), AgentSessionError> {
-        config::validate(&self.resolved_config(config))
+        config::validate(config, self.capabilities(config))
     }
 
     async fn validate_selection(&self, spec: &AgentSessionSpec) -> Result<(), AgentSessionError> {
@@ -291,7 +306,7 @@ impl AgentClient for ClaudeClient {
     }
 
     fn settings(&self, config: &StoredAgentConfig) -> Value {
-        json!({"availableModes":config::modes(),"features":config::features(&self.resolved_config(config), &self.cached_models()),"capabilities":{
+        json!({"availableModes":config::modes(),"features":config::features(config, self.capabilities(config), &self.cached_models()),"capabilities":{
             "supportsMcpServers":true,"computerUseConfigured":provider_native::configuration::computer_use_configured(config),
             "supportsDynamicModes":true,"supportsRewindConversation":true,"supportsRewindFiles":true,"supportsRewindBoth":true,
             "supportsStreaming":true,"supportsReasoningStream":true,"supportsSessionListing":true,"supportsSteer":true}})
@@ -343,12 +358,10 @@ impl AgentClient for ClaudeClient {
             })
             .await?;
         let models = config::models(&response)?;
+        let default = StoredAgentConfig::default();
         Ok(Details {
             modes: config::modes(),
-            features: config::features(
-                &self.resolved_config(&StoredAgentConfig::default()),
-                &models,
-            ),
+            features: config::features(&default, self.capabilities(&default), &models),
             models,
         })
     }

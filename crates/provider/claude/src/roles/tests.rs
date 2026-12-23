@@ -1,10 +1,15 @@
 use std::collections::BTreeMap;
 
 use domain::agent_runtime::StoredAgentConfig;
+use provider_core::ports::agent_session::AgentSessionError;
 use serde_json::{Value, json};
 
 use super::{INHERIT, UNSET, check_size, environment, features, is_key, valid};
 use crate::config;
+
+fn validate(config: &StoredAgentConfig) -> Result<(), AgentSessionError> {
+    config::validate(config, config::Capabilities::of_model(None))
+}
 
 fn with_roles(entries: &[(&str, &str)]) -> StoredAgentConfig {
     StoredAgentConfig {
@@ -117,11 +122,11 @@ fn stored_roles_render_as_selects_with_inherit_and_unset() {
 
 #[test]
 fn a_role_validates_through_the_provider_config_gate() {
-    assert!(config::validate(&with_roles(&[("modelRole.subagent", "claude-opus-5-5")])).is_ok());
-    assert!(config::validate(&with_roles(&[("modelRole.ghost", "model")])).is_err());
-    assert!(config::validate(&with_roles(&[("modelRole.subagent-effort", "ultracode")])).is_err());
+    assert!(validate(&with_roles(&[("modelRole.subagent", "claude-opus-5-5")])).is_ok());
+    assert!(validate(&with_roles(&[("modelRole.ghost", "model")])).is_err());
+    assert!(validate(&with_roles(&[("modelRole.subagent-effort", "ultracode")])).is_err());
     // Fast mode stays a boolean toggle and is not mistaken for a role.
-    assert!(config::validate(&with_roles(&[("fast_mode", "true")])).is_err());
+    assert!(validate(&with_roles(&[("fast_mode", "true")])).is_err());
 }
 
 #[test]

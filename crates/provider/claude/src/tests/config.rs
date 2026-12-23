@@ -98,8 +98,12 @@ fn first_party_fast_and_thinking_capabilities_do_not_leak_to_custom_aliases() {
             json!({"model":model,"thinkingOptionId":"off","featureValues":{"fast_mode":true}}),
         )
         .unwrap();
-        config::validate(&config).unwrap();
-        assert_eq!(config::features(&config, &[])[0]["value"], true);
+        let capabilities = config::Capabilities::of_model(Some(model));
+        config::validate(&config, capabilities).unwrap();
+        assert_eq!(
+            config::features(&config, capabilities, &[])[0]["value"],
+            true
+        );
     }
     for model in [
         "claude-sonnet-5",
@@ -110,10 +114,14 @@ fn first_party_fast_and_thinking_capabilities_do_not_leak_to_custom_aliases() {
         let config =
             serde_json::from_value(json!({"model":model,"featureValues":{"fast_mode":true}}))
                 .unwrap();
-        assert_eq!(config::validate(&config), Err(AgentSessionError::Rejected));
+        let capabilities = config::Capabilities::of_model(Some(model));
+        assert_eq!(
+            config::validate(&config, capabilities),
+            Err(AgentSessionError::Rejected)
+        );
         // Fast mode is withheld on these aliases, but native roles still apply to every model,
         // so the listing keeps the role selects and drops only the gated toggle.
-        let features = config::features(&config, &[]);
+        let features = config::features(&config, capabilities, &[]);
         assert!(!features.iter().any(|feature| feature["id"] == "fast_mode"));
         assert!(
             features
@@ -153,4 +161,52 @@ fn native_resolved_aliases_drive_discovery_validation_and_feature_controls() {
             })
             .is_err()
     );
+}
+
+/// The model rows Claude Code 2.1.352 and 2.1.357 send, reduced to the fields read here.
+#[test]
+fn model_controls_follow_what_the_cli_reports() {
+    let client = ClaudeClient::new("unused".into());
+    let response = json!({"models":[
+        {"value":"default","resolvedModel":"claude-opus-5-6","displayName":"Default","supportsThinkingOff":false},
+        {"value":"opus","resolvedModel":"claude-opus-5-5","displayName":"Opus","supportsFastMode":true,"supportsThinkingOff":false},
+        {"value":"claude-opus-5","resolvedModel":"claude-opus-5","displayName":"Opus 5","supportsFastMode":true,"supportsThinkingOff":true},
+        {"value":"claude-opus-4-6","resolvedModel":"claude-opus-4-6","displayName":"Opus 4.6","supportsThinkingOff":true}]});
+    client.remember_models(&response).unwrap();
+    let models = config::models(&response).unwrap();
+
+    for (index, (model, fast, off)) in [
+        (None, false, false),
+        (Some("opus"), true, false),
+        (Some("claude-opus-5"), true, true),
+        // The CLI withdrew fast mode from this model, whatever its id meant to older releases.
+        (Some("claude-opus-4-6"), false, true),
+        // Not in the list, so the known first-party ids decide.
+        (Some("claude-opus-5-5"), true, false),
+        (Some("claude-fable-5-2"), true, false),
+        (Some("claude-sonnet-5-6"), false, false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let accepts = |options: Value| {
+            let mut config: StoredAgentConfig = serde_json::from_value(options).unwrap();
+            config.model = model.map(str::to_owned);
+            client.validate_config(&config).is_ok()
+        };
+        assert_eq!(
+            accepts(json!({"featureValues":{"fast_mode":true}})),
+            fast,
+            "{model:?}"
+        );
+        assert_eq!(accepts(json!({"thinkingOptionId":"off"})), off, "{model:?}");
+        if let Some(listed) = models.get(index) {
+            assert_eq!(listed["supportsFastMode"], fast, "{model:?}");
+            assert_eq!(
+                listed["thinkingOptions"][0]["id"] == "off",
+                off,
+                "{model:?}"
+            );
+        }
+    }
 }
