@@ -21,8 +21,11 @@ import {
   waitForWorkspaceInSidebar,
 } from "../support/helpers/workspace-ui";
 
+// Allow for the five-minute grace period and the follower's 30-second polling interval.
+const archiveDeadline = 300_000 + 2 * 30_000;
+
 test.describe("Auto-archive after pull request merge", () => {
-  test.describe.configure({ retries: 0, timeout: 180_000 });
+  test.describe.configure({ retries: 0, timeout: archiveDeadline + 180_000 });
 
   test("manual restore latches and keeps a merged pull request workspace active", async ({
     page,
@@ -121,7 +124,10 @@ async function createMergedPullRequestScenario(): Promise<MergedPullRequestScena
         await workspaceClient.patchDaemonConfig({ autoArchiveAfterMerge: true });
         await workspaceClient.checkoutRefresh(workspace.workspaceDirectory);
         await expect
-          .poll(() => agentClient.fetchAgent({ agentId: agent.id }), { timeout: 30_000 })
+          .poll(() => agentClient.fetchAgent({ agentId: agent.id }), {
+            timeout: archiveDeadline,
+            intervals: [1000, 5000],
+          })
           .toMatchObject({ agent: { archivedAt: expect.any(String) } });
         await expect
           .poll(() => existsSync(workspace.workspaceDirectory), { timeout: 30_000 })

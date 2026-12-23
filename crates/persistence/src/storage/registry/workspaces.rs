@@ -135,16 +135,35 @@ impl WorkspaceRegistry for FileBackedWorkspaceRegistry {
         context: &WorkspaceArchiveContext,
     ) -> Result<(), RegistryError> {
         let result = self.file.mutate(|records| {
+            let merged = context
+                .auto_archived_change_request_url
+                .as_ref()
+                .filter(|url| !url.is_empty());
             let Some(record) = records.get_mut(id) else {
+                if merged.is_some() {
+                    return Err(RegistryError::InvalidRecord);
+                }
                 return Ok((None, false));
             };
-            timestamp.clone_into(&mut record.updated_at);
-            record.archived_at = Some(timestamp.to_owned());
-            if let Some(url) = &context.auto_archived_change_request_url
-                && !url.is_empty()
-            {
+            if let Some(url) = merged {
+                // Legacy local checkouts have no follower state. A scheduled worktree must
+                // still be pending under the registry lock, even after a successful preflight.
+                if record.is_paseo_owned_worktree || record.github.is_some() {
+                    let github = record.github.as_mut().ok_or(RegistryError::InvalidRecord)?;
+                    if github.archive_url.as_ref() != Some(url)
+                        || github.archive_at.is_none()
+                        || record.archived_at.is_some()
+                        || record.auto_archived_change_request_url.as_ref() == Some(url)
+                    {
+                        return Err(RegistryError::InvalidRecord);
+                    }
+                    github.archive_at = None;
+                    github.archive_url = None;
+                }
                 record.auto_archived_change_request_url = Some(url.clone());
             }
+            timestamp.clone_into(&mut record.updated_at);
+            record.archived_at = Some(timestamp.to_owned());
             Ok((Some(record.clone()), true))
         })?;
         if let Some(record) = result {

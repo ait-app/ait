@@ -1,6 +1,7 @@
 //! Follow opted-in GitHub checkouts through the shared PR observation service.
 //! Decisions and delivery receipts survive reconnects and process restarts.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,13 +11,13 @@ use domain::workspace::records::{
     PersistedWorkspaceKind, PersistedWorkspaceRecord, PrFollow, WorkspaceGithub,
 };
 use model::storage::daemon_config::DaemonConfigStore;
-use model::workspace::{registry::WorkspaceRegistry, worktrees::WorktreeProvisioning};
+use model::workspace::registry::WorkspaceRegistry;
 use provider::storage::timeline::Timeline;
 use serde_json::{Value, json};
 
 use super::{
-    AgentExecution, FileBackedAgentRuntimeRegistry, FileBackedWorkspaceRegistry,
-    FileDaemonConfigStore, LocalForge, WorkspaceRuntime, WorkspaceWorktrees, follow,
+    AgentExecution, Api, FileBackedAgentRuntimeRegistry, FileBackedWorkspaceRegistry,
+    FileDaemonConfigStore, LocalForge, WorkspaceRuntime, follow,
 };
 
 const GRACE_MS: i64 = 300_000;
@@ -30,7 +31,11 @@ pub(super) struct Follower {
     pub(super) timeline: Timeline,
     pub(super) execution: AgentExecution,
     pub(super) runtime: WorkspaceRuntime,
-    pub(super) worktrees: WorkspaceWorktrees,
+}
+
+enum Action {
+    Archive { workspace: String, url: String },
+    Repair(Repair),
 }
 
 struct Repair {
@@ -40,6 +45,17 @@ struct Repair {
     recipient: Option<String>,
     key: String,
     workspace: String,
+}
+
+impl Repair {
+    fn request(&self) -> Value {
+        json!({
+            "agentId":self.agent,
+            "messageId":self.key,
+            "text":self.text,
+            "activeTurnBehavior":"idle"
+        })
+    }
 }
 
 fn mode(github: &WorkspaceGithub, config: &Value) -> PrFollow {
@@ -85,15 +101,33 @@ fn archive_due(work: &mut WorkspaceGithub, url: Option<&str>, now: i64) -> bool 
     url.is_some() && work.archive_at.is_some_and(|deadline| now >= deadline)
 }
 
+// Older hosts stored accepted repairs in the same bounded list as notifications.
+fn migrate_repairs(work: &mut WorkspaceGithub) {
+    work.delivered.retain(|key| {
+        let Some((url, head)) = key.strip_prefix("repair|").and_then(|s| s.rsplit_once('|')) else {
+            return true;
+        };
+        work.repair_heads
+            .entry(url.to_owned())
+            .or_default()
+            .insert(head.to_owned());
+        false
+    });
+}
+
+fn remember_delivery(work: &mut WorkspaceGithub, key: &str) {
+    if !work.delivered.iter().any(|previous| previous == key) {
+        work.delivered.push(key.to_owned());
+    }
+    migrate_repairs(work);
+    let history = &mut work.delivered;
+    history.drain(..history.len().saturating_sub(HISTORY));
+}
+
 fn repair_allowed(work: &WorkspaceGithub, url: &str, head: &str, limit: u64) -> bool {
-    let prefix = format!("repair|{url}|");
-    !work.delivered.contains(&format!("{prefix}{head}"))
-        && work
-            .delivered
-            .iter()
-            .filter(|key| key.starts_with(&prefix))
-            .count()
-            < usize::try_from(limit).unwrap_or(1)
+    let attempts = work.repair_heads.get(url);
+    !attempts.is_some_and(|heads| heads.contains(head))
+        && attempts.map_or(0, BTreeSet::len) < usize::try_from(limit).unwrap_or(1)
 }
 
 fn repair_text(status: &Value, cwd: &str, log: Option<&str>, template: Option<&str>) -> String {
@@ -138,13 +172,17 @@ fn escape_data(fields: &Value) -> String {
 }
 
 impl Follower {
-    pub(super) fn start(self) {
+    /// Start observing after the API has installed its workspace cleanup services.
+    pub(super) fn start(self, api: Api) {
         let worker = Arc::new(self);
         tokio::spawn(async move {
             let mut ticks = tokio::time::interval(Duration::from_secs(30));
             ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
-                ticks.tick().await;
+                tokio::select! {
+                    () = api.wait_draining() => return,
+                    _ = ticks.tick() => {}
+                }
                 let reader = worker.clone();
                 let Ok(Ok(records)) =
                     tokio::task::spawn_blocking(move || reader.workspaces.list()).await
@@ -155,10 +193,22 @@ impl Follower {
                     r.archived_at.is_none() && r.kind != PersistedWorkspaceKind::Directory
                 }) {
                     let follower = worker.clone();
-                    if let Ok(Some(job)) =
-                        tokio::task::spawn_blocking(move || follower.inspect(&record)).await
-                    {
-                        worker.dispatch(job).await;
+                    let inspected = tokio::task::spawn_blocking(move || follower.inspect(&record));
+                    let result = tokio::select! {
+                        () = api.wait_draining() => return,
+                        result = inspected => result,
+                    };
+                    if let Ok(Some(action)) = result {
+                        match action {
+                            Action::Repair(job) => worker.dispatch(job).await,
+                            Action::Archive { workspace, url } => {
+                                if let Err(error) =
+                                    api.archive_merged_workspace(workspace, url).await
+                                {
+                                    tracing::warn!(?error, "Could not archive merged workspace");
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -196,7 +246,7 @@ impl Follower {
         Some(due)
     }
 
-    fn inspect(&self, record: &PersistedWorkspaceRecord) -> Option<Repair> {
+    fn inspect(&self, record: &PersistedWorkspaceRecord) -> Option<Action> {
         let config = self.config.get().ok()?;
         let mut work = record.github.clone().unwrap_or_default();
         let follow = mode(&work, &config);
@@ -226,8 +276,7 @@ impl Follower {
             && members.iter().all(|a| follow::idle(a.last_status))
             && LocalForge::clean_head(&record.cwd, head)
         {
-            self.archive(record, url);
-            return None;
+            return self.archive(record, url);
         }
         if follow == PrFollow::Off {
             return None;
@@ -237,6 +286,7 @@ impl Follower {
             return None;
         }
         let limit = config["github"]["maxAttempts"].as_u64().unwrap_or(1);
+        migrate_repairs(&mut work);
         let repairable = follow == PrFollow::Autofix
             && events.iter().any(|(event, _)| *event == "failure")
             && repair_allowed(&work, url, head, limit);
@@ -283,7 +333,7 @@ impl Follower {
                 });
             }
         }
-        repair
+        repair.map(Action::Repair)
     }
 
     fn recipient<'a>(
@@ -335,11 +385,7 @@ impl Follower {
         self.workspaces
             .update(id, &|old| {
                 let mut next = old.clone();
-                let history = &mut next.github.get_or_insert_default().delivered;
-                if !history.iter().any(|k| k == key) {
-                    history.push(key.to_owned());
-                }
-                history.drain(..history.len().saturating_sub(HISTORY));
+                remember_delivery(next.github.get_or_insert_default(), key);
                 next
             })
             .ok()??;
@@ -347,6 +393,7 @@ impl Follower {
     }
 
     async fn dispatch(&self, job: Repair) {
+        let request = job.request();
         let agents = self.agents.clone();
         let workspaces = self.workspaces.clone();
         let config = self.config.clone();
@@ -372,25 +419,14 @@ impl Follower {
         }
         let sent = self
             .execution
-            .execute(
-                "agent.message.send.request",
-                json!({
-                    "agentId":job.agent,
-                    "messageId":job.key,
-                    "text":job.text,
-                    "activeTurnBehavior":"steer"
-                }),
-            )
+            .execute("agent.message.send.request", request)
             .await;
         if sent.is_ok_and(|value| value["accepted"] == true) {
             let workspaces = self.workspaces.clone();
             let _result = tokio::task::spawn_blocking(move || {
                 workspaces.update(&job.workspace, &|old| {
                     let mut next = old.clone();
-                    next.github
-                        .get_or_insert_default()
-                        .delivered
-                        .push(job.key.clone());
+                    remember_delivery(next.github.get_or_insert_default(), &job.key);
                     next
                 })
             })
@@ -398,14 +434,14 @@ impl Follower {
         }
     }
 
-    fn archive(&self, record: &PersistedWorkspaceRecord, url: &str) {
+    fn archive(&self, record: &PersistedWorkspaceRecord, url: &str) -> Option<Action> {
         let id = &record.workspace_id;
         if !self
             .config
             .get()
             .is_ok_and(|config| config["autoArchiveAfterMerge"] == true)
         {
-            return;
+            return None;
         }
         let current = self.workspaces.get(id).ok().flatten();
         if !current.as_ref().is_some_and(|r| {
@@ -413,18 +449,12 @@ impl Follower {
                 && r.cwd == record.cwd
                 && r.github.as_ref().and_then(|g| g.archive_url.as_deref()) == Some(url)
         }) {
-            return;
+            return None;
         }
-        if self.worktrees.archive(id, &timestamp()).is_ok() {
-            let _updated = self.workspaces.update(id, &|old| {
-                let mut next = old.clone();
-                next.auto_archived_change_request_url = Some(url.to_owned());
-                let work = next.github.get_or_insert_default();
-                work.archive_at = None;
-                work.archive_url = None;
-                next
-            });
-        }
+        Some(Action::Archive {
+            workspace: id.clone(),
+            url: url.to_owned(),
+        })
     }
 }
 

@@ -399,6 +399,32 @@ fn archiving_a_super_workspace_selects_it_for_teardown_and_removes_its_directory
 }
 
 #[test]
+fn merged_member_keeps_the_live_super_workspace_intact() {
+    let (projects, workspaces, managed) = (projects(), Workspaces::default(), Managed::default());
+    let service = service(&projects, &workspaces, &managed);
+    service
+        .create_super(&creation(&["prj_repo", "prj_elsewhere"]), "created")
+        .unwrap();
+    let root = format!("{DIRECTORY}/repo");
+    let mut member = workspace("wks_member", &root, &root, "prj_repo");
+    let github = member.github.get_or_insert_default();
+    github.archive_url = Some("pr".into());
+    github.archive_at = Some(300_000);
+    workspaces.records.lock().unwrap().push(member);
+
+    let due = chrono::DateTime::from_timestamp_millis(300_000).unwrap();
+    let pending = service
+        .begin_merged_archive("wks_member", "pr", due)
+        .unwrap();
+    assert_eq!(service.teardown_workspace(&pending).unwrap(), None);
+    service.finish_archive(pending).unwrap();
+    assert!(workspaces.get("wks_member").unwrap().unwrap().is_archived());
+    assert!(!workspaces.get("wks_super").unwrap().unwrap().is_archived());
+    let state = managed.state.lock().unwrap();
+    assert!(state.removed.is_empty() && state.removed_super.is_empty());
+}
+
+#[test]
 fn a_workspace_inside_the_directory_retains_it_until_the_last_one_is_archived() {
     let (projects, workspaces, managed) = (projects(), Workspaces::default(), Managed::default());
     let service = service(&projects, &workspaces, &managed);

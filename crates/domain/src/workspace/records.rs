@@ -5,6 +5,8 @@
 //! In 0.4.0, drop the Paseo naming and compatibility fields such as `is_paseo_owned_worktree`
 //! (docs/plans/README.md, compatibility cleanup).
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::{Deserialize, Serialize};
 
 use crate::workspace::protocol::workspace::serde_fields::{
@@ -288,6 +290,10 @@ pub struct WorkspaceGithub {
     pub archive_at: Option<i64>,
     /// Merged pull request awaiting archive.
     pub archive_url: Option<String>,
-    /// Bounded delivery history to suppress repeat polling events after restarts.
+    /// Bounded notification history to suppress repeat polling events after restarts.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub delivered: Vec<String>,
+    /// Accepted automatic repairs by PR URL. Each distinct head consumes one attempt.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub repair_heads: BTreeMap<String, BTreeSet<String>>,
 }

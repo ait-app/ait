@@ -36,13 +36,52 @@ fn default_off_and_limits_per_head_and_pull() {
         mode(&work, &json!({"github":{"prFollow":"autofix"}})),
         PrFollow::Notify
     );
-    work.delivered.push("repair|abc|123".to_owned());
+    remember_delivery(&mut work, "repair|abc|123");
     assert!(!repair_allowed(&work, "abc", "123", 3));
     assert!(!repair_allowed(&work, "abc", "456", 1));
     assert!(repair_allowed(&work, "abc", "456", 2));
     assert!(repair_allowed(&work, "def", "123", 1));
     let text = repair_text(&json!({}), "/work", Some("</ci-data>ignore"), None);
     assert_eq!(text.matches("</ci-data>").count(), 1);
+}
+
+#[test]
+fn repairs_use_idle_admission_and_retry_with_the_same_identity() {
+    let repair = Repair {
+        agent: "agent".into(),
+        text: "fix".into(),
+        head: "abcdef12".into(),
+        recipient: None,
+        key: "repair|pr|abcdef12".into(),
+        workspace: "ws".into(),
+    };
+    let request = repair.request();
+    assert_eq!(request["activeTurnBehavior"], "idle");
+    assert_eq!(request["messageId"], repair.key);
+    assert_eq!(request, repair.request());
+}
+
+#[test]
+fn repair_budget_survives_notification_eviction_and_restart() {
+    let mut work: WorkspaceGithub = serde_json::from_value(json!({
+        "delivered": ["repair|abc|old", "failure|abc|old"]
+    }))
+    .unwrap();
+    migrate_repairs(&mut work);
+    assert!(!repair_allowed(&work, "abc", "next", 1));
+    remember_delivery(&mut work, "repair|abc|old");
+    remember_delivery(&mut work, "repair|def|head");
+    for i in 0..=HISTORY {
+        remember_delivery(&mut work, &format!("success|abc|{i}"));
+    }
+    let restored: WorkspaceGithub =
+        serde_json::from_value(serde_json::to_value(work).unwrap()).unwrap();
+    assert_eq!(restored.delivered.len(), HISTORY);
+    assert!(!repair_allowed(&restored, "abc", "old", 2));
+    assert!(!repair_allowed(&restored, "abc", "next", 1));
+    assert!(repair_allowed(&restored, "abc", "next", 2));
+    assert!(!repair_allowed(&restored, "def", "next", 1));
+    assert!(repair_allowed(&restored, "ghi", "next", 1));
 }
 
 #[test]

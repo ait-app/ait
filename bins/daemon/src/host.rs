@@ -178,12 +178,12 @@ impl Server {
             None => None,
         };
         let launch_instance = instance.clone();
-        let (services, sources, device, usage_ledger, agent_status) =
+        let (services, sources, device, usage_ledger, agent_status, follower) =
             tokio::task::spawn_blocking(move || {
                 let device =
                     crate::device::load_state(&config.data_dir, launch_instance.server_id)?;
                 let usage_ledger = open_usage_ledger(&config.data_dir);
-                let (mut services, sources, agent_status) = compose_services(
+                let (mut services, sources, agent_status, follower) = compose_services(
                     &config,
                     address,
                     &launch_instance,
@@ -195,7 +195,14 @@ impl Server {
                     dependencies.daemon = dependencies.daemon.with_diagnostics(diagnostics);
                     services.metadata = metadata::Service::new(dependencies);
                 }
-                Ok::<_, anyhow::Error>((services, sources, device, usage_ledger, agent_status))
+                Ok::<_, anyhow::Error>((
+                    services,
+                    sources,
+                    device,
+                    usage_ledger,
+                    agent_status,
+                    follower,
+                ))
             })
             .await
             .context("join server initialization")??;
@@ -230,6 +237,7 @@ impl Server {
             hub_notifications,
         )
         .await?;
+        follower.start(api.clone());
         Ok(Self {
             listener,
             #[cfg(unix)]
@@ -375,11 +383,12 @@ async fn persist_agent_status(agent_status: FileBackedAgentRuntimeRegistry, fini
         Err(_) => tracing::error!("Agent status write did not complete"),
     }
 }
-/// Installed services, Hub publication sources and the Agent registry the host closes on exit.
+/// Installed services, Hub sources, Agent registry and the follower started after API assembly.
 type ComposedServices = (
     Services,
     hub::sources::Sources,
     FileBackedAgentRuntimeRegistry,
+    pr_follow::Follower,
 );
 
 fn compose_services(
@@ -445,8 +454,8 @@ fn compose_services(
         (&storage.workspaces, &storage.projects, &storage.agents),
         (&directory, &worktrees, scopes, &config_store),
     )?;
-    let follow = (&agent_execution, timeline, &worktrees);
-    let filesystem = compose_filesystem(config, &storage, runtime, forge, config_store, follow);
+    let filesystem = compose_filesystem(config, &storage, &runtime, forge, config_store.clone());
+    let follower = storage.pr_follower(config_store, &agent_execution, timeline, runtime);
     let summary_generator = metadata.generator;
     let metadata = metadata::Service::new(metadata::Dependencies {
         workspace_names,
@@ -483,6 +492,7 @@ fn compose_services(
         },
         storage.publication_sources(),
         storage.agents,
+        follower,
     ))
 }
 
@@ -641,29 +651,13 @@ fn compose_agent_notices(
 fn compose_filesystem(
     config: &Config,
     storage: &Registries,
-    runtime: WorkspaceRuntime,
+    runtime: &WorkspaceRuntime,
     forge: LocalForge,
     config_store: FileDaemonConfigStore,
-    (agent_execution, timeline, worktrees): (
-        &AgentExecution,
-        provider::storage::timeline::Timeline,
-        &Arc<Mutex<Worktrees>>,
-    ),
 ) -> filesystem::Service {
     let forge = runtime
         .forge_service(Box::new(forge))
         .with_review_cache(&config.data_dir);
-    pr_follow::Follower {
-        config: config_store.clone(),
-        workspaces: storage.workspaces.clone(),
-        agents: storage.agents.clone(),
-        execution: agent_execution.clone(),
-        timeline,
-        runtime,
-        worktrees: WorkspaceWorktrees::new(worktrees.clone()),
-    }
-    .start();
-
     let (checkout, git_fetch) = compose_git(&config.data_dir, &storage.workspaces, config_store);
     let git_fetch = git_fetch
         .with_agent_turns(Arc::new(storage.agents.clone()))
@@ -705,6 +699,23 @@ struct Registries {
 }
 
 impl Registries {
+    fn pr_follower(
+        &self,
+        config: FileDaemonConfigStore,
+        execution: &AgentExecution,
+        timeline: provider::storage::timeline::Timeline,
+        runtime: WorkspaceRuntime,
+    ) -> pr_follow::Follower {
+        pr_follow::Follower {
+            config,
+            workspaces: self.workspaces.clone(),
+            agents: self.agents.clone(),
+            execution: execution.clone(),
+            timeline,
+            runtime,
+        }
+    }
+
     fn publication_sources(&self) -> hub::sources::Sources {
         hub::sources::Sources {
             projects: Arc::new(self.projects.clone()),

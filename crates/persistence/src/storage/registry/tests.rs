@@ -116,6 +116,52 @@ fn active_root_allocation_serializes_and_keeps_archived_and_legacy_ids() {
 }
 
 #[test]
+fn merged_archive_consumes_the_schedule_atomically_and_rejects_cancellation_races() {
+    use domain::workspace::registry::{WorkspaceArchiveContext, WorkspaceMutationContext};
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("workspaces.json");
+    let registry = FileBackedWorkspaceRegistry::new(path.clone());
+    let mut record = workspace("one");
+    record.is_paseo_owned_worktree = true;
+    let pending = record.github.get_or_insert_default();
+    pending.archive_at = Some(1);
+    pending.archive_url = Some("pr".into());
+    registry
+        .upsert(&record, WorkspaceMutationContext::default())
+        .unwrap();
+    let context = WorkspaceArchiveContext {
+        auto_archived_change_request_url: Some("pr".into()),
+    };
+    registry
+        .update("one", &|old| {
+            let mut cancelled = old.clone();
+            let pending = cancelled.github.as_mut().unwrap();
+            pending.archive_at = None;
+            cancelled.auto_archived_change_request_url = pending.archive_url.take();
+            cancelled
+        })
+        .unwrap();
+    assert!(registry.archive("one", "cancelled", &context).is_err());
+    assert!(!registry.get("one").unwrap().unwrap().is_archived());
+    registry
+        .upsert(&record, WorkspaceMutationContext::default())
+        .unwrap();
+    registry.archive("one", "done", &context).unwrap();
+    let stored = FileBackedWorkspaceRegistry::new(path)
+        .get("one")
+        .unwrap()
+        .unwrap();
+    assert!(stored.is_archived());
+    assert_eq!(
+        stored.auto_archived_change_request_url.as_deref(),
+        Some("pr")
+    );
+    let github = stored.github.unwrap();
+    assert_eq!(github.archive_at, None);
+    assert_eq!(github.archive_url, None);
+}
+
+#[test]
 fn workspace_lifecycle_keeps_distinct_ids_at_one_cwd_and_archive_context() {
     use domain::workspace::registry::{WorkspaceArchiveContext, WorkspaceMutationContext};
     let temp = tempfile::tempdir().unwrap();
