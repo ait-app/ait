@@ -28,6 +28,7 @@ const PROVIDER: &str = "deepseek-harness";
 pub struct DeepSeekHarnessClient {
     program: PathBuf,
     desktop: Option<launcher::Desktop>,
+    launch: launcher::Launch,
     interactive: bool,
     native_profile: std::ffi::OsString,
     deadline: Duration,
@@ -43,6 +44,7 @@ impl DeepSeekHarnessClient {
         Self {
             program,
             desktop: None,
+            launch: launcher::Launch::Default,
             interactive: true,
             native_profile: "web".into(),
             deadline: Duration::from_secs(30),
@@ -99,6 +101,10 @@ impl AgentClient for DeepSeekHarnessClient {
     /// servers as `dsh-mcp-client` plugins from a `--patch` overlay, not the user's profile.
     fn supports_agent_mcp(&self) -> bool {
         true
+    }
+
+    fn supports_launch_command(&self) -> bool {
+        matches!(self.launch, launcher::Launch::Live(_))
     }
 
     async fn usage(&self) -> Result<Value, AgentSessionError> {
@@ -294,6 +300,9 @@ impl AgentClient for DeepSeekHarnessClient {
     }
 
     async fn is_available(&self) -> Result<bool, AgentSessionError> {
+        if let Some(program) = self.launch.words()?.first() {
+            return Ok(provider_native::configuration::executable(program.as_ref()));
+        }
         Ok(provider_native::configuration::executable(&self.program)
             && self
                 .desktop

@@ -187,6 +187,16 @@ const MutableDaemonProviderConfigSchema = z
     paseoTools: ProviderPaseoToolsPolicySchema.optional(),
     enabled: z.boolean().optional(),
     promptSuggestions: z.boolean().optional(),
+    // A blank command restores automatic discovery. The Host parses quoted arguments.
+    launchCommand: z
+      .string()
+      .refine(
+        (command) =>
+          !command.includes("\0") &&
+          !/[\r\n]/.test(command) &&
+          new TextEncoder().encode(command).byteLength <= 4096,
+      )
+      .optional(),
     additionalModels: z.array(MutableDaemonProviderModelSchema).optional(),
     modelPresets: z.array(MutableDaemonProviderPresetSchema).max(64).optional(),
     // Models the picker lists first, in the order picked; the rest fold behind them. Empty or
@@ -466,6 +476,8 @@ export const ProviderSnapshotEntrySchema = z.object({
   supportsSessionPreview: z.boolean().optional(),
   // Absent on hosts that predate per-provider prompt suggestion capability reporting.
   supportsPromptSuggestions: z.boolean().optional(),
+  // Older hosts and providers pinned to a binary omit or disable this setting.
+  supportsLaunchCommand: z.boolean().optional(),
   provider: AgentProviderSchema,
   status: ProviderStatusSchema,
   enabled: z.boolean().optional().default(true),

@@ -200,6 +200,10 @@ fn borrowed(value: &Value, client: &dyn AgentClient) -> Entry {
             "supportsPromptSuggestions".to_owned(),
             json!(client.supports_prompt_suggestions()),
         );
+        object.insert(
+            "supportsLaunchCommand".to_owned(),
+            json!(client.supports_launch_command()),
+        );
         object.insert("botSession".to_owned(), json!(client.bot_session_support()));
     }
     Entry {
@@ -227,6 +231,7 @@ fn initial(provider: &str, client: &dyn AgentClient) -> Entry {
         value: json!({"provider":provider,"status":"loading","enabled":true,
             "source":"builtin","models":[],"modes":[],"botSession":client.bot_session_support(),
             "supportsPromptSuggestions":client.supports_prompt_suggestions(),
+            "supportsLaunchCommand":client.supports_launch_command(),
             "fetchedAt":chrono::Utc::now().to_rfc3339()}),
         features: Vec::new(),
         fetched: None,

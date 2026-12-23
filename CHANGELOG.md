@@ -42,6 +42,10 @@
 - Post comments, reply to threads, submit a review and mark files as viewed from the PR page.
   **Host settings** shows GitHub usage and lets you opt into PR notifications, local CI repairs
   and automatic archive after merge. Cancel a pending archive in the sidebar.
+- In **Settings → Host → Providers → DeepSeek Harness**, choose `dsh`, `npx @deepseek-ai/dsh`,
+  or enter a custom launch command. Saving refreshes the model list and leaves running
+  sessions alone. Clear the command to restore automatic discovery. Update the Host daemon
+  to use this setting.
 
 ## 0.3.27 - 2026-12-24
 

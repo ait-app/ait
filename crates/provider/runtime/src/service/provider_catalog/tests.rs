@@ -70,6 +70,9 @@ impl AgentClient for NativeClient {
     fn supports_prompt_suggestions(&self) -> bool {
         true
     }
+    fn supports_launch_command(&self) -> bool {
+        true
+    }
     async fn create_session(
         &self,
         _spec: &AgentSessionSpec,
@@ -247,8 +250,10 @@ async fn snapshot_entries_publish_bot_session_support() {
             "toolPreapproval":false,"aitTools":false})
     );
     assert_eq!(snapshot["entries"][0]["supportsPromptSuggestions"], false);
+    assert_eq!(snapshot["entries"][0]["supportsLaunchCommand"], false);
     let entry = discover(&NativeClient, cwd.path().to_str().unwrap()).await;
     assert_eq!(entry.value["supportsPromptSuggestions"], true);
+    assert_eq!(entry.value["supportsLaunchCommand"], true);
     assert_eq!(
         entry.value["botSession"],
         json!({"instructions":"system_prompt","readOnlyMode":"read-only",
@@ -327,6 +332,7 @@ async fn borrowed_disk_entries_refresh_static_adapter_capabilities() {
     assert_eq!(snapshot["entries"][0]["status"], "ready");
     assert_eq!(snapshot["entries"][0]["models"][0]["id"], "cached");
     assert_eq!(snapshot["entries"][0]["supportsPromptSuggestions"], true);
+    assert_eq!(snapshot["entries"][0]["supportsLaunchCommand"], true);
     assert_eq!(snapshot["entries"][0]["supportsSessionImport"], true);
     assert_eq!(snapshot["entries"][0]["supportsSessionPreview"], false);
     assert_eq!(

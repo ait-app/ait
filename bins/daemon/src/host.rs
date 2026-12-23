@@ -401,10 +401,13 @@ fn compose_services(
     let storage = open_directory_registries(config)?;
     let skills = compose_skills(&config.data_dir)?;
     let server_id = instance.server_id.to_string();
-    let providers = compose_providers(&config.data_dir, usage_ledger);
-    let metadata = compose_metadata(&config.data_dir, &storage.workspaces, &providers);
-    let config_store = metadata.config;
-    let workspace_names = metadata.names;
+    let ProviderSetup {
+        config: config_store,
+        providers,
+        generator: summary_generator,
+        names: workspace_names,
+        presets: provider_presets,
+    } = compose_providers(&config.data_dir, &storage.workspaces, usage_ledger);
     let WorkspaceServices {
         automation: workspace_automation,
         state: workspace_state,
@@ -442,10 +445,10 @@ fn compose_services(
         providers,
         (
             directory.clone(),
-            metadata.generator.clone(),
+            summary_generator.clone(),
             workspace_names.clone(),
             workspace_automation.clone(),
-            metadata.presets,
+            provider_presets,
         ),
     )?;
     let (schedules, bots, wait_observer) = compose_background(
@@ -456,7 +459,6 @@ fn compose_services(
     )?;
     let filesystem = compose_filesystem(config, &storage, &runtime, forge, config_store.clone());
     let follower = storage.pr_follower(config_store, &agent_execution, timeline, runtime);
-    let summary_generator = metadata.generator;
     let metadata = metadata::Service::new(metadata::Dependencies {
         workspace_names,
         push_tokens: compose_push(&config.data_dir, Arc::new(storage.agents.clone()))?,
@@ -837,19 +839,29 @@ fn compose_workspace_services(
     }
 }
 
-struct MetadataServices {
+struct ProviderSetup {
     config: FileDaemonConfigStore,
+    providers: Providers,
     generator: Arc<dyn SummaryGenerator>,
     names: WorkspaceNames,
     presets: provider::service::presets::PresetService,
 }
 
-fn compose_metadata(
+/// Share the same live configuration between foreground launches, summaries and presets.
+fn compose_providers(
     data_dir: &std::path::Path,
     registry: &FileBackedWorkspaceRegistry,
-    providers: &Providers,
-) -> MetadataServices {
+    usage_ledger: Option<&Arc<SqliteUsageLedger>>,
+) -> ProviderSetup {
     let config_store = FileDaemonConfigStore::with_defaults(data_dir.join("config.json"));
+    let commands = config_store.clone();
+    let mut providers =
+        provider_builtin::providers_with_launch_commands(data_dir, move |provider| {
+            commands.provider_launch_command(provider).ok()
+        });
+    if let Some(ledger) = usage_ledger {
+        providers = providers.with_usage_ledger(ledger.clone());
+    }
     let summary_generator = providers.summary_generator(Arc::new(LocalSummaryConfiguration::new(
         Arc::new(config_store.clone()),
     )));
@@ -859,8 +871,9 @@ fn compose_metadata(
         Arc::new(LocalCheckout::new(data_dir.join("worktrees"))),
     );
     let presets = provider::service::presets::PresetService::new(Arc::new(config_store.clone()));
-    MetadataServices {
+    ProviderSetup {
         config: config_store,
+        providers,
         generator: summary_generator,
         names: workspace_names,
         presets,
@@ -1002,18 +1015,6 @@ fn open_usage_ledger(data_dir: &std::path::Path) -> Option<Arc<SqliteUsageLedger
             tracing::error!(%error, "usage ledger unavailable; provider calls are not recorded");
             None
         }
-    }
-}
-
-/// Configure the built-in providers; summary calls go to `usage_ledger` when the host has one.
-fn compose_providers(
-    data_dir: &std::path::Path,
-    usage_ledger: Option<&Arc<SqliteUsageLedger>>,
-) -> Providers {
-    let providers = provider_builtin::providers(data_dir);
-    match usage_ledger {
-        Some(ledger) => providers.with_usage_ledger(ledger.clone()),
-        None => providers,
     }
 }
 

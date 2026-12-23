@@ -41,7 +41,13 @@ async fn cached_installation_runs_without_a_path_cli() {
 
     assert_eq!(client.program, program);
     assert!(client.is_available().await.unwrap());
-    let output = client.command().arg("--version").output().await.unwrap();
+    let output = client
+        .command()
+        .unwrap()
+        .arg("--version")
+        .output()
+        .await
+        .unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout, b"cached-cli-fixture\n");
 }

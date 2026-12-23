@@ -77,6 +77,19 @@ impl FileDaemonConfigStore {
         self.state.lock().map_err(|_| DaemonConfigStoreError::Io)
     }
 
+    /// Read the current program and prefix arguments for `provider` without cloning the
+    /// entire configuration. An empty list selects the adapter's default launcher.
+    ///
+    /// # Errors
+    /// Returns a storage error if the configuration is unavailable or the command is invalid.
+    pub fn provider_launch_command(
+        &self,
+        provider: &str,
+    ) -> Result<Vec<String>, DaemonConfigStoreError> {
+        let mut state = self.lock()?;
+        launch_command(&self.current(&mut state)?["providers"][provider])
+    }
+
     fn current<'a>(
         &'a self,
         state: &'a mut Option<Value>,
@@ -189,6 +202,30 @@ fn write_atomic(path: &Path, value: &Value) -> Result<(), DaemonConfigStoreError
         .map_err(|_| DaemonConfigStoreError::Io)
 }
 
+// Accept a host program name or an absolute path. Relative paths would run a different
+// executable in each workspace, including during automatic model discovery.
+fn launch_command(provider: &Value) -> Result<Vec<String>, DaemonConfigStoreError> {
+    let Some(value) = provider.get("launchCommand") else {
+        return Ok(Vec::new());
+    };
+    let text = value.as_str().ok_or(DaemonConfigStoreError::Invalid)?;
+    if text.len() > 4096 || text.contains(['\0', '\r', '\n']) {
+        return Err(DaemonConfigStoreError::Invalid);
+    }
+    if text.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let words = shell_words::split(text).map_err(|_| DaemonConfigStoreError::Invalid)?;
+    let program = words.first().ok_or(DaemonConfigStoreError::Invalid)?;
+    let path = Path::new(program);
+    if program.trim().is_empty()
+        || (!path.is_absolute() && path.file_name() != Some(path.as_os_str()))
+    {
+        return Err(DaemonConfigStoreError::Invalid);
+    }
+    Ok(words)
+}
+
 fn validate_config(value: &Value) -> Result<(), DaemonConfigStoreError> {
     let config = value.as_object().ok_or(DaemonConfigStoreError::Invalid)?;
     let mcp = object_field(config, "mcp")?;
@@ -201,6 +238,7 @@ fn validate_config(value: &Value) -> Result<(), DaemonConfigStoreError> {
     if providers.iter().any(|(id, provider)| {
         id.is_empty()
             || !provider.is_object()
+            || launch_command(provider).is_err()
             || provider
                 .get("promptSuggestions")
                 .is_some_and(|value| !value.is_boolean())

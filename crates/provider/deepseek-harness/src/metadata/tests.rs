@@ -234,7 +234,7 @@ async fn installed_dsh_metadata_has_no_tools_or_persisted_session() {
     ]))
     .unwrap();
     let cwd = root.path().to_str().unwrap();
-    let mut initialize = client.metadata_command(cwd);
+    let mut initialize = client.metadata_command(cwd).unwrap();
     initialize.args(["--profile", "headless", "--dump-config"]);
     metadata_process::output(&mut initialize).await.unwrap();
     std::fs::write(root.path().join("profiles/headless/cordis.patch.yml"), json!([

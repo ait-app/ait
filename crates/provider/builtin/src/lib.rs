@@ -28,6 +28,21 @@ pub fn providers(data_dir: &Path) -> Providers {
     configured(data_dir, |name| std::env::var_os(name))
 }
 
+/// Assemble the Host's providers with live launcher preferences and image storage in `data_dir`.
+/// For a provider id, `read` returns the program and arguments, an empty list for automatic
+/// discovery or `None` on failure. Explicit binary environment overrides remain authoritative.
+#[must_use]
+pub fn providers_with_launch_commands(
+    data_dir: &Path,
+    read: impl Fn(&str) -> Option<Vec<String>> + Send + Sync + 'static,
+) -> Providers {
+    assemble(
+        data_dir,
+        |name| std::env::var_os(name),
+        || DeepSeekHarnessClient::installed().with_launch_command(read),
+    )
+}
+
 /// Like [`providers`], reading launcher overrides such as `AIT_SERVER_CODEX_BIN` from `environment`.
 ///
 /// In-process hosts and tests select offline native programs this way without mutating the
@@ -35,6 +50,14 @@ pub fn providers(data_dir: &Path) -> Providers {
 #[doc(hidden)]
 #[must_use]
 pub fn configured(data_dir: &Path, environment: impl Fn(&str) -> Option<OsString>) -> Providers {
+    assemble(data_dir, environment, DeepSeekHarnessClient::installed)
+}
+
+fn assemble(
+    data_dir: &Path,
+    environment: impl Fn(&str) -> Option<OsString>,
+    default_dsh: impl FnOnce() -> DeepSeekHarnessClient,
+) -> Providers {
     let omp = provider_omp::installed_program(&environment);
     let antigravity = environment("AIT_SERVER_ANTIGRAVITY_BIN");
     let claude =
@@ -58,7 +81,7 @@ pub fn configured(data_dir: &Path, environment: impl Fn(&str) -> Option<OsString
         .with(|images| ClaudeClient::new(claude).with_image_directory(images.to_owned()))
         .with(|images| {
             let mut client = dsh
-                .map_or_else(DeepSeekHarnessClient::installed, |program| {
+                .map_or_else(default_dsh, |program| {
                     DeepSeekHarnessClient::new(program.into())
                 })
                 .with_image_directory(images.to_owned());

@@ -27,6 +27,22 @@ describe("Daemon pairing offer removal", () => {
   });
 });
 
+describe("Provider launch command", () => {
+  test("round-trips a command and its reset in patches and snapshots", () => {
+    for (const launchCommand of ["dsh", "npx @deepseek-ai/dsh", ""]) {
+      const patch = { providers: { "deepseek-harness": { launchCommand } } };
+      expect(MutableDaemonConfigPatchSchema.parse(patch)).toEqual(patch);
+      expect(
+        MutableDaemonConfigSchema.parse({ mcp: { injectIntoAgents: true }, ...patch }),
+      ).toMatchObject(patch);
+    }
+    for (const launchCommand of [null, 1, "dsh\0", "dsh\nother", "x".repeat(4097)]) {
+      const patch = { providers: { "deepseek-harness": { launchCommand } } };
+      expect(MutableDaemonConfigPatchSchema.safeParse(patch).success).toBe(false);
+    }
+  });
+});
+
 describe("Daemon config gitWorktreeSubcommand", () => {
   test("keeps the setting absent on older hosts and accepts a single subcommand", () => {
     const config = { mcp: { injectIntoAgents: true } };

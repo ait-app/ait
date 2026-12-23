@@ -1,6 +1,53 @@
 use super::*;
 use provider_core::ports::agent_session::AgentClient;
 
+#[tokio::test]
+async fn launch_command_replaces_the_entire_bundle_and_reset_restores_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("Contents");
+    let (program, entrypoint) = bundle(&root, true);
+    let command = Arc::new(std::sync::Mutex::new(Some(vec![
+        "npx".to_owned(),
+        "@deepseek-ai/dsh".to_owned(),
+    ])));
+    let settings = command.clone();
+    let client = desktop(&root).unwrap().with_launch_command(move |id| {
+        assert_eq!(id, "deepseek-harness");
+        settings.lock().unwrap().clone()
+    });
+    assert!(client.supports_launch_command());
+    let mut npx = client.command().unwrap();
+    npx.args(["--profile", "web"]);
+    assert_eq!(npx.as_std().get_program(), "npx");
+    assert_eq!(
+        npx.as_std().get_args().collect::<Vec<_>>(),
+        ["@deepseek-ai/dsh", "--profile", "web"]
+    );
+    assert!(
+        npx.as_std()
+            .get_envs()
+            .all(|(key, _)| key != "ELECTRON_RUN_AS_NODE")
+    );
+
+    *command.lock().unwrap() = Some(vec!["dsh".to_owned()]);
+    let direct = client.command().unwrap();
+    assert_eq!(direct.as_std().get_program(), "dsh");
+    assert_eq!(direct.as_std().get_args().count(), 0);
+    *command.lock().unwrap() = Some(vec![temp.path().join("missing").display().to_string()]);
+    assert!(!client.is_available().await.unwrap());
+    *command.lock().unwrap() = None;
+    assert!(client.command().is_err());
+    assert!(client.is_available().await.is_err());
+    *command.lock().unwrap() = Some(Vec::new());
+    assert!(client.is_available().await.unwrap());
+    let default = client.command().unwrap();
+    assert_eq!(default.as_std().get_program(), program);
+    assert_eq!(
+        default.as_std().get_args().next(),
+        Some(entrypoint.as_os_str())
+    );
+}
+
 /// Create `path` with `contents`, marking it executable when `runnable` is true.
 /// Panics if the temporary fixture cannot be written.
 pub(super) fn file(path: &Path, contents: &str, runnable: bool) {
@@ -41,7 +88,7 @@ async fn desktop_runtime_is_available_without_a_path_cli() {
     let client = resolve(&[], &[temp.path().into()], None);
     assert_eq!(client.program, program);
     assert!(client.is_available().await.unwrap());
-    let mut command = client.command();
+    let mut command = client.command().unwrap();
     command.arg("--version");
     assert_eq!(
         command.as_std().get_args().collect::<Vec<_>>(),
@@ -62,8 +109,11 @@ fn path_cli_precedes_desktop_and_explicit_programs_remain_unchanged() {
     assert_eq!(client.program, cli);
     assert!(client.desktop.is_none());
     let explicit = DeepSeekHarnessClient::new("custom-dsh".into());
-    assert_eq!(explicit.command().as_std().get_program(), "custom-dsh");
-    assert_eq!(explicit.command().as_std().get_args().count(), 0);
+    assert_eq!(
+        explicit.command().unwrap().as_std().get_program(),
+        "custom-dsh"
+    );
+    assert_eq!(explicit.command().unwrap().as_std().get_args().count(), 0);
 }
 
 #[cfg(unix)]
@@ -87,7 +137,13 @@ async fn npm_global_symlink_is_available_and_precedes_desktop() {
     assert_eq!(client.program, cli);
     assert!(client.desktop.is_none());
     assert!(client.is_available().await.unwrap());
-    let output = client.command().arg("--version").output().await.unwrap();
+    let output = client
+        .command()
+        .unwrap()
+        .arg("--version")
+        .output()
+        .await
+        .unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout, b"npm-cli-fixture\n");
 
@@ -129,7 +185,7 @@ fn mac_bundle_uses_electron_as_node_and_preserves_paths_with_spaces() {
     applications(temp.path(), &mut bundles);
     let client = resolve(&[], &bundles, None);
     assert_eq!(client.program, program);
-    let command = client.command();
+    let command = client.command().unwrap();
     assert_eq!(
         command.as_std().get_args().next(),
         Some(entrypoint.as_os_str())
@@ -154,7 +210,13 @@ fn mac_bundle_uses_electron_as_node_and_preserves_paths_with_spaces() {
 async fn installed_launcher_runs_native_cli_without_a_wrapper() {
     let client = DeepSeekHarnessClient::installed();
     assert!(client.is_available().await.unwrap());
-    let output = client.command().arg("--version").output().await.unwrap();
+    let output = client
+        .command()
+        .unwrap()
+        .arg("--version")
+        .output()
+        .await
+        .unwrap();
     assert!(output.status.success());
     assert_ne!(output.stdout, [] as [u8; 0]);
 }
@@ -162,8 +224,32 @@ async fn installed_launcher_runs_native_cli_without_a_wrapper() {
 #[tokio::test]
 #[ignore = "requires an installed DSH CLI or desktop bundle; temporary profile, no model request"]
 async fn installed_launcher_discovers_models_without_a_session() {
+    check_discovery(DeepSeekHarnessClient::installed()).await;
+}
+
+#[tokio::test]
+#[ignore = "requires dsh and npx; npm may download DSH, temporary profile, no model request"]
+async fn installed_launch_commands_discover_models_after_live_changes() {
+    use model::storage::daemon_config::DaemonConfigStore;
+    use persistence::storage::daemon_config::FileDaemonConfigStore;
+
+    let root = tempfile::tempdir().unwrap();
+    let store = FileDaemonConfigStore::with_defaults(root.path().join("config.json"));
+    let reader = store.clone();
+    let client = DeepSeekHarnessClient::new(root.path().join("missing"))
+        .with_launch_command(move |id| reader.provider_launch_command(id).ok());
+    for command in ["dsh", "npx @deepseek-ai/dsh"] {
+        store
+            .patch(&serde_json::json!({
+                "providers": {"deepseek-harness": {"launchCommand": command}}
+            }))
+            .unwrap();
+        check_discovery(client.clone()).await;
+    }
+}
+
+async fn check_discovery(mut client: DeepSeekHarnessClient) {
     let directory = tempfile::tempdir().unwrap();
-    let mut client = DeepSeekHarnessClient::installed();
     client.environment = std::collections::BTreeMap::from([
         ("DSH_HOME".into(), directory.path().to_str().unwrap().into()),
         // Make models visible without a real credential or a model request.

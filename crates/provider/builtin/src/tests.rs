@@ -142,6 +142,35 @@ async fn explicit_missing_executables_do_not_fall_back_to_installed_programs() {
 }
 
 #[test]
+fn only_the_unpinned_harness_advertises_the_launch_command() {
+    let root = tempfile::tempdir().unwrap();
+    let providers = providers_with_launch_commands(root.path(), |_| Some(Vec::new()));
+    let configurable = std::env::var_os("AIT_SERVER_DEEPSEEK_HARNESS_BIN").is_none();
+    for client in clients(&providers) {
+        assert_eq!(
+            client.supports_launch_command(),
+            configurable && client.provider() == "deepseek-harness"
+        );
+    }
+    for client in summary_clients(&providers) {
+        assert_eq!(
+            client.supports_launch_command(),
+            configurable && client.provider() == "deepseek-harness"
+        );
+    }
+    let pinned = assemble(
+        root.path(),
+        |name| (name == "AIT_SERVER_DEEPSEEK_HARNESS_BIN").then(|| "custom-dsh".into()),
+        || panic!("an explicit binary must take precedence"),
+    );
+    assert!(
+        clients(&pinned)
+            .iter()
+            .all(|client| !client.supports_launch_command())
+    );
+}
+
+#[test]
 fn dsh_transport_override_preserves_native_and_acp_capabilities() {
     let root = tempfile::tempdir().unwrap();
     for (transport, native) in [(None, true), (Some("acp"), false), (Some("ACP"), true)] {

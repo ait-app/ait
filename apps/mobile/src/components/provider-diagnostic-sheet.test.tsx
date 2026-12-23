@@ -29,6 +29,7 @@ const host = vi.hoisted(() => ({
             enabled?: boolean;
             additionalModels?: Array<{ id: string; label: string }>;
             promptSuggestions?: boolean;
+            launchCommand?: string;
             shownModels?: string[];
           }
         >;
@@ -841,6 +842,87 @@ describe("ProviderDiagnosticSheet diagnostic", () => {
     expect(screen.queryByTestId("provider-diagnostic-sheet")).toBeNull();
     expect(screen.queryByTestId("add-custom-model-sheet")).toBeNull();
   });
+});
+
+describe("DeepSeek Harness launch command", () => {
+  const provider = "deepseek-harness";
+  const input = () => main().getByTestId("provider-launch-command") as HTMLInputElement;
+  const save = () => main().getByRole("button", { name: "Save" }) as HTMLButtonElement;
+
+  beforeEach(() => {
+    host.providerConfiguration = false;
+    host.entries = [
+      entry({
+        provider,
+        status: "unavailable",
+        error: "DeepSeek Harness executable is unavailable",
+        models: [],
+        supportsLaunchCommand: true,
+      }),
+    ];
+    host.daemonConfig = { providers: {} };
+  });
+
+  it("offers both shortcuts before installation and refreshes only after a successful save", async () => {
+    const pending = deferred<undefined>();
+    host.patchConfig.mockReturnValueOnce(pending.promise);
+    renderSheet({ provider });
+    expect(main().getByText("DeepSeek Harness executable is unavailable")).toBeTruthy();
+    expect(input().value).toBe("");
+    expect(save().disabled).toBe(true);
+    fireEvent.click(main().getByText("dsh"));
+    expect(input().value).toBe("dsh");
+    fireEvent.click(main().getByText("npx @deepseek-ai/dsh"));
+    expect(input().value).toBe("npx @deepseek-ai/dsh");
+    expect(host.patchConfig).not.toHaveBeenCalled();
+    fireEvent.click(save());
+    expect(host.patchConfig).toHaveBeenCalledExactlyOnceWith({
+      providers: { [provider]: { launchCommand: "npx @deepseek-ai/dsh" } },
+    });
+    expect(save().disabled).toBe(true);
+    expect(host.refresh).not.toHaveBeenCalled();
+    await act(async () => pending.resolve(undefined));
+    expect(host.refresh).toHaveBeenCalledExactlyOnceWith([provider]);
+  });
+
+  it("loads a saved command and restores automatic discovery without changing other settings", async () => {
+    host.daemonConfig = { providers: { [provider]: { launchCommand: "dsh", enabled: true } } };
+    renderSheet({ provider });
+    expect(input().value).toBe("dsh");
+    fireEvent.click(main().getByText("Automatic"));
+    expect(input().value).toBe("");
+    await act(async () => fireEvent.click(save()));
+    expect(host.patchConfig).toHaveBeenCalledExactlyOnceWith({
+      providers: { [provider]: { launchCommand: "" } },
+    });
+  });
+
+  it("keeps a custom command editable after a failed save and discards unsaved changes on close", async () => {
+    host.patchConfig.mockRejectedValueOnce(new Error("invalid"));
+    const view = renderSheet({ provider });
+    const custom = '"/opt/My Tools/dsh" --flag';
+    fireEvent.input(input(), { target: { value: custom } });
+    await act(async () => fireEvent.click(save()));
+    expect(host.patchConfig).toHaveBeenCalledExactlyOnceWith({
+      providers: { [provider]: { launchCommand: custom } },
+    });
+    expect(host.toast.error).toHaveBeenCalledOnce();
+    expect(host.refresh).not.toHaveBeenCalled();
+    expect(input().value).toBe(custom);
+    expect(save().disabled).toBe(false);
+    view.rerender({ visible: false });
+    view.rerender({ visible: true });
+    expect(input().value).toBe("");
+  });
+
+  it.each([false, undefined])(
+    "hides the field without host support (%s)",
+    (supportsLaunchCommand) => {
+      host.entries = [entry({ provider, supportsLaunchCommand })];
+      renderSheet({ provider });
+      expect(main().queryByTestId("provider-launch-command")).toBeNull();
+    },
+  );
 });
 
 describe("ProviderDiagnosticSheet prompt suggestions toggle", () => {

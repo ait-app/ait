@@ -7,6 +7,51 @@ use serde_json::json;
 use super::*;
 
 #[test]
+fn provider_launch_commands_are_live_and_round_trip_without_shell_expansion() {
+    let root = tempfile::tempdir().unwrap();
+    let config_file = root.path().join("config.json");
+    let store = FileDaemonConfigStore::with_defaults(config_file.clone());
+    let reader = store.clone();
+    let command = || reader.provider_launch_command("native").unwrap();
+    let patch =
+        |value: Value| store.patch(&json!({"providers":{"native":{"launchCommand":value}}}));
+    assert!(command().is_empty());
+    store
+        .patch(&json!({"providers":{"native":{"enabled":true}}}))
+        .unwrap();
+    patch(json!("dsh")).unwrap();
+    assert_eq!(command(), ["dsh"]);
+    patch(json!("npx @deepseek-ai/dsh")).unwrap();
+    assert_eq!(command(), ["npx", "@deepseek-ai/dsh"]);
+    assert!(reader.provider_launch_command("other").unwrap().is_empty());
+    assert_eq!(
+        FileDaemonConfigStore::with_defaults(config_file)
+            .provider_launch_command("native")
+            .unwrap(),
+        command()
+    );
+    patch(json!(r#""my program" 'a b' $USER ; echo"#)).unwrap();
+    assert_eq!(command(), ["my program", "a b", "$USER", ";", "echo"]);
+    for invalid in [
+        json!(false),
+        json!(null),
+        json!("''"),
+        json!("npx 'unfinished"),
+        json!("dsh\nother"),
+        json!("dsh\0"),
+        json!("./dsh"),
+        json!("../bin/dsh"),
+        json!("x".repeat(4097)),
+    ] {
+        assert_eq!(patch(invalid), Err(DaemonConfigStoreError::Invalid));
+        assert_eq!(command()[0], "my program");
+    }
+    let reset = patch(json!("")).unwrap();
+    assert!(command().is_empty());
+    assert_eq!(reset["providers"]["native"]["enabled"], true);
+}
+
+#[test]
 fn worktree_subcommand_persists_and_reloads_without_replacing_other_settings() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("config.json");

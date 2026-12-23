@@ -36,6 +36,7 @@ server.on("connection", (ws, request) => {
     const message = JSON.parse(data.toString());
     const settings = config();
     if (message.type === "hello") {
+      appendFileSync(path.join(home, "hellos"), `${process.pid}\n`);
       if (settings.silent) return;
       if (settings.closeHello) return ws.close();
       if (settings.rejectHello) {

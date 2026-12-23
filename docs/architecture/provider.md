@@ -157,11 +157,13 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   （[ADR-102](../decisions/providers/adr-102-provider-metadata-independence.md)、
   [ADR-089](../decisions/providers/adr-089-provider-owned-composition.md)、
   [ADR-270](../decisions/providers/adr-270-provider-crate-family.md)）。
-- 内置 adapter 列表只在 `crates/provider/builtin`：`provider_builtin::providers` 从空容器
+- 内置 adapter 列表只在 `crates/provider/builtin`。装配从空容器
   `provider::Providers::empty` 开始，
   用 `Providers::with` 依次追加 `provider-ait` 的 `AitClient`、`provider-opencode` 的 `OpenCodeClient`、`provider-codex` 的 `CodexClient`、
   `provider-claude` 的 `ClaudeClient`、`provider-deepseek-harness` 的 `DeepSeekHarnessClient`、`provider-antigravity` 的 `AntigravityClient`、`provider-minimax` 的 `MiniMaxClient`、`provider-omp` 的 `OmpClient` 与 `provider-pi` 的 `PiClient`，共享同一图片目录（`AitClient` 和 `OpenCodeClient` 不接收该目录）；
-  注册顺序只决定故障证据中 Harness 段的顺序；daemon 在 `compose_providers` 中只调用这一入口。`Providers` 是运行时的 adapter 容器，
+  注册顺序只决定故障证据中 Harness 段的顺序。daemon 在 `compose_providers` 中通过 `providers_with_launch_commands`
+  传入当前主机的命令读取函数，故障证据仍通过 `provider_builtin::providers` 取得默认程序和环境变量。
+  `Providers` 是运行时的 adapter 容器，
   负责注册与摘要生成器装配。`provider-builtin` 的生产依赖只有 `provider`、`provider-ait`、`provider-antigravity`、`provider-claude`、`provider-codex`、`provider-deepseek-harness`、`provider-minimax`、`provider-omp`、`provider-opencode` 与 `provider-pi`。
   可执行文件默认值与 `AIT_SERVER_*_BIN` 覆盖随 adapter 列表维护（OMP 的经 `provider_omp::installed_program`）。
   运行时不按 provider id 分支，只读取 adapter 在 `AgentClient` 上按行为声明的决定（默认值即非特殊 adapter 的行为）：
@@ -256,8 +258,11 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 - DeepSeek Harness 的 adapter 在 `crates/provider/deepseek-harness`，生产依赖为 `provider-core`、`provider-native`
   与 `domain`（`model`、`persistence` 与带 `test-support` 的 `provider` 仅测试使用），只公开
   `DeepSeekHarnessClient`；`provider` 与 daemon 都不依赖它。`provider-builtin` 用 `Providers::with` 追加它：
-  设置 `AIT_SERVER_DEEPSEEK_HARNESS_BIN` 时直接使用该程序，否则用 `DeepSeekHarnessClient::installed` 查找已安装的
-  CLI、桌面包或 npx 安装；`AIT_SERVER_DEEPSEEK_HARNESS_PROFILE` 选择 Web Host profile，
+  设置 `AIT_SERVER_DEEPSEEK_HARNESS_BIN` 时固定使用该程序，否则快照声明 `supportsLaunchCommand`，
+  adapter 启动前读取[主机启动命令](../operations/deepseek-harness.md#启动命令)。
+  缺省时沿用 `DeepSeekHarnessClient::installed` 查到的 CLI、桌面包或 npx 安装。
+  会话和它的账号查询共用启动时的命令，单次辅助生成的配置读取和执行也共用同一命令。
+  `AIT_SERVER_DEEPSEEK_HARNESS_PROFILE` 选择 Web Host profile，
   `AIT_SERVER_DEEPSEEK_HARNESS_TRANSPORT=acp` 改用 ACP。DSH 测试与 ACP、Web Host、元数据假程序归
   `provider-deepseek-harness`，需要执行 worker、`AgentManager` 或 Timeline 的场景使用 `provider::testing`；
   共享的 Agent MCP 注入检查在 `provider::testing::agent_mcp`

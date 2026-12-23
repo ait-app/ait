@@ -113,7 +113,13 @@ async fn reported_prefix_runs_a_cli_outside_path() {
 
     assert_eq!(client.program, cli);
     assert!(client.is_available().await.unwrap());
-    let output = client.command().arg("--version").output().await.unwrap();
+    let output = client
+        .command()
+        .unwrap()
+        .arg("--version")
+        .output()
+        .await
+        .unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout, b"discovered-cli-fixture\n");
 }

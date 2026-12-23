@@ -31,8 +31,9 @@ pub(crate) async fn prepare_host(
     client: &DeepSeekHarnessClient,
     cwd: &str,
 ) -> Result<PreparedUsage<'static>, AgentSessionError> {
-    let context = credentials::Context::capture(client, cwd).await;
-    let mut runtime = Runtime::open(client, cwd).await?;
+    let client = client.pinned()?;
+    let context = credentials::Context::capture(&client, cwd).await;
+    let mut runtime = Runtime::open(&client, cwd).await?;
     let result = prepare(&runtime.api, &context).await;
     runtime.close().await?;
     result
