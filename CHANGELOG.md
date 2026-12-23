@@ -16,6 +16,9 @@
 - Discarding changes removes untracked files again when Git is configured with
   `status.showUntrackedFiles=no`. Before, those files stayed in the workspace.
 
+- With Git's `log.showRoot` turned off, the first commit of a repository shows its files and
+  their diffs in the commit history instead of an empty file list.
+
 ## 0.3.26 - 2026-12-23
 
 - An automatic switch between the dark and light system themes no longer rebuilds open panels on

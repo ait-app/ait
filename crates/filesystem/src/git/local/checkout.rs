@@ -995,6 +995,8 @@ fn run_git_raw(
         // An empty context line must keep its leading space: the parser reads the first
         // byte of every hunk line as its kind.
         .args(["-c", "diff.suppressBlankEmpty=false"])
+        // A root commit lists and diffs its files like any other commit.
+        .args(["-c", "log.showRoot=true"])
         .args(arguments);
     if options.noninteractive {
         process::disable_git_prompts(&mut command, cwd, arguments);

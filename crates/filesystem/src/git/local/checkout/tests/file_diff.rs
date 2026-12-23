@@ -188,3 +188,23 @@ fn discard_removes_untracked_files_hidden_by_show_untracked_files() {
     assert!(!fixture.repo.join("scratch").exists());
     assert!(fixture.repo.join("kept.txt").exists());
 }
+
+#[test]
+fn root_commit_lists_its_files_when_show_root_is_off() {
+    let fixture = Fixture::new();
+    git(&fixture.repo, &["config", "log.showRoot", "false"]);
+    let runtime = LocalCheckout::new(fixture.temp.path().join("managed"));
+    let cwd = fixture.repo.to_str().unwrap();
+    let commits = runtime.commits(cwd).unwrap();
+    let root = commits.commits.last().unwrap();
+    assert_eq!(root.subject, "base subject");
+    assert_eq!(root.files.len(), 1);
+    assert_eq!(root.files[0].path, "tracked.txt");
+    assert_eq!(root.files[0].status, Some(CheckoutCommitFileStatus::Added));
+    let file = runtime
+        .commit_file_diff(cwd, &root.sha, "tracked.txt")
+        .unwrap()
+        .unwrap();
+    assert!(file.is_new);
+    assert_eq!(file.additions, 1);
+}
