@@ -207,6 +207,9 @@ Ait 使用同一个 AGY 安装的 `agy --print /usage --output-format json` 读�
 导入前分页预览与 rewind 尚未接入。
 活跃轮次的纯文本 steer 在同进程 harness 已连接时经 `SendUserCascadeMessage` 提交（见 ADR-1174）；
 带图片或附件的输入以及 harness 断开时保留在排队队列等待下一轮。
+实测 AGY 1.6.1 起，其内部 Connect HTTP 服务对 `GetConversationMetadata` 返回
+`401 unauthenticated: missing CSRF token`，且 ACP 握手与 `--log-file` 未提供公开令牌参数；
+在该限制下 harness 会安全降级为不可用（`supportsSteer: false`，同时影响 `/btw`、子代理控制与 orchestration 阶段观测）。
 原生历史列举与导入通过官方 ACP 的 `session/list` 与 `session/load` 完成（自动过滤 Ait 辅助摘要会话）；
 缺少 `list`/`load` 能力的旧版 CLI 自动降级为不支持导入，日常打开已有会话仍保留 Ait 本地时间线而不重复回放。
 不支持的输入与配置在发送前拒绝，保留具体输入错误原因；图片无法保存时提示检查磁盘空间和目录权限。

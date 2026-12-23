@@ -45,46 +45,106 @@ impl Prepared {
     /// Bind after native session creation has completed and confirm the exact conversation.
     /// Every failure is logged here with its reason, so a caller may drop the error.
     pub(super) async fn bind(self, root: &str) -> Result<Client, AgentSessionError> {
-        self.connect(root).await.inspect_err(|&error| {
+        self.connect(root).await.map_err(|failure| {
             tracing::warn!(
-                reason = %error,
+                reason = %failure.error,
+                detail = %failure.detail,
                 "Antigravity side questions, orchestration phase and child control are unavailable"
             );
+            failure.error
         })
     }
 
-    async fn connect(self, root: &str) -> Result<Client, AgentSessionError> {
-        valid_id(root)?;
+    async fn connect(self, root: &str) -> Result<Client, BindFailure> {
+        valid_id(root).map_err(|error| BindFailure::new(error, "invalid root conversation id"))?;
         let log = self.log.clone();
         let port = tokio::task::spawn_blocking(move || {
             let mut text = String::new();
             log.reopen()
-                .map_err(|_| AgentSessionError::Failed)?
+                .map_err(|_| {
+                    BindFailure::new(AgentSessionError::Failed, "failed to reopen harness log")
+                })?
                 .take(128 * 1024)
                 .read_to_string(&mut text)
-                .map_err(|_| AgentSessionError::Failed)?;
-            http_port(&text).ok_or(AgentSessionError::Unavailable)
+                .map_err(|_| {
+                    BindFailure::new(AgentSessionError::Failed, "failed to read harness log")
+                })?;
+            http_port(&text).ok_or_else(|| {
+                BindFailure::new(
+                    AgentSessionError::Unavailable,
+                    "missing HTTP listener port in harness log",
+                )
+            })
         })
         .await
-        .map_err(|_| AgentSessionError::Failed)??;
+        .map_err(|_| {
+            BindFailure::new(AgentSessionError::Failed, "harness log read task failed")
+        })??;
         let http = HttpClient::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(5))
             .build()
-            .map_err(|_| AgentSessionError::Failed)?;
+            .map_err(|_| {
+                BindFailure::new(AgentSessionError::Failed, "failed to build HTTP client")
+            })?;
         let client = Client {
             http,
             origin: format!("http://127.0.0.1:{port}/{SERVICE}"),
             root: root.to_owned(),
             _log: self.log,
         };
-        let metadata = client.metadata(root).await?;
+        let metadata = client
+            .request_detailed("GetConversationMetadata", json!({"conversationId":root}))
+            .await?;
         if metadata["metadata"]["rootConversationId"] != root {
-            return Err(AgentSessionError::Rejected);
+            return Err(BindFailure::new(
+                AgentSessionError::Rejected,
+                "GetConversationMetadata rootConversationId did not match session",
+            ));
         }
         Ok(client)
     }
+}
+
+#[derive(Debug)]
+struct BindFailure {
+    error: AgentSessionError,
+    detail: String,
+}
+
+impl BindFailure {
+    fn new(error: AgentSessionError, detail: impl Into<String>) -> Self {
+        Self {
+            error,
+            detail: detail.into(),
+        }
+    }
+}
+
+fn connect_error_detail(method: &str, status: reqwest::StatusCode, body: &[u8]) -> String {
+    let mut detail = format!("{method} HTTP {}", status.as_u16());
+    if let Ok(parsed) = serde_json::from_slice::<Value>(body) {
+        let code = parsed.get("code").and_then(Value::as_str);
+        let message = parsed.get("message").and_then(Value::as_str);
+        if let Some(code) = code {
+            detail.push_str(": ");
+            detail.push_str(&sanitize_detail(code, 64));
+        }
+        if let Some(message) = message {
+            detail.push_str(" (");
+            detail.push_str(&sanitize_detail(message, 160));
+            detail.push(')');
+        }
+    }
+    detail
+}
+
+fn sanitize_detail(text: &str, max_chars: usize) -> String {
+    text.chars()
+        .filter(|ch| !ch.is_control())
+        .take(max_chars)
+        .collect()
 }
 
 /// The endpoint is private and carries no account credentials or persisted network locator.
@@ -98,6 +158,12 @@ pub(super) struct Client {
 
 impl Client {
     async fn request(&self, method: &str, body: Value) -> Result<Value, AgentSessionError> {
+        self.request_detailed(method, body)
+            .await
+            .map_err(|failure| failure.error)
+    }
+
+    async fn request_detailed(&self, method: &str, body: Value) -> Result<Value, BindFailure> {
         let response = self
             .http
             .post(format!("{}/{method}", self.origin))
@@ -106,16 +172,34 @@ impl Client {
             .json(&body)
             .send()
             .await
-            .map_err(|_| AgentSessionError::Failed)?;
-        if !response.status().is_success() {
-            return Err(if response.status().is_server_error() {
+            .map_err(|_| {
+                BindFailure::new(
+                    AgentSessionError::Failed,
+                    format!("{method} HTTP request failed"),
+                )
+            })?;
+        let status = response.status();
+        if !status.is_success() {
+            let error = if status.is_server_error() {
                 AgentSessionError::Failed
             } else {
                 AgentSessionError::Rejected
-            });
+            };
+            let bytes = bounded(response).await.unwrap_or_default();
+            return Err(BindFailure::new(
+                error,
+                connect_error_detail(method, status, &bytes),
+            ));
         }
-        let bytes = bounded(response).await?;
-        serde_json::from_slice(&bytes).map_err(|_| AgentSessionError::Failed)
+        let bytes = bounded(response).await.map_err(|error| {
+            BindFailure::new(error, format!("{method} failed to read response"))
+        })?;
+        serde_json::from_slice(&bytes).map_err(|_| {
+            BindFailure::new(
+                AgentSessionError::Failed,
+                format!("{method} invalid JSON response"),
+            )
+        })
     }
 
     /// Read native ancestry without admitting a prompt or creating a writer.
