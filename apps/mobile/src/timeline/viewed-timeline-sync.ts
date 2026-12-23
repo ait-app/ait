@@ -436,6 +436,7 @@ export interface ViewedTimelineSync extends ViewedTimelineUiBridge {
   replaceOpenTabAgentIds(agentIds: string[]): void;
   setActive(active: boolean): void;
   setConnected(connected: boolean): void;
+  getDisconnectedAt(): number | null;
   recoverGap(agentId: string, cursor: { epoch: string; endSeq: number }): void;
   dispose(): void;
 }
@@ -587,6 +588,7 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
   const listeners = new Set<() => void>();
   let active = true;
   let connected = false;
+  let disconnectedAt: number | null = null;
   let observation: {
     handle: ReturnType<ViewedTimelineSyncPorts["observe"]>;
     agentIds: string[];
@@ -995,9 +997,12 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
       }
       notifyListeners();
     },
+    getDisconnectedAt: () => disconnectedAt,
     setConnected(nextConnected) {
       if (connected === nextConnected) return;
       connected = nextConnected;
+      // Web freezes hidden chats. The host outage clock survives switching tabs.
+      disconnectedAt = connected ? null : Date.now();
       if (!connected) {
         commitDesiredMembership(desired, { resetCatchUpStatus: true });
         cancelMembershipRetry?.();

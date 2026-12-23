@@ -1048,6 +1048,7 @@ function ChatAgentContent({
       handleMessageSent={handleMessageSent}
       handleRewindComplete={handleRewindComplete}
       timelineSync={isPaneVisible && viewState.tag === "ready" ? viewState.sync : null}
+      disconnectedAt={isConnected ? null : (viewedTimelineSync?.getDisconnectedAt() ?? null)}
       showHistorySyncOverlay={showHistorySyncOverlay}
       showHistorySyncError={showHistorySyncError}
       isRetryingHistorySync={isRetryingHistorySync}
@@ -1078,6 +1079,7 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   handleMessageSent,
   handleRewindComplete,
   timelineSync,
+  disconnectedAt,
   showHistorySyncOverlay,
   showHistorySyncError,
   isRetryingHistorySync,
@@ -1104,6 +1106,7 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
   handleMessageSent: () => void;
   handleRewindComplete: () => void;
   timelineSync: AgentScreenReadySyncState | null;
+  disconnectedAt: number | null;
   showHistorySyncOverlay: boolean;
   showHistorySyncError: boolean;
   isRetryingHistorySync: boolean;
@@ -1295,7 +1298,12 @@ const ChatAgentReadyContent = memo(function ChatAgentReadyContent({
         </View>
       ) : null}
 
-      <TimelineSyncStatus sync={timelineSync} toast={toast} onDismiss={dismiss} />
+      <TimelineSyncStatus
+        sync={timelineSync}
+        disconnectedAt={disconnectedAt}
+        toast={toast}
+        onDismiss={dismiss}
+      />
     </>
   );
 
