@@ -773,34 +773,23 @@ impl AgentManager {
         if record.config_revision == u64::MAX {
             return Err(AgentManagerError::Busy);
         }
-        let (mut effective, _) = preset_selection::manual(
-            record
-                .config
-                .as_ref()
-                .unwrap_or(&StoredAgentConfig::default()),
-            record.model_preset.as_ref(),
-            patch,
-        );
-        if let Some(agent) = self.live.get(agent_id) {
-            agent.overlay.apply(&mut effective);
-            agent
-                .session
-                .validate_config_update(&effective)
-                .map_err(|_| AgentManagerError::InvalidRequest)?;
-        }
-        self.clients
-            .get(&record.provider)
-            .ok_or_else(|| AgentManagerError::ProviderUnavailable(record.provider.clone()))?
-            .validate_selection(&AgentSessionSpec {
-                provider: record.provider.clone(),
-                cwd: record.cwd.clone(),
-                config: effective,
-                confinement: None,
-                prompt_suggestions: false,
-                workspace_id: None,
-            })
-            .await
-            .map_err(|_| AgentManagerError::InvalidRequest)?;
+        let default_level = record
+            .config
+            .as_ref()
+            .and_then(|config| patch.with_default_level(config));
+        let patch = match self.validate_patch(&record, patch).await {
+            // The thinking level was chosen for the previous model. When the new model does not
+            // offer it, the model's own default level replaces it instead of refusing the model.
+            Err(AgentManagerError::InvalidRequest) if default_level.is_some() => {
+                let patch = default_level.as_ref().unwrap_or(patch);
+                self.validate_patch(&record, patch).await?;
+                patch
+            }
+            validated => {
+                validated?;
+                patch
+            }
+        };
         let now = now_timestamp();
         let applied = std::sync::atomic::AtomicBool::new(false);
         self.registry
@@ -836,6 +825,46 @@ impl AgentManager {
             return Err(AgentManagerError::Busy);
         }
         Ok(())
+    }
+
+    /// Check that `record`'s provider, and its live session if any, accept `patch`.
+    ///
+    /// # Errors
+    /// Returns `InvalidRequest` for a refused configuration and `ProviderUnavailable` without
+    /// an adapter for the provider.
+    async fn validate_patch(
+        &self,
+        record: &PersistedAgentRuntimeRecord,
+        patch: &ConfigPatch,
+    ) -> Result<(), AgentManagerError> {
+        let (mut effective, _) = preset_selection::manual(
+            record
+                .config
+                .as_ref()
+                .unwrap_or(&StoredAgentConfig::default()),
+            record.model_preset.as_ref(),
+            patch,
+        );
+        if let Some(agent) = self.live.get(&record.id) {
+            agent.overlay.apply(&mut effective);
+            agent
+                .session
+                .validate_config_update(&effective)
+                .map_err(|_| AgentManagerError::InvalidRequest)?;
+        }
+        self.clients
+            .get(&record.provider)
+            .ok_or_else(|| AgentManagerError::ProviderUnavailable(record.provider.clone()))?
+            .validate_selection(&AgentSessionSpec {
+                provider: record.provider.clone(),
+                cwd: record.cwd.clone(),
+                config: effective,
+                confinement: None,
+                prompt_suggestions: false,
+                workspace_id: None,
+            })
+            .await
+            .map_err(|_| AgentManagerError::InvalidRequest)
     }
 
     /// Create a native session and persist its initial Agent snapshot.

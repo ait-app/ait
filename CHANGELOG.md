@@ -40,6 +40,11 @@
   was restarted. A Provider usage query without a directory now reads the data directory
   instead of the start directory. Update the Host daemon to use it.
 
+- Switching an agent to a model that does not offer its current thinking level no longer fails
+  when the request names only the model, as older apps and the MCP tool `agent_update` do. The
+  agent uses the new model's default level; a level the new model offers is kept as before.
+  Update the Host daemon to use it.
+
 ## 0.3.26 - 2026-12-23
 
 - An automatic switch between the dark and light system themes no longer rebuilds open panels on
