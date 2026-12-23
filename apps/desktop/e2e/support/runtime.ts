@@ -1,6 +1,9 @@
 import type { DaemonClient } from "@ait/client/internal/daemon-client";
 import { expect, type Page } from "@playwright/test";
 import { appendFile } from "node:fs/promises";
+import { createMainProcessTransportManager } from "../../src/daemon/local-transport";
+import { requireAitDaemon } from "../../../mobile/e2e/support/helpers/ait-daemon";
+import { getE2EDaemonPort } from "../../../mobile/e2e/support/helpers/daemon-port";
 import { openSettings } from "../../../mobile/e2e/support/helpers/app";
 import { connectDaemonClient } from "../../../mobile/e2e/support/helpers/daemon-client-loader";
 import { escapeRegex } from "../../../mobile/e2e/support/helpers/regex";
@@ -45,10 +48,6 @@ export interface DesktopRuntimeConfig {
   daemonLogPath?: string;
   /** Initial manageBuiltInDaemon setting. Defaults to false. */
   manageBuiltInDaemon?: boolean;
-  /** Daemon listen address reported by desktop_daemon_status. Defaults to 127.0.0.1:6767. */
-  daemonListen?: string;
-  /** Keep start_desktop_daemon pending to hold the desktop startup blocker open. */
-  hangDaemonStart?: boolean;
   /** Delay the desktop settings IPC response to exercise startup ordering. */
   desktopSettingsDelayMs?: number;
   /**
@@ -88,6 +87,8 @@ declare global {
     __capturedDialogOpenCalls: Array<Record<string, unknown> | undefined>;
     __recordDesktopEditorOpen?: (input: DesktopEditorOpenRecord) => Promise<void>;
     __desktopDaemonStartRequested?: boolean;
+    __waitForDesktopDaemonStart: () => Promise<void>;
+    __desktopTransport: (command: string, args: Record<string, unknown>) => Promise<void>;
   }
 }
 
@@ -100,10 +101,56 @@ declare global {
  * dialog.ask captures call arguments on window.__capturedDialogCall so tests
  * can assert dialog copy without depending on window.confirm concatenation.
  */
-export async function installDesktopRuntime(
-  page: Page,
-  config: DesktopRuntimeConfig,
-): Promise<void> {
+export async function installDesktopRuntime(page: Page, config: DesktopRuntimeConfig) {
+  // Desktop sessions go through IPC, so routing browser WebSockets cannot exercise
+  // them. Run the actual main-process transport, restricted to this worker.
+  const worker = requireAitDaemon(Number(getE2EDaemonPort()));
+  const listen = `127.0.0.1:${worker.port}`;
+  const transport = createMainProcessTransportManager((payload) => {
+    void page
+      .evaluate((event) => {
+        window.dispatchEvent(new CustomEvent("local-daemon-transport-event", { detail: event }));
+      }, payload)
+      .catch((error: Error) => {
+        // A navigation can dispose the old document with frames still in flight.
+        if (
+          !page.isClosed() &&
+          !/Execution context was destroyed|Target page.*closed/.test(error.message)
+        ) {
+          throw error;
+        }
+      });
+  });
+  page.on("request", (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) transport.closeAll();
+  });
+  page.once("close", () => transport.closeAll());
+  let startup: ReturnType<typeof Promise.withResolvers<void>> | undefined;
+  await page.exposeFunction("__waitForDesktopDaemonStart", () => startup?.promise);
+  await page.exposeFunction(
+    "__desktopTransport",
+    (command: string, args: Record<string, unknown>) => {
+      if (typeof args.sessionId !== "string") throw new Error("Invalid desktop session");
+      if (command === "open_local_daemon_transport") {
+        const target = args.target as { transportType: string; url: string };
+        const endpoint = `ws://${listen}/v1/ws`;
+        if (
+          target.transportType !== "rustTcp" ||
+          (target.url !== endpoint && target.url !== `ws://localhost:${worker.port}/v1/ws`)
+        ) {
+          throw new Error("Only the worker's own desktop daemon is available");
+        }
+        if (startup) throw new Error("Disconnected by the restart test");
+        return transport.open({
+          ...args,
+          target: { ...target, url: endpoint },
+          bearerToken: worker.token,
+        });
+      }
+      if (command === "close_local_daemon_transport") return transport.close(args.sessionId);
+      return transport.send({ ...args, sessionId: args.sessionId });
+    },
+  );
   if (config.editorRecordPath) {
     await page.exposeFunction(
       "__recordDesktopEditorOpen",
@@ -113,6 +160,7 @@ export async function installDesktopRuntime(
     );
   }
 
+  const runtimeConfig = { daemonListen: listen, ...config };
   await page.addInitScript((cfg) => {
     // Mutable state shared across IPC calls within this page
     let manageDaemon = cfg.manageBuiltInDaemon ?? false;
@@ -126,7 +174,7 @@ export async function installDesktopRuntime(
       return {
         serverId: cfg.serverId,
         status: daemonRunning ? "running" : "stopped",
-        listen: cfg.daemonListen ?? "127.0.0.1:6767",
+        listen: cfg.daemonListen,
         hostname: null,
         pid: currentPid,
         home: cfg.daemonHome ?? "",
@@ -138,11 +186,9 @@ export async function installDesktopRuntime(
       };
     }
 
-    function startDesktopDaemon() {
+    async function startDesktopDaemon() {
       window.__desktopDaemonStartRequested = true;
-      if (cfg.hangDaemonStart) {
-        return new Promise(() => undefined);
-      }
+      await window.__waitForDesktopDaemonStart();
       if (!daemonRunning) {
         currentPid = (cfg.daemonPid ?? 10000) + 1000;
         ownedByDesktop = true;
@@ -193,7 +239,7 @@ export async function installDesktopRuntime(
         open: (options?: Record<string, unknown>) => Promise<string | string[] | null>;
       };
       getPendingOpenProject: () => Promise<string | null>;
-      events: { on: () => Promise<() => void> };
+      events: { on: (name: string, listener: (value: unknown) => void) => Promise<() => void> };
       editor?: {
         listTargets: () => Promise<DesktopEditorTargetConfig[]>;
         openTarget: (input: DesktopEditorOpenRecord) => Promise<void>;
@@ -201,6 +247,13 @@ export async function installDesktopRuntime(
     } = {
       platform: "darwin",
       invoke: async (command: string, args?: Record<string, unknown>) => {
+        if (
+          command === "open_local_daemon_transport" ||
+          command === "close_local_daemon_transport" ||
+          command === "send_local_daemon_transport_message"
+        ) {
+          return window.__desktopTransport(command, args ?? {});
+        }
         if (command === "check_app_update") {
           return checkAppUpdate(args?.intent);
         }
@@ -275,7 +328,13 @@ export async function installDesktopRuntime(
         },
       },
       getPendingOpenProject: async () => null,
-      events: { on: async () => () => undefined },
+      events: {
+        on: async (name, listener) => {
+          const handler = (event: Event) => listener((event as CustomEvent).detail);
+          window.addEventListener(name, handler);
+          return () => window.removeEventListener(name, handler);
+        },
+      },
     };
 
     if (cfg.editorTargets) {
@@ -289,7 +348,17 @@ export async function installDesktopRuntime(
 
     window.__capturedDialogOpenCalls = [];
     (window as unknown as { paseoDesktop: unknown }).paseoDesktop = desktopBridge;
-  }, config);
+  }, runtimeConfig);
+  return {
+    drop() {
+      startup = Promise.withResolvers<void>();
+      transport.closeAll();
+    },
+    restore() {
+      startup?.resolve();
+      startup = undefined;
+    },
+  };
 }
 
 export async function waitForDesktopDaemonStartRequest(page: Page): Promise<void> {

@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import { app, session } from "electron";
 import { WebSocket, WebSocketServer } from "ws";
-import { HubLink, encodeHubFrame } from "@ait/client/internal/hub";
+import { HUB_FEATURES, HubLink, encodeHubFrame } from "@ait/client/internal/hub";
 import { AccountTransportManager } from "../dist/daemon/account-transport.js";
 import { BrowserRelayNetwork, browserProxyConfig } from "../dist/features/browser-network.js";
 import { BrowserDaemonTransport } from "../dist/features/browser-daemon-transport.js";
@@ -80,14 +80,29 @@ app.whenReady().then(async () => {
             resumed: false,
             recv: 0,
             node_id: "access",
-            grace_seconds: 1,
+            grace_seconds: 0,
+            f: HUB_FEATURES.filter((feature) => header.f.includes(feature)),
             resume_token: "r".repeat(64),
           });
           send(
-            { t: "presence", seq: ++sequence },
+            { t: "hosts", seq: ++sequence, ver: 1, full: true },
             Buffer.from(
               JSON.stringify({
-                nodes: [{ node_id: "serve", host_id: hostId, state: "online" }],
+                hosts: [
+                  {
+                    node_id: "serve",
+                    host_id: hostId,
+                    server_id: info.server_id,
+                    instance_id: randomUUID(),
+                    name: "Browser relay test",
+                    hostname: "localhost",
+                    platform: process.platform,
+                    app_version: info.version,
+                    state: "online",
+                    offline_since: null,
+                    f: HUB_FEATURES,
+                  },
+                ],
               }),
             ),
           );
@@ -108,7 +123,7 @@ app.whenReady().then(async () => {
                 t: accepted ? "msg" : "accept",
                 seq: ++sequence,
                 s: header.s,
-                ...(accepted ? { pt: binary ? "binary" : "text" } : {}),
+                ...(accepted ? { pt: binary ? "binary" : "text" } : { w: header.w }),
               },
               data,
             );

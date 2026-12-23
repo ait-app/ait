@@ -68,6 +68,8 @@ export async function loadReactDevTools(): Promise<void> {
   const extensionPath = path.join(extensionsDir, REACT_DEVTOOLS_EXTENSION_ID);
 
   if (!existsSync(extensionPath)) {
+    // In offline development, do not block desktop startup on a Chrome Store download.
+    if (process.env.EXPO_OFFLINE === "1") return;
     await mkdir(extensionsDir, { recursive: true });
     const crxUrl = `https://clients2.google.com/service/update2/crx?response=redirect&acceptformat=crx2,crx3&x=id%3D${REACT_DEVTOOLS_EXTENSION_ID}%26uc&prodversion=${process.versions.chrome}`;
     const crxPath = `${extensionPath}.crx`;
