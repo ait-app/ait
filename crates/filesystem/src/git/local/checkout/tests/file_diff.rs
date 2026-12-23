@@ -1,4 +1,5 @@
 use super::*;
+use crate::git::ports::checkout::DiffLineKind;
 
 #[test]
 fn committed_renames_and_subdirectory_reads_keep_repository_paths() {
@@ -126,4 +127,41 @@ fn binary_marker_in_text_does_not_hide_a_commit_diff() {
     assert_eq!(file.additions, 1);
     assert_eq!(file.deletions, 1);
     assert!(file.status.is_none());
+}
+
+#[test]
+fn blank_context_lines_survive_suppress_blank_empty() {
+    let fixture = Fixture::new();
+    git(
+        &fixture.repo,
+        &["config", "diff.suppressBlankEmpty", "true"],
+    );
+    std::fs::write(fixture.repo.join("tracked.txt"), "one\n\nthree\n").unwrap();
+    git(&fixture.repo, &["commit", "-am", "blank line"]);
+    std::fs::write(fixture.repo.join("tracked.txt"), "one\n\nchanged\n").unwrap();
+    let runtime = LocalCheckout::new(fixture.temp.path().join("managed"));
+    let diff = runtime
+        .diff(
+            fixture.repo.to_str().unwrap(),
+            &CheckoutDiffCompare {
+                mode: CheckoutDiffMode::Uncommitted,
+                base_ref: None,
+                ignore_whitespace: false,
+            },
+        )
+        .unwrap();
+    let lines = diff.files[0].hunks[0]
+        .lines
+        .iter()
+        .map(|line| (line.kind, line.content.as_str()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        lines[1..],
+        [
+            (DiffLineKind::Context, "one"),
+            (DiffLineKind::Context, ""),
+            (DiffLineKind::Remove, "three"),
+            (DiffLineKind::Add, "changed"),
+        ]
+    );
 }

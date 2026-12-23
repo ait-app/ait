@@ -992,6 +992,9 @@ fn run_git_raw(
         .args(["-c", "core.quotepath=false"])
         .args(["-c", "diff.noprefix=false"])
         .args(["-c", "diff.mnemonicPrefix=false"])
+        // An empty context line must keep its leading space: the parser reads the first
+        // byte of every hunk line as its kind.
+        .args(["-c", "diff.suppressBlankEmpty=false"])
         .args(arguments);
     if options.noninteractive {
         process::disable_git_prompts(&mut command, cwd, arguments);

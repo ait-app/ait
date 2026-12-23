@@ -10,6 +10,9 @@
   instead of waiting for it to end. `/btw`, Orchestrator phases and controls for Antigravity
   subagents work again too. Update the Host daemon and reopen the session to use it.
 
+- With Git's `diff.suppressBlankEmpty` turned on, a workspace diff no longer drops blank
+  unchanged lines, so its line numbers and syntax colors match the file again.
+
 ## 0.3.26 - 2026-12-23
 
 - An automatic switch between the dark and light system themes no longer rebuilds open panels on
