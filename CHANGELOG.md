@@ -23,6 +23,10 @@
   to five minutes when a file changes while the counts are being read. They follow within a
   few seconds.
 
+- A workspace with a conversation that waits for a permission answer keeps showing that it
+  needs input when a newer conversation in the same workspace starts running. The newer one
+  used to hide it until the Host's next workspace update.
+
 ## 0.3.26 - 2026-12-23
 
 - An automatic switch between the dark and light system themes no longer rebuilds open panels on

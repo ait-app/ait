@@ -158,6 +158,93 @@ describe("workspace agent activity index", () => {
     );
   });
 
+  it("keeps an older agent that waits for the user ahead of a newer running one", () => {
+    const index = buildWorkspaceAgentActivityIndex(
+      new Map([
+        [
+          "permission",
+          agent({
+            id: "permission",
+            workspaceId: "workspace-a",
+            updatedAt: "2026-06-01T10:00:00.000Z",
+            pendingPermissionCount: 1,
+          }),
+        ],
+        [
+          "running",
+          agent({
+            id: "running",
+            workspaceId: "workspace-a",
+            status: "running",
+            updatedAt: "2026-06-01T10:05:00.000Z",
+          }),
+        ],
+        [
+          "failed",
+          agent({
+            id: "failed",
+            workspaceId: "workspace-b",
+            status: "error",
+            updatedAt: "2026-06-01T10:00:00.000Z",
+          }),
+        ],
+        [
+          "finished",
+          agent({
+            id: "finished",
+            workspaceId: "workspace-b",
+            updatedAt: "2026-06-01T10:01:00.000Z",
+            attentionTimestamp: "2026-06-01T10:06:00.000Z",
+            requiresAttention: true,
+            attentionReason: "finished",
+          }),
+        ],
+      ]),
+    );
+
+    expect(index.get("workspace-a")).toEqual({
+      agentId: "permission",
+      status: "needs_input",
+      enteredAt: new Date("2026-06-01T10:00:00.000Z"),
+    });
+    expect(index.get("workspace-b")).toEqual({
+      agentId: "failed",
+      status: "failed",
+      enteredAt: new Date("2026-06-01T10:00:00.000Z"),
+    });
+  });
+
+  it("picks the latest of several agents in the same state", () => {
+    const index = buildWorkspaceAgentActivityIndex(
+      new Map([
+        [
+          "newer",
+          agent({
+            id: "newer",
+            workspaceId: "workspace-a",
+            status: "running",
+            updatedAt: "2026-06-01T10:05:00.000Z",
+          }),
+        ],
+        [
+          "older",
+          agent({
+            id: "older",
+            workspaceId: "workspace-a",
+            status: "running",
+            updatedAt: "2026-06-01T10:00:00.000Z",
+          }),
+        ],
+      ]),
+    );
+
+    expect(index.get("workspace-a")).toEqual({
+      agentId: "newer",
+      status: "running",
+      enteredAt: new Date("2026-06-01T10:05:00.000Z"),
+    });
+  });
+
   it("does not let archived or child agents change root workspace activity", () => {
     const index = buildWorkspaceAgentActivityIndex(
       new Map([
