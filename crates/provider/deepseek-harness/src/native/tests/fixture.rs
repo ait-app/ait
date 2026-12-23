@@ -288,7 +288,7 @@ async fn rpc(State(host): State<Host>, headers: HeaderMap, Json(request): Json<V
         Some("models/catalog" | "session/modelCatalog") => {
             json!({"default":{"provider":"local","model":"test"},"groups":[{"id":"local","name":"Local","models":[{"id":"test","name":"Test","reasoning":{"defaultEffort":"low","efforts":[{"id":"low","name":"Low"},{"id":"high","name":"High"}]}}]}]})
         }
-        Some("session/page") => {
+        Some("session/events" | "session/page") => {
             let args = &request["payload"]["args"]["request"];
             let before = args["beforeSeq"].as_u64().unwrap_or_else(|| {
                 u64::try_from(args["throughSeq"].as_i64().unwrap() + 1).unwrap()
@@ -299,18 +299,7 @@ async fn rpc(State(host): State<Host>, headers: HeaderMap, Json(request): Json<V
             )
         }
         Some("session/fork") => fork(&host, &request["payload"]["args"]["request"]),
-        Some("session/create") => {
-            let preset = &request["payload"]["args"]["request"]["agentPreset"];
-            if preset.is_string() {
-                host.snapshot_fields.lock().unwrap()["projections"] = json!({"values":{
-                    "agentPreset":preset,"permissions":{"currentValue":"workspace-write"},
-                    "modelSelection":{"next":null}}});
-            }
-            let id = request["payload"]["args"]["request"]["sessionId"]
-                .as_str()
-                .unwrap_or("session");
-            json!({"sessionId":id,"agentPreset":preset})
-        }
+        Some("session/create") => create(&host, &request["payload"]["args"]["request"]),
         Some("session/selectModel") => {
             let mut model = request["payload"]["args"]["request"].clone();
             model.as_object_mut().unwrap().remove("sessionId");
@@ -361,6 +350,27 @@ fn session_list(host: &Host) -> Value {
             "updatedAt":1_700_000_000_000_i64,"blank":false})
     }));
     json!({"items":items})
+}
+
+/// Create like DSH: reuse a blank session, but answer a started one with a new session.
+fn create(host: &Host, request: &Value) -> Value {
+    let preset = &request["agentPreset"];
+    if preset.is_string() {
+        host.snapshot_fields.lock().unwrap()["projections"] = json!({"values":{
+            "agentPreset":preset,"permissions":{"currentValue":"workspace-write"},
+            "modelSelection":{"next":null}}});
+    }
+    let started = session_list(host)["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["sessionId"] == request["sessionId"] && item["blank"] == false);
+    let id = if started {
+        "minted"
+    } else {
+        request["sessionId"].as_str().unwrap_or("session")
+    };
+    json!({"sessionId":id,"agentPreset":preset})
 }
 
 /// Fork like DSH: copy the inclusive prefix, then mark its inherited end of seed.

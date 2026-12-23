@@ -55,10 +55,7 @@ async fn read(
     let mut before = cut.checked_add(1).ok_or(AgentSessionError::Failed)?;
     let mut page = runtime
         .api
-        .call(
-            "session/page",
-            json!({"request":{"address":address,"throughSeq":cut,"maxMessages":50}}),
-        )
+        .history_page(json!({"address":address,"throughSeq":cut,"maxMessages":50}))
         .await?;
     let mut bytes = 0;
     let mut first = None;
@@ -107,7 +104,12 @@ async fn read(
             return Err(AgentSessionError::Failed);
         }
         before = next;
-        page = runtime.api.call("session/page", json!({"request":{"address":address,"throughSeq":cut,"beforeSeq":before,"maxMessages":50}})).await?;
+        page = runtime
+            .api
+            .history_page(
+                json!({"address":address,"throughSeq":cut,"beforeSeq":before,"maxMessages":50}),
+            )
+            .await?;
     }
     Err(AgentSessionError::Failed)
 }

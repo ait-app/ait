@@ -7,6 +7,13 @@
   sessions alone. Clear the command to restore automatic discovery. Update the Host daemon
   to use this setting.
 
+- DeepSeek Harness conversations that already have messages reopen again with DeepSeek Harness
+  0.2.1 and later. Reopening one used to fail and left an empty session behind in DeepSeek
+  Harness each time. Update the Host daemon to use it.
+
+- Conversations with DeepSeek Harness 0.4.0, now in alpha, show their history, and sessions
+  started outside Ait can be previewed and imported. Update the Host daemon to use it.
+
 ## 0.3.27 - 2026-12-24
 
 - DeepSeek Harness 0.3.0 works again. Its models could not be listed, so conversations did not
