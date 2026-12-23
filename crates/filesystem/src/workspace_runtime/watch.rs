@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::Inner;
+#[cfg(any(target_os = "macos", test))]
+use super::reads::DEMAND_TTL;
 use crate::git::ports::summary::GitDirs;
 
 /// Paths whose changes can alter one cached checkout.
@@ -102,6 +104,42 @@ fn cover<'a>(paths: impl Iterator<Item = &'a Path>) -> BTreeSet<PathBuf> {
     covered
 }
 
+/// Mark the watched checkouts that a change at `paths` can alter dirty, admit the reads that
+/// are already due and return their directories for the caller to queue. `rescan` reports
+/// lost events, which may concern every watched checkout.
+///
+/// A checkout whose read is running is marked as well: that read may have looked at the files
+/// before the change, so the checkout stays due for another read at the base interval.
+#[cfg(any(target_os = "macos", test))]
+fn admit(inner: &Inner, paths: &[PathBuf], rescan: bool) -> Vec<PathBuf> {
+    let mut admitted = Vec::new();
+    let mut cache = inner
+        .cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for (cwd, entry) in cache.iter_mut() {
+        if !entry.watched {
+            continue;
+        }
+        // Already dirty entries skip path matching, which dominates during event storms.
+        if !entry.git_read.dirty {
+            let Some(roots) = &entry.roots else {
+                continue;
+            };
+            if !rescan && !paths.iter().any(|path| roots.affects(path)) {
+                continue;
+            }
+            entry.git_read.dirty = true;
+        }
+        let refresh = inner.git_refresh(entry);
+        if entry.accessed_at.elapsed() < DEMAND_TTL && entry.git_read.due(refresh) {
+            entry.git_read.start();
+            admitted.push(cwd.clone());
+        }
+    }
+    admitted
+}
+
 /// Lazily started watcher shared by every clone of the runtime.
 #[cfg(target_os = "macos")]
 #[derive(Debug, Default)]
@@ -129,9 +167,9 @@ mod native {
 
     use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
-    use super::super::reads::{self, DEMAND_TTL, Job};
+    use super::super::reads::{self, Job};
     use super::super::{Entry, Inner};
-    use super::{WatchRoots, cover};
+    use super::{WatchRoots, admit, cover};
 
     #[derive(Debug, Default)]
     pub(super) struct State {
@@ -233,7 +271,7 @@ mod native {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Mark checkouts touched by `event` dirty and admit the reads that are already due.
+    /// Queue a Git read for every checkout `event` makes due.
     fn observe(inner: &Weak<Inner>, event: &notify::Result<notify::Event>) {
         let Some(inner) = inner.upgrade() else {
             return;
@@ -243,31 +281,7 @@ mod native {
             Ok(event) => (event.paths.as_slice(), event.need_rescan()),
             Err(_) => (&[][..], true),
         };
-        let mut admitted = Vec::new();
-        {
-            let mut cache = lock_cache(&inner);
-            for (cwd, entry) in cache.iter_mut() {
-                if !entry.watched || entry.git_read.running {
-                    continue;
-                }
-                // Already dirty entries skip path matching, which dominates during event storms.
-                if !entry.git_read.dirty {
-                    let Some(roots) = &entry.roots else {
-                        continue;
-                    };
-                    if !rescan && !paths.iter().any(|path| roots.affects(path)) {
-                        continue;
-                    }
-                    entry.git_read.dirty = true;
-                }
-                let refresh = inner.git_refresh(entry);
-                if entry.accessed_at.elapsed() < DEMAND_TTL && entry.git_read.due(refresh) {
-                    entry.git_read.start();
-                    admitted.push(cwd.clone());
-                }
-            }
-        }
-        for cwd in admitted {
+        for cwd in admit(&inner, paths, rescan) {
             reads::enqueue(&inner, Job::Git(cwd));
         }
     }

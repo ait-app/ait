@@ -136,7 +136,8 @@ fn has_demand(inner: &Inner, job: &Job) -> bool {
     false
 }
 
-fn read_git(inner: &Arc<Inner>, cwd: &std::path::Path) {
+/// Run one admitted Git read of `cwd` and commit its facts to the cache.
+pub(super) fn read_git(inner: &Arc<Inner>, cwd: &std::path::Path) {
     let read = inner
         .git
         .sidebar_summary(&cwd.to_string_lossy())

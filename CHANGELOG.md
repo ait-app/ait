@@ -19,6 +19,10 @@
 - With Git's `log.showRoot` turned off, the first commit of a repository shows its files and
   their diffs in the commit history instead of an empty file list.
 
+- On macOS, the change counts of a workspace in the sidebar no longer stay out of date for up
+  to five minutes when a file changes while the counts are being read. They follow within a
+  few seconds.
+
 ## 0.3.26 - 2026-12-23
 
 - An automatic switch between the dark and light system themes no longer rebuilds open panels on
