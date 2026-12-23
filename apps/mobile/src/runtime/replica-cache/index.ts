@@ -77,6 +77,7 @@ export interface CachedTimeline {
 }
 
 const PERSIST_DELAY_MS = 1_000;
+const TIMELINE_MAX_DELAY_MS = 5_000;
 const MAX_TIMELINE_ITEMS = 50;
 const MAX_CACHE_BYTES = 32 * 1024 * 1024;
 
@@ -1075,6 +1076,7 @@ export class ReplicaCache {
   private readonly onInvalidRow: (event: ReplicaCacheInvalidRowEvent) => void;
   private totalBytes = 0;
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
+  private timelineQuietAt: number | null = null;
   private writeQueue: Promise<void> = Promise.resolve();
   private preparePromise: Promise<void> | null = null;
   private storedIndexPromise: Promise<void> | null = null;
@@ -1391,7 +1393,7 @@ export class ReplicaCache {
     // Capture immutable tail/head references. Joining them on each stream flush allocates
     // an entire transcript even when this pending write is immediately superseded.
     this.queueUpsert({ serverId, kind: "timeline", id: agentId, value: timeline, head });
-    this.schedulePersist();
+    this.schedulePersist(true);
   }
 
   setHosts(serverIds: Iterable<string>): void {
@@ -1803,11 +1805,26 @@ export class ReplicaCache {
     return this.writeQueue;
   }
 
-  private schedulePersist(): void {
+  private schedulePersist(onlyTimeline = false): void {
+    // A streaming turn keeps replacing the same growing transcript. Wait for a
+    // quiet second, but checkpoint long streams and never delay directory writes.
+    if (!onlyTimeline) this.timelineQuietAt = null;
+    else if (!this.persistTimer || this.timelineQuietAt !== null) {
+      this.timelineQuietAt = Date.now() + PERSIST_DELAY_MS;
+    }
     if (this.persistTimer) return;
-    this.persistTimer = setTimeout(() => {
+    const deadline = Date.now() + TIMELINE_MAX_DELAY_MS;
+    const onTimer = () => {
+      if (this.timelineQuietAt !== null) {
+        const remaining = Math.min(deadline, this.timelineQuietAt) - Date.now();
+        if (remaining > 0) {
+          this.persistTimer = setTimeout(onTimer, Math.min(PERSIST_DELAY_MS, remaining));
+          return;
+        }
+      }
       this.persistTimer = null;
       void this.flushPending();
-    }, PERSIST_DELAY_MS);
+    };
+    this.persistTimer = setTimeout(onTimer, PERSIST_DELAY_MS);
   }
 }

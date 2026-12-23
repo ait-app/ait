@@ -2924,6 +2924,24 @@ export class DaemonClient {
     });
   }
 
+  async stopWorkspaceScript(
+    workspaceId: string,
+    scriptName: string,
+    requestId?: string,
+  ): Promise<
+    Extract<SessionOutboundMessage, { type: "workspace.script.stop.response" }>["payload"]
+  > {
+    return this.sendCorrelatedSessionRequest({
+      requestId,
+      message: {
+        type: "workspace.script.stop.request",
+        workspaceId,
+        scriptName,
+      },
+      responseType: "workspace.script.stop.response",
+    });
+  }
+
   async listWorkspaceScripts(
     workspaceId: string,
     requestId?: string,

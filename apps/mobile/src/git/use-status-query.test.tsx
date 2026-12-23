@@ -105,6 +105,19 @@ describe("useCheckoutStatusQuery", () => {
     expect(h.getCheckoutStatus).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])(
+    "retries a cached checkout error once on mount (refreshOnWatch=%s)",
+    async (refreshOnWatch) => {
+      const { hook } = setup({
+        cwd: "/repo",
+        refreshOnWatch,
+        cached: { "/repo": failedStatus("/repo") },
+      });
+      await waitFor(() => expect(hook.result.current.status).toEqual(status("/repo")));
+      expect(h.getCheckoutStatus.mock.calls).toEqual([["/repo"]]);
+    },
+  );
+
   it("reads a cached directory again on request", async () => {
     const { hook } = setup({
       cwd: "/repo",

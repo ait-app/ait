@@ -23,8 +23,10 @@ type HookInput = Parameters<typeof useWorkspaceCheckoutStatus>[0];
 
 const client = { getCheckoutStatus: vi.fn() } as unknown as DaemonClient;
 
-function setup(overrides: Partial<HookInput> = {}) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function setup(
+  overrides: Partial<HookInput> = {},
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   const hook = renderHook(
     () =>
       useWorkspaceCheckoutStatus({
@@ -88,6 +90,17 @@ describe("useWorkspaceCheckoutStatus", () => {
 
     expect(hook.result.current.isCheckoutStatusLoading).toBe(false);
     expect(hook.result.current.checkoutQuery.error?.message).toBe("not a repository");
+  });
+
+  it("reads a restored checkout even when the archived path had a cached error", async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(checkoutStatusQueryKey("server-1", "/repo/app"), {
+      isGit: false,
+      error: { code: "UNKNOWN", message: "No such file or directory" },
+    });
+    const { hook } = setup({}, queryClient);
+    await waitFor(() => expect(hook.result.current.checkoutQuery.data?.isGit).toBe(true));
+    expect(h.fetchCheckoutStatus).toHaveBeenCalledTimes(1);
   });
 
   it.each([
