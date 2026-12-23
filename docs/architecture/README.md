@@ -203,6 +203,7 @@ RPC envelope 的 JSON 编解码由 `model::rpc` 统一提供；metadata 与 file
   （[ADR-1129](../decisions/workspace/adr-1129-shared-checkout-pr-status.md)）。
   GitHub 评审面板按需读取讨论、检查详情和已提交的文件。面板按 PR 身份与提交版本隔离这些数据，
   自动跟进复用[工作区观测](workspace.md)的刷新节奏。工作区注册表保存关联工作项、跟进设置和归档期限。
+  注册表按 PR 单独保存已接受的自动修复提交。合并后的定时归档与手动归档共用 API 的资源清理流程。
   GitHub 读写共用宿主的 gh 登录。daemon 通过 `filesystem::forge::github_http::GithubHttp` 注入共享连接池。
   `filesystem` 用 octocrab 读取 github.com 的评审数据，按账号短暂保管令牌并核验请求目标。
   企业版、身份不明或直连不可用时由 gh 读取。PR 写操作由 gh 重新核对目标并执行。

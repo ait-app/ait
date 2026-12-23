@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Keep reviews and CI logs tied to the selected PR revision. Send feedback to the linked
+  workspace using your queue preference. Automatic fixes wait for an idle agent and keep their
+  per-PR limit across notification history changes.
+- Run the usual agent, bot and worktree cleanup when automatically archiving a merged PR.
+- Read Actions logs for jobs beyond the first 100 in a run and honor rate limits on CLI reads.
+  Return to linked PRs from issue references and jump from an issue’s comment count to the discussion.
 - Create a workspace from a GitHub pull request even when Git uses a local mirror or
   the checkout was cloned with only the default branch.
 - Keep new workspaces in progress while the first agent starts and retry checkout status
