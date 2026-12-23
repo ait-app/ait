@@ -1,15 +1,17 @@
+import { rm, writeFile } from "node:fs/promises";
 import { expect, type Locator, type Page } from "@playwright/test";
 import type { AgentProfile } from "@ait/protocol/messages";
-import { buildSettingsHostSectionRoute } from "@/utils/host-routes";
+import { buildOpenProjectRoute, buildSettingsHostSectionRoute } from "@/utils/host-routes";
 import { gotoAppShell, openSettings } from "./app";
 import { connectDaemonClient } from "./daemon-client-loader";
 import { getServerId } from "./server-id";
 import { expectAppRoute } from "./route-assertions";
-import { openSettingsHost } from "./settings";
+import { openCompactSettings, openHostSection, selectSettingsHost } from "./settings";
 
 // ─── Daemon-side seeding ───────────────────────────────────────────────────
 
 interface AgentProfilesDaemonClient {
+  refreshProvidersSnapshot(input: { providers: string[] }): Promise<unknown>;
   connect(): Promise<void>;
   close(): Promise<void>;
   getDaemonConfig(): Promise<{ config: { agentProfiles?: AgentProfile[] } }>;
@@ -94,42 +96,23 @@ export interface SeededProviderModel {
   description: string;
 }
 
-/**
- * Registers a second provider that reports a fixed catalog. The E2E daemon has
- * exactly one provider with models (`mock`), so nothing cross-provider can be
- * proven without one more.
- *
- * `extends: "mock"` is rejected — the config validator only accepts the six
- * shipped providers plus `acp`. Extending `claude` with a replacement `models`
- * list is what avoids running anything: replacement models skip catalog
- * discovery, and Claude's static modes mean the provider never spawns. The
- * command only has to resolve for the availability probe, hence `node`.
- * Providers with dynamic catalogs can pass a small RPC fixture as `command`.
- */
+/** Use the worker's Pi RPC binary: Rust hosts do not register Paseo provider aliases. */
 export async function seedModelProvider(input: {
-  id: string;
-  label: string;
   models: SeededProviderModel[];
-  extends?: "claude" | "pi";
-  command?: string[];
 }): Promise<HostSeed> {
+  const binary = process.env.E2E_OFFLINE_PI_BIN;
+  if (!binary) throw new Error("Missing worker Pi fixture");
+  const catalog = binary + ".models";
+  await writeFile(
+    catalog,
+    JSON.stringify(input.models.map(({ id, label }) => ({ provider: "e2e", id, name: label }))),
+  );
   const client = await connectAgentProfilesClient();
-  await client.patchDaemonConfig({
-    providers: {
-      [input.id]: {
-        extends: input.extends ?? "claude",
-        label: input.label,
-        description: `${input.label} test provider`,
-        enabled: true,
-        command: input.command ?? ["node"],
-        models: input.models,
-      },
-    },
-  });
+  await client.refreshProvidersSnapshot({ providers: ["pi"] });
   return {
     async restore() {
-      await client.patchDaemonConfig({ removeProviders: [input.id] }).catch(() => undefined);
-      await client.close().catch(() => undefined);
+      await rm(catalog, { force: true });
+      await client.close();
     },
   };
 }
@@ -140,9 +123,11 @@ export async function seedModelProvider(input: {
 export async function openAgentProfileSettings(page: Page): Promise<void> {
   const serverId = getServerId();
   await gotoAppShell(page);
-  await openSettings(page);
-  await openSettingsHost(page, serverId);
-  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  if ((page.viewportSize()?.width ?? 1280) < 600)
+    await openCompactSettings(page, buildOpenProjectRoute());
+  else await openSettings(page);
+  await selectSettingsHost(page, serverId);
+  await openHostSection(page, serverId, "agents");
   await expectAppRoute(page, buildSettingsHostSectionRoute(serverId, "agents"));
   await expect(page.getByTestId("agent-profiles-card")).toBeVisible({ timeout: 30_000 });
 }

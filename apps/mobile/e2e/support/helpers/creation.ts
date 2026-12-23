@@ -11,6 +11,7 @@ import {
   loadSessionMessageReaders,
 } from "./new-workspace";
 import { seedWorkspace } from "./seed-client";
+import { projectEquivalenceViewKey } from "./project-view-key";
 import {
   waitForSidebarHydration,
   switchWorkspaceViaSidebar,
@@ -104,7 +105,9 @@ export async function retryNextAgentCreation(page: Page) {
           const requestId = attempt === 1 ? request.requestId : `${request.requestId}-${attempt}`;
           retryIds.add(requestId);
           // Keep the app's operation key and payload; only RPC correlation changes.
-          server.send(JSON.stringify({ type: "session", message: { ...request, requestId } }));
+          const replay = JSON.stringify({ ...JSON.parse(frame.toString()), request_id: requestId });
+          frames.client(replay);
+          server.send(replay);
         }
         return;
       }
@@ -235,6 +238,9 @@ export async function createCreationScenario(page: Page) {
         });
       }
       await expect(workspaceDeckEntryLocator(page, getServerId(), workspaceId)).toHaveCount(0);
+      await page
+        .getByTestId(`sidebar-project-show-more-${projectEquivalenceViewKey(project.projectKey)}`)
+        .click();
       await switchWorkspaceViaSidebar({ page, serverId: getServerId(), workspaceId });
       await page
         .getByTestId(draftTestId!)
@@ -252,6 +258,9 @@ export function createPromptRetryScenario(
   return {
     holdAcknowledgement() {
       gate.holdNextServerMessage("agent.create.response");
+      // The reconnect must recover the receipt, even when its final update
+      // could otherwise arrive before the correlated response.
+      gate.setServerMessageSuppressed("agent.create.update", true);
     },
     async waitForDeliveredPrompt() {
       await gate.waitForHeldServerMessage("agent.create.response");
@@ -260,6 +269,7 @@ export function createPromptRetryScenario(
     async disconnectAndReconnect() {
       const fetches = gate.getClientRequestCount("agent.list.request");
       await gate.drop();
+      gate.setServerMessageSuppressed("agent.create.update", false);
       gate.restore();
       await expect
         .poll(() => gate.getClientRequestCount("agent.list.request"))

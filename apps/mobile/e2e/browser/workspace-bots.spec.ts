@@ -154,7 +154,10 @@ test("workspace bot setup, conversation, settings and persistence", async ({ pag
     await page.getByTestId("bot-agent-add").click();
     const choose = async (field: string, label: RegExp) => {
       await page.getByTestId(`bot-agent-${field}-trigger`).click();
-      await page.getByTestId("combobox-desktop-container").getByText(label).click();
+      await page
+        .getByTestId("combobox-desktop-container")
+        .getByRole("button", { name: label })
+        .click();
     };
     await choose("provider", /^Codex$/i);
     await choose("model", /offline-model/);

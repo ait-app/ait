@@ -1,3 +1,4 @@
+import { readClientRequest } from "../support/helpers/ait-frames";
 import { expect, test } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import { getServerId } from "../support/helpers/server-id";
@@ -8,11 +9,6 @@ import {
 } from "../support/helpers/sidebar";
 import { waitForSidebarHydration } from "../support/helpers/workspace-ui";
 import { daemonWsRoutePattern } from "../support/helpers/daemon-port";
-
-interface SessionEnvelope {
-  type?: string;
-  message?: { type?: string; requestId?: string };
-}
 
 async function readWorkspaceLabels(seeded: Awaited<ReturnType<typeof seedWorkspace>>) {
   const workspaces = await seeded.client.fetchWorkspaces();
@@ -28,15 +24,7 @@ async function installWorkspaceLabelMutationFailure(page: import("@playwright/te
   await page.routeWebSocket(daemonWsRoutePattern(), (browser) => {
     const server = browser.connectToServer();
     browser.onMessage((message) => {
-      const raw = typeof message === "string" ? message : message.toString("utf8");
-      let envelope: SessionEnvelope | null = null;
-      try {
-        envelope = JSON.parse(raw) as SessionEnvelope;
-      } catch {
-        server.send(message);
-        return;
-      }
-      const request = envelope?.type === "session" ? envelope.message : null;
+      const request = readClientRequest(message);
       const failing =
         (failNextAssignment && request?.type === "workspace.label.assignment.set.request") ||
         (failNextUpdate && request?.type === "workspace.label.update.request");
@@ -45,16 +33,10 @@ async function installWorkspaceLabelMutationFailure(page: import("@playwright/te
         failNextUpdate = false;
         browser.send(
           JSON.stringify({
-            type: "session",
-            message: {
-              type: "rpc_error",
-              payload: {
-                requestId: request.requestId,
-                requestType: request.type,
-                error: "Injected label mutation failure.",
-                code: "handler_error",
-              },
-            },
+            type: "error",
+            request_id: request.requestId,
+            code: "handler_error",
+            message: "Injected label mutation failure.",
           }),
         );
         return;
@@ -97,6 +79,7 @@ async function size(locator: import("@playwright/test").Locator) {
  * would take its two halves from two different frames.
  */
 async function settled(locator: import("@playwright/test").Locator) {
+  await expect(locator).toBeVisible();
   let previous = "";
   await expect
     .poll(async () => {

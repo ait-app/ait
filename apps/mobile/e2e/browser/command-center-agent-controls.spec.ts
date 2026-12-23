@@ -25,11 +25,11 @@ async function seedMockDraftPreferences(page: import("@playwright/test").Page): 
       localStorage.setItem(
         preferencesKey,
         JSON.stringify({
-          provider: "mock",
+          provider: "codex",
           providerPreferences: {
-            mock: {
+            codex: {
               model: "five-minute-stream",
-              mode: "load-test",
+              mode: "auto",
             },
           },
         } satisfies FormPreferences),
@@ -51,7 +51,7 @@ test.describe("Command Center agent controls", () => {
     try {
       // A stale runtime mode makes selecting the provider's supported mode
       // exercise the live setting RPC instead of the selected-row no-op.
-      await workspace.client.setAgentMode(workspace.agentId, "legacy-mode");
+      await workspace.client.setAgentMode(workspace.agentId, "auto-review");
       await openAgentRoute(page, {
         workspaceId: workspace.workspaceId,
         agentId: workspace.agentId,
@@ -59,20 +59,20 @@ test.describe("Command Center agent controls", () => {
       await openCommandCenter(page);
       await chooseCommandCenterAgentControl({
         page,
-        query: "load test",
-        choice: "Mode › Load test",
+        query: "default permissions",
+        choice: "Mode › Default permissions",
       });
       await expectWorkspaceAgentConfiguration(workspace, {
         id: workspace.agentId,
-        provider: "mock",
+        provider: "codex",
         model: "five-minute-stream",
-        modeId: "load-test",
+        modeId: "auto",
       });
       await openCommandCenter(page);
       await expectCommandCenterAgentControlSelected({
         page,
-        query: "load test",
-        choice: "Mode › Load test",
+        query: "default permissions",
+        choice: "Mode › Default permissions",
       });
     } finally {
       await workspace.cleanup();
@@ -110,7 +110,7 @@ test.describe("Command Center agent controls", () => {
   });
 
   test("activates the best-matching row, not the highest-ranked group", async ({ page }) => {
-    // "Mode › Load Test" matches "load" at offset 0; every "Model › Mock Load Test › …" row
+    // "Mode › Load Test" matches "load" at offset 0; every "Model › Codex › …" row
     // matches at offset 5. Models used to outrank modes by fixed group rank, so Enter picked a
     // model. Asserting both model and mode catches either row winning.
     const workspace = await seedMockAgentWorkspace({
@@ -119,16 +119,16 @@ test.describe("Command Center agent controls", () => {
       model: "five-minute-stream",
     });
     try {
-      await workspace.client.setAgentMode(workspace.agentId, "approval-test");
+      await workspace.client.setAgentMode(workspace.agentId, "full-access");
       const input = await openCommandCenterForAgent(page, workspace);
-      await input.fill("load");
+      await input.fill("default");
       await page.keyboard.press("Enter");
 
       await expectWorkspaceAgentConfiguration(workspace, {
         id: workspace.agentId,
-        provider: "mock",
+        provider: "codex",
         model: "five-minute-stream",
-        modeId: "load-test",
+        modeId: "auto",
       });
     } finally {
       await workspace.cleanup();
@@ -136,7 +136,7 @@ test.describe("Command Center agent controls", () => {
   });
 
   test("matches query tokens in any order", async ({ page }) => {
-    // "Mode › Load test" flattens to "mode load test", so the reversed query "test load" is never
+    // "Mode › Default permissions" flattens to "mode default permissions", so the reversed query "permissions default" is never
     // a substring of it. Only per-token matching finds this row.
     const workspace = await seedMockAgentWorkspace({
       repoPrefix: "command-center-tokenized-",
@@ -144,7 +144,7 @@ test.describe("Command Center agent controls", () => {
       model: "five-minute-stream",
     });
     try {
-      await workspace.client.setAgentMode(workspace.agentId, "legacy-mode");
+      await workspace.client.setAgentMode(workspace.agentId, "auto-review");
       await openAgentRoute(page, {
         workspaceId: workspace.workspaceId,
         agentId: workspace.agentId,
@@ -152,15 +152,15 @@ test.describe("Command Center agent controls", () => {
       await openCommandCenter(page);
       await chooseCommandCenterAgentControl({
         page,
-        query: "test load",
-        choice: "Mode › Load test",
+        query: "permissions default",
+        choice: "Mode › Default permissions",
       });
 
       await expectWorkspaceAgentConfiguration(workspace, {
         id: workspace.agentId,
-        provider: "mock",
+        provider: "codex",
         model: "five-minute-stream",
-        modeId: "load-test",
+        modeId: "auto",
       });
     } finally {
       await workspace.cleanup();
@@ -191,19 +191,19 @@ test.describe("Command Center agent controls", () => {
       model: "five-minute-stream",
     });
     try {
-      await workspace.client.setAgentMode(workspace.agentId, "approval-test");
+      await workspace.client.setAgentMode(workspace.agentId, "full-access");
       const input = await openCommandCenterForAgent(page, workspace);
       await input.fill("loa");
       // Moves the highlight onto a model row, which still matches after the next keystroke.
       await page.keyboard.press("ArrowDown");
-      await input.fill("load");
+      await input.fill("default");
       await page.keyboard.press("Enter");
 
       await expectWorkspaceAgentConfiguration(workspace, {
         id: workspace.agentId,
-        provider: "mock",
+        provider: "codex",
         model: "five-minute-stream",
-        modeId: "load-test",
+        modeId: "auto",
       });
     } finally {
       await workspace.cleanup();
@@ -221,9 +221,9 @@ test.describe("Command Center agent controls", () => {
       await submitDraftAgent(page, "Create an agent with Command Center draft choices");
       await expectFocusedAgentControls(page, DRAFT_AGENT_CONTROL_CHOICES);
       await expectWorkspaceAgentConfiguration(workspace, {
-        provider: "mock",
+        provider: "codex",
         model: "ten-second-stream",
-        modeId: "load-test",
+        modeId: "auto",
       });
     } finally {
       await workspace.cleanup();
@@ -232,8 +232,8 @@ test.describe("Command Center agent controls", () => {
 });
 
 const DRAFT_AGENT_CONTROL_CHOICES = [
-  { query: "ten second stream", choice: "Model › Mock Load Test › Ten second stream" },
-  { query: "load test", choice: "Mode › Load test" },
+  { query: "ten second stream", choice: "Model › Codex › Ten second stream" },
+  { query: "default permissions", choice: "Mode › Default permissions" },
 ] as const;
 
 async function openDraftComposer(page: import("@playwright/test").Page, workspaceId: string) {

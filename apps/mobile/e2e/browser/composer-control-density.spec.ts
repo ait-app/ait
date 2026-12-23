@@ -11,9 +11,9 @@ const SETTLE_MS = 1_000;
 
 async function seedSettledMockAgent(workspace: SeededWorkspace, title: string) {
   const agent = await workspace.client.createAgent({
-    provider: "mock",
+    provider: "codex",
     model: "ten-second-stream",
-    modeId: "load-test",
+    modeId: "auto",
     cwd: workspace.repoPath,
     workspaceId: workspace.workspaceId,
     title,
@@ -63,8 +63,8 @@ test.describe("Composer control density across tab switches", () => {
         localStorage.setItem(
           "@paseo:create-agent-preferences",
           JSON.stringify({
-            provider: "mock",
-            providerPreferences: { mock: { mode: "load-test" } },
+            provider: "codex",
+            providerPreferences: { codex: { mode: "auto" } },
           }),
         );
       });

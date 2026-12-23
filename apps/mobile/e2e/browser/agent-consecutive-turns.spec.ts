@@ -744,6 +744,7 @@ async function recordDelayedRunningTransition(
   await expect(page.getByRole("button", { name: "Copy turn" })).toHaveCount(1);
 
   const prompt = "Second prompt keeps streaming.";
+  gate.simulateAdoptedTurn();
   gate.holdNextAgentStreamEvent("turn_started");
   gate.holdNextAgentUpdate(agent.agentId, "running");
   gate.holdNextServerMessage("agent.message.send.response");
@@ -822,9 +823,9 @@ test("keeps the first prompt of a new agent in place through authoritative hydra
       localStorage.setItem(
         "@paseo:create-agent-preferences",
         JSON.stringify({
-          provider: "mock",
+          provider: "codex",
           providerPreferences: {
-            mock: { mode: "load-test", model: "ten-second-stream" },
+            codex: { mode: "auto", model: "ten-second-stream" },
           },
         }),
       );
@@ -835,6 +836,7 @@ test("keeps the first prompt of a new agent in place through authoritative hydra
     await expectComposerVisible(page);
 
     const prompt = "Delay synthetic user message by 300ms.";
+    gate.holdNextClientRequest("agent.timeline.get.request");
     gate.holdNextServerMessage("agent.timeline.get.response");
     gate.setAgentStreamEventSuppressed("timeline", true);
     await attachImageFromMenu(page, FIRST_PROMPT_IMAGE);
@@ -844,6 +846,10 @@ test("keeps the first prompt of a new agent in place through authoritative hydra
 
     const submittedRow = page.getByTestId("user-message").filter({ hasText: prompt }).first();
     await expect(submittedRow).toBeVisible();
+    // Do not race the initial empty read against Codex's acknowledgement.
+    await gate.waitForHeldClientRequest();
+    await gate.waitForAgentStreamItem("user_message");
+    gate.releaseHeldClientRequest();
     await gate.waitForHeldServerMessage("agent.timeline.get.response");
     gate.truncateHeldTimelineAfterLast("user_message");
     gate.releaseHeldServerMessage("agent.timeline.get.response");

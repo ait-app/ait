@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "../support/fixtures";
 import { expectComposerVisible } from "../support/helpers/composer";
+import { createFrameReaders } from "../support/helpers/ait-frames";
 import { daemonWsRoutePattern } from "../support/helpers/daemon-port";
 import { openAgentRoute, seedMockAgentWorkspace } from "../support/helpers/mock-agent";
 
@@ -8,23 +9,10 @@ type WebSocketMessage = string | Buffer;
 
 const COMPACT_VIEWPORT = { width: 390, height: 520 };
 
-function parseSessionMessage(message: WebSocketMessage): Record<string, unknown> | null {
-  const raw = typeof message === "string" ? message : message.toString("utf8");
-  try {
-    const envelope = JSON.parse(raw) as { type?: unknown; message?: unknown };
-    return envelope.type === "session" && envelope.message && typeof envelope.message === "object"
-      ? (envelope.message as Record<string, unknown>)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
 function getToolCallStatus(
-  message: WebSocketMessage,
+  sessionMessage: ReturnType<ReturnType<typeof createFrameReaders>["server"]>,
   agentId: string,
 ): { callId: string; status: string } | null {
-  const sessionMessage = parseSessionMessage(message);
   if (sessionMessage?.type !== "agent.stream") {
     return null;
   }
@@ -49,9 +37,9 @@ function cloneToolCallWithId(
 ): string {
   const raw = typeof message === "string" ? message : message.toString("utf8");
   const envelope = JSON.parse(raw) as {
-    message?: { payload?: { seq?: number; event?: { item?: { callId?: string } } } };
+    params?: { seq?: number; event?: { item?: { callId?: string } } };
   };
-  const payload = envelope.message?.payload;
+  const payload = envelope.params;
   const item = payload?.event?.item;
   if (!payload || !item?.callId || typeof payload.seq !== "number") {
     throw new Error("Expected a tool-call session message");
@@ -70,8 +58,8 @@ function shiftTimelineSequence(
   }
   const raw = typeof message === "string" ? message : message.toString("utf8");
   try {
-    const envelope = JSON.parse(raw) as { message?: { payload?: { seq?: number } } };
-    const payload = envelope.message?.payload;
+    const envelope = JSON.parse(raw) as { params?: { seq?: number } };
+    const payload = envelope.params;
     if (typeof payload?.seq !== "number") {
       return message;
     }
@@ -96,6 +84,7 @@ async function holdStreamAfterFirstCompletedToolCall(page: Page, agentId: string
 
   await page.routeWebSocket(daemonWsRoutePattern(), (ws) => {
     const server = ws.connectToServer();
+    const frames = createFrameReaders();
     sendToPage = (message) => ws.send(message);
     ws.onMessage((message) => server.send(message));
     server.onMessage((message) => {
@@ -105,7 +94,7 @@ async function holdStreamAfterFirstCompletedToolCall(page: Page, agentId: string
       }
 
       ws.send(shiftTimelineSequence(message, sequenceOffset));
-      const toolCall = getToolCallStatus(message, agentId);
+      const toolCall = getToolCallStatus(frames.server(message), agentId);
       firstCallId ??= toolCall?.callId ?? null;
       if (toolCall?.callId === firstCallId && toolCall.status === "completed") {
         firstCompletedMessage = message;

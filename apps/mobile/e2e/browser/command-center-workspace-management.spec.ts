@@ -1,3 +1,4 @@
+import { readClientRequest } from "../support/helpers/ait-frames";
 import type { Locator } from "@playwright/test";
 import { clickSidebarSettings } from "../support/helpers/sidebar-menu";
 import { test, expect, type Page } from "../support/fixtures";
@@ -68,18 +69,7 @@ async function rejectNextLabelAssignment(page: Page): Promise<void> {
   await page.routeWebSocket(daemonWsRoutePattern(), (browser) => {
     const server = browser.connectToServer();
     browser.onMessage((message) => {
-      const raw = typeof message === "string" ? message : message.toString("utf8");
-      let request: { type?: string; requestId?: string } | null = null;
-      try {
-        const envelope = JSON.parse(raw) as {
-          type?: string;
-          message?: { type?: string; requestId?: string };
-        };
-        request = envelope.type === "session" ? (envelope.message ?? null) : null;
-      } catch {
-        server.send(message);
-        return;
-      }
+      const request = readClientRequest(message);
       if (
         rejectNext &&
         request?.type === "workspace.label.assignment.set.request" &&
@@ -88,16 +78,10 @@ async function rejectNextLabelAssignment(page: Page): Promise<void> {
         rejectNext = false;
         browser.send(
           JSON.stringify({
-            type: "session",
-            message: {
-              type: "rpc_error",
-              payload: {
-                requestId: request.requestId,
-                requestType: request.type,
-                error: "Injected label mutation failure.",
-                code: "handler_error",
-              },
-            },
+            type: "error",
+            request_id: request.requestId,
+            message: "Injected label mutation failure.",
+            code: "handler_error",
           }),
         );
         return;
@@ -169,7 +153,11 @@ test.describe("Command center workspace management", () => {
       await openWorkspace(page, workspace.workspaceId);
 
       await runCommand(page, "pin", "Pin to top");
-      await expect(page.getByTestId("sidebar-pinned-section")).toBeVisible({ timeout: 15_000 });
+      await expect(
+        page.getByTestId(
+          `sidebar-workspace-pin-indicator-${getServerId()}:${workspace.workspaceId}`,
+        ),
+      ).toBeVisible({ timeout: 15_000 });
 
       const panel = await openCommandCenter(page);
       await panel.getByTestId("command-center-input").fill("pin");

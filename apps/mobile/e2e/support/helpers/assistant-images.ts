@@ -63,9 +63,9 @@ export async function createSettledMockAgent(
   title: string,
 ): Promise<ArchiveTabAgent> {
   const agent = await workspace.client.createAgent({
-    provider: "mock",
+    provider: "codex",
     model: "ten-second-stream",
-    modeId: "load-test",
+    modeId: "auto",
     cwd: workspace.repoPath,
     workspaceId: workspace.workspaceId,
     title,
@@ -123,7 +123,10 @@ export async function expectAssistantImageRendered(
   page: Page,
   image: AssistantImageFixture,
 ): Promise<void> {
-  const rendered = page.getByRole("img", { name: image.alt }).first();
+  const rendered = page
+    .getByTestId("assistant-message")
+    .getByAltText(image.alt, { exact: true })
+    .first();
   await expect(rendered).toBeVisible({ timeout: 30_000 });
   await expect
     .poll(async () =>
@@ -171,14 +174,16 @@ export async function expectAssistantImageNotMounted(
   page: Page,
   image: AssistantImageFixture,
 ): Promise<void> {
-  await expect(page.getByRole("img", { name: image.alt })).toHaveCount(0);
+  await expect(
+    page.getByTestId("assistant-message").getByAltText(image.alt, { exact: true }),
+  ).toHaveCount(0);
 }
 
 export async function userPagesUntilAssistantImageRenders(
   page: Page,
   image: AssistantImageFixture,
 ): Promise<void> {
-  const rendered = page.getByRole("img", { name: image.alt });
+  const rendered = page.getByTestId("assistant-message").getByAltText(image.alt, { exact: true });
   for (let attempt = 0; attempt < 10; attempt += 1) {
     if ((await rendered.count()) > 0) {
       await expectAssistantImageRendered(page, image);
@@ -252,9 +257,9 @@ async function beginVisibleImageStabilityObservation(
         );
         const imageTab = document.querySelector(`[data-testid="${tabTestId}"]`);
         if (imageTab?.getAttribute("aria-selected") !== "true") return;
-        const imageVisible = Array.from(document.querySelectorAll('[role="img"]')).some(
-          (element) => element.getAttribute("aria-label") === accessibleName && isVisible(element),
-        );
+        const imageVisible = Array.from(
+          document.querySelectorAll('[data-testid="assistant-message"] img'),
+        ).some((element) => element.getAttribute("alt") === accessibleName && isVisible(element));
         record.missingSeen ||= !imageVisible;
       };
       record.observer = new MutationObserver(record.inspect);

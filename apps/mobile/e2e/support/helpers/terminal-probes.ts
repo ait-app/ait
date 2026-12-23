@@ -375,19 +375,8 @@ export async function installTerminalKeystrokeStressProbe(page: Page): Promise<v
 
     function textMessageKind(text: string): string | null {
       try {
-        const parsed = JSON.parse(text) as {
-          type?: unknown;
-          message?: {
-            type?: unknown;
-          };
-        };
-        if (typeof parsed.type !== "string") {
-          return null;
-        }
-        if (typeof parsed.message?.type === "string") {
-          return `${parsed.type}:${parsed.message.type}`;
-        }
-        return parsed.type;
+        const parsed = JSON.parse(text);
+        return parsed.type === "event" ? parsed.method : parsed.type;
       } catch {
         return null;
       }
@@ -514,18 +503,18 @@ export async function installTerminalKeystrokeStressProbe(page: Page): Promise<v
             ...this.textMessageFrames.map((frame) => frame.bytes),
           ),
           agentStreamTextMessageCount: this.textMessageFrames.filter(
-            (frame) => frame.kind === "session:agent.stream",
+            (frame) => frame.kind === "agent_stream",
           ).length,
           agentStreamTextMessagePayloadBytes: this.textMessageFrames
-            .filter((frame) => frame.kind === "session:agent.stream")
+            .filter((frame) => frame.kind === "agent_stream")
             .reduce((sum, frame) => sum + frame.bytes, 0),
           largeAgentStreamTextMessageCount: this.textMessageFrames.filter(
-            (frame) => frame.kind === "session:agent.stream" && frame.bytes >= 50_000,
+            (frame) => frame.kind === "agent_stream" && frame.bytes >= 50_000,
           ).length,
           largestAgentStreamTextMessageBytes: Math.max(
             0,
             ...this.textMessageFrames
-              .filter((frame) => frame.kind === "session:agent.stream")
+              .filter((frame) => frame.kind === "agent_stream")
               .map((frame) => frame.bytes),
           ),
           appEventCount: this.appEvents.length,
@@ -640,6 +629,17 @@ export async function installTerminalKeystrokeStressProbe(page: Page): Promise<v
       }
 
       send(data: Parameters<WebSocket["send"]>[0]): void {
+        if (typeof data === "string" && data.includes("terminal.input")) {
+          const { method, params } = JSON.parse(data);
+          if (method === "terminal.input" && params.message?.type === "input") {
+            const text = params.message.data;
+            probe.inputFrames.push({
+              at: performance.now(),
+              text,
+              bytes: new TextEncoder().encode(text).byteLength,
+            });
+          }
+        }
         const bytes = bytesFrom(data);
         if (bytes && bytes.byteLength >= 2 && bytes[0] === INPUT_OPCODE) {
           probe.inputFrames.push({

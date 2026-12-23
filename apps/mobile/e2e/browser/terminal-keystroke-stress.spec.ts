@@ -8,6 +8,7 @@ import {
   resetTerminalKeystrokeStressProbe,
   type LatencyStats,
 } from "../support/helpers/terminal-probes";
+import { runWorkspaceActionFromCommandCenter } from "../support/helpers/command-center-workspace-actions";
 import { waitForTerminalContent } from "../support/helpers/terminal-perf";
 
 const INPUT_TEXT = buildStressText(600);
@@ -43,13 +44,17 @@ terminalPerfDescribe("Terminal keystroke stress", () => {
   }, testInfo) => {
     test.setTimeout(75_000);
 
-    const daemonTerminal = await harness.createTerminal({ name: "daemon-keystroke-baseline" });
+    // Use the PTY's canonical echo without a shell prompt or line-editor escapes.
+    const daemonTerminal = await harness.createTerminal({
+      name: "daemon-keystroke-baseline",
+      command: "cat",
+    });
     try {
       const daemonReport = await measureDaemonBurstEcho(harness, daemonTerminal, INPUT_TEXT);
       await attachJson(testInfo, "daemon-keystroke-baseline", daemonReport);
       console.log("[terminal-stress-daemon]", JSON.stringify(daemonReport));
 
-      expect(daemonReport.echoedBytes).toBeGreaterThanOrEqual(INPUT_TEXT.length);
+      expect(daemonReport.echoedBytes).toBe(INPUT_TEXT.length);
     } finally {
       await harness.killTerminal(daemonTerminal.id);
     }
@@ -101,12 +106,13 @@ terminalPerfDescribe("Terminal keystroke stress", () => {
       SMALL_AGENT_STREAM_UPDATES,
     );
 
+    const diffHarness = await TerminalE2EHarness.create({ tempPrefix: "terminal-diff-stress-" });
     const appBigDiffReport = await measureAppBurstEcho({
       page,
-      harness,
+      harness: diffHarness,
       terminalName: "app-keystroke-stress-big-diff",
       bigDiffBytes: BIG_DIFF_BYTES,
-    });
+    }).finally(() => diffHarness.cleanup());
     await attachJson(testInfo, "app-keystroke-stress-big-diff", appBigDiffReport);
     console.log("[terminal-stress-app-big-diff]", JSON.stringify(appBigDiffReport));
 
@@ -131,19 +137,32 @@ async function measureAppBurstEcho(input: {
   const appTerminal = await input.harness.createTerminal({ name: input.terminalName });
   try {
     await input.harness.openTerminal(input.page, { terminalId: appTerminal.id });
-    await input.harness.setupPrompt(input.page);
-
     const agent =
       input.bigDiffBytes === undefined && input.agentStreamUpdateCount === undefined
         ? null
         : await input.harness.client.createAgent({
-            provider: "mock",
+            provider: "codex",
+            model: "ten-second-stream",
             cwd: input.harness.tempRepo.path,
             workspaceId: input.harness.workspaceId,
             title: "Large WebSocket payload",
-            modeId: "load-test",
+            modeId: "auto",
           });
 
+    if (agent) {
+      // Timeline updates are delivered only for visible conversations. Keep
+      // both panes visible while the terminal owns the keyboard.
+      await input.page.setViewportSize({ width: 2440, height: 900 });
+      await runWorkspaceActionFromCommandCenter(input.page, "Split pane right");
+      await input.page.getByTestId(`workspace-tab-agent_${agent.id}`).first().click();
+      await runWorkspaceActionFromCommandCenter(input.page, "Move tab right");
+      await input.page.getByTestId(`workspace-tab-terminal_${appTerminal.id}`).first().click();
+      await input.harness.terminalSurface(input.page).click();
+    }
+
+    // Establish the prompt after the split has claimed its final PTY size.
+    // A resize during sampling replaces the byte stream with a restore frame.
+    await input.harness.setupPrompt(input.page);
     const bigDiffBytes = input.bigDiffBytes;
     const agentStreamUpdateCount = input.agentStreamUpdateCount;
     const startAgentLoad =
@@ -167,7 +186,11 @@ async function measureAppBurstEcho(input: {
 
     const terminal = input.harness.terminalSurface(input.page);
     await terminal.press("Control+c");
-    await input.page.waitForTimeout(200);
+    await waitForTerminalContent(
+      input.page,
+      (content) => content.includes("^C"),
+      STRESS_TIMEOUT_MS,
+    );
     await resetTerminalKeystrokeStressProbe(input.page);
 
     const activeAgentLoadPromise = startAgentLoad === null ? Promise.resolve() : startAgentLoad();
@@ -201,12 +224,7 @@ async function measureAppObservingNodeBurstEcho(input: {
 
     await resetTerminalKeystrokeStressProbe(input.page);
 
-    for (const char of INPUT_TEXT) {
-      input.harness.client.sendTerminalInput(appTerminal.id, {
-        type: "input",
-        data: char,
-      });
-    }
+    await sendBurst(input.harness, appTerminal.id, INPUT_TEXT);
 
     await waitForAppStressEcho(input.page, INPUT_TEXT);
     await waitForAppProbePayload(input.page, INPUT_TEXT.length);
@@ -232,6 +250,20 @@ async function emitLargeDiffAgentPayload(
     input.agentId,
     `emit ${input.bytes} byte large diff agent stream update`,
   );
+}
+
+// A single connection admits 16 pending operations per lane. Keep one
+// write per keystroke and drain the terminal lane before flooding it.
+async function sendBurst(harness: TerminalE2EHarness, terminalId: string, text: string) {
+  const sent: number[] = [];
+  for (const char of text) {
+    if (sent.length && sent.length % 12 === 0) {
+      await harness.client.captureTerminal(terminalId, { start: -1 });
+    }
+    sent.push(performance.now());
+    harness.client.sendTerminalInput(terminalId, { type: "input", data: char });
+  }
+  return sent;
 }
 
 async function measureDaemonBurstEcho(
@@ -260,24 +292,9 @@ async function measureDaemonBurstEcho(
   });
 
   try {
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    echoedBytes = 0;
-    outputTimesByByte.length = 0;
+    const sendTimes = await sendBurst(harness, terminal.id, inputText);
 
-    const sendTimes: number[] = [];
-    for (const char of inputText) {
-      sendTimes.push(performance.now());
-      harness.client.sendTerminalInput(terminal.id, {
-        type: "input",
-        data: char,
-      });
-    }
-
-    await waitForDaemonEchoBytes({
-      getEchoedBytes: () => echoedBytes,
-      expectedBytes: inputText.length,
-      timeoutMs: STRESS_TIMEOUT_MS,
-    });
+    await expect.poll(() => echoedBytes, { timeout: STRESS_TIMEOUT_MS }).toBe(inputText.length);
 
     const latencies = sendTimes.map((sentAt, index) => outputTimesByByte[index] - sentAt);
     return {
@@ -294,67 +311,44 @@ async function measureDaemonBurstEcho(
   }
 }
 
-async function waitForDaemonEchoBytes(input: {
-  getEchoedBytes: () => number;
-  expectedBytes: number;
-  timeoutMs: number;
-}): Promise<void> {
-  const deadline = Date.now() + input.timeoutMs;
-  while (Date.now() < deadline) {
-    if (input.getEchoedBytes() >= input.expectedBytes) {
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error(
-    `Timed out waiting for daemon echo bytes: ${input.getEchoedBytes()}/${input.expectedBytes}`,
-  );
-}
-
 async function waitForAppStressEcho(page: Page, text: string): Promise<void> {
-  const tail = text.slice(-80);
-  await waitForTerminalContent(page, (content) => content.includes(tail), STRESS_TIMEOUT_MS);
+  // A narrow split pane can wrap the echoed text across several xterm rows.
+  await waitForTerminalContent(
+    page,
+    (content) => content.replaceAll("\n", "").includes(text.slice(-80)),
+    STRESS_TIMEOUT_MS,
+  );
 }
 
 async function waitForAppProbePayload(page: Page, expectedBytes: number): Promise<void> {
-  const deadline = Date.now() + STRESS_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    const report = await readTerminalKeystrokeStressReport(page, INPUT_TEXT);
-    if (report.outputFramePayloadBytes >= expectedBytes) {
-      return;
-    }
-    await page.waitForTimeout(25);
-  }
+  await expect
+    .poll(
+      async () =>
+        (await readTerminalKeystrokeStressReport(page, INPUT_TEXT)).outputFramePayloadBytes,
+      { timeout: STRESS_TIMEOUT_MS },
+    )
+    .toBeGreaterThanOrEqual(expectedBytes);
 }
 
 async function waitForLargeAgentStreamMessage(page: Page, expectedBytes: number): Promise<void> {
-  const deadline = Date.now() + STRESS_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    const report = await readTerminalKeystrokeStressReport(page, INPUT_TEXT);
-    if (report.largestAgentStreamTextMessageBytes >= expectedBytes) {
-      return;
-    }
-    await page.waitForTimeout(25);
-  }
-  const report = await readTerminalKeystrokeStressReport(page, INPUT_TEXT);
-  throw new Error(
-    `Timed out waiting for large agent.stream message: largest=${report.largestAgentStreamTextMessageBytes}, expected=${expectedBytes}`,
-  );
+  await expect
+    .poll(
+      async () =>
+        (await readTerminalKeystrokeStressReport(page, INPUT_TEXT))
+          .largestAgentStreamTextMessageBytes,
+      { timeout: STRESS_TIMEOUT_MS },
+    )
+    .toBeGreaterThanOrEqual(expectedBytes);
 }
 
 async function waitForAgentStreamMessages(page: Page, expectedCount: number): Promise<void> {
-  const deadline = Date.now() + STRESS_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    const report = await readTerminalKeystrokeStressReport(page, INPUT_TEXT);
-    if (report.agentStreamTextMessageCount >= expectedCount) {
-      return;
-    }
-    await page.waitForTimeout(25);
-  }
-  const report = await readTerminalKeystrokeStressReport(page, INPUT_TEXT);
-  throw new Error(
-    `Timed out waiting for agent.stream messages: count=${report.agentStreamTextMessageCount}, expected=${expectedCount}`,
-  );
+  await expect
+    .poll(
+      async () =>
+        (await readTerminalKeystrokeStressReport(page, INPUT_TEXT)).agentStreamTextMessageCount,
+      { timeout: STRESS_TIMEOUT_MS },
+    )
+    .toBeGreaterThanOrEqual(expectedCount);
 }
 
 async function attachJson(testInfo: TestInfo, name: string, value: unknown): Promise<void> {

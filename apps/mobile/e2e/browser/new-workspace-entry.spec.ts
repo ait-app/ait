@@ -274,11 +274,14 @@ test.describe("New workspace entry points", () => {
       await nonGitOption.click();
       await expectNewWorkspaceProjectSelected(page, nonGitProject.projectDisplayName);
 
-      // No git checkout means no worktree isolation choice: the Isolation row is
-      // absent entirely.
-      await expect(page.getByTestId("workspace-create-isolation-trigger")).toHaveCount(0);
+      // Read-only isolation is available for plain directories too.
+      const isolation = page.getByTestId("workspace-create-isolation-trigger");
+      await expect(isolation).toContainText("Local");
+      await isolation.click();
+      await expect(page.getByTestId("workspace-create-isolation-local")).toBeVisible();
+      await expect(page.getByTestId("workspace-create-isolation-worktree")).toHaveCount(0);
+      await page.keyboard.press("Escape");
 
-      // Switching to the git project on the same screen reveals the Isolation row.
       await trigger.click();
       const gitOption = page.getByTestId(
         `new-workspace-project-picker-option-${projectEquivalenceViewKey(gitProject.projectKey)}`,
@@ -287,9 +290,8 @@ test.describe("New workspace entry points", () => {
       await gitOption.click();
       await expectNewWorkspaceProjectSelected(page, gitProject.projectDisplayName);
 
-      await expect(page.getByTestId("workspace-create-isolation-trigger")).toBeVisible({
-        timeout: 30_000,
-      });
+      await isolation.click();
+      await expect(page.getByTestId("workspace-create-isolation-worktree")).toBeVisible();
     } finally {
       await gitProject.cleanup();
       await nonGitProject.cleanup();

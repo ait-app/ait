@@ -1,3 +1,4 @@
+import { readClientRequest } from "./ait-frames";
 import { PARENT_AGENT_ID_LABEL } from "@ait/protocol/agent-labels";
 import { expect, type Page } from "@playwright/test";
 import { daemonWsRoutePattern } from "./daemon-port";
@@ -42,19 +43,19 @@ export async function seedParentWithSubagent(
   input: { parentTitle: string; childTitle: string },
 ): Promise<SeededSubagentPair> {
   const parent = await workspace.client.createAgent({
-    provider: "mock",
+    provider: "codex",
     cwd: workspace.repoPath,
     workspaceId: workspace.workspaceId,
     title: input.parentTitle,
-    modeId: "load-test",
+    modeId: "auto",
     model: "ten-second-stream",
   });
   const child = await workspace.client.createAgent({
-    provider: "mock",
+    provider: "codex",
     cwd: workspace.repoPath,
     workspaceId: workspace.workspaceId,
     title: input.childTitle,
-    modeId: "load-test",
+    modeId: "auto",
     model: "ten-second-stream",
     labels: {
       [PARENT_AGENT_ID_LABEL]: parent.id,
@@ -79,11 +80,11 @@ export async function seedParentWithCrossWorkspaceSubagent(
   input: { parentTitle: string; childTitle: string },
 ): Promise<SeededCrossWorkspaceSubagentPair> {
   const parent = await workspace.client.createAgent({
-    provider: "mock",
+    provider: "codex",
     cwd: workspace.repoPath,
     workspaceId: workspace.workspaceId,
     title: input.parentTitle,
-    modeId: "load-test",
+    modeId: "auto",
     model: "ten-second-stream",
   });
   const createdWorkspace = await workspace.client.createWorkspace({
@@ -99,11 +100,11 @@ export async function seedParentWithCrossWorkspaceSubagent(
   }
 
   const child = await workspace.client.createAgent({
-    provider: "mock",
+    provider: "codex",
     cwd: workspace.repoPath,
     workspaceId: createdWorkspace.workspace.id,
     title: input.childTitle,
-    modeId: "load-test",
+    modeId: "auto",
     model: "five-minute-stream",
     initialPrompt: "stay running",
     labels: {
@@ -246,16 +247,10 @@ export async function rejectNextManagedSubagentArchiveRequest(
         // correlated error travels back through the real browser client and mutation rollback.
         ws.send(
           JSON.stringify({
-            type: "session",
-            message: {
-              type: "rpc_error",
-              payload: {
-                requestId,
-                requestType: "agent.archive.request",
-                error: "Archive rejected for test",
-                code: "archive_rejected",
-              },
-            },
+            type: "error",
+            request_id: requestId,
+            message: "Archive rejected for test",
+            code: "archive_rejected",
           }),
         );
         resolveRejection?.();
@@ -274,24 +269,10 @@ function isArchiveRequestForSubagent(message: WebSocketMessage, subagentId: stri
 }
 
 function archiveRequestId(message: WebSocketMessage, subagentId: string): string | null {
-  const rawMessage = typeof message === "string" ? message : message.toString("utf8");
-  try {
-    const envelope = JSON.parse(rawMessage) as {
-      type?: unknown;
-      message?: { type?: unknown; agentId?: unknown; requestId?: unknown };
-    };
-    if (
-      envelope.type === "session" &&
-      envelope.message?.type === "agent.archive.request" &&
-      envelope.message.agentId === subagentId &&
-      typeof envelope.message.requestId === "string"
-    ) {
-      return envelope.message.requestId;
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  const request = readClientRequest(message);
+  return request?.type === "agent.archive.request" && request.agentId === subagentId
+    ? request.requestId
+    : null;
 }
 
 export async function detachSubagentFromTrack(page: Page, childId: string): Promise<void> {

@@ -99,7 +99,7 @@ async function allowRichClipboard(context: BrowserContext): Promise<void> {
 
 // A single reply can span multiple virtualized Markdown rows.
 function renderedReply(page: Page) {
-  return page.getByTestId("agent-chat-scroll").filter({hasText:"Direct matches:"});
+  return page.getByTestId("agent-chat-scroll").filter({ hasText: "Direct matches:" });
 }
 
 async function selectStructuredClipboardFixture(page: Page): Promise<void> {

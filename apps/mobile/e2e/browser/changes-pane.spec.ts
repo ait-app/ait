@@ -54,25 +54,22 @@ async function readFileIfPresent(filePath: string): Promise<string | null> {
 }
 
 async function failNextDiscardRequest(page: Page): Promise<void> {
+  let failed = false;
   await page.routeWebSocket(daemonWsRoutePattern(), (browserSocket) => {
     const serverSocket = browserSocket.connectToServer();
     browserSocket.onMessage((message) => {
-      if (typeof message === "string") {
-        const envelope = JSON.parse(message) as {
-          message?: { type?: string; cwd?: string; requestId?: string };
-        };
-        if (envelope.message?.type === "checkout.discard_changes.request") {
+      if (!failed && typeof message === "string") {
+        const request = JSON.parse(message);
+        if (request.method === "checkout.discard_changes.request") {
+          failed = true;
           browserSocket.send(
             JSON.stringify({
-              type: "session",
-              message: {
-                type: "checkout.discard_changes.response",
-                payload: {
-                  cwd: envelope.message.cwd,
-                  success: false,
-                  error: { code: "UNKNOWN", message: "Injected revert failure" },
-                  requestId: envelope.message.requestId,
-                },
+              type: "response",
+              request_id: request.request_id,
+              result: {
+                cwd: request.params.cwd,
+                success: false,
+                error: { code: "UNKNOWN", message: "Injected revert failure" },
               },
             }),
           );
@@ -694,7 +691,7 @@ test("discarding a staged rename restores its source path", async ({ page }) => 
 
   const panel = page.getByTestId("working-diff-panel").filter({ visible: true });
   const renamedHeader = diffHeaderForPath(panel, "src/zz-renamed.ts");
-  await expect(renamedHeader).toHaveAccessibleName("src/zz-renamed.ts, +1, -0");
+  await expect(renamedHeader).toHaveAccessibleName("src/zz-renamed.ts, +0, -0");
   const renamedToggle = renamedHeader.getByTestId(/^diff-file-\d+-toggle$/);
   const toggleTestId = await renamedToggle.getAttribute("data-testid");
   expect(toggleTestId).not.toBeNull();
@@ -715,6 +712,7 @@ test("discarding a staged rename restores its source path", async ({ page }) => 
   await expect
     .poll(() => readFile(path.join(workspace.repoPath, "src/rename-source.ts"), "utf8"))
     .toBe("export const renamed = true;\n");
+  expect(await readFileIfPresent(path.join(workspace.repoPath, "src/zz-renamed.ts"))).toBeNull();
 });
 
 test("discarding an untracked file removes it from the working tree", async ({ page }) => {
@@ -1832,13 +1830,23 @@ async function changeCodeTypographyFromSettings(
   await clickSidebarSettings(page);
   await expect(page).toHaveURL(new RegExp(`${buildSettingsSectionRoute("general")}|/settings$`));
   await page.getByRole("button", { name: "Appearance" }).click();
-  await page.getByLabel("Code font family").fill(typography.fontFamily);
-  await page.getByLabel("Code font family").press("Enter");
-  await page.getByLabel("Code font size").fill(String(typography.fontSize));
-  await page.getByLabel("Code font size").press("Enter");
-  await expect(page.getByLabel("Code font family")).toHaveValue(typography.fontFamily);
-  await expect(page.getByLabel("Code font size")).toHaveValue(String(typography.fontSize));
+  const size = page.getByLabel("Code font size");
+  await size.fill(String(typography.fontSize));
+  await size.press("Tab");
   await expectStoredCodeFontSize(page, typography.fontSize);
+  const family = page.getByLabel("Code font family");
+  await family.fill(typography.fontFamily);
+  await family.press("Tab");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (key) => JSON.parse(localStorage.getItem(key) ?? "{}").monoFontFamily,
+        APP_SETTINGS_KEY,
+      ),
+    )
+    .toBe(typography.fontFamily);
+  await expect(family).toHaveValue(typography.fontFamily);
+  await expect(size).toHaveValue(String(typography.fontSize));
 }
 
 async function expectStoredCodeFontSize(page: Page, codeFontSize: number): Promise<void> {

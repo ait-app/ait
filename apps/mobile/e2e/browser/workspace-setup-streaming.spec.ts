@@ -6,16 +6,10 @@ import {
   expectFailedSetupTabSeededInMainPane,
   expectSetupTabNotSeeded,
   expectNoTerminalTabs,
-  clickFirstTerminalTab,
-  expectFirstTerminalTabContains,
 } from "../support/helpers/workspace-tabs";
 import { clickNewChat } from "../support/helpers/launcher";
 import { expectComposerVisible } from "../support/helpers/composer";
 import { openFileExplorer, expectExplorerEntryVisible } from "../support/helpers/file-explorer";
-import {
-  expectTerminalSurfaceVisible,
-  waitForTerminalAttached,
-} from "../support/helpers/terminal-perf";
 import {
   connectWorkspaceSetupClient,
   createWorkspaceThroughDaemon,
@@ -29,18 +23,6 @@ import {
   seedProjectForWorkspaceSetup,
   waitForWorkspaceSetupProgress,
 } from "../support/helpers/workspace-setup";
-
-interface WorkspaceScriptStarter {
-  startWorkspaceScript(
-    workspaceId: string,
-    scriptName: string,
-  ): Promise<{
-    workspaceId: string;
-    scriptName: string;
-    terminalId: string | null;
-    error: string | null;
-  }>;
-}
 
 test.describe("Workspace setup streaming", () => {
   test("does not seed the setup tab while workspace setup is running", async ({ page }) => {
@@ -121,7 +103,8 @@ test.describe("Workspace setup streaming", () => {
     const repo = await createTempGitRepo("setup-success-", {
       paseoConfig: {
         worktree: {
-          setup: ["sh -c 'echo starting setup; sleep 2; echo setup complete'"],
+          // The host publishes the previous command's output when the next starts.
+          setup: ["echo starting setup", "echo setup complete"],
         },
       },
     });
@@ -153,6 +136,10 @@ test.describe("Workspace setup streaming", () => {
 
       expect(initialPayload.detail.log).toBe("");
       expect(runningPayload.detail.log).toContain("starting setup");
+      expect(runningPayload.detail.commands).toMatchObject([
+        { status: "completed", log: expect.stringContaining("starting setup") },
+        { status: "running" },
+      ]);
       expect(completedPayload.detail.log).toContain("setup complete");
       expect(completedPayload.error).toBeNull();
     } finally {
@@ -232,7 +219,7 @@ test.describe("Workspace setup streaming", () => {
     }
   });
 
-  test("launches script terminals from the workspace scripts menu", async ({ page }) => {
+  test("starts and stops a service from the workspace scripts menu", async ({ page }) => {
     test.setTimeout(90_000);
     const client = await connectWorkspaceSetupClient();
     const repo = await createTempGitRepo("setup-svc-ui-", {
@@ -242,8 +229,9 @@ test.describe("Workspace setup streaming", () => {
         },
         scripts: {
           web: {
+            type: "service",
             command:
-              "node -e \"const http = require('http'); const s = http.createServer((q,r) => r.end('ok')); s.listen(process.env.PORT || 3000, () => console.log('listening on ' + s.address().port))\"",
+              "node -e \"const http = require('http'); const s = http.createServer((q,r) => r.end('ok')); s.listen(Number(process.env.AIT_WORKTREE_PORT), '127.0.0.1', () => console.log('listening on ' + s.address().port))\"",
           },
         },
       },
@@ -271,11 +259,29 @@ test.describe("Workspace setup streaming", () => {
       await expectNoTerminalTabs(page);
       await openWorkspaceScriptsMenu(page);
       await startWorkspaceScriptFromMenu(page, "web");
+      await expect(page.getByTestId("workspace-scripts-stop-web")).toBeVisible();
+      const { scripts } = await client.listWorkspaceScripts(workspace.id);
+      const service = scripts?.find((script) => script.scriptName === "web");
+      expect(service).toMatchObject({
+        lifecycle: "running",
+        runId: expect.any(String),
+        port: expect.any(Number),
+      });
+      await expect
+        .poll(async () => {
+          const response = await fetch(`http://127.0.0.1:${service!.port}/`).catch(() => null);
+          return response?.text();
+        })
+        .toBe("ok");
+      // Script runs are not PTYs (ADR-229), so starting a service must not
+      // open an unattached terminal in the main pane.
+      await expectNoTerminalTabs(page);
+      await page.getByTestId("workspace-scripts-stop-web").click();
+      await expect(page.getByTestId("workspace-scripts-start-web")).toBeVisible();
       await closeWorkspaceScriptsMenu(page);
-      await clickFirstTerminalTab(page);
-      await expectTerminalSurfaceVisible(page, { timeout: 10_000 });
-      await waitForTerminalAttached(page);
-      await expectFirstTerminalTabContains(page, "web");
+      await expect
+        .poll(async () => (await client.listWorkspaceScripts(workspace.id)).scripts)
+        .toMatchObject([{ scriptName: "web", lifecycle: "stopped", runId: service!.runId }]);
     } finally {
       await client.close();
       await repo.cleanup();
@@ -312,30 +318,31 @@ test.describe("Workspace setup streaming", () => {
       if (!result.workspace) {
         throw new Error(result.error ?? "Failed to create workspace");
       }
-      const workspaceDir = result.workspace.workspaceDirectory;
       const workspaceId = result.workspace.id;
 
       await completed;
 
-      const scriptClient = client as typeof client & WorkspaceScriptStarter;
-      const startResult = await scriptClient.startWorkspaceScript(workspaceId, "editor");
+      const startResult = await client.startWorkspaceScript(workspaceId, "editor");
       expect(startResult).toMatchObject({
         workspaceId,
         scriptName: "editor",
-        terminalId: expect.any(String),
+        script: { runId: expect.any(String), terminalId: expect.any(String), lifecycle: "running" },
         error: null,
       });
-
-      const findEditorTerminal = (terminal: { name: string }) => terminal.name === "editor";
-      await expect
-        .poll(async () => {
-          const terminals = await client.listTerminals(workspaceDir);
-          return terminals.terminals.find(findEditorTerminal) ?? null;
-        })
-        .toMatchObject({
-          id: expect.any(String),
-          name: "editor",
-        });
+      const { scripts } = await client.listWorkspaceScripts(workspaceId);
+      expect(scripts).toMatchObject([
+        {
+          scriptName: "editor",
+          runId: startResult.script!.runId,
+          terminalId: startResult.script!.terminalId,
+          lifecycle: "running",
+        },
+      ]);
+      const stopped = await client.stopWorkspaceScript(workspaceId, "editor");
+      expect(stopped).toMatchObject({
+        script: { runId: startResult.script!.runId, lifecycle: "stopped" },
+        error: null,
+      });
     } finally {
       await client.close();
       await repo.cleanup();

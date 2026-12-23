@@ -40,15 +40,15 @@ export async function requestStreamingMarkdown(agent: StreamingMarkdownAgent): P
   // commit or two is up to the browser's task scheduling, and word pacing only
   // releases a word once the whitespace after it has arrived, so stop after
   // that whitespace: every batching then reveals "Bold" and nothing past "text".
-  await agent.stream.showThrough("**Bold text");
+  await agent.stream.showThrough("**Bold text ");
 }
 
 export async function expectUnfinishedBold(page: Page): Promise<void> {
   const message = page.getByTestId("assistant-message").last();
-  const bold = message.locator('[data-paseo-markdown-tag="strong"]');
+  const bold = message.locator("strong");
   await expect(bold).toContainText("Bold");
   await expect(message).not.toContainText("stays bold");
-  await expect(bold).toHaveCSS("font-weight", "500");
+  await expect(bold).toHaveCSS("font-weight", "700");
   await expect(message).not.toContainText("*");
 }
 
@@ -95,8 +95,5 @@ async function expectCompletedMarkdown(page: Page): Promise<void> {
   await expect(
     message.getByRole("link", { name: "Paseo docs" }).and(message.locator("a")),
   ).toHaveAttribute("href", "https://example.com/documentation");
-  await expect(message.locator('[data-paseo-markdown-tag="strong"]')).toHaveCSS(
-    "font-weight",
-    "500",
-  );
+  await expect(message.locator("strong")).toHaveCSS("font-weight", "700");
 }

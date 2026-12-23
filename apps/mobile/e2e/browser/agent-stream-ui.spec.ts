@@ -1,6 +1,7 @@
 import { test, expect } from "../support/fixtures";
 import {
   awaitAssistantMessage,
+  showDetailedToolCalls,
   expectAgentIdle,
   expectInlineWorkingIndicator,
   expectRunningAgentChrome,
@@ -229,6 +230,7 @@ test.describe("Agent stream UI", () => {
 
   test("keeps tool calls clickable beside the scroll-to-bottom button", async ({ page }) => {
     test.setTimeout(60_000);
+    await showDetailedToolCalls(page);
     const agent = await seedMockAgentWorkspace({
       repoPrefix: "stream-scroll-button-hit-area-",
       title: "Scroll button hit area",
@@ -285,6 +287,7 @@ test.describe("Agent stream UI", () => {
       state: "hidden",
       timeout: 30_000,
     });
+    await selectModel(page, "Ten second stream");
     const prompt = "Stream briefly for first app-created turn timer test.";
     const composer = page.getByRole("textbox", { name: "Message agent..." }).first();
     await composer.fill(prompt);

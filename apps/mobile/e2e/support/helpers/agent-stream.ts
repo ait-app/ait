@@ -7,6 +7,15 @@ export async function awaitAssistantMessage(page: Page, hasText?: string | RegEx
   await expect(target).toBeVisible({ timeout: 30_000 });
 }
 
+/** Tool-level interactions require expanded badges, independent of the app's overview default. */
+export async function showDetailedToolCalls(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const key = "@paseo:app-settings";
+    const settings = JSON.parse(localStorage.getItem(key) ?? "{}");
+    localStorage.setItem(key, JSON.stringify({ ...settings, toolCallDetailLevel: "detailed" }));
+  });
+}
+
 export async function awaitToolCall(page: Page, toolName: string | RegExp): Promise<void> {
   await expect(
     page.getByTestId("tool-call-badge").filter({ hasText: toolName }).first(),
@@ -14,7 +23,10 @@ export async function awaitToolCall(page: Page, toolName: string | RegExp): Prom
 }
 
 export async function expectAgentIdle(page: Page, timeout = 30_000): Promise<void> {
-  await expect(page.getByRole("button", { name: /stop|cancel/i })).toHaveCount(0, { timeout });
+  await expect(page.getByRole("button", { name: /^(?:Stop agent|Canceling agent)$/ })).toHaveCount(
+    0,
+    { timeout },
+  );
 }
 
 // The working indicator is an animated spinner View — no semantic ARIA role, testId is correct.

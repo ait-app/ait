@@ -19,7 +19,7 @@ export interface IsolatedHostDaemon {
 }
 
 export interface IsolatedHostDaemonOptions {
-  environment?: NodeJS.ProcessEnv;
+  environment?: Partial<NodeJS.ProcessEnv>;
   dataDir?: string;
   preserveHome?: boolean;
 }

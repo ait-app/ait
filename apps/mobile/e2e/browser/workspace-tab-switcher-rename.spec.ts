@@ -65,7 +65,12 @@ test.describe("Workspace session rename (compact tab switcher)", () => {
       await renameModalSubmit(page, modalPrefix).click();
 
       await expect(input).toHaveCount(0, { timeout: 15_000 });
-      await expect(page.getByTestId("workspace-tab-switcher-trigger")).toContainText(renamed, {
+      // The compact trigger shows the number of tabs. The session name is in the sheet.
+      await expect(page.getByTestId("workspace-tab-switcher-trigger")).toHaveText("1");
+      if (!(await actionsTrigger.isVisible())) {
+        await page.getByRole("button", { name: /Switch tabs/ }).click();
+      }
+      await expect(page.getByText(renamed, { exact: true }).first()).toBeVisible({
         timeout: 15_000,
       });
       await expect.poll(() => fetchAgentTitle(session.client, session.agentId)).toBe(renamed);

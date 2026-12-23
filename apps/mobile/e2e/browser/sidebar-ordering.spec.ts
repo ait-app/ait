@@ -89,12 +89,15 @@ test("project workspaces follow status time and sidebar rows cannot be manually 
 
     await first.client.setWorkspacePinned(first.workspaceId, true);
     await other.client.setWorkspacePinned(other.workspaceId, true);
+    // Project grouping moves pins to the front of their own projects.
+    await expect.poll(() => rowTestIds(workspaceRows)).toEqual([olderRow, newerRow]);
+    await attemptDragFirstRowAfterSecond(workspaceRows);
+    await expect(page.getByTestId("sidebar-pinned-section")).toHaveCount(0);
+
+    // Flat grouping collects them under Pinned in reverse pin order.
     const pinnedRows = page
       .getByTestId("sidebar-pinned-list")
       .locator(`[data-testid="${olderRow}"], [data-testid="${otherRow}"]`);
-    await expect.poll(() => rowTestIds(pinnedRows)).toEqual([otherRow, olderRow]);
-    await attemptDragFirstRowAfterSecond(pinnedRows);
-
     await page.evaluate(() => {
       const saved = JSON.parse(localStorage.getItem("sidebar-view") ?? "{}");
       localStorage.setItem(

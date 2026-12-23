@@ -1,22 +1,14 @@
+import { readClientRequest } from "./ait-frames";
 import type { Page } from "@playwright/test";
 import { daemonWsRoutePattern } from "./daemon-port";
 
 type WebSocketMessage = string | Buffer;
 
 function fileReadRequest(message: WebSocketMessage, path: string): boolean {
-  const raw = typeof message === "string" ? message : message.toString("utf8");
-  try {
-    const envelope = JSON.parse(raw) as { type?: unknown; message?: unknown };
-    const session =
-      envelope.type === "session" && envelope.message && typeof envelope.message === "object"
-        ? (envelope.message as { type?: unknown; mode?: unknown; path?: unknown })
-        : (envelope as { type?: unknown; mode?: unknown; path?: unknown });
-    return (
-      session.type === "fs.explorer.request" && session.mode === "file" && session.path === path
-    );
-  } catch {
-    return false;
-  }
+  const request = readClientRequest(message);
+  return (
+    request?.type === "fs.explorer.request" && request.mode === "file" && request.path === path
+  );
 }
 
 export async function delayFileReadResponse(page: Page, path: string) {
