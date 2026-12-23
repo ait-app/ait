@@ -221,6 +221,8 @@ const StoredTimelineItemSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+// Live-owner authority flags (child controls, descendant controls) are intentionally omitted from
+// the persisted cache; only durable/session-level capability hints are stored across reloads.
 const AgentCapabilitiesSchema = z.strictObject({
   supportsRealtimeVoice: z.boolean().optional(),
   supportsStreaming: z.boolean(),
@@ -233,6 +235,7 @@ const AgentCapabilitiesSchema = z.strictObject({
   supportsRewindConversation: z.boolean().optional(),
   supportsRewindFiles: z.boolean().optional(),
   supportsRewindBoth: z.boolean().optional(),
+  supportsSteer: z.boolean().optional(),
 });
 
 const StoredProjectCheckoutSchema = z.union([
@@ -738,6 +741,9 @@ function serializeAgent(agent: Agent): StoredAgent {
         : {}),
       ...(agent.capabilities.supportsRewindBoth !== undefined
         ? { supportsRewindBoth: agent.capabilities.supportsRewindBoth }
+        : {}),
+      ...(agent.capabilities.supportsSteer !== undefined
+        ? { supportsSteer: agent.capabilities.supportsSteer }
         : {}),
     },
     currentModeId: agent.currentModeId,

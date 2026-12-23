@@ -104,6 +104,12 @@ async fn dynamic_controls_are_consistent_across_creation_get_list_and_configurat
     let harness = Harness::new().await;
     let first = harness.snapshot().await;
     let listed = request(&harness.execution, "agent.list.request", json!({})).await;
+    let prepared = request(
+        &harness.execution,
+        "internal.agent.directory.prepare",
+        json!({"scope":"active"}),
+    )
+    .await;
     let configured = request(
         &harness.execution,
         "agent.model.set.request",
@@ -113,9 +119,16 @@ async fn dynamic_controls_are_consistent_across_creation_get_list_and_configurat
     )
     .await;
     let changed = harness.snapshot().await;
+    let changed_listed = request(&harness.execution, "agent.list.request", json!({})).await;
+    let changed_prepared = request(
+        &harness.execution,
+        "internal.agent.directory.prepare",
+        json!({"scope":"active"}),
+    )
+    .await;
     harness.execution.shutdown().await.unwrap();
     assert_eq!(configured["accepted"], true);
-    for field in ["features", "availableModes"] {
+    for field in ["features", "availableModes", "capabilities"] {
         assert_eq!(
             first["agent"][field], harness.created["agent"][field],
             "get lost {field}"
@@ -124,8 +137,29 @@ async fn dynamic_controls_are_consistent_across_creation_get_list_and_configurat
             listed["entries"][0]["agent"][field], harness.created["agent"][field],
             "list lost {field}"
         );
+        assert_eq!(
+            prepared["entries"][0]["agent"][field], harness.created["agent"][field],
+            "directory.prepare lost {field}"
+        );
+    }
+    for snapshot in [
+        &harness.created["agent"],
+        &first["agent"],
+        &listed["entries"][0]["agent"],
+        &prepared["entries"][0]["agent"],
+    ] {
+        assert_eq!(snapshot["capabilities"]["supportsSteer"], true);
+        assert_eq!(snapshot["capabilities"]["supportsChildGuide"], true);
     }
     assert_eq!(changed["agent"]["features"][0]["value"], true);
+    for snapshot in [
+        &changed["agent"],
+        &changed_listed["entries"][0]["agent"],
+        &changed_prepared["entries"][0]["agent"],
+    ] {
+        assert_eq!(snapshot["capabilities"]["supportsSteer"], false);
+        assert_eq!(snapshot["capabilities"]["supportsChildGuide"], false);
+    }
 }
 
 #[tokio::test]

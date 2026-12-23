@@ -102,14 +102,25 @@ fn controls_are_reused_only_for_the_same_agent_native_identity_and_configuration
     }))
     .unwrap();
     let controls = json!({"features":[{"id":"fast","value":true}],
-        "availableModes":[{"id":"native","label":"Native"}]});
+        "availableModes":[{"id":"native","label":"Native"}],
+        "capabilities":{"supportsSteer":true}});
     owners.publish_controls(&record, &controls);
     owners.publish_controls(&record, &controls);
     assert!(!format!("{owners:?}").contains("private control config"));
-    let fallback = json!({"features":[], "availableModes":[]});
+    let fallback = json!({"features":[], "availableModes":[],
+        "capabilities":{"supportsSteer":false}});
     let mut projected = fallback.clone();
     owners.restore_controls(&record, &mut projected);
     assert_eq!(projected, controls);
+
+    let updated_controls = json!({"features":[{"id":"fast","value":true}],
+        "availableModes":[{"id":"native","label":"Native"}],
+        "capabilities":{"supportsSteer":false}});
+    owners.publish_controls(&record, &updated_controls);
+    let mut projected = fallback.clone();
+    owners.restore_controls(&record, &mut projected);
+    assert_eq!(projected, updated_controls);
+    owners.publish_controls(&record, &controls);
 
     let mut variants = Vec::new();
     let mut other = record.clone();
@@ -132,6 +143,12 @@ fn controls_are_reused_only_for_the_same_agent_native_identity_and_configuration
     let mut changed_provider = record.clone();
     changed_provider.provider = "other".to_owned();
     variants.push(changed_provider);
+    let mut internal = record.clone();
+    internal.internal = true;
+    variants.push(internal);
+    let mut archived = record.clone();
+    archived.archived_at = Some("2026-12-23T00:00:00Z".to_owned());
+    variants.push(archived);
     for changed in variants {
         let mut projected = fallback.clone();
         owners.restore_controls(&changed, &mut projected);
@@ -145,6 +162,26 @@ fn controls_are_reused_only_for_the_same_agent_native_identity_and_configuration
         projected, fallback,
         "a released owner retained control facts"
     );
+
+    let without_capabilities = json!({"features":[{"id":"fast","value":true}],
+        "availableModes":[{"id":"native","label":"Native"}]});
+    owners.publish_controls(&record, &without_capabilities);
+    let mut projected = fallback.clone();
+    owners.restore_controls(&record, &mut projected);
+    assert_eq!(projected["features"], without_capabilities["features"]);
+    assert_eq!(
+        projected["availableModes"],
+        without_capabilities["availableModes"]
+    );
+    assert_eq!(projected["capabilities"], fallback["capabilities"]);
+
+    let malformed_capabilities = json!({"features":[{"id":"fast","value":true}],
+        "availableModes":[{"id":"native","label":"Native"}],
+        "capabilities":null});
+    owners.publish_controls(&record, &malformed_capabilities);
+    let mut projected = fallback.clone();
+    owners.restore_controls(&record, &mut projected);
+    assert_eq!(projected["capabilities"], fallback["capabilities"]);
 }
 
 #[test]

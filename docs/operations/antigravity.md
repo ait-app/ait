@@ -204,7 +204,9 @@ Ait 使用同一个 AGY 安装的 `agy --print /usage --output-format json` 读�
 不把图片写到工作区，也不更改原生权限。实际读图仍受所选模型能力和 AGY 原生权限约束。
 
 单轮 JSON schema、system prompt、stdio 与 SSE 的会话级 MCP 配置、
-运行中 steer、导入前分页预览与 rewind 尚未接入。
+导入前分页预览与 rewind 尚未接入。
+活跃轮次的纯文本 steer 在同进程 harness 已连接时经 `SendUserCascadeMessage` 提交（见 ADR-1174）；
+带图片或附件的输入以及 harness 断开时保留在排队队列等待下一轮。
 原生历史列举与导入通过官方 ACP 的 `session/list` 与 `session/load` 完成（自动过滤 Ait 辅助摘要会话）；
 缺少 `list`/`load` 能力的旧版 CLI 自动降级为不支持导入，日常打开已有会话仍保留 Ait 本地时间线而不重复回放。
 不支持的输入与配置在发送前拒绝，保留具体输入错误原因；图片无法保存时提示检查磁盘空间和目录权限。
