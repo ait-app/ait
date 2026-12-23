@@ -153,7 +153,7 @@ pub(super) async fn describe(
         .filter(|value| value.is_object())
     {
         Some(model) => model.clone(),
-        None => runtime.api.call("session/modelCatalog", json!({})).await?["default"].clone(),
+        None => runtime.api.model_catalog().await?["default"].clone(),
     };
     let config = StoredAgentConfig {
         model: Some(provider_native::model_route::join(

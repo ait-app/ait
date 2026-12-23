@@ -21,7 +21,7 @@ async fn deepseek_balance_is_read_without_creating_or_prompting_a_session() {
     assert_eq!(requests[0]["client"]["version"], env!("CARGO_PKG_VERSION"));
     for method in [
         "session/create",
-        "session/modelCatalog",
+        "models/catalog",
         "session/prompt",
         "commands/execute",
     ] {

@@ -142,7 +142,7 @@ ACP 没有权限模式、question 和外部会话导入。默认不会因原生 
 
 ## 模型发现
 
-Provider 模型菜单直接读取原生 Host 的 `session/modelCatalog`，不会为读取目录创建原生会话、选择模型或发送输入。情景模式、默认模式和权限选项也来自只读原生目录，创建/恢复时仍由原生状态校验选择。目录读取不再依赖默认会话能否成功初始化。CLI 启动、原生目录或认证错误仍可能使 Provider 显示错误，应结合展开后的错误文字和 DSH 版本诊断。
+Provider 模型菜单直接读取原生 Host 的 `models/catalog`（Host 对该方法返回 404 时，改用旧版的 `session/modelCatalog`），不会为读取目录创建原生会话、选择模型或发送输入。情景模式、默认模式和权限选项也来自只读原生目录，创建/恢复时仍由原生状态校验选择。目录读取不再依赖默认会话能否成功初始化。CLI 启动、原生目录或认证错误仍可能使 Provider 显示错误，应结合展开后的错误文字和 DSH 版本诊断。
 
 ## DeepSeek 账号余额
 
@@ -220,7 +220,7 @@ follow 打开携带 `activate: true`，会把冷会话升级为活动 Agent；�
 展示分页、窗口重读与活动边界查找共用每响应16页/8 MiB记录预算；活动结论无法在预算内确定时明确失败，
 不把未知状态标成未活动。该修正不改变公开布尔字段、RPC/SDK 参数或原有 CLI/Files 接口。
 预览不创建、不恢复、不激活原生写入者，也不发送 prompt；允许的原生请求仅限
-`session/list`、`session/projections`、`session/page`、`session/modelCatalog` 与
+`session/list`、`session/projections`、`session/page`、`models/catalog`（旧版 Host 为 `session/modelCatalog`）与
 `session/attachment`（图片只读水合）。
 
 能力降级：方法存在性只作为主机版本网关；逐 Provider 支持由 Provider 快照的
