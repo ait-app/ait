@@ -544,6 +544,10 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   （[ADR-185](../decisions/providers/adr-185-native-provider-failure-details.md)，延续
   [ADR-162](../decisions/providers/adr-162-codex-error-details.md)；Pi thinking 拒绝的专用说明见
   [ADR-211](../decisions/providers/adr-211-pi-next-turn-reasoning-controls.md)）。
+- Codex 的 `userPromptSubmit` hook 拦下（`blocked`）或中止（`stopped`）提示词时，原生轮次仍以
+  `completed` 结束且不含任何条目。适配器读取 `hook/completed`，把这一轮报告为失败，失败说明取 hook
+  自身的输出并按上一条的规则截断与脱敏；其他 hook 结果不影响轮次
+  （[`hooks.rs`](../../crates/provider/codex/src/hooks.rs)）。
 
 ## 原生 TODO
 

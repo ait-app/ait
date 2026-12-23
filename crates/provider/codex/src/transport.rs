@@ -645,6 +645,7 @@ fn retained(method: Option<&str>) -> bool {
             Some(
                 "error"
                     | "turn/completed"
+                    | "hook/completed"
                     | "thread/started"
                     | "thread/settings/updated"
                     | "turn/plan/updated"

@@ -50,6 +50,10 @@
   selected model does not offer, for example a level remembered from another model. The agent
   runs at the model's own level instead. Update the Host daemon to use it.
 
+- When a Codex `UserPromptSubmit` hook blocks or stops a prompt, the turn now fails and shows
+  the hook's reason. Before, it ended as a completed turn with no reply, so a schedule or
+  another agent waiting for the result saw an empty success. Update the Host daemon to use it.
+
 ## 0.3.26 - 2026-12-23
 
 - An automatic switch between the dark and light system themes no longer rebuilds open panels on
