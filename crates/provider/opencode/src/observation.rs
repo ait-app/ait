@@ -19,7 +19,7 @@ pub(super) struct Source {
 
 impl Source {
     /// Enable the read-only supplement only for the verified legacy ACP profile.
-    /// Removed with OpenCode 1.x support in 0.4.0 (docs/plans/README.md, compatibility cleanup).
+    /// Removed with `OpenCode` 1.x support in 0.4.0 (docs/plans/README.md, compatibility cleanup).
     pub(super) fn prepare(
         version: &str,
         deadline: Duration,

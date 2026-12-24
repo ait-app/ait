@@ -74,7 +74,7 @@ async fn probe_version(client: &OpenCodeClient, cwd: &str) -> Result<String, Age
 }
 
 /// Whether the native release has the validated ACP catalog and form implementation.
-/// The 1.x arm is removed with OpenCode 1.x support in 0.4.0
+/// The 1.x arm is removed with `OpenCode` 1.x support in 0.4.0
 /// (docs/plans/README.md, compatibility cleanup).
 pub(super) fn supported(version: &str) -> bool {
     let mut numbers = version
