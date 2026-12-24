@@ -11,7 +11,11 @@ fn every_worker_method_has_a_canonical_operation_and_explicit_ownership() {
         "agent.timeline.export.cancel.request",
     ];
     for spec in crate::capabilities::implemented_methods() {
-        if spec.name.starts_with("agent.skills.") || connection_owned.contains(&spec.name) {
+        // Skills and native MCP configuration have host-wide services of their own.
+        let host_wide = ["agent.skills.", "agent.mcp."]
+            .iter()
+            .any(|prefix| spec.name.starts_with(prefix));
+        if host_wide || connection_owned.contains(&spec.name) {
             continue;
         }
         let operation =
