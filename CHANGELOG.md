@@ -7,6 +7,11 @@
   sessions alone. Clear the command to restore automatic discovery. Update the Host daemon
   to use this setting.
 
+- Antigravity: when a hook makes AGY ask for approval before one of its questions, the question
+  now replaces an approval you have not answered, instead of leaving both cards open. This needs
+  AGY 1.6.4 or newer; earlier releases can wait forever at that point. Update the Host daemon
+  to use it.
+
 ## 0.3.27 - 2026-12-24
 
 - DeepSeek Harness 0.3.0 works again. Its models could not be listed, so conversations did not
