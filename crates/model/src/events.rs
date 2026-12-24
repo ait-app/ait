@@ -9,8 +9,24 @@ use crate::ServerMessage;
 use crate::outbound::{Outbound, QueueError};
 
 /// An ephemeral fan-out hub. Business owners serialize snapshot reads with registration.
+///
+/// A [scoped](Self::scoped) handle shares the observers but can [hold](Self::hold) its own
+/// publishes back until [release](Self::release), so a producer can commit the state that the
+/// events describe before observers see them.
 #[derive(Debug, Clone, Default)]
-pub struct EventHub(Arc<Mutex<State>>);
+pub struct EventHub {
+    shared: Arc<Mutex<State>>,
+    /// Publishes of this scope held back in order; `None` inside while publishing directly.
+    held: Option<Arc<Mutex<Option<Vec<Held>>>>>,
+}
+
+/// One publish held back by a scoped handle.
+#[derive(Debug)]
+struct Held {
+    key: String,
+    method: String,
+    params: Value,
+}
 
 #[derive(Debug, Default)]
 struct State {
@@ -42,7 +58,7 @@ pub struct Subscription(Arc<Listener>);
 impl EventHub {
     /// Install a Host publisher for committed events, independent of per-resource subscriptions.
     pub fn set_publisher(&self, publisher: Arc<dyn crate::hub::EventPublisher>) {
-        self.0
+        self.shared
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .publisher = Some(publisher);
@@ -81,7 +97,7 @@ impl EventHub {
             delivery: Mutex::new(Delivery::default()),
         });
         let mut state = self
-            .0
+            .shared
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         state
@@ -91,14 +107,67 @@ impl EventHub {
         Subscription(listener)
     }
 
+    /// A handle to the same observers whose publishes this scope can hold back. Clones of the
+    /// returned handle share its scope; every other handle keeps publishing directly.
+    #[must_use]
+    pub fn scoped(&self) -> Self {
+        Self {
+            shared: self.shared.clone(),
+            held: Some(Arc::default()),
+        }
+    }
+
+    /// Hold this scope's publishes until [`Self::release`]. Does nothing on an unscoped handle
+    /// or while already holding.
+    pub fn hold(&self) {
+        if let Some(held) = &self.held {
+            held.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get_or_insert_with(Vec::new);
+        }
+    }
+
+    /// Publish every held event in its original order and publish directly again.
+    pub fn release(&self) {
+        let Some(held) = &self.held else {
+            return;
+        };
+        let queued = held
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+            .unwrap_or_default();
+        for event in queued {
+            self.deliver(&event.key, &event.method, &event.params);
+        }
+    }
+
     /// Publish committed state. Overflow closes the observer's transport rather than losing data.
+    /// While this scope [holds](Self::hold), the event waits for [`Self::release`].
     pub fn publish(&self, key: &str, method: &str, params: &Value) {
         if !params.is_object() {
             return;
         }
+        if let Some(held) = &self.held
+            && let Some(queue) = held
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .as_mut()
+        {
+            queue.push(Held {
+                key: key.to_owned(),
+                method: method.to_owned(),
+                params: params.clone(),
+            });
+            return;
+        }
+        self.deliver(key, method, params);
+    }
+
+    fn deliver(&self, key: &str, method: &str, params: &Value) {
         let (listeners, publisher): (Vec<_>, _) = {
             let mut state = self
-                .0
+                .shared
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             state

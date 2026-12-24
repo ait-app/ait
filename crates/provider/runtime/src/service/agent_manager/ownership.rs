@@ -26,6 +26,13 @@ pub(crate) const RUNTIME_OVERLAY_FIELDS: [&str; 8] = [
     "inputQueue",
 ];
 
+/// A stored snapshot whose waiters [`Owners::wake`] has yet to notify.
+#[derive(Debug)]
+pub(crate) struct Published {
+    sender: watch::Sender<Value>,
+    snapshot_changed: bool,
+}
+
 #[derive(Debug)]
 struct PendingRetirement {
     action: Retirement,
@@ -565,30 +572,40 @@ impl Owners {
             .subscribe())
     }
 
-    /// Publish only a changed, fully committed snapshot and wake its waiters.
+    /// Store a changed, fully committed snapshot for independent readers without waking its
+    /// waiters, which [`Self::wake`] does once the events it covers are delivered.
     /// # Errors
     /// Returns Agent I/O errors if the observation registry is poisoned.
-    pub(crate) fn publish(&self, id: &str, value: Value) -> Result<(), ErrorCode> {
+    pub(crate) fn publish(&self, id: &str, value: Value) -> Result<Option<Published>, ErrorCode> {
         let mut observations = self.observations.lock().map_err(|_| ErrorCode::AgentIo)?;
         let sender = observations
             .entry(id.to_owned())
             .or_insert_with(|| watch::channel(Value::Null).0);
-        let mut snapshot_changed = false;
-        let changed = sender.send_if_modified(|current| {
-            if *current == value {
-                return false;
+        let mut snapshot_changed = None;
+        // Returning `false` keeps the stored value but notifies no receiver yet.
+        sender.send_if_modified(|current| {
+            if *current != value {
+                snapshot_changed = Some(current["final"] != value["final"]);
+                *current = value;
             }
-            snapshot_changed = current["final"] != value["final"];
-            *current = value;
-            true
+            false
         });
-        if changed
-            && snapshot_changed
+        Ok(snapshot_changed.map(|snapshot_changed| Published {
+            sender: sender.clone(),
+            snapshot_changed,
+        }))
+    }
+
+    /// Wake the waiters of `published` snapshots and the directory observers of changed ones.
+    pub(crate) fn wake(&self, published: &[Published]) {
+        for published in published {
+            published.sender.send_modify(|_| {});
+        }
+        if published.iter().any(|published| published.snapshot_changed)
             && let Some(changes) = &self.changes
         {
             changes.notify();
         }
-        Ok(())
     }
 
     /// Return the last committed runtime overlay for an independent reader.
