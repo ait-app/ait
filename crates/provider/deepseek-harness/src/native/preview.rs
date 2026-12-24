@@ -2,7 +2,7 @@
 //!
 //! Every page reads the same fixed native cut: `session/list` validates the root identity,
 //! `session/projections` supplies the authoritative cut for a fresh preview, and
-//! `session/page` walks backwards from it. No `session/follow`, create, prompt or model
+//! `session/events` walks backwards from it. No `session/follow`, create, prompt or model
 //! selection is ever issued, so browsing never promotes a cold session to an Agent.
 
 use serde_json::{Value, json};
@@ -46,11 +46,12 @@ impl PageBudget {
             return Err(AgentSessionError::Failed);
         }
         self.pages += 1;
-        let mut request = json!({"request":{"address":address,"throughSeq":cut,"maxMessages":WIRE_PAGE_MESSAGES}});
+        let mut request =
+            json!({"address":address,"throughSeq":cut,"maxMessages":WIRE_PAGE_MESSAGES});
         if before <= cut {
-            request["request"]["beforeSeq"] = json!(before);
+            request["beforeSeq"] = json!(before);
         }
-        let page = runtime.api.call("session/page", request).await?;
+        let page = runtime.api.history_page(request).await?;
         // Count without allocating a second serialized copy of the native page.
         serde_json::to_writer(self, &page).map_err(|_| AgentSessionError::Failed)?;
         Ok(page)

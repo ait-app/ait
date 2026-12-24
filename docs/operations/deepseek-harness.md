@@ -219,11 +219,14 @@ Ait 不托管插件专属 Web 界面或插件安装面板。详见 [ADR-147](../
 ## 非活动历史与只读预览
 
 历史读取、导入检查与最近会话预览只使用非激活的原生端点：`session/list` 校验根身份与 cwd，
-`session/projections` 取得固定权威截面，`session/page` 在该截面上分页。缺失权威投影接口或
+`session/projections` 取得固定权威截面，`session/events` 在该截面上分页。DSH `0.4.0` 移除了
+同义的旧名 `session/page`；仅当 Host 对 `session/events` 返回 404 时才改用旧名。缺失权威投影接口或
 基线非法时直接失败，不回退到 `session/follow`。官方 DSH `0.2.2-rc.1`
 （npm `@deepseek-ai/dsh`，`dsh-api-session-controller` 公共端点声明）中，Web 客户端的
 follow 打开携带 `activate: true`，会把冷会话升级为活动 Agent；因此只读路径不使用 follow。
-`session/follow` 仅用于显式创建/恢复写入者，恢复前先做只读根身份校验。
+`session/follow` 仅用于显式创建/恢复写入者，恢复前先做只读根身份校验。自 DSH `0.2.1` 起，
+`session/create` 只复用空白会话，对已有轮次的会话会另建新会话；因此恢复已开始的会话时不调用
+`session/create`，而是以 `activate: true` 打开 `session/follow`。空白会话仍经 `session/create` 恢复。
 
 客户端通过类型化方法 `provider.sessions.preview.get.request` 分页预览未导入的原生会话：
 请求携带 `providerId`、`providerHandleId`、`cwd`、可选不透明 `cursor` 与 `limit`（≤100）；
@@ -238,7 +241,7 @@ follow 打开携带 `activate: true`，会把冷会话升级为活动 Agent；�
 展示分页、窗口重读与活动边界查找共用每响应16页/8 MiB记录预算；活动结论无法在预算内确定时明确失败，
 不把未知状态标成未活动。该修正不改变公开布尔字段、RPC/SDK 参数或原有 CLI/Files 接口。
 预览不创建、不恢复、不激活原生写入者，也不发送 prompt；允许的原生请求仅限
-`session/list`、`session/projections`、`session/page`、`models/catalog`（旧版 Host 为 `session/modelCatalog`）与
+`session/list`、`session/projections`、`session/events`（旧版 Host 为 `session/page`）、`models/catalog`（旧版 Host 为 `session/modelCatalog`）与
 `session/attachment`（图片只读水合）。
 
 能力降级：方法存在性只作为主机版本网关；逐 Provider 支持由 Provider 快照的

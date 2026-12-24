@@ -72,16 +72,25 @@ pub(crate) async fn open(
         }
         request["agentPreset"] = json!(mode.strip_prefix(presets::PREFIX));
     }
+    let mut started = false;
     if let Some(handle) = handle {
-        // Validate the durable root identity read-only before the existing writer adopt path.
-        super::history::root_summary(&runtime, &handle.session_id, &spec.cwd).await?;
+        // Validate the durable root identity read-only before addressing it as a writer.
+        let summary = super::history::root_summary(&runtime, &handle.session_id, &spec.cwd).await?;
+        started = summary["blank"] == false;
         request["sessionId"] = json!(handle.session_id);
     }
-    let created = runtime
-        .api
-        .call("session/create", json!({"request":request}))
-        .await?;
-    let id = text(&created, "sessionId")?.to_owned();
+    let id = match handle {
+        // Since DSH 0.2.1 `session/create` reuses only blank sessions and answers a started
+        // one with a new, unrelated session. The activating follow below resumes it instead.
+        Some(handle) if started => handle.session_id.clone(),
+        _ => {
+            let created = runtime
+                .api
+                .call("session/create", json!({"request":request}))
+                .await?;
+            text(&created, "sessionId")?.to_owned()
+        }
+    };
     if handle.is_some_and(|handle| handle.session_id != id) {
         return Err(AgentSessionError::Failed);
     }
@@ -135,7 +144,7 @@ async fn follow_snapshot(
         .subscribe(
             "history",
             "session/follow",
-            json!({"request":{"address":{"kind":"session","sessionId":id},"maxMessages":1}}),
+            json!({"request":{"address":{"kind":"session","sessionId":id},"maxMessages":1,"activate":true}}),
         )
         .await?;
     let snapshot = loop {

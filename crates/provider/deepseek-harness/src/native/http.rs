@@ -190,6 +190,17 @@ impl Api {
         }
     }
 
+    /// Read one page of a session's event log without activating its Agent.
+    /// DSH 0.4.0 removed `session/page` in favor of `session/events`, which takes the same
+    /// request; a Host that answers 404 for the current name is asked under the previous one.
+    pub(super) async fn history_page(&self, request: Value) -> Result<Value, AgentSessionError> {
+        let args = json!({"request":request});
+        match self.optional_call("session/events", args.clone()).await? {
+            Some(page) => Ok(page),
+            None => self.call("session/page", args).await,
+        }
+    }
+
     fn transport_error(
         &self,
         error: &reqwest::Error,

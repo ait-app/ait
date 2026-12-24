@@ -7,9 +7,17 @@
   sessions alone. Clear the command to restore automatic discovery. Update the Host daemon
   to use this setting.
 
+- DeepSeek Harness conversations that already have messages reopen again with DeepSeek Harness
+  0.2.1 and later. Reopening one used to fail and left an empty session behind in DeepSeek
+  Harness each time. Update the Host daemon to use it.
+
+- Conversations with DeepSeek Harness 0.4.0, now in alpha, show their history, and sessions
+  started outside Ait can be previewed and imported. Update the Host daemon to use it.
+  
 - A prompt no longer appears below its own replies when you send it, switch to another
   workspace, and return after the session has produced a long response. It used to stay at the
   bottom until you scrolled up far enough to load earlier messages.
+  
 - Antigravity: when a hook makes AGY ask for approval before one of its questions, the question
   now replaces an approval you have not answered, instead of leaving both cards open. This needs
   AGY 1.6.4 or newer; earlier releases can wait forever at that point. Update the Host daemon
