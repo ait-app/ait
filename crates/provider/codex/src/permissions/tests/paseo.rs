@@ -2,7 +2,7 @@
 
 use super::*;
 
-fn session() -> CodexSession {
+pub(super) fn session() -> CodexSession {
     CodexSession {
         realtime: None,
         voice_timeline: crate::realtime_timeline::Timeline::default(),
