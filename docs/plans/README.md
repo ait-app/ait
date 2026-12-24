@@ -66,6 +66,18 @@
   与 [`records.rs`](../../crates/domain/src/workspace/records.rs) 去掉仍被接受的旧线上取值，
   逐个变体的 `rename` 改为 `rename_all`，`is_paseo_owned_worktree` 等 Paseo 命名与兼容字段一并改名或删除，
   并用协议测试固定新的线上格式。
+- 计划在 **0.4.0 移除一次性数据迁移**，从更早版本直接升级到 0.4.0 的数据不再自动转换：
+  - `agents.json` 的旧裸数组格式，以及读取已存记录时把 `paseo.` 标签键改写为新名
+    （[`status.rs`](../../crates/persistence/src/storage/agent_runtime/status.rs)，
+    给 [ADR-288](../decisions/daemon/adr-288-deferred-agent-status-writes.md) 加修订说明）。
+    客户端 RPC 输入的旧键改写和快照中的 `paseo.parent-agent-id` 按下一条的期限处理。
+  - 新记事本从检出目录的 `.ait-notebook.md` 导入初始内容
+    （[`notepad/service.rs`](../../crates/metadata/src/notepad/service.rs) 与
+    [`storage/notepad.rs`](../../crates/persistence/src/storage/notepad.rs)，
+    给 [ADR-297](../decisions/workspace/adr-297-notepad-file-in-data-directory.md) 加修订说明）。
+  - 启动时丢弃 v1 多 Bot 存储 `<data>/bots` 中的隐藏 Agent
+    （[`bot::legacy`](../../crates/bot/src/legacy.rs) 及 daemon 中的调用）。
+  - 删除对应测试，CHANGELOG 写明需先经过一个 0.3.x 版本启动一次完成迁移。
 - [Agent 等待与通知](../operations/mcp.md#等待与通知)的[设计](../archive/plans/agent-wait-notifications.md)
   和[实施计划](../archive/plans/agent-wait-notifications-plan.md)已归档。客户端快照中的 `paseo.parent-agent-id`
   不早于 2027-03-01 且停止支持变更前的客户端后移除。

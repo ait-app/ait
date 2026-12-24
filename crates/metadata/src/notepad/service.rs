@@ -10,6 +10,7 @@ use model::workspace::notepad::{NotepadStore, NotepadStoreError};
 use model::workspace::registry::{MutationSubscription, WorkspaceRegistry};
 
 /// Notebook file earlier versions kept in the checkout; a new notepad starts with its text.
+/// Removed with the import in 0.4.0 (docs/plans/README.md, compatibility cleanup).
 const LEGACY_NOTEBOOK: &str = ".ait-notebook.md";
 /// Times a write is decided again after the file changed under it.
 const WRITE_ATTEMPTS: u8 = 4;

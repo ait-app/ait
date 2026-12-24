@@ -137,6 +137,7 @@ fn read(path: &Path) -> Result<Notepad, StoreError> {
 }
 
 /// The text of the legacy notebook file at `path`, when it is one a new notepad can start with.
+/// Removed in 0.4.0 (docs/plans/README.md, compatibility cleanup).
 fn legacy_text(path: &Path) -> Option<String> {
     let stats = fs::metadata(path).ok()?;
     if !stats.is_file() || stats.len() > MAX_TEXT_BYTES as u64 {
