@@ -172,6 +172,27 @@ export function isUnreconciledLocalUserMessage(message: UserMessageItem): boolea
   );
 }
 
+/**
+ * A submitted prompt can be missing from a history page because the host has not recorded
+ * it yet, or because later output already pushed it onto an older page. The host accepts a
+ * prompt before recording it, so only the page can tell: when every row in it is newer than
+ * the prompt and older rows remain, the prompt belongs above the page.
+ */
+export function precedesHistoryPage(
+  item: StreamItem,
+  page: readonly StreamItem[],
+  hasOlder: boolean,
+): boolean {
+  const first = page[0];
+  return (
+    hasOlder &&
+    first !== undefined &&
+    item.kind === "user_message" &&
+    isUnreconciledLocalUserMessage(item) &&
+    item.timestamp < first.timestamp
+  );
+}
+
 export function appendSubmittedUserMessage(input: {
   tail: StreamItem[];
   head: StreamItem[];
@@ -459,6 +480,7 @@ export interface CanonicalStreamReplacementInput {
   sendingClientMessageIds: readonly string[];
   preserveContinuity: boolean;
   canonicalCoverage: { epoch: string; endSeq: number | null };
+  hasOlder: boolean;
 }
 
 export interface CanonicalStreamReplacementResult {
@@ -740,12 +762,20 @@ export function replaceWithCanonicalStream(
     nextTail.push(item);
   }
 
-  const retainedTailMessages: UserMessageItem[] = [];
-  for (const local of unmatchedTailMessages) {
-    const preserveLocal = input.preserveContinuity
+  const preservesLocal = (local: UserMessageItem) =>
+    input.preserveContinuity
       ? isUnreconciledLocalUserMessage(local)
       : local.clientMessageId !== undefined && sendingClientMessageIds.has(local.clientMessageId);
-    if (preserveLocal) {
+  const precedesPage = (item: StreamItem) =>
+    item.kind === "user_message" &&
+    precedesHistoryPage(item, input.canonical, input.hasOlder) &&
+    preservesLocal(item);
+  const messagesBeforePage = [...unmatchedTailMessages, ...nextHead].filter(precedesPage);
+  nextHead = nextHead.filter((item) => !precedesPage(item));
+  const retainedTailMessages: UserMessageItem[] = [];
+  for (const local of unmatchedTailMessages) {
+    if (precedesPage(local)) continue;
+    if (preservesLocal(local)) {
       nextTail.push(local);
     } else if (
       input.preserveContinuity &&
@@ -774,6 +804,7 @@ export function replaceWithCanonicalStream(
   );
   return {
     ...replacement,
+    tail: [...messagesBeforePage, ...replacement.tail],
     acknowledgedClientMessageIds: [...acknowledgedClientMessageIds],
   };
 }

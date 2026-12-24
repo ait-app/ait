@@ -170,6 +170,10 @@ AGY 调用 `ask_question` 时，Ait 弹出与 Claude Code、Codex 相同的提�
 回答按 AGY 的选项标识和自由回答字段回传；关闭卡片表示跳过全部问题，AGY 继续本轮且不显示权限拒绝卡片。
 取消、关闭会话或轮次结束会撤回未回答的提问。提问卡片无法展示的表单会被拒绝，AGY 改为在聊天中以文字提问。
 
+`PreToolUse` hook 对 `ask_question` 返回 `ask` 时，AGY 先请求审批，批准后再提问，Ait 依次显示两张卡片。
+同一步骤的提问到达时，尚未回答的审批自动撤回，其他工具的审批不受影响。这一流程需要 AGY 1.6.4 或更新版本；
+实测 1.6.2 在权限检查后既不请求审批也不提问，本轮会一直等待，只能取消。
+
 AGY 只对声明支持表单的 ACP 客户端发送提问表单，Ait 在主会话初始化时声明；`/btw` 侧问答禁用工具，不声明。
 表单格式取自 AGY 1.5.22；不发送表单的旧版仍在聊天中以文字提问。无人值守 Bot 由 runtime 拒绝交互请求，
 提问按全部跳过处理。离线测试使用同一格式的合成帧，浏览器回归为
@@ -211,6 +215,8 @@ Ait 使用同一个 AGY 安装的 `agy --print /usage --output-format json` 读�
 `401 unauthenticated: missing CSRF token`，且 ACP 握手与 `--log-file` 未提供公开令牌参数；
 在该限制下 harness 会安全降级为不可用（`supportsSteer: false`，同时影响 `/btw`、子代理控制与 orchestration 阶段观测）。
 原生历史列举与导入通过官方 ACP 的 `session/list` 与 `session/load` 完成（自动过滤 Ait 辅助摘要会话）；
+从 AGY 1.6.4 起，新的 headless 运行（`agy -p` 与 `--input-format stream-json`）不在列表中，
+在 AGY 交互终端或 ACP 会话中继续发送一轮后才可导入；
 缺少 `list`/`load` 能力的旧版 CLI 自动降级为不支持导入，日常打开已有会话仍保留 Ait 本地时间线而不重复回放。
 不支持的输入与配置在发送前拒绝，保留具体输入错误原因；图片无法保存时提示检查磁盘空间和目录权限。
 HTTP 的会话级 MCP（包括 daemon 自动注入的 `ait`）经 ACP 交付，范围和版本限制见

@@ -97,6 +97,7 @@ it("retains a newer live voice snapshot when an older history page arrives", () 
     previousHead: [],
     sendingClientMessageIds: [],
     preserveContinuity: true,
+    hasOlder: false,
     canonicalCoverage: { epoch: "epoch", endSeq: 1 },
   });
   expect(result.tail).toEqual([latest]);
