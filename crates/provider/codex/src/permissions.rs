@@ -120,6 +120,9 @@ impl CodexSession {
         let mut request = json!({"id":id,"provider":"codex","name":name,"kind":label,"input":params,
             "actions":[{"id":"allow","label":"Allow once","behavior":"allow","variant":"primary"},
                 {"id":"deny","label":"Deny","behavior":"deny","variant":"secondary"}]});
+        if kind == Kind::File {
+            self.describe_file_change(&mut request);
+        }
         if kind == Kind::Mcp {
             if !params["serverName"].is_string() || !params["message"].is_string() {
                 return Err(AgentSessionError::Failed);
@@ -167,6 +170,45 @@ impl CodexSession {
             },
         );
         Ok(AgentTurnEvent::PermissionRequested(request))
+    }
+
+    /// Present a file-change approval by the files it changes. Codex names only its own thread,
+    /// turn and item ids, so without this the user is asked to approve identifiers. The native
+    /// input stays as it is: answering and clean-up read it.
+    fn describe_file_change(&self, request: &mut Value) {
+        let params = request["input"].clone();
+        let edits: Vec<&Value> = params["itemId"]
+            .as_str()
+            .map(|id| self.stream.running_details(id))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|detail| detail["type"] == "edit" && detail["filePath"].is_string())
+            .collect();
+        let files: Vec<&str> = edits
+            .iter()
+            .filter_map(|detail| detail["filePath"].as_str())
+            .collect();
+        let reason = params["reason"]
+            .as_str()
+            .filter(|reason| !reason.trim().is_empty());
+        request["title"] = json!(match files.len() {
+            1 => "Edit file".to_owned(),
+            0 => "Edit files".to_owned(),
+            count => format!("Edit {count} files"),
+        });
+        let mut description = files.join("\n");
+        if let Some(reason) = reason {
+            if !description.is_empty() {
+                description.push('\n');
+            }
+            description.push_str(reason);
+        }
+        if !description.is_empty() {
+            request["description"] = json!(description);
+        }
+        if let [edit] = edits.as_slice() {
+            request["detail"] = (*edit).clone();
+        }
     }
 
     pub(super) async fn answer_permission(
