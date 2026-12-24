@@ -420,6 +420,9 @@ fn spawn_flusher(status: Weak<AgentsStatus>, interval: Duration) -> Option<Sende
 }
 
 /// Decode a current document or a legacy bare array into `state`.
+///
+/// The bare array and the stored `paseo.` label rewrite are removed in 0.4.0
+/// (docs/plans/README.md, compatibility cleanup).
 fn load(state: &mut State, bytes: &[u8]) -> Result<(), Error> {
     let legacy = bytes.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'[');
     let (records, last_changed_at, closed) = if legacy {

@@ -1,4 +1,7 @@
 //! Discards the v1 multi-Bot store, which is never loaded or migrated.
+//!
+//! Removed in 0.4.0 together with its call in the daemon host
+//! (docs/plans/README.md, compatibility cleanup).
 
 use std::collections::BTreeMap;
 use std::path::Path;

@@ -147,6 +147,7 @@ pub(super) fn compose<
     })
     .context("start Bot service")?;
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        // Removed in 0.4.0 with `bot::legacy` (docs/plans/README.md, compatibility cleanup).
         let legacy = data.join("bots");
         runtime.spawn(async move {
             bot::legacy::discard(&legacy, &execution).await;
