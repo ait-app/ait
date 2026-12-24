@@ -52,6 +52,56 @@ async fn unavailable_snapshot_exposes_bounded_native_guidance_and_falls_back_for
     }
 }
 
+/// Available, but its catalog cannot be read; the field is the adapter's explanation.
+#[derive(Debug)]
+struct UndiscoverableClient(Option<String>);
+
+#[async_trait::async_trait]
+impl AgentClient for UndiscoverableClient {
+    fn provider(&self) -> &'static str {
+        "deepseek-harness"
+    }
+
+    async fn is_available(&self) -> Result<bool, AgentSessionError> {
+        Ok(true)
+    }
+
+    async fn discovery_failure(&self) -> Option<String> {
+        self.0.clone()
+    }
+
+    async fn create_session(
+        &self,
+        _spec: &AgentSessionSpec,
+    ) -> Result<Box<dyn AgentSession>, AgentSessionError> {
+        Err(AgentSessionError::Unavailable)
+    }
+
+    async fn resume_session(
+        &self,
+        _handle: &AgentPersistenceHandle,
+        _spec: &AgentSessionSpec,
+        _purpose: AgentResumePurpose,
+    ) -> Result<Box<dyn AgentSession>, AgentSessionError> {
+        Err(AgentSessionError::Unavailable)
+    }
+}
+
+#[tokio::test]
+async fn failed_discovery_exposes_the_adapters_explanation_or_a_generic_message() {
+    let guidance = "DeepSeek Harness 0.4.0 is newer than this Ait supports.";
+    for (message, expected) in [
+        (Some(guidance.to_owned()), guidance),
+        (None, "Provider discovery failed"),
+        (Some("x".repeat(4097)), "Provider discovery failed"),
+    ] {
+        let entry = discover(&UndiscoverableClient(message), "/tmp").await;
+
+        assert_eq!(entry.value["status"], "error");
+        assert_eq!(entry.value["error"], expected);
+    }
+}
+
 #[tokio::test]
 async fn available_list_exposes_native_unavailability_guidance() {
     let guidance = "OpenCode 2.0.20: upgrade to 2.0.25 or newer.";

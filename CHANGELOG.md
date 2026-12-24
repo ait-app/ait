@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- DeepSeek Harness is found again when only its current desktop app is installed: Ait now starts
+  the `dsh` command that the app provides. Installing, updating or moving DeepSeek Harness takes
+  effect when you refresh the provider, without restarting the Host daemon. When it cannot be
+  used, the error lists where Ait looked and what was wrong there, or names the installed version
+  and whether Ait supports it. Update the Host daemon to use it.
+
 - A Provider you install while the daemon is running now appears in the model picker of every
   workspace once you refresh it in **Settings → Host → Providers**. Workspaces that were opened
   before the installation used to leave it out until the daemon restarted. Update the Host

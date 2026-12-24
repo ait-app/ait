@@ -89,7 +89,7 @@ impl Context {
         &self,
         api: &Api,
     ) -> Result<Option<SecretString>, AgentSessionError> {
-        let mut command = self.client.command()?;
+        let mut command = self.client.command().await?;
         command
             .current_dir(&self.cwd)
             .args(["--profile", "web", "--dump-config"]);

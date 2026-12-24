@@ -49,7 +49,7 @@ pub(crate) async fn open(
     handle: Option<&AgentPersistenceHandle>,
 ) -> Result<Session, AgentSessionError> {
     validate_identity(spec, handle)?;
-    let client = client.pinned()?;
+    let client = client.pinned().await?;
     let account = super::quota::credentials::Context::capture(&client, &spec.cwd).await;
     let overlay = super::mcp::Overlay::write(&spec.config)?;
     let mut runtime =

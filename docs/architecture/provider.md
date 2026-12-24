@@ -59,7 +59,7 @@ Provider 目录（Catalog）是运行时缓存的发现结果，客户端的模�
 - **按目录作用域缓存。** 同一个 Provider 在不同目录下能用的模型和模式可以不同，所以目录以规范化后的 `cwd` 为键，
   没有 `cwd` 时用 home 目录；作用域数量有上限，超出时淘汰最旧的一个。
 - **条目状态是四选一。** `status` 为 `loading`、`ready`、`unavailable`（原生程序不可用，`error` 里是 adapter 的诊断）
-  或 `error`（可用性检查或发现失败）。“正在重新发现”不是一个状态：它记在快照的 `refreshing` 列表里，
+  或 `error`（可用性检查或发现失败，adapter 可以用 `discovery_failure` 说明原因）。“正在重新发现”不是一个状态：它记在快照的 `refreshing` 列表里，
   此时条目仍保留上一次的 `status` 和内容。
 - **功能不在条目里。** 条目带模型和模式，功能列表单独查询，因为它还取决于具体的会话配置。
 - `snapshotHash` 不含各条目的发现时间，内容没变时客户端可以凭它跳过整份快照。
@@ -262,7 +262,7 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   `DeepSeekHarnessClient`；`provider` 与 daemon 都不依赖它。`provider-builtin` 用 `Providers::with` 追加它：
   设置 `AIT_SERVER_DEEPSEEK_HARNESS_BIN` 时固定使用该程序，否则快照声明 `supportsLaunchCommand`，
   adapter 启动前读取[主机启动命令](../operations/deepseek-harness.md#启动命令)。
-  缺省时沿用 `DeepSeekHarnessClient::installed` 查到的 CLI、桌面包或 npx 安装。
+  缺省时 `DeepSeekHarnessClient::installed` 在每次启动前确认已找到的 CLI、桌面包或 npx 安装仍可执行，失效时重新查找。
   会话和它的账号查询共用启动时的命令，单次辅助生成的配置读取和执行也共用同一命令。
   `AIT_SERVER_DEEPSEEK_HARNESS_PROFILE` 选择 Web Host profile，
   `AIT_SERVER_DEEPSEEK_HARNESS_TRANSPORT=acp` 改用 ACP。DSH 测试与 ACP、Web Host、元数据假程序归

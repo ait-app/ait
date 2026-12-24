@@ -194,7 +194,10 @@ async fn daemon_status_config_diagnostics_and_update_match_canonical_contract() 
                 "error":"Claude Code executable: unavailable" },
             { "provider":"codex", "available":true, "error":null },
             { "provider":"deepseek-harness", "available":false,
-                "error":"DeepSeek Harness executable is unavailable" },
+                "error":format!(
+                    "DeepSeek Harness executable is unavailable: {} (AIT_SERVER_DEEPSEEK_HARNESS_BIN)",
+                    root.path().join("dsh").display()
+                ) },
             { "provider":"minimax-code", "available":false,
                 "error":"MiniMax Code executable is unavailable; install @minimax-ai/code or set AIT_SERVER_MINIMAX_CODE_BIN." },
             { "provider":"omp", "available":false,
