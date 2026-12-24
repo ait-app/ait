@@ -11,7 +11,7 @@ paths:
 
 # ADR-210：Agent 目录共享已提交的不可变记录
 
-- 后续修订：[ADR-1222](adr-1222-agent-events-after-committed-observations.md) 会话 lane 先存入运行时观测、再发出后台排空的 Agent 事件、最后唤醒等待者，独立读取不再落后于已送达的事件。
+- 后续修订：[ADR-1224](adr-1224-agent-events-after-committed-observations.md) 会话 lane 先存入运行时观测、再发出后台排空的 Agent 事件、最后唤醒等待者，独立读取不再落后于已送达的事件。
 - 补充：[ADR-106](../daemon/adr-106-concrete-file-persistence.md) 的存储端口和
   [ADR-081](../workspace/adr-081-directory-change-push.md) 的变更通知；依赖方向不变。
 

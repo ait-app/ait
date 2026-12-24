@@ -1,5 +1,5 @@
 ---
-id: ADR-1222
+id: ADR-1224
 status: accepted
 date: 2026-12-24
 amends:
@@ -10,7 +10,7 @@ paths:
   - crates/provider/runtime
 ---
 
-# ADR-1222：会话 lane 先提交运行时观测，再发出 Agent 事件
+# ADR-1224：会话 lane 先提交运行时观测，再发出 Agent 事件
 
 ## 背景
 
