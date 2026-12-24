@@ -362,6 +362,9 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   超过 60 秒的条目照常在后台重新发现，但只等待还没有结果（`loading`）的条目，所以桌面核对接管身份的状态查询
   不随发现耗时变慢；对外的 `provider.available.list.request` 仍等待重新发现。发现期限（默认 30 秒）只计原生工作，不计排队等待
   并发预算的时间。
+- 是否已安装是整台 Host 的状态，与目录无关：任一 scope 发现某个 Provider 为 `ready` 时，其余仍记为 `unavailable`
+  的 scope 立即各自重新发现并推送，所以在 daemon 运行期间安装的 Provider，在设置页刷新一次后各 Workspace 的选择器
+  都能选到。`error` 可能只属于某个目录，不随之重试。
 - daemon 启动后立即在后台发现 home 目录。新目录 scope 的初始条目依次取磁盘上该 scope 保存的条目、
   home（其次是最近发现的其他 scope）发现为 `ready` 的条目、磁盘上 home 保存的条目，标为 `refreshing` 并立即发现本目录；
   单个 Provider 的模型、模式、功能查询仍等待本目录的发现

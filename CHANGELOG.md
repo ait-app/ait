@@ -1,5 +1,12 @@
 # Ait changelog
 
+## Unreleased
+
+- A Provider you install while the daemon is running now appears in the model picker of every
+  workspace once you refresh it in **Settings → Host → Providers**. Workspaces that were opened
+  before the installation used to leave it out until the daemon restarted. Update the Host
+  daemon to use it.
+
 ## 0.3.28 - 2026-12-25
 
 - In **Settings → Host → Providers → DeepSeek Harness**, choose `dsh`, `npx @deepseek-ai/dsh`,

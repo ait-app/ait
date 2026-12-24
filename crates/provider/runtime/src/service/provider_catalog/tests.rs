@@ -9,6 +9,7 @@ use provider_core::ports::bot_session::{BotSessionSupport, InstructionDelivery};
 
 mod concurrency;
 mod diagnostics;
+mod installation;
 mod paseo;
 mod presentation;
 
