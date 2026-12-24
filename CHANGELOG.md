@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.28 - 2026-12-25
 
 - In **Settings → Host → Providers → DeepSeek Harness**, choose `dsh`, `npx @deepseek-ai/dsh`,
   or enter a custom launch command. Saving refreshes the model list and leaves running
