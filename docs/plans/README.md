@@ -78,6 +78,16 @@
   - 启动时丢弃 v1 多 Bot 存储 `<data>/bots` 中的隐藏 Agent
     （[`bot::legacy`](../../crates/bot/src/legacy.rs) 及 daemon 中的调用）。
   - 删除对应测试，CHANGELOG 写明需先经过一个 0.3.x 版本启动一次完成迁移。
+- 计划在 **0.4.0 移除 OpenCode 1.x 支持**，只保留 2.0.25 及以上。删除前按当时的发布情况再确认一次
+  （2026-11 npm 上 `opencode-ai` 的 latest 仍是 1.19.6）。
+  删除 [`launcher.rs`](../../crates/provider/opencode/src/launcher.rs) 的 1.x 分支
+  （`agent`/`prompt` 旧配置键、关闭 question 工具、跳过启动锁）和 `supported` 的 1.x 判断，
+  [`quota.rs`](../../crates/provider/opencode/src/quota.rs) 的旧 `auth.json` 读取，
+  [`observation.rs`](../../crates/provider/opencode/src/observation.rs) 只给 1.18 的只读补充观测，
+  以及对应测试和“需要 1.x 或 2.x”的提示文字。
+  给 [ADR-115](../decisions/providers/adr-115-opencode-acp-provider.md)、
+  [ADR-143](../decisions/providers/adr-143-opencode-2-0-25-compatibility.md)、
+  [ADR-159](../decisions/providers/adr-159-opencode-acp-native-observation.md) 等记录 1.x 行为的 ADR 加修订说明。
 - [Agent 等待与通知](../operations/mcp.md#等待与通知)的[设计](../archive/plans/agent-wait-notifications.md)
   和[实施计划](../archive/plans/agent-wait-notifications-plan.md)已归档。客户端快照中的 `paseo.parent-agent-id`
   不早于 2027-03-01 且停止支持变更前的客户端后移除。

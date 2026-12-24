@@ -122,6 +122,7 @@ async fn resolve_credential(
             .into_owned(),
     };
     let version = launcher::version(client, &resolved_cwd).await?;
+    // Removed with OpenCode 1.x support in 0.4.0 (docs/plans/README.md, compatibility cleanup).
     if version.starts_with("1.") {
         // Re-verify the live binary before trusting legacy `auth.json`, so an in-place upgrade
         // from 1.x to 2.x immediately switches to `opencode auth export` on the next refresh.
