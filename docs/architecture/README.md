@@ -250,6 +250,10 @@ daemon 的通知组件（`bins/daemon/src/host/agent_notices`）在等待者空�
 `crates/api` 经 `model::agent_wait::WaitObserver` 端口报告调用者已读到的结果，依赖方向不变。见
 [Provider 规格](provider.md#等待者与通知)与 [ADR-338](../decisions/daemon/adr-338-agent-wait-notifications.md)。
 
+Host 所有者还可以管理本机各 Agent CLI 用户级配置里已有的 MCP 服务器。原生文件是唯一事实来源：adapter 经 `NativeMcp` 端口只做文本翻译，
+`provider` 运行时独占读写；没有停用开关的 CLI，停用的条目代存于 `parked-mcp-servers.json`。见
+[Provider 规格](provider.md#原生-mcp-配置管理)与 [ADR-1218](../decisions/providers/adr-1218-native-mcp-configuration-management.md)。
+
 账号用量的上游限流由 adapter 投影安全错误和重试时间，`provider` 按已验证账号在内存中遵守
 等待期限，手动强刷也不能提前轮询；同账号成功快照继续保留
 （[ADR-285](../decisions/providers/adr-285-account-usage-retry-delay.md)）。

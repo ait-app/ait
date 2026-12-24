@@ -15,6 +15,8 @@ paths:
 
 # ADR-308：OMP 的宿主编排与配置命令
 
+- 后续修订：[ADR-1218](adr-1218-native-mcp-configuration-management.md) 新增由 Host 所有者管理各 CLI 原生 MCP 配置的能力，取代下文「不新增通用 MCP 配置能力」一条。
+
 ## 背景
 
 OMP 原生任务已能投影子 Agent，但未连接 Ait 的跨 Provider 编排。PR #612 的 Vibe 原型

@@ -675,7 +675,8 @@ DSH 以安装包 `@deepseek-ai/dsh-tool-todo` 的 `todo/write` 日志契约为�
 ## 原生 MCP 配置管理
 
 与上一节的会话注入相互独立：Host 所有者通过 `agent.mcp.*` 管理本机各 CLI **用户级**配置里已有的
-MCP 服务器，格式与使用方法见 [MCP 手册](../operations/mcp.md#管理各-agent-cli-的-mcp-服务器)。
+MCP 服务器，格式与使用方法见 [MCP 手册](../operations/mcp.md#管理各-agent-cli-的-mcp-服务器)，
+取舍见 [ADR-1218](../decisions/providers/adr-1218-native-mcp-configuration-management.md)。
 
 - 原生配置文件是唯一事实来源，Ait 不保存定义库。唯一例外是没有单项停用开关的 CLI（Claude）：停用时把条目
   原样移到 `<data-dir>/parked-mcp-servers.json`，先保存再删除；启用时先写回再清除。原生文件里重新出现同名项时
