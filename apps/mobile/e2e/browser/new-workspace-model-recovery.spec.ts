@@ -1,10 +1,10 @@
+import { rename } from "node:fs/promises";
 import type { DaemonClient } from "@ait/client/internal/daemon-client";
 import { test, expect, type Page } from "../support/fixtures";
 import {
   closeModelPicker,
   drillIntoProvider,
   openModelPicker,
-  seedModelProvider,
 } from "../support/helpers/agent-profiles";
 import { connectDaemonClient } from "../support/helpers/daemon-client-loader";
 import { gotoWorkspace } from "../support/helpers/launcher";
@@ -13,9 +13,10 @@ import { seedWorkspace } from "../support/helpers/seed-client";
 import { waitForSidebarHydration } from "../support/helpers/workspace-ui";
 import { expectRememberedModel, expectSavedSelection } from "../support/helpers/model-memory";
 
-const PROVIDER = "remembered-model-recovery";
-const MODEL = "remembered-model";
-const LABEL = "Remembered model";
+test.use({ e2eDaemonEnvironment: { AIT_E2E_PI: "1" } });
+const PROVIDER = "pi";
+const MODEL = "e2e/pi-profile-model";
+const LABEL = "Pi profile model";
 
 async function rememberModel(page: Page) {
   await page.addInitScript(
@@ -43,14 +44,11 @@ async function expectRecoveredModelInPicker(page: Page) {
 }
 
 async function setProviderAvailability(client: DaemonClient, cwd: string, available: boolean) {
-  await client.patchDaemonConfig({
-    providers: {
-      [PROVIDER]: {
-        command: [available ? process.execPath : "/missing-paseo-diagnostic-provider"],
-      },
-    },
-  });
+  const bin = process.env.E2E_OFFLINE_PI_BIN!;
+  const parked = bin + ".parked";
+  await rename(available ? parked : bin, available ? bin : parked);
   for (const scope of [undefined, cwd]) {
+    await client.refreshProvidersSnapshot({ cwd: scope, providers: [PROVIDER] });
     await expect
       .poll(
         async () => {
@@ -68,12 +66,6 @@ test("restores the remembered model when a provider recovers after New workspace
 }) => {
   test.setTimeout(120_000);
   const workspace = await seedWorkspace({ repoPrefix: "model-recovery-" });
-  const provider = await seedModelProvider({
-    id: PROVIDER,
-    label: "Remembered provider",
-    models: [{ id: MODEL, label: LABEL, description: "Model restoration diagnostic" }],
-    command: [process.execPath],
-  });
   const client = await connectDaemonClient<DaemonClient>({ clientIdPrefix: "model-recovery" });
   try {
     await rememberModel(page);
@@ -96,7 +88,8 @@ test("restores the remembered model when a provider recovers after New workspace
     await expectRememberedModel(page, LABEL);
   } finally {
     await client.close();
-    await provider.restore();
+    const bin = process.env.E2E_OFFLINE_PI_BIN!;
+    await rename(bin + ".parked", bin).catch(() => undefined);
     await workspace.cleanup();
   }
 });

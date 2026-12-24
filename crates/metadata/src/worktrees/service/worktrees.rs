@@ -51,6 +51,8 @@ pub enum CreateAction {
 /// Validated worktree creation intent from the API layer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreateWorktree {
+    /// GitHub work item to persist with the new workspace.
+    pub linked_work: Option<domain::workspace::records::LinkedWork>,
     /// Caller-reserved workspace identity, when supplied.
     pub workspace_id: Option<String>,
     /// Explicit title override, including an explicitly empty title.
@@ -405,6 +407,55 @@ impl Worktrees {
         self.finish_archive(pending)
     }
 
+    /// Begin a due automatic archive of `id` for the merged PR at `url`.
+    /// Recheck cancellation and ownership at `now` before recording the consumed PR.
+    /// Returns a plan for the host to retire resources before removing the checkout.
+    ///
+    /// # Errors
+    /// Returns a registry error or rejects a stale, cancelled, early or unmanaged target.
+    pub fn begin_merged_archive(
+        &self,
+        id: &str,
+        url: &str,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> Result<PendingArchive, WorktreesError> {
+        let records = self.workspaces.list().map_err(map_registry)?;
+        let workspace = records
+            .iter()
+            .find(|record| record.workspace_id == id)
+            .filter(|record| {
+                !record.is_archived()
+                    && record.is_paseo_owned_worktree
+                    && record.auto_archived_change_request_url.as_deref() != Some(url)
+                    && record.github.as_ref().is_some_and(|github| {
+                        github.archive_url.as_deref() == Some(url)
+                            && github
+                                .archive_at
+                                .is_some_and(|at| at <= now.timestamp_millis())
+                    })
+            })
+            .ok_or(WorktreeError::NotAllowed)?;
+        let ownership = archive_ownership(self.managed.as_ref(), &records, workspace)
+            .ok_or(WorktreeError::NotAllowed)?;
+        self.workspaces
+            .archive(
+                id,
+                &now.to_rfc3339(),
+                &WorkspaceArchiveContext {
+                    auto_archived_change_request_url: Some(url.to_owned()),
+                },
+            )
+            .map_err(map_registry)?;
+        Ok(PendingArchive {
+            workspace_ids: vec![id.to_owned()],
+            archived: ArchivedWorktree {
+                workspace_ids: vec![id.to_owned()],
+            },
+            ownership: Some(ownership),
+            scope: ArchiveScope::Workspace,
+        })
+    }
+
     /// Mark selected Workspaces archived while retaining the checkout for live resource cleanup.
     ///
     /// # Errors
@@ -625,6 +676,12 @@ impl Worktrees {
             created_at: timestamp.to_owned(),
             updated_at: timestamp.to_owned(),
             archived_at: None,
+            github: input.linked_work.clone().map(|linked| {
+                domain::workspace::records::WorkspaceGithub {
+                    linked_work: Some(linked),
+                    ..Default::default()
+                }
+            }),
             auto_archived_change_request_url: None,
             pinned_at: None,
             labels: None,

@@ -449,10 +449,20 @@ fn setup_thread_does_not_retain_the_runtime_across_restart() {
     )
     .expect("config");
     let workspace = placement(directory.path(), "wks_restart");
-    let automation = automation();
+    let mut automation = automation();
     let inner = Arc::downgrade(&automation.inner);
+    // Publishing a snapshot temporarily upgrades the weak pointer. Wait for
+    // the last sink to drop, well before the setup command could complete.
+    let (released, receiver) = std::sync::mpsc::channel::<()>();
+    automation.set_event_sink(Arc::new(move |_| {
+        let _keep_alive = &released;
+    }));
     assert!(automation.start_setup(&workspace).expect("start"));
     drop(automation);
+    assert_eq!(
+        receiver.recv_timeout(Duration::from_secs(2)),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+    );
     assert!(inner.upgrade().is_none());
 }
 

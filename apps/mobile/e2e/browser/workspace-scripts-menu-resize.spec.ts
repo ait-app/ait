@@ -23,7 +23,7 @@ test("scripts menu resizes when a service row grows after launch", async ({ page
         web: {
           type: "service",
           command:
-            "node -e \"const http = require('http'); const s = http.createServer((q,r) => r.end('ok')); s.listen(process.env.PORT || 3000, () => console.log('listening on ' + s.address().port))\"",
+            "node -e \"const http = require('http'); const s = http.createServer((q,r) => r.end('ok')); s.listen(Number(process.env.AIT_WORKTREE_PORT), '127.0.0.1', () => console.log('listening on ' + s.address().port))\"",
         },
       },
     },
@@ -73,6 +73,8 @@ test("scripts menu resizes when a service row grows after launch", async ({ page
     expect(after.height).toBeGreaterThan(before.height);
     expect(after.scrollHeight).toBeLessThanOrEqual(after.clientHeight + 1);
     expect(after.childHeight).toBeGreaterThan(before.height);
+    await page.getByTestId("workspace-scripts-stop-web").click();
+    await expect(page.getByTestId("workspace-scripts-start-web")).toBeVisible();
   } finally {
     await client.close();
     await repo.cleanup();

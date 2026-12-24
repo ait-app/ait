@@ -93,6 +93,7 @@ fn github_cli_adapter_parses_search_status_timeline_checks_and_mutations() {
                 check_run_id: Some(9),
                 workflow_run_id: None,
                 change_request_number: Some(2),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -103,7 +104,9 @@ fn github_cli_adapter_parses_search_status_timeline_checks_and_mutations() {
 
     let calls = fs::read_to_string(log).unwrap();
     assert!(
-        calls.contains("pr merge https://github.com/acme/app/pull/2 --squash"),
+        calls.contains(
+            "pr merge https://github.com/acme/app/pull/2 --squash --match-head-commit abc"
+        ),
         "{calls}"
     );
     assert!(calls.contains("pr merge 2 --auto --rebase"), "{calls}");
@@ -277,7 +280,7 @@ if [ "$1 $2" = "issue list" ]; then
 elif [ "$1 $2" = "pr list" ]; then
   echo '[{{"number":2,"title":"PR","url":"https://github.com/acme/app/pull/2","state":"OPEN","body":null,"labels":[],"baseRefName":"main","headRefName":"feature","updatedAt":"2026-02-01T00:00:00Z"}}]'
 elif [ "$1 $2" = "pr view" ]; then
-  echo '{{"number":2,"url":"https://github.com/acme/app/pull/2","title":"PR","state":"OPEN","isDraft":false,"baseRefName":"main","headRefName":"feature","mergedAt":null,"reviewDecision":"CHANGES_REQUESTED","mergeable":"CONFLICTING","statusCheckRollup":[{{"__typename":"CheckRun","name":"tests","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://example/check","databaseId":9,"checkSuite":{{"workflowRun":{{"databaseId":44}}}}}}]}}'
+  echo '{{"number":2,"url":"https://github.com/acme/app/pull/2","title":"PR","state":"OPEN","headRefOid":"abc","isDraft":false,"baseRefName":"main","headRefName":"feature","mergedAt":null,"reviewDecision":"CHANGES_REQUESTED","mergeable":"CONFLICTING","statusCheckRollup":[{{"__typename":"CheckRun","name":"tests","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://example/check","databaseId":9,"checkSuite":{{"workflowRun":{{"databaseId":44}}}}}}]}}'
 elif [ "$1 $2" = "pr merge" ]; then
   exit 0
 elif [ "$1 $2" = "api graphql" ]; then
@@ -321,4 +324,37 @@ fn guest_repository_identity_must_match_the_checkout_origin() {
             .admits_repository(root.path().to_str().unwrap(), "acme", "app")
             .is_err()
     );
+}
+
+#[test]
+fn review_metadata_keeps_creation_and_associations_separate_from_updates() {
+    let pr = serde_json::json!({"url":"https://github.com/acme/lib/pull/7","createdAt":"created","updatedAt":"updated","authorAssociation":"OWNER","repository":{"owner":{"login":"acme"}},"headRepositoryOwner":{"login":"alex"},"commits":{"totalCount":3},"comments":{"nodes":[{"id":"c","authorAssociation":"MEMBER"}]},"reviews":{"nodes":[{"id":"r","authorAssociation":"COLLABORATOR"}]},"reviewThreads":{"nodes":[{"id":"t","comments":{"nodes":[{"id":"i","authorAssociation":"CONTRIBUTOR"}]}}]}});
+    let data = review::summary(&pr).unwrap();
+    assert_eq!(data["createdAt"], "created");
+    assert_eq!(data["commitCount"], 3);
+    assert_eq!(data["baseOwner"], "acme");
+    assert_eq!(data["headOwner"], "alex");
+    assert_eq!(data["authorAssociation"], "OWNER");
+    assert_eq!(
+        data["associations"],
+        serde_json::json!({"c":"MEMBER","r":"COLLABORATOR","i":"CONTRIBUTOR"})
+    );
+}
+
+#[test]
+fn review_events_filter_unknown_variants_and_non_issue_links() {
+    let pr = serde_json::json!({"url":"pr","timelineItems":{"nodes":[
+ {"id":"1","__typename":"RenamedTitleEvent","previousTitle":"old","currentTitle":"new","createdAt":"now"},
+ {"id":"2","__typename":"FutureEvent","createdAt":"tomorrow"},
+ {"id":"3","__typename":"ConnectedEvent","createdAt":"now","subject":{}},
+ {"id":"4","__typename":"PullRequestCommit","commit":{"committedDate":"then","messageHeadline":"subject","author":{"user":{"login":"alice"}}}},
+ {"id":"5","__typename":"ConnectedEvent","createdAt":"now","subject":{"number":7,"title":"issue"}}
+ ],"pageInfo":{"hasPreviousPage":true}}});
+    let summary = review::summary(&pr).unwrap();
+    let rows = summary["events"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["text"], "old -> new");
+    assert_eq!(rows[1]["actor"], "alice");
+    assert_eq!(rows[2]["text"], "#7 issue");
+    assert_eq!(summary["earlierEvents"], true);
 }

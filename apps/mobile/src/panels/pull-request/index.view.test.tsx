@@ -180,6 +180,7 @@ describe("PullRequestContent", () => {
     render(content({ data, activityLoading: true, error: null, isLoading: false }));
 
     expect(h.pane).toEqual({
+      workspaceId: "workspace-a",
       serverId: "host-a",
       cwd: "/repo",
       data,

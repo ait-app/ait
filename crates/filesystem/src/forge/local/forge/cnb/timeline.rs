@@ -38,6 +38,7 @@ pub(in super::super) fn timeline(
             ) =>
         {
             Ok(PullRequestTimeline {
+                summary: None,
                 pr_number: number,
                 items: Vec::new(),
                 truncated: false,
@@ -104,6 +105,7 @@ fn load(
     }
     items.sort_by(|left, right| timeline_key(left).cmp(&timeline_key(right)));
     Ok(PullRequestTimeline {
+        summary: None,
         pr_number: number,
         items,
         truncated,

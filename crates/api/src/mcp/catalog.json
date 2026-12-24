@@ -408,6 +408,11 @@
           "type": "string",
           "minLength": 1
         },
+        "issue": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Link this GitHub issue to a new branch-off worktree and include a closing reference in the pull request."
+        },
         "branchName": {
           "type": "string",
           "minLength": 1

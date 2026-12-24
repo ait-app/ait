@@ -422,6 +422,7 @@ fn workspace(id: &str, blocked: bool, archived: bool) -> PersistedWorkspaceRecor
         created_at: "now".to_owned(),
         updated_at: "now".to_owned(),
         archived_at: archived.then(|| "then".to_owned()),
+        github: None,
         auto_archived_change_request_url: None,
         pinned_at: None,
         labels: None,

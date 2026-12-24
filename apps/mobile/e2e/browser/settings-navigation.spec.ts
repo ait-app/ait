@@ -8,6 +8,7 @@ import {
 } from "@/utils/host-routes";
 import { gotoAppShell, openSettings } from "../support/helpers/app";
 import { getE2EDaemonPort } from "../support/helpers/daemon-port";
+import { startIsolatedHostDaemon } from "../support/helpers/isolated-host-daemon";
 import {
   closeCompactSettings,
   openSettingsSection,
@@ -205,24 +206,33 @@ test.describe("Settings — compact master-detail", () => {
     page,
   }) => {
     const primaryServerId = getServerId();
-    const secondaryServerId = "srv_e2e_settings_secondary";
+    const secondary = await startIsolatedHostDaemon("settings-secondary");
+    const secondaryServerId = secondary.serverId;
     const secondaryHostLabel = "Stable horse";
     const endpoint = `127.0.0.1:${getE2EDaemonPort()}`;
 
-    await seedSavedSettingsHosts(page, [
-      { serverId: primaryServerId, label: "First horse", endpoint },
-      { serverId: secondaryServerId, label: secondaryHostLabel, endpoint },
-    ]);
-    await gotoAppShell(page);
-    await openCompactSettings(page, buildOpenProjectRoute());
+    try {
+      await seedSavedSettingsHosts(page, [
+        { serverId: primaryServerId, label: "First horse", endpoint },
+        {
+          serverId: secondaryServerId,
+          label: secondaryHostLabel,
+          endpoint: `127.0.0.1:${secondary.port}`,
+        },
+      ]);
+      await gotoAppShell(page);
+      await openCompactSettings(page, buildOpenProjectRoute());
 
-    await selectSettingsHost(page, secondaryServerId);
+      await selectSettingsHost(page, secondaryServerId);
 
-    await expectAppRoute(page, buildSettingsRoute());
-    await expectSettingsSidebarVisible(page);
-    await expectSettingsHostPickerLabel(page, secondaryHostLabel);
+      await expectAppRoute(page, buildSettingsRoute());
+      await expectSettingsSidebarVisible(page);
+      await expectSettingsHostPickerLabel(page, secondaryHostLabel);
 
-    await openSettingsHostSection(page, secondaryServerId, "connections");
+      await openSettingsHostSection(page, secondaryServerId, "connections");
+    } finally {
+      await secondary.close();
+    }
   });
 
   test("removing the last active host returns to welcome after settings closes", async ({

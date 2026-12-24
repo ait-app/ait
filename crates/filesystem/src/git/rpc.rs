@@ -466,28 +466,33 @@ const fn protocol_counts(counts: port::AheadBehind) -> protocol::AheadBehind {
     }
 }
 
+impl protocol::CheckoutDiffResult {
+    /// Apply the response budget shared by checkout and review comparisons.
+    pub(crate) fn from_diff(cwd: &str, diff: port::CheckoutDiff) -> Self {
+        let mut result = Self {
+            cwd: cwd.to_owned(),
+            files: diff.files.into_iter().map(protocol_diff_file).collect(),
+            error: None,
+            diff_too_large: diff.diff_too_large.then_some(true),
+        };
+        if !fits_diff_output_budget(&result) {
+            for file in &mut result.files {
+                clear_diff_tokens(file);
+            }
+            if !fits_diff_output_budget(&result) {
+                collapse_largest_files(&mut result);
+            }
+        }
+        result
+    }
+}
+
 fn protocol_diff_result(
     cwd: &str,
     result: Result<port::CheckoutDiff, port::CheckoutRuntimeError>,
 ) -> protocol::CheckoutDiffResult {
     match result {
-        Ok(result) => {
-            let mut result = protocol::CheckoutDiffResult {
-                cwd: cwd.to_owned(),
-                files: result.files.into_iter().map(protocol_diff_file).collect(),
-                error: None,
-                diff_too_large: result.diff_too_large.then_some(true),
-            };
-            if !fits_diff_output_budget(&result) {
-                for file in &mut result.files {
-                    clear_diff_tokens(file);
-                }
-                if !fits_diff_output_budget(&result) {
-                    collapse_largest_files(&mut result);
-                }
-            }
-            result
-        }
+        Ok(result) => protocol::CheckoutDiffResult::from_diff(cwd, result),
         Err(error) => protocol::CheckoutDiffResult {
             cwd: cwd.to_owned(),
             files: Vec::new(),

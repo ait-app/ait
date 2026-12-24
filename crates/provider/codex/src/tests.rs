@@ -620,6 +620,41 @@ async fn uninstalled_adapter_still_imports_sessions_and_hosts_bot_sessions_nativ
 }
 
 #[tokio::test]
+async fn accepted_controls_echo_the_client_receipt_without_a_rewind_target() {
+    let fixture = Fixture::new();
+    fixture.mode("workflows");
+    let client = fixture.client();
+    let mut session = client.create_session(&fixture.spec()).await.unwrap();
+    let mut prompt = provider_core::protocol::prompt::AgentPrompt::text("/goal clear");
+    prompt.client_message_id = Some("clear-goal".to_owned());
+
+    session.out_of_band(&prompt).await.unwrap();
+    let mut entries = Vec::new();
+    while let Some(event) = session.poll_turn().unwrap() {
+        if let AgentTurnEvent::Timeline(entry) = event {
+            entries.push(entry);
+        }
+    }
+    assert_eq!(entries.len(), 2);
+    assert_eq!(
+        entries[0].item,
+        json!({"type":"user_message","clientMessageId":"clear-goal","text":"/goal clear"})
+    );
+    assert_eq!(entries[1].item["text"], "Goal cleared.");
+    assert_eq!(entries[0].turn_id, entries[1].turn_id);
+
+    let mut rejected = provider_core::protocol::prompt::AgentPrompt::text("/compact invalid");
+    rejected.client_message_id = Some("bad-compact".to_owned());
+    assert_eq!(
+        session.out_of_band(&rejected).await,
+        Err(AgentSessionError::Rejected)
+    );
+    let metadata = session.persistence().unwrap().metadata.unwrap();
+    assert_eq!(metadata["controlNotes"], json!(entries));
+    session.close().await.unwrap();
+}
+
+#[tokio::test]
 async fn goal_runtime_snapshot_tracks_native_mutations_and_restores_without_a_prompt() {
     let fixture = Fixture::new();
     fixture.mode("workflows");

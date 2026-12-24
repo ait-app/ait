@@ -150,7 +150,7 @@ test.describe("Model B sidebar shape", () => {
         timeout: 60_000,
       });
       await expect(workspaceRow(page, idleProject.workspaceId).first()).toHaveAccessibleName(
-        `${idleProject.projectDisplayName}, ${idleProject.workspaceName}`,
+        `${idleProject.projectDisplayName}, ${idleProject.workspaceName}, localhost`,
       );
       await expect(workspaceRow(page, activeMock.workspaceId).first()).toHaveAccessibleName(
         /Working$/,

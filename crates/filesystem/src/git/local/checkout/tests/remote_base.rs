@@ -1,6 +1,22 @@
 use super::*;
 
 #[test]
+fn checkout_keeps_github_identity_when_git_fetches_from_a_local_mirror() {
+    let fixture = Fixture::new();
+    let remote = "https://github.com/acme/project.git";
+    git(&fixture.repo, &["remote", "add", "origin", remote]);
+    let mirror = format!("url.{}.insteadOf", fixture.temp.path().display());
+    git(&fixture.repo, &["config", &mirror, remote]);
+    let runtime = LocalCheckout::new(fixture.temp.path().join("managed"));
+    let status = runtime.status(fixture.repo.to_str().unwrap()).unwrap();
+    assert_eq!(status.remote_url.as_deref(), Some(remote));
+    assert_ne!(
+        git_output(&fixture.repo, &["remote", "get-url", "origin"]),
+        remote
+    );
+}
+
+#[test]
 fn comparisons_prefer_origin_and_preserve_explicit_local_refs() {
     let fixture = Fixture::new();
     let initial = git_output(&fixture.repo, &["rev-parse", "HEAD"]);

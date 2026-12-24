@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { loadSessionMessageReaders } from "./new-workspace";
+import { createFrameReaders, readClientRequest } from "./ait-frames";
 import { daemonWsRoutePattern, wsRoutePatternForPort } from "./daemon-port";
 
 type WebSocketMessage = string | Buffer;
@@ -46,8 +46,9 @@ export async function trackPromptJumpRequests(
   const seen: Array<{ cursorSeq: number | null; limit: number | null; mergeWindow: boolean }> = [];
   await page.routeWebSocket(daemonWsRoutePattern(), (ws) => {
     const server = ws.connectToServer();
+    const frames = createFrameReaders();
     ws.onMessage((message) => {
-      const sessionMessage = getSessionMessage(message);
+      const sessionMessage = frames.client(message);
       if (
         sessionMessage?.type === "agent.timeline.get.request" &&
         sessionMessage.agentId === agentId &&
@@ -73,30 +74,6 @@ export async function trackPromptJumpRequests(
 export interface BootstrapTimelineGate extends AgentTimelineResponseGate {
   releaseCatchUp(): void;
   waitForDelayedCatchUp(): Promise<void>;
-}
-
-function parseWebSocketJson(message: WebSocketMessage): unknown {
-  const rawMessage = typeof message === "string" ? message : message.toString("utf8");
-  try {
-    return JSON.parse(rawMessage);
-  } catch {
-    return null;
-  }
-}
-
-function getSessionMessage(message: WebSocketMessage): Record<string, unknown> | null {
-  const envelope = parseWebSocketJson(message);
-  if (!envelope || typeof envelope !== "object") {
-    return null;
-  }
-  const maybeEnvelope = envelope as { type?: unknown; message?: unknown };
-  if (maybeEnvelope.type !== "session" || !maybeEnvelope.message) {
-    return null;
-  }
-  if (typeof maybeEnvelope.message !== "object") {
-    return null;
-  }
-  return maybeEnvelope.message as Record<string, unknown>;
 }
 
 function getPayload(message: Record<string, unknown>): Record<string, unknown> | null {
@@ -167,7 +144,11 @@ export async function holdDaemonHydration(page: Page): Promise<DaemonHydrationGa
 
   await page.routeWebSocket(daemonWsRoutePattern(), (ws) => {
     const server = ws.connectToServer();
-    ws.onMessage((message) => server.send(message));
+    const frames = createFrameReaders();
+    ws.onMessage((message) => {
+      frames.client(message);
+      server.send(message);
+    });
     server.onMessage((message) => {
       if (released) {
         ws.send(message);
@@ -187,6 +168,29 @@ export async function holdDaemonHydration(page: Page): Promise<DaemonHydrationGa
   };
 }
 
+// Reject only the selected agent’s rewind. Other traffic, including the
+// original running turn, continues to the real isolated host.
+export async function rejectRewind(page: Page, agentId: string, error: string): Promise<void> {
+  await page.routeWebSocket(daemonWsRoutePattern(), (browser) => {
+    const server = browser.connectToServer();
+    browser.onMessage((frame) => {
+      const request = readClientRequest(frame);
+      if (request?.type === "agent.rewind.request" && request.agentId === agentId) {
+        browser.send(
+          JSON.stringify({
+            type: "response",
+            request_id: request.requestId,
+            result: { agentId, ok: false, error },
+          }),
+        );
+        return;
+      }
+      server.send(frame);
+    });
+    server.onMessage((frame) => browser.send(frame));
+  });
+}
+
 export async function holdRewindCompletion(
   page: Page,
   agentId: string,
@@ -201,9 +205,13 @@ export async function holdRewindCompletion(
 
   await page.routeWebSocket(daemonWsRoutePattern(), (ws) => {
     const server = ws.connectToServer();
-    ws.onMessage((message) => server.send(message));
+    const frames = createFrameReaders();
+    ws.onMessage((message) => {
+      frames.client(message);
+      server.send(message);
+    });
     server.onMessage((message) => {
-      const sessionMessage = getSessionMessage(message);
+      const sessionMessage = frames.server(message);
       const payload = sessionMessage ? getPayload(sessionMessage) : null;
       const streamEvent = payload?.event;
       if (
@@ -249,7 +257,6 @@ export async function holdRewindCompletion(
 export async function delayCreatedAgentInitialTailResponse(
   page: Page,
 ): Promise<CreatedAgentTimelineGate> {
-  const frames = await loadSessionMessageReaders();
   let createdAgentId: string | null = null;
   let releaseRequested = false;
   let delayedResponseSeen = false;
@@ -269,12 +276,14 @@ export async function delayCreatedAgentInitialTailResponse(
 
   await page.routeWebSocket(daemonWsRoutePattern(), (ws) => {
     const server = ws.connectToServer();
+    const frames = createFrameReaders();
     const forwardToClient = (message: WebSocketMessage) => {
       ws.send(message);
       resolveForwardedResponse?.();
     };
 
     ws.onMessage((message) => {
+      frames.client(message);
       server.send(message);
     });
 
@@ -364,8 +373,9 @@ export async function holdAgentOlderTimelinePages(
     daemonPort === undefined ? daemonWsRoutePattern() : wsRoutePatternForPort(String(daemonPort));
   await page.routeWebSocket(routePattern, (ws) => {
     const server = ws.connectToServer();
+    const frames = createFrameReaders();
     ws.onMessage((message) => {
-      const sessionMessage = getSessionMessage(message);
+      const sessionMessage = frames.client(message);
       if (
         sessionMessage?.type === "agent.timeline.get.request" &&
         sessionMessage.agentId === agentId &&
@@ -377,7 +387,7 @@ export async function holdAgentOlderTimelinePages(
       server.send(message);
     });
     server.onMessage((message) => {
-      const sessionMessage = getSessionMessage(message);
+      const sessionMessage = frames.server(message);
       const payload = sessionMessage ? getPayload(sessionMessage) : null;
       if (
         sessionMessage?.type === "agent.timeline.get.response" &&
@@ -447,9 +457,13 @@ export async function delayAgentBootstrapTailResponse(
 
   await page.routeWebSocket(daemonWsRoutePattern(), (ws) => {
     const server = ws.connectToServer();
-    ws.onMessage((message) => server.send(message));
+    const frames = createFrameReaders();
+    ws.onMessage((message) => {
+      frames.client(message);
+      server.send(message);
+    });
     server.onMessage((message) => {
-      const sessionMessage = getSessionMessage(message);
+      const sessionMessage = frames.server(message);
       const payload = sessionMessage ? getPayload(sessionMessage) : null;
       const isTimelineResponse =
         sessionMessage?.type === "agent.timeline.get.response" && payload?.agentId === agentId;
@@ -498,11 +512,13 @@ async function delayAgentTimelineResponse(
 
   await page.routeWebSocket(daemonWsRoutePattern(), (ws) => {
     const server = ws.connectToServer();
+    const frames = createFrameReaders();
     ws.onMessage((message) => {
+      frames.client(message);
       server.send(message);
     });
     server.onMessage((message) => {
-      const sessionMessage = getSessionMessage(message);
+      const sessionMessage = frames.server(message);
       const payload = sessionMessage ? getPayload(sessionMessage) : null;
       if (
         !delayedResponseSeen &&
@@ -548,9 +564,13 @@ export async function holdAssistantStream(page: Page, agentId: string) {
 
   await page.routeWebSocket(daemonWsRoutePattern(), (ws) => {
     const server = ws.connectToServer();
-    ws.onMessage((message) => server.send(message));
+    const frames = createFrameReaders();
+    ws.onMessage((message) => {
+      frames.client(message);
+      server.send(message);
+    });
     server.onMessage((message) => {
-      const session = getSessionMessage(message);
+      const session = frames.server(message);
       const payload = session ? getPayload(session) : null;
       if (session?.type === "agent.timeline.get.response" && payload?.agentId === agentId) {
         notifyInitialTimeline();

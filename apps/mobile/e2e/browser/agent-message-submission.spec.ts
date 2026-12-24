@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test as baseTest } from "../support/fixtures";
 import {
   awaitToolCall,
+  showDetailedToolCalls,
   expectAgentIdle,
   expectAgentReadyToInterrupt,
   expectAgentSurfacesIdle,
@@ -99,6 +100,7 @@ const test = baseTest.extend<{
       repoPrefix: `message-submission-layout-${testInfo.workerIndex}-`,
     });
     try {
+      await showDetailedToolCalls(page);
       const agent = await createSettledMockAgent(workspace, "Message submission layout regression");
       await appendSettledTimelineTurns(workspace.client, agent, 80);
       const image = await createSmallAssistantPng(workspace, {
@@ -114,8 +116,7 @@ const test = baseTest.extend<{
       await scrollTimelineToNewestLoadedEdge(page);
       await expectAssistantImageRendered(page, image);
       await provide({
-        existingPrompt:
-          "Emit settled assistant image Markdown: ![Existing timeline image](existing-timeline.png)",
+        existingPrompt: "Emit settled assistant image Markdown:",
       });
     } finally {
       await workspace.cleanup();
@@ -132,11 +133,12 @@ const test = baseTest.extend<{
   },
   rejectionScenario: async ({ page }, provide, testInfo) => {
     const errorMessage = "Requested mock prompt rejection";
+    const gate = await installDaemonWebSocketGate(page);
+    gate.rejectNextMessageSend(errorMessage);
     const agent = await seedMockAgentWorkspace({
       repoPrefix: `message-rejection-${testInfo.workerIndex}-`,
       title: "Message rejection regression",
       model: "ten-second-stream",
-      featureValues: { mockPromptRejections: 1 },
     });
     await openAgentRoute(page, { workspaceId: agent.workspaceId, agentId: agent.agentId });
     await expectComposerVisible(page);
@@ -344,6 +346,7 @@ async function replaySteeredSleepTurnInBrowser(
   shape: "claude" | "codex",
 ): Promise<void> {
   const gate = await installDaemonWebSocketGate(page);
+  await showDetailedToolCalls(page);
   gate.holdNextShellToolCall("completed");
   await gotoAppShell(page);
   await openSettings(page);
@@ -377,6 +380,9 @@ async function replaySteeredSleepTurnInBrowser(
 
 async function queueMessage(page: Page, prompt: string): Promise<void> {
   await fillComposerDraft(page, prompt);
+  // The running indicator can precede the first send acknowledgement. Until then
+  // the composer ignores the alternate send shortcut, even with a visible draft.
+  await expect(page.getByRole("button", { name: "Send and steer", exact: true })).toBeEnabled();
   await sendDraftToQueue(page);
 }
 
@@ -400,6 +406,7 @@ async function expectInterruptedTurnOrderAfterReconnect(
   testInfo: { workerIndex: number },
 ): Promise<void> {
   const gate = await installDaemonWebSocketGate(page);
+  gate.useLocalQueue();
   const agent = await seedMockAgentWorkspace({
     repoPrefix: `submission-reconnect-${testInfo.workerIndex}-`,
     title: "Submission reconnect ordering",
@@ -487,8 +494,12 @@ async function expectHiddenStreamingSubmissionOrderAfterWorkspaceEviction(
       "agent.timeline.set_subscription.request",
     );
 
+    // The workspace hover card can cover the attachment control after a sidebar switch.
+    await composerLocator(page).hover();
+    await expect(page.getByTestId("hover-card-workspace-host")).toBeHidden();
     const userMessageCount = gate.getAgentStreamItemCount("user_message");
     gate.setAgentStreamItemSuppressed("user_message", true);
+    gate.simulateAdoptedTurn();
     gate.holdNextAgentStreamEvent("turn_started");
     const promptRow = await submitMessageWithImage(page, prompt);
     await gate.waitForAgentStreamItem("user_message", userMessageCount + 1);
@@ -591,6 +602,7 @@ async function expectProviderAcknowledgementBeforeRpcAcceptanceSettlesSubmission
     gate.setServerMessageSuppressed("agent_status", true);
     gate.setServerMessageSuppressed("agent.update", true);
     gate.holdNextServerMessage("agent.message.send.response");
+    gate.simulateAdoptedTurn();
     const userMessage = await submitMessageWithImage(page, prompt);
     await gate.waitForHeldServerMessage();
     await gate.waitForAgentStreamItem("user_message");
@@ -618,6 +630,7 @@ async function expectLegacyAssistantStartsAfterInterruptedPrompt(
   testInfo: { workerIndex: number },
 ): Promise<void> {
   const gate = await installDaemonWebSocketGate(page);
+  gate.useLocalQueue();
   const agent = await seedMockAgentWorkspace({
     repoPrefix: `submission-legacy-assistant-${testInfo.workerIndex}-`,
     title: "Legacy assistant interrupt boundary",
@@ -650,6 +663,7 @@ async function expectStaleCanonicalPagePreservesNewerLiveOutput(
   testInfo: { workerIndex: number },
 ): Promise<void> {
   const gate = await installDaemonWebSocketGate(page);
+  await showDetailedToolCalls(page);
   const agent = await seedMockAgentWorkspace({
     repoPrefix: `submission-stale-canonical-${testInfo.workerIndex}-`,
     title: "Stale canonical page race",
@@ -744,7 +758,7 @@ async function expectDaemonHandledSubmissionSurvivesReload(
     repoPrefix: `daemon-handled-submission-${testInfo.workerIndex}-`,
     title: "Daemon-handled submission",
   });
-  const prompt = "/mock handled-command";
+  const prompt = "/goal clear";
   try {
     await openAgentRoute(page, { workspaceId: agent.workspaceId, agentId: agent.agentId });
     await expectComposerVisible(page);
@@ -752,71 +766,16 @@ async function expectDaemonHandledSubmissionSurvivesReload(
     await submitMessage(page, prompt);
     const command = page.getByTestId("user-message").filter({ hasText: prompt });
     await expect(command).toHaveAttribute("aria-busy", "false");
-    await expect(page.getByText("Mock command handled", { exact: true })).toBeVisible();
+    await expect(page.getByText("Goal cleared.", { exact: true })).toBeVisible();
     await expect(page.getByTestId("turn-working-indicator")).toHaveCount(0);
 
     await page.reload();
     await expectComposerVisible(page);
     await expect(command).toBeVisible();
     await expect(command).toHaveAttribute("aria-busy", "false");
-    await expect(page.getByText("Mock command handled", { exact: true })).toBeVisible();
+    await expect(page.getByText("Goal cleared.", { exact: true })).toBeVisible();
     await expect(page.getByTestId("turn-working-indicator")).toHaveCount(0);
   } finally {
-    await agent.cleanup();
-  }
-}
-
-async function expectOldHostSubmissionBehavior(
-  page: Page,
-  testInfo: { workerIndex: number },
-): Promise<void> {
-  const gate = await installDaemonWebSocketGate(page);
-  gate.setCanonicalSubmittedPromptsStripped(true);
-  const agent = await seedMockAgentWorkspace({
-    repoPrefix: `old-host-submission-${testInfo.workerIndex}-`,
-    title: "Old host submission",
-  });
-  const prompt = "/mock handled-command";
-  try {
-    await openAgentRoute(page, { workspaceId: agent.workspaceId, agentId: agent.agentId });
-    await expectComposerVisible(page);
-    await expectAgentIdle(page);
-    gate.holdNextClientRequest("agent.message.send.request");
-    const composer = page.getByRole("textbox", { name: "Message agent..." }).first();
-    await composer.fill(prompt);
-    await composer.press("Enter");
-    const nextFrame = await composer.evaluate(
-      (_, submittedPrompt) =>
-        new Promise<{
-          rowPresent: boolean;
-          ariaBusy: string | null;
-          workingPresent: boolean;
-        }>((resolve) => {
-          requestAnimationFrame(() => {
-            const row = Array.from(document.querySelectorAll('[data-testid="user-message"]')).find(
-              (candidate) => candidate.textContent?.includes(submittedPrompt),
-            );
-            resolve({
-              rowPresent: Boolean(row),
-              ariaBusy: row?.getAttribute("aria-busy") ?? null,
-              workingPresent: Boolean(
-                document.querySelector('[data-testid="turn-working-indicator"]'),
-              ),
-            });
-          });
-        }),
-      prompt,
-    );
-    expect(nextFrame).toEqual({ rowPresent: true, ariaBusy: "false", workingPresent: false });
-
-    await gate.waitForHeldClientRequest();
-    gate.releaseHeldClientRequest();
-    const command = page.getByTestId("user-message").filter({ hasText: prompt });
-    await expect(command).toHaveAttribute("aria-busy", "false");
-    await expect(page.getByText("Mock command handled", { exact: true })).toBeVisible();
-    await expect(page.getByTestId("turn-working-indicator")).toHaveCount(0);
-  } finally {
-    gate.restore();
     await agent.cleanup();
   }
 }
@@ -867,7 +826,7 @@ async function beginDraftCreateSubmission(
   scenario: DraftCreateScenario,
 ): Promise<DraftCreatePendingSubmission> {
   await openWorkspaceDraft(page, scenario.workspaceId);
-  await selectModel(page, "one-minute-stream");
+  await selectModel(page, "One minute stream");
   const prompt = "Keep this row through create handoff.";
   const userMessage = await submitMessageWithImage(page, prompt);
   await scenario.agentCreatedDelay.waitForCreateRequest();
@@ -893,7 +852,7 @@ test.describe("Agent message submission", () => {
     const prompt = "Withhold synthetic user message until interrupted.";
     try {
       await openWorkspaceDraft(page, workspace.workspaceId);
-      await selectModel(page, "one-minute-stream");
+      await selectModel(page, "One minute stream");
 
       await submitMessage(page, prompt);
       await expectAgentReadyToInterrupt(page);
@@ -927,7 +886,7 @@ test.describe("Agent message submission", () => {
     const prompt = "Emit synthetic user message before accepting turn.";
     try {
       await openWorkspaceDraft(page, workspace.workspaceId);
-      await selectModel(page, "one-minute-stream");
+      await selectModel(page, "One minute stream");
 
       await submitMessage(page, prompt);
       await expectAgentReadyToInterrupt(page);
@@ -967,7 +926,7 @@ test.describe("Agent message submission", () => {
     const prompt = "Delay synthetic user message by 2000ms.";
     try {
       await openWorkspaceDraft(page, workspace.workspaceId);
-      await selectModel(page, "one-minute-stream");
+      await selectModel(page, "One minute stream");
 
       await submitMessage(page, prompt);
       const submittedPrompt = page.getByTestId("user-message").filter({ hasText: prompt });
@@ -996,7 +955,7 @@ test.describe("Agent message submission", () => {
     const prompt = "Emit 205 assistant messages before synthetic user message.";
     try {
       await openWorkspaceDraft(page, workspace.workspaceId);
-      await selectModel(page, "one-minute-stream");
+      await selectModel(page, "One minute stream");
 
       await submitMessage(page, prompt);
       const submittedPrompt = page.getByTestId("user-message").filter({ hasText: prompt });
@@ -1155,18 +1114,24 @@ test.describe("Agent message submission", () => {
     await expect(
       page.getByTestId("user-message").filter({ hasText: submissionScenario.existingPrompt }),
     ).toBeVisible();
+    await expect(
+      page
+        .getByTestId("user-message")
+        .filter({ hasText: submissionScenario.existingPrompt })
+        .getByRole("button", { name: "Existing timeline image" }),
+    ).toBeVisible();
     const finishTimelineRowStabilityCheck = await beginTimelineRowStabilityCheck(
       page,
       page.getByTestId("assistant-message").last(),
     );
-    const assistantMessageCount = await page.getByTestId("assistant-message").count();
+    // A virtualized window can evict earlier answers while a new one arrives.
+    const newResponse = page.getByTestId("assistant-message").filter({ hasText: "Cycle 1" });
+    const assistantMessageCount = await newResponse.count();
     const toolCallCount = await page.getByTestId("tool-call-badge").count();
     await composer.press("Enter");
     const userMessage = page.getByTestId("user-message").filter({ hasText: prompt }).last();
     await expect(userMessage).toBeVisible();
-    await expect
-      .poll(async () => page.getByTestId("assistant-message").count())
-      .toBeGreaterThan(assistantMessageCount);
+    await expect.poll(async () => newResponse.count()).toBeGreaterThan(assistantMessageCount);
     await expect
       .poll(async () => page.getByTestId("tool-call-badge").count())
       .toBeGreaterThan(toolCallCount);
@@ -1202,13 +1167,13 @@ test.describe("Agent message submission", () => {
       prefix: `steer-ambiguous-${testInfo.workerIndex}-`,
       model: "one-minute-stream",
       prompt: "Keep this turn active while a Steer request fails.",
-      featureValues: { mockSteerAmbiguousFailures: 1 },
     });
     try {
       await configureSteerInSettings(page);
       await page.goBack();
       await expectComposerVisible(page);
       await expectAgentReadyToInterrupt(page);
+      gate.rejectNextMessageSend("Requested mock steer transport failure");
       const sendsBefore = gate.getClientRequestCount("agent.message.send.request");
       const cancelsBefore = gate.getClientRequestCount("agent.cancel.request");
 
@@ -1305,7 +1270,7 @@ test.describe("Agent message submission", () => {
     page,
   }, testInfo) => {
     test.setTimeout(120_000);
-    const gate = await gateNextAgentMessage(page);
+    const gate = await gateNextAgentMessage(page, { localQueue: true });
     const agent = await startRunningMockAgent(page, {
       prefix: `overlapping-queued-send-${testInfo.workerIndex}-`,
       model: "one-minute-stream",
@@ -1396,9 +1361,5 @@ test.describe("Agent message submission", () => {
     page,
   }, testInfo) => {
     await expectDaemonHandledSubmissionSurvivesReload(page, testInfo);
-  });
-
-  test("uses untracked optimistic rows for an old host", async ({ page }, testInfo) => {
-    await expectOldHostSubmissionBehavior(page, testInfo);
   });
 });

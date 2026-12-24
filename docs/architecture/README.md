@@ -201,7 +201,25 @@ RPC envelope 的 JSON 编解码由 `model::rpc` 统一提供；metadata 与 file
   同一 Host 上，Workspace 目录摘要、当前 PR 查询和 checkout 推送共享
   `WorkspaceRuntime` 中的完整 PR 观测
   （[ADR-1129](../decisions/workspace/adr-1129-shared-checkout-pr-status.md)）。
-  PR 面板提交写操作时，`filesystem` 在执行前重新解析当前分支关联的变更请求，核对其身份和状态
+  GitHub 评审面板按需读取讨论、检查详情和已提交的文件。面板按 PR 身份与提交版本隔离这些数据，
+  自动跟进复用[工作区观测](workspace.md)的刷新节奏。工作区注册表保存关联工作项、跟进设置和归档期限。
+  注册表按 PR 单独保存已接受的自动修复提交。合并后的定时归档与手动归档共用 API 的资源清理流程。
+  GitHub 读写共用宿主的 gh 登录。daemon 通过 `filesystem::forge::github_http::GithubHttp` 注入共享连接池。
+  `filesystem` 用 octocrab 读取 github.com 的评审数据，按账号短暂保管令牌并核验请求目标。
+  企业版、身份不明或直连不可用时由 gh 读取。PR 写操作由 gh 重新核对目标并执行。
+  GitHub 时间线的只读事件和可回复讨论分开传输。
+  GitHub 提交页按版本和分页游标隔离缓存。
+  仓库候选项通过同一 GitHub 读取边界按需分页。
+  从 PR 创建工作区时，Git 适配器负责分支跟踪和已提交的 setup 比较，目录服务负责首次派发时的活动状态。
+  同一份 GitHub 评审摘要为任务和工作区提供作者及分支信息。
+  可见的 GitHub 页面使用限定时长的 CLI 监听和前台轮询刷新。
+  GitHub 短期版本凭据只允许复用不可变文件读取。
+  GitHub 只读快照保存在宿主私有目录，按登录账号、仓库和版本隔离。写入必须核对最新版本。
+  所有者首次核验账号时可一并取回有大小限制的首页快照，访客继续逐项检查权限。
+  任务页与工作区在同一合并框确认方式和提交信息，宿主按编号、URL 和头提交拒绝过期写入。
+  任务总览的 GitHub 标签与工作区共用评审面板。前者按仓库 PR 编号读取，后者由当前分支定位
+  （[ADR-1192](../decisions/workspace/adr-1192-github-review.md)）。
+  工作区提交合并、关闭等操作时，`filesystem` 在执行前重新解析分支关联的变更请求，核对其身份和状态
   （[ADR-1089](../decisions/workspace/adr-1089-pull-request-actions.md)）。
 - `filesystem` 通过 `model` 的工作树观察接口提供轮次前后的净改动，`provider` 将其保存在 Timeline
   （[ADR-1092](../decisions/providers/adr-1092-turn-changes.md)）。

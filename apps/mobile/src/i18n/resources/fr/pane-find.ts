@@ -2,6 +2,10 @@ export const paneFind = {
   searching: "Recherche…",
   loading: "Chargement…",
   failed: "Échec",
+  connectionFailure:
+    "Impossible de rechercher dans cette discussion. Vérifiez la connexion à l’hôte et réessayez.",
+  historyChangedFailure: "L’historique de la discussion a changé. Relancez la recherche.",
+  revealFailure: "Impossible d’afficher ce résultat. Réessayez.",
   retry: "Réessayer",
 
   title: "Rechercher",

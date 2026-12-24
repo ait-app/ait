@@ -1,3 +1,5 @@
+import { getServerId } from "../../mobile/e2e/support/helpers/server-id";
+import { installDesktopRuntime } from "./support/runtime";
 import { test, expect } from "../../mobile/e2e/support/fixtures";
 import { gotoAppShell, openSettings } from "../../mobile/e2e/support/helpers/app";
 
@@ -5,22 +7,7 @@ test.describe("Settings sidebar scrolling", () => {
   test.use({ viewport: { width: 900, height: 260 } });
 
   test("desktop drag region does not cover the scroll body", async ({ page }) => {
-    await page.addInitScript(() => {
-      window.paseoDesktop = {
-        platform: "darwin",
-        events: { on: () => () => {} },
-        invoke: async (command: string) => {
-          if (command === "get_desktop_settings") {
-            return {
-              releaseChannel: "stable",
-              daemon: { manageBuiltInDaemon: true, keepRunningAfterQuit: true },
-            };
-          }
-          return null;
-        },
-      };
-    });
-
+    await installDesktopRuntime(page, { serverId: getServerId(), manageBuiltInDaemon: true });
     await gotoAppShell(page);
     await openSettings(page);
 

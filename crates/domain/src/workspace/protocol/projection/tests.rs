@@ -22,6 +22,25 @@ fn project(kind: PersistedProjectKind) -> PersistedProjectRecord {
 }
 
 #[test]
+fn follower_receipts_stay_in_storage_and_out_of_workspace_descriptors() {
+    let mut record = workspace(PersistedWorkspaceKind::Worktree);
+    let github = record.github.get_or_insert_default();
+    github.archive_at = Some(10);
+    github.delivered.push("failure|pr|head".into());
+    github
+        .repair_heads
+        .entry("pr".into())
+        .or_default()
+        .insert("head".into());
+    let stored = serde_json::to_value(&record).unwrap();
+    assert_eq!(stored["github"]["repairHeads"]["pr"], json!(["head"]));
+    let public = serde_json::to_value(workspace_descriptor(&record, None)).unwrap();
+    assert_eq!(public["github"]["archiveAt"], 10);
+    assert!(public["github"].get("delivered").is_none());
+    assert!(public["github"].get("repairHeads").is_none());
+}
+
+#[test]
 fn descriptors_preserve_custom_fields_and_managed_worktree_placement() {
     let project = project(PersistedProjectKind::Git);
     let descriptor = project_descriptor(&project);

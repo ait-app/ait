@@ -1,3 +1,4 @@
+import { configureBrowserTurns } from "./mock-agent";
 import { expect, type Page } from "@playwright/test";
 import { buildHostWorkspaceRoute } from "@/utils/host-routes";
 import { createTempGitRepo } from "./workspace";
@@ -78,7 +79,7 @@ export async function expectQueuedMessageButton(page: Page): Promise<void> {
 }
 
 export async function cancelAgent(page: Page): Promise<void> {
-  const stopButton = page.getByRole("button", { name: /stop|cancel/i }).first();
+  const stopButton = page.getByRole("button", { name: /^(?:Stop agent|Canceling agent)$/ }).first();
   await expect(stopButton).toBeVisible({ timeout: 10_000 });
   await stopButton.click();
 }
@@ -252,18 +253,22 @@ export async function startRunningMockAgent(
     throw new Error(createdWorkspace.error ?? "Failed to create workspace");
   }
   const workspace = createdWorkspace.workspace;
+  if (opts.featureValues) {
+    await configureBrowserTurns(repo.path, opts.featureValues);
+  }
   const agent = await client.createAgent({
-    provider: "mock",
+    provider: "codex",
     cwd: repo.path,
     workspaceId: workspace.id,
     model: opts.model,
-    featureValues: opts.featureValues,
   });
   const agentUrl = `${buildHostWorkspaceRoute(serverId, workspace.id)}?open=${encodeURIComponent(`agent:${agent.id}`)}`;
   await page.goto(agentUrl);
   await expectComposerVisible(page);
   await client.sendAgentMessage(agent.id, opts.prompt);
-  await expect(page.getByRole("button", { name: /stop|cancel/i }).first()).toBeVisible({
+  await expect(
+    page.getByRole("button", { name: /^(?:Stop agent|Canceling agent)$/ }).first(),
+  ).toBeVisible({
     timeout: 30_000,
   });
   return {

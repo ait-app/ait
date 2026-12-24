@@ -993,7 +993,36 @@ function WorkspaceScreenContent({
     retry: false,
     staleTime: Infinity,
   });
-  const workspaceScripts = workspaceDescriptor?.scripts ?? EMPTY_WORKSPACE_SCRIPTS;
+  const scriptClient = useSessionStore((state) => {
+    const session = state.sessions[normalizedServerId];
+    return session?.serverInfo?.features?.workspaceScriptManagement ? session.client : null;
+  });
+  // Directory snapshots may omit script details. Fill them once on entry,
+  // letting live script_status_update events take precedence over a late list.
+  const scriptsQuery = useQuery({
+    queryKey: [
+      "workspace-scripts",
+      normalizedServerId,
+      normalizedWorkspaceId,
+      routeHostSnapshot?.clientGeneration,
+      routeHostSnapshot?.connectionEpoch,
+    ],
+    queryFn: async () => {
+      if (!scriptClient) return EMPTY_WORKSPACE_SCRIPTS;
+      const result = await scriptClient.listWorkspaceScripts(normalizedWorkspaceId);
+      if (result.error) throw new Error(result.error);
+      return result.scripts ?? EMPTY_WORKSPACE_SCRIPTS;
+    },
+    enabled:
+      Boolean(scriptClient && workspaceDescriptor && workspaceDescriptor.scripts.length === 0) &&
+      routeHostSnapshot?.connectionStatus === "online",
+    refetchOnMount: true,
+    retry: false,
+  });
+  const workspaceScripts =
+    scriptClient && workspaceDescriptor?.scripts.length === 0
+      ? (scriptsQuery.data ?? EMPTY_WORKSPACE_SCRIPTS)
+      : (workspaceDescriptor?.scripts ?? EMPTY_WORKSPACE_SCRIPTS);
   const { handleRetryHost, handleManageHost, handleDismissMissingWorkspace } =
     useWorkspaceRouteActions(normalizedServerId);
 
@@ -3221,11 +3250,11 @@ function WorkspaceScreenContent({
             agentId={focusedPaneAgentId}
           />
         ) : null}
-        {!isMobile && workspaceDescriptor && workspaceDescriptor.scripts.length > 0 ? (
+        {!isMobile && workspaceDescriptor && workspaceScripts.length > 0 ? (
           <WorkspaceScriptsButton
             serverId={normalizedServerId}
             workspaceId={normalizedWorkspaceId}
-            scripts={workspaceDescriptor.scripts}
+            scripts={workspaceScripts}
             liveTerminalIds={liveTerminalIds}
             onScriptTerminalStarted={handleScriptTerminalStarted}
             onViewTerminal={handleViewScriptTerminal}
@@ -3260,6 +3289,7 @@ function WorkspaceScreenContent({
       isMobile,
       focusedPaneAgentId,
       workspaceDescriptor,
+      workspaceScripts,
       normalizedServerId,
       normalizedWorkspaceId,
       workspaceDirectory,

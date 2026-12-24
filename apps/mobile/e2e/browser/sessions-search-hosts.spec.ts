@@ -43,7 +43,9 @@ test.describe("History search across hosts", () => {
     page,
   }) => {
     const secondaryServerId = `srv_hist_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
-    const secondaryDaemon = await startIsolatedHostDaemon(secondaryServerId);
+    const secondaryDaemon = await startIsolatedHostDaemon(secondaryServerId, {
+      environment: { AIT_SERVER_CODEX_BIN: process.env.E2E_OFFLINE_CODEX_BIN },
+    });
     const primaryClient = await connectSeedClient();
     let primaryWorkspace: Awaited<ReturnType<typeof seedWorkspace>> | null = null;
     let secondaryWorkspace: Awaited<ReturnType<typeof seedWorkspace>> | null = null;

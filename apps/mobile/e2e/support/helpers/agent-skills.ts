@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { expect, type Dialog, type Page } from "@playwright/test";
@@ -36,23 +36,30 @@ export interface AgentSkillsSandbox {
   getStatus(): ReturnType<AgentSkillsClient["getAgentSkillsStatus"]>;
   install(selection: AgentSkillSelection): Promise<void>;
   keepSkillOnlyIn(skill: string, target: SkillTargetName): Promise<void>;
-  placeSkillOnDisk(
+  backUpSkill(
     skill: string,
     target: SkillTargetName,
-    files?: Record<string, string>,
-  ): Promise<void>;
+    extraFiles: Record<string, string>,
+  ): Promise<() => Promise<void>>;
 }
 
 export async function startAgentSkillsSandbox(): Promise<AgentSkillsSandbox> {
   const root = await mkdtemp(path.join(os.tmpdir(), "paseo-agent-skills-e2e-"));
-  const home = path.join(root, "home");
+  const dataDir = path.join(root, "daemon");
+  const home = path.join(dataDir, "agent-home");
+  for (const name of ["analysis", "planning", "testing"]) {
+    const directory = path.join(dataDir, "skills-bundle", name);
+    await mkdir(directory, { recursive: true });
+    await writeFile(path.join(directory, "SKILL.md"), `# ${name}\n`);
+  }
   await mkdir(home, { recursive: true });
   const daemon = await startIsolatedHostDaemon(`agent-skills-${randomUUID()}`, {
+    dataDir,
     environment: {
       HOME: home,
       NODE_ENV: "development",
-      CLAUDE_CONFIG_DIR: path.join(root, "ignored-claude-config"),
-      CODEX_HOME: path.join(root, "ignored-codex-home"),
+      CLAUDE_CONFIG_DIR: path.join(dataDir, "ignored-claude-config"),
+      CODEX_HOME: path.join(dataDir, "ignored-codex-home"),
     },
   });
   const client = await connectDaemonClient<AgentSkillsClient>({
@@ -73,12 +80,12 @@ export async function startAgentSkillsSandbox(): Promise<AgentSkillsSandbox> {
     home,
     targets,
     blockAgentsDirectory: async () => {
-      await mkdir(path.dirname(targets.agents), { recursive: true });
+      await rename(targets.agents, path.join(root, "installed"));
       await writeFile(targets.agents, "not a directory", "utf8");
     },
     unblockAgentsDirectory: async () => {
       await rm(targets.agents, { force: true });
-      await mkdir(targets.agents, { recursive: true });
+      await rename(path.join(root, "installed"), targets.agents);
     },
     install: async (selection) => {
       const result = await client.saveAgentSkillsSelection(selection, available);
@@ -89,16 +96,21 @@ export async function startAgentSkillsSandbox(): Promise<AgentSkillsSandbox> {
     keepSkillOnlyIn: async (skill, target) => {
       for (const [name, directory] of Object.entries(targets)) {
         if (name === target) continue;
-        await rm(path.join(directory, skill), { recursive: true, force: true });
+        await rm(path.join(directory, `ait-${skill}`), { recursive: true, force: true });
       }
     },
-    placeSkillOnDisk: async (skill, target, files = { "SKILL.md": `# ${skill}\n` }) => {
-      const directory = path.join(targets[target], skill);
-      for (const [relativePath, contents] of Object.entries(files)) {
-        const file = path.join(directory, relativePath);
+    backUpSkill: async (skill, target, extraFiles) => {
+      const directory = path.join(targets[target], `ait-${skill}`);
+      // Preserve the host's ownership manifest. An arbitrary directory named
+      // ait-* is not eligible for removal, even if it contains SKILL.md.
+      const backup = path.join(root, `backup-${randomUUID()}`);
+      await rename(directory, backup);
+      for (const [relativePath, contents] of Object.entries(extraFiles)) {
+        const file = path.join(backup, relativePath);
         await mkdir(path.dirname(file), { recursive: true });
         await writeFile(file, contents, "utf8");
       }
+      return () => rename(backup, directory);
     },
     close: async () => {
       await client.close().catch(() => undefined);
@@ -194,7 +206,9 @@ export async function expectInstalledSkills(
   expected: string[],
 ): Promise<void> {
   for (const directory of Object.values(sandbox.targets)) {
-    await expect.poll(() => readInstalledSkills(directory)).toEqual([...expected].sort());
+    await expect
+      .poll(() => readInstalledSkills(directory))
+      .toEqual(expected.map((name) => `ait-${name}`).sort());
   }
 }
 
@@ -212,7 +226,7 @@ export async function expectSkillFile(
   relativePath: string,
 ): Promise<void> {
   await expect
-    .poll(() => readFile(path.join(sandbox.targets[target], skill, relativePath), "utf8"))
+    .poll(() => readFile(path.join(sandbox.targets[target], `ait-${skill}`, relativePath), "utf8"))
     .not.toBe("");
 }
 

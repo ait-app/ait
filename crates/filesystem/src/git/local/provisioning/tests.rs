@@ -16,6 +16,54 @@ fn git(root: &Path, arguments: &[&str]) {
 }
 
 #[test]
+fn only_worktree_setup_differences_from_head_trigger_the_config_warning() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path();
+    let root = repo.to_str().unwrap();
+    let source = LocalDirectorySource;
+    let current = serde_json::json!({"worktree":{"setup":["build"],"teardown":"clean"}});
+    let changed = || source.uncommitted_worktree_setup(root, Some(&current));
+    assert_eq!(changed(), None);
+    git(repo, &["init", "--quiet", "--initial-branch=main"]);
+    let commit = || {
+        git(repo, &["add", "."]);
+        git(
+            repo,
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "--quiet",
+                "--allow-empty",
+                "-m",
+                "config",
+            ],
+        );
+    };
+    commit();
+    assert_eq!(changed(), Some(true));
+    std::fs::write(
+        repo.join(LEGACY_PROJECT_CONFIG_FILE_NAME),
+        r#"{"worktree":{"setup":"build"}}"#,
+    )
+    .unwrap();
+    commit();
+    assert_eq!(changed(), Some(false));
+    assert_eq!(source.uncommitted_worktree_setup(root, None), Some(true));
+    std::fs::write(
+        repo.join(PROJECT_CONFIG_FILE_NAME),
+        r#"{"worktree":{"setup":"install"}}"#,
+    )
+    .unwrap();
+    git(repo, &["add", "."]);
+    assert_eq!(changed(), Some(false));
+    commit();
+    assert_eq!(changed(), Some(true));
+}
+
+#[test]
 fn inspects_non_git_nested_git_and_linked_worktree_directories() {
     let fixture = tempfile::tempdir().unwrap();
     let plain = fixture.path().join("plain");

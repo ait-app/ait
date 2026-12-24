@@ -19,6 +19,10 @@ type WorkspaceSetupDaemonClient = Pick<
   | "fetchAgent"
   | "fetchAgents"
   | "fetchWorkspaces"
+  | "fetchWorkspaceSetupStatus"
+  | "startWorkspaceScript"
+  | "listWorkspaceScripts"
+  | "stopWorkspaceScript"
   | "listTerminals"
   | "observeEvents"
   | "removeProject"
@@ -266,7 +270,8 @@ export async function startWorkspaceScriptFromMenu(page: Page, scriptName: strin
 }
 
 export async function closeWorkspaceScriptsMenu(page: Page): Promise<void> {
-  await page.getByTestId("workspace-scripts-menu-backdrop").click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("workspace-scripts-menu")).toBeHidden();
 }
 
 export async function waitForWorkspaceSetupProgress(

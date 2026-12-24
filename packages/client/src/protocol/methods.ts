@@ -1002,6 +1002,42 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     channel: 2,
     response: "checkout.pr.status.response",
   },
+  "checkout.github.browse.request": {
+    method: "checkout.github.browse.request",
+    kind: "request",
+    channel: 4,
+    response: "checkout.github.browse.response",
+  },
+  "checkout.github.change.request": {
+    method: "checkout.github.change.request",
+    kind: "request",
+    channel: 4,
+    response: "checkout.github.change.response",
+  },
+  "github.account.request": {
+    method: "github.account.request",
+    kind: "request",
+    channel: 4,
+    response: "github.account.response",
+  },
+  "workspace.pr_follow.set.request": {
+    method: "workspace.pr_follow.set.request",
+    kind: "request",
+    channel: 4,
+    response: "workspace.pr_follow.set.response",
+  },
+  "checkout.pr.diff.request": {
+    method: "checkout.pr.diff.request",
+    kind: "request",
+    channel: 4,
+    response: "checkout.pr.diff.response",
+  },
+  "checkout.pr.rerun.request": {
+    method: "checkout.pr.rerun.request",
+    kind: "request",
+    channel: 4,
+    response: "checkout.pr.rerun.response",
+  },
   "checkout.pr.timeline.request": {
     method: "checkout.pr.timeline.request",
     kind: "request",

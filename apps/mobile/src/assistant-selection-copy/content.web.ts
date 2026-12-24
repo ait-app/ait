@@ -63,6 +63,17 @@ const turndown = new TurndownService({
   strongDelimiter: "**",
 });
 turndown.use(gfm);
+// GFM renders a bare www address as an anchor with an inferred scheme.
+// Reconstruct that shorthand only for plain labels with the same destination.
+turndown.addRule("bareWebAddress", {
+  filter: (node) =>
+    node.nodeName === "A" &&
+    !node.hasAttribute("title") &&
+    node.childElementCount === 0 &&
+    /^www\./i.test(node.textContent ?? "") &&
+    node.getAttribute("href") === "http://" + node.textContent,
+  replacement: (content) => content,
+});
 turndown.addRule("escapedGfmTableCell", {
   filter: ["th", "td"],
   replacement: (content, node) => {

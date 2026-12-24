@@ -12,6 +12,7 @@ pub const METHODS: &[MethodSpec] = &[
     MethodSpec::request("workspace.list.request").read(GuestTarget::WorkspaceList),
     MethodSpec::request("workspace.get.request").read(GuestTarget::WorkspaceInfo),
     MethodSpec::request("workspace.archive.request").write(GuestTarget::WorkspaceManage),
+    MethodSpec::request("workspace.pr_follow.set.request"),
     MethodSpec::request("workspace.title.set.request").write(GuestTarget::WorkspaceManage),
     MethodSpec::request("workspace.pin.set.request").write(GuestTarget::HostOperator),
 ];
@@ -110,6 +111,21 @@ fn workspace(directory: &mut Directory, path: &str, params: Value) -> Result<Val
         ("list", "") => workspace_list(directory, &decode(params)?),
         ("get", "") => target::get(directory, decode(params)?),
         ("archive", "") => workspace_archive(directory, decode(params)?),
+        ("pr_follow", "set") => {
+            let id = params["workspaceId"]
+                .as_str()
+                .ok_or(ErrorCode::InvalidMessage)?;
+            let cancel = params["cancelArchive"].as_bool().unwrap_or(false);
+            let mode = if cancel {
+                None
+            } else {
+                decode(params.get("mode").ok_or(ErrorCode::InvalidMessage)?.clone())?
+            };
+            let updated = directory
+                .set_pr_follow(id, mode, params["agentId"].as_str(), cancel)
+                .map_err(directory_error)?;
+            Ok(serde_json::json!({"accepted":updated.is_some()}))
+        }
         ("title", "set") => workspace_title_set(directory, decode(params)?),
         ("pin", "set") => workspace_pin_set(directory, decode(params)?),
         _ => Err(ErrorCode::MethodNotFound),
@@ -225,6 +241,7 @@ fn project_config_read(
             };
             encode(
                 ProjectConfigReadResult::Success {
+                    uncommitted_setup: result.uncommitted_setup,
                     repo_root: result.repo_root,
                     config,
                     revision: result.revision.map(protocol_revision),
@@ -280,6 +297,7 @@ fn project_config_write(
     ) {
         Ok(result) => encode(
             ProjectConfigWriteResult::Success {
+                uncommitted_setup: result.uncommitted_setup,
                 repo_root: result.repo_root,
                 config: PaseoConfigRaw::new(result.config).map_err(|_| ErrorCode::RegistryIo)?,
                 revision: protocol_revision(result.revision),
@@ -430,6 +448,7 @@ pub struct WorkspaceCreated {
     pub created_worktree_id: Option<String>,
     /// Fresh Workspace receipt awaiting its initial Agent, owned by the API coordinator.
     pub pending_agent: Option<domain::creation::protocol::Snapshot>,
+    _starting: Option<crate::directory::service::directory::InitialAgent>,
 }
 
 /// Create or replay a Workspace intent using the metadata creation coordinator.
@@ -455,6 +474,16 @@ pub fn workspace_creation_with_agent(
     create_workspace_intent(directory, params, Some(agent_intent))
 }
 
+fn initial_context(intent: &Value) -> domain::workspace::protocol::directory::FirstAgentContext {
+    domain::workspace::protocol::directory::FirstAgentContext {
+        prompt: intent["initialPrompt"].as_str().map(str::to_owned),
+        attachments: intent["attachments"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default(),
+    }
+}
+
 fn create_workspace_intent(
     directory: &Directory,
     mut params: Value,
@@ -471,14 +500,7 @@ fn create_workspace_intent(
     }
     let has_agent = agent_intent.is_some();
     if let Some(intent) = agent_intent {
-        request.first_agent_context =
-            Some(domain::workspace::protocol::directory::FirstAgentContext {
-                prompt: intent["initialPrompt"].as_str().map(str::to_owned),
-                attachments: intent["attachments"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default(),
-            });
+        request.first_agent_context = Some(initial_context(&intent));
         request.agent = None;
         params["agent"] = intent;
     }
@@ -492,6 +514,12 @@ fn create_workspace_intent(
     }
     let creations = directory.creations();
     let admission = creations.begin(Kind::Workspace, &key, params)?;
+    let starting = admission
+        .snapshot
+        .workspace_id
+        .as_deref()
+        .filter(|_| has_agent && admission.execute)
+        .map(|id| directory.starting_agent(id));
     if admission.snapshot.phase == Phase::Completed
         && let Some(id) = &admission.snapshot.workspace_id
         && !directory
@@ -505,6 +533,7 @@ fn create_workspace_intent(
             value: serde_json::json!({"workspace":admission.snapshot.workspace,"agent":admission.snapshot.agent,"setupTerminalId":null,"error":admission.snapshot.error,"creation":admission.snapshot}),
             created_worktree_id: None,
             pending_agent: admission.execute.then_some(admission.snapshot),
+            _starting: starting,
         });
     }
     request
@@ -545,6 +574,7 @@ fn create_workspace_intent(
                 value,
                 created_worktree_id,
                 pending_agent,
+                _starting: starting,
             })
         }
         Err(error) => {
@@ -633,7 +663,8 @@ fn workspace_create_worktree(
         .ok_or(ErrorCode::UnsupportedCapability)?;
     let result = provisioning.create(
         &WorktreeCreation {
-            cwd: source.cwd,
+            linked_work: source.linked_work.map(|linked| *linked),
+cwd: source.cwd,
             project_id: source.project_id,
             workspace_id: request.workspace_id,
             title: request.title,

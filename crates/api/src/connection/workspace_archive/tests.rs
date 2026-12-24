@@ -1,4 +1,6 @@
-use model::{Payload, outbound::Outbound};
+use domain::agent_runtime::registry::AgentRuntimeRegistry;
+use domain::workspace::records::{PersistedWorkspaceKind, WorkspaceGithub};
+use model::{Payload, outbound::Outbound, workspace::registry::WorkspaceRegistry};
 
 use super::*;
 use crate::Api;
@@ -6,6 +8,7 @@ use crate::testing::{self, Registries};
 
 struct Fixture {
     root: std::path::PathBuf,
+    registries: Registries,
     api: Api,
     workspace: String,
 }
@@ -30,6 +33,7 @@ impl Fixture {
         .unwrap();
         Self {
             root,
+            registries,
             api,
             workspace,
         }
@@ -63,6 +67,91 @@ impl Fixture {
             .archived_at
             .is_some()
     }
+}
+
+#[tokio::test]
+async fn merged_archive_rechecks_the_target_and_retires_the_agent_before_checkout_removal() {
+    let fixture = Fixture::new();
+    let checkout = fixture.root.join("services/data/worktrees/repo/pr");
+    std::fs::create_dir_all(&checkout).unwrap();
+    let url = "https://github.com/example/repo/pull/3";
+    let record = fixture
+        .registries
+        .workspaces
+        .update(&fixture.workspace, &|old| {
+            let mut next = old.clone();
+            next.kind = PersistedWorkspaceKind::Worktree;
+            next.cwd = checkout.to_string_lossy().into_owned();
+            next.worktree_root = Some(next.cwd.clone());
+            next.is_paseo_owned_worktree = true;
+            next.github = Some(WorkspaceGithub {
+                archive_url: Some(url.to_owned()),
+                archive_at: Some(1),
+                ..Default::default()
+            });
+            next
+        })
+        .unwrap()
+        .unwrap();
+    let agents = &fixture.registries.agents;
+    agents
+        .upsert(
+            &serde_json::from_value(json!({
+                "id": "agent-for-pr",
+                "workspaceId": fixture.workspace,
+                "provider": "codex",
+                "cwd": record.cwd,
+                "lastStatus": "idle",
+                "createdAt": record.created_at,
+                "updatedAt": record.updated_at
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    #[cfg(unix)]
+    std::fs::write(
+        checkout.join("ait.json"),
+        r#"{"worktree":{"teardown":"printf done > ../teardown.txt"}}"#,
+    )
+    .unwrap();
+
+    let archive = |target: &str| {
+        fixture
+            .api
+            .archive_merged_workspace(fixture.workspace.clone(), target.to_owned())
+    };
+    assert!(
+        archive("https://github.com/example/repo/pull/4")
+            .await
+            .is_err()
+    );
+    assert!(
+        agents
+            .get("agent-for-pr")
+            .unwrap()
+            .unwrap()
+            .archived_at
+            .is_none()
+    );
+    assert!(!fixture.archived());
+    assert!(checkout.is_dir());
+
+    archive(url).await.unwrap();
+    assert!(
+        agents
+            .get("agent-for-pr")
+            .unwrap()
+            .unwrap()
+            .archived_at
+            .is_some()
+    );
+    assert!(fixture.archived());
+    #[cfg(unix)]
+    assert_eq!(
+        std::fs::read_to_string(checkout.with_file_name("teardown.txt")).unwrap(),
+        "done"
+    );
+    assert!(!checkout.exists());
 }
 
 impl Drop for Fixture {

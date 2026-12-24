@@ -5,6 +5,8 @@
 //! In 0.4.0, drop the Paseo naming and compatibility fields such as `is_paseo_owned_worktree`
 //! (docs/plans/README.md, compatibility cleanup).
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::{Deserialize, Serialize};
 
 use crate::workspace::protocol::workspace::serde_fields::{
@@ -170,6 +172,9 @@ pub struct PersistedWorkspaceRecord {
     /// Required nullable archive timestamp.
     #[serde(deserialize_with = "required_nullable")]
     pub archived_at: Option<String>,
+    /// GitHub work item and follow preferences, absent on legacy records.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github: Option<WorkspaceGithub>,
     /// Change request whose automatic archive was consumed.
     #[serde(default)]
     pub auto_archived_change_request_url: Option<String>,
@@ -230,3 +235,65 @@ impl PersistedWorkspaceRecord {
 
 #[cfg(test)]
 mod tests;
+
+/// GitHub work item selected at workspace creation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkedWork {
+    /// Issue or pull request.
+    pub kind: WorkKind,
+    /// Repository-local work number.
+    pub number: std::num::NonZeroU64,
+    /// Original work item title.
+    pub title: String,
+    /// Canonical GitHub URL when known.
+    #[serde(default)]
+    pub url: String,
+    /// Include a closing reference when opening a pull request.
+    #[serde(default)]
+    pub fixes: bool,
+}
+
+/// Kind of linked GitHub work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WorkKind {
+    /// An issue.
+    Issue,
+    /// A pull request.
+    Pr,
+}
+
+/// Host default or workspace override for pull request activity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PrFollow {
+    /// Ignore updates.
+    Off,
+    /// Report to the conversation.
+    Notify,
+    /// Ask the designated idle agent to repair CI.
+    Autofix,
+}
+
+/// Persistent GitHub state for a managed or local workspace.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WorkspaceGithub {
+    /// Issue or pull request that created this workspace.
+    pub linked_work: Option<LinkedWork>,
+    /// Absent inherits the host preference.
+    pub pr_follow: Option<PrFollow>,
+    /// Optional designated recipient within this workspace.
+    pub agent_id: Option<String>,
+    /// Pending archive deadline in Unix milliseconds.
+    pub archive_at: Option<i64>,
+    /// Merged pull request awaiting archive.
+    pub archive_url: Option<String>,
+    /// Bounded notification history to suppress repeat polling events after restarts.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub delivered: Vec<String>,
+    /// Accepted automatic repairs by PR URL. Each distinct head consumes one attempt.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub repair_heads: BTreeMap<String, BTreeSet<String>>,
+}

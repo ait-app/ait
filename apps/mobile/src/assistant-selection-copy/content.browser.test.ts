@@ -122,6 +122,16 @@ afterEach(() => {
 });
 
 describe("assistant selection copy ranges", () => {
+  it("copies bare web addresses and inline code without inventing authored links", () => {
+    const message = mountFixture();
+    message.innerHTML =
+      '<p>Read <a href="http://www.example.com">www.example.com</a> or <a data-paseo-markdown-unwrap="true" href="https://a.test"><code>https://a.test</code></a> and <a href="https://b.test">www.b.test</a>.</p>';
+    const content = createAssistantSelectionClipboardContent(selectNodeContents(message));
+    expect(content?.plainText).toBe(
+      "Read www.example.com or `https://a.test` and [www.b.test](https://b.test).",
+    );
+  });
+
   it("does not handle absent, collapsed, or non-assistant selections", () => {
     expect(createAssistantSelectionClipboardContent(null)).toBeNull();
 

@@ -6,17 +6,22 @@ use std::path::{Path, PathBuf};
 
 // Cargo passes the complete package dependency set to this integration test.
 use base64 as _;
+use bytes as _;
 use chrono as _;
 use criterion as _;
 use domain as _;
 use filesystem as _;
+use http as _;
+use http_body_util as _;
 #[cfg(unix)]
 use libc as _;
 use memchr as _;
 use model as _;
 #[cfg(target_os = "macos")]
 use notify as _;
+use octocrab as _;
 use persistence as _;
+use secrecy as _;
 use serde as _;
 use serde_json as _;
 use sha2 as _;
@@ -24,6 +29,7 @@ use tempfile as _;
 use thiserror as _;
 use tokio as _;
 use tokio_util as _;
+use tower as _;
 use tracing as _;
 use two_face as _;
 use uuid as _;

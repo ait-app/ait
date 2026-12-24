@@ -2,9 +2,13 @@
 
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
-use domain::workspace::provisioning::{Checkout, DirectorySourceError};
+use domain::workspace::provisioning::{
+    Checkout, DirectorySourceError, LEGACY_PROJECT_CONFIG_FILE_NAME, PROJECT_CONFIG_FILE_NAME,
+};
 use model::workspace::provisioning::DirectorySource;
+use serde_json::Value;
 
 use crate::support::git_command::{self, GitError};
 
@@ -13,6 +17,38 @@ use crate::support::git_command::{self, GitError};
 pub struct LocalDirectorySource;
 
 impl DirectorySource for LocalDirectorySource {
+    fn uncommitted_worktree_setup(&self, root: &str, config: Option<&Value>) -> Option<bool> {
+        let root = Path::new(root);
+        let entries = git_command::run(
+            root,
+            &[
+                "ls-tree",
+                "HEAD",
+                "--",
+                PROJECT_CONFIG_FILE_NAME,
+                LEGACY_PROJECT_CONFIG_FILE_NAME,
+            ],
+        )
+        .ok()?;
+        // Git sorts ait.json before the legacy paseo.json. Read the exact blob
+        // from this tree even if the branch advances during the comparison.
+        let committed = match entries.lines().next() {
+            None => None,
+            Some(entry) => {
+                let oid = entry.split_whitespace().nth(2)?;
+                let text = git_command::run_with_bounds(
+                    root,
+                    &["cat-file", "blob", oid],
+                    4 * 1024 * 1024,
+                    Duration::from_secs(3),
+                )
+                .ok()?;
+                Some(serde_json::from_str::<Value>(&text).ok()?)
+            }
+        };
+        Some(setup_commands(committed.as_ref()) != setup_commands(config))
+    }
+
     fn inspect(&self, path: &str) -> Result<Checkout, DirectorySourceError> {
         let cwd = resolve_path(path)?;
         let metadata = std::fs::metadata(&cwd).map_err(|error| map_io(&error))?;
@@ -104,6 +140,14 @@ impl DirectorySource for LocalDirectorySource {
             return Err(DirectorySourceError::NotFound);
         }
         path_text(&canonical)
+    }
+}
+
+fn setup_commands(config: Option<&Value>) -> &[Value] {
+    match config.and_then(|value| value.pointer("/worktree/setup")) {
+        Some(Value::Array(commands)) => commands,
+        Some(command) => std::slice::from_ref(command),
+        None => &[],
     }
 }
 

@@ -532,3 +532,17 @@ fn workspace_runtime_reads_the_forge_again_after_a_push_without_waiting_out_its_
         "the admitted read took the news and the backoff starts over"
     );
 }
+
+#[test]
+fn follow_reuses_directory_results_and_never_dispatches_stale_data_after_errors() {
+    let fixture = Fixture::new();
+    let cwd = fixture.repo.to_str().unwrap();
+    fixture.read(|forge| forge.pull_request.is_some());
+    assert_eq!(fixture.source.follow_status(cwd).unwrap()["number"], 136);
+    assert_eq!(fixture.calls(), 1);
+    fs::write(fixture.root.path().join("fail"), "").unwrap();
+    expire(&fixture.source, &fixture.repo, true);
+    assert!(fixture.source.follow_status(cwd).is_none());
+    assert!(fixture.source.follow_status(cwd).is_none());
+    assert_eq!(fixture.calls(), 2);
+}

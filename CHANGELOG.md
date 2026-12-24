@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+- Keep reviews and CI logs tied to the selected PR revision. Send feedback to the linked
+  workspace using your queue preference. Automatic fixes wait for an idle agent and keep their
+  per-PR limit across notification history changes.
+- Run the usual agent, bot and worktree cleanup when automatically archiving a merged PR.
+- Read Actions logs for jobs beyond the first 100 in a run and honor rate limits on CLI reads.
+  Return to linked PRs from issue references and jump from an issue’s comment count to the discussion.
+- Create a workspace from a GitHub pull request even when Git uses a local mirror or
+  the checkout was cloned with only the default branch.
+- Keep new workspaces in progress while the first agent starts and retry checkout status
+  after restoring an archived worktree. Detect uncommitted changes to setup commands.
+- Codex commands such as `/goal clear` now finish sending and remain visible after reload.
+- Keep generated links out of copied inline code and reduce cache writes during long replies.
+- Reuse connections when loading GitHub.com pull requests, issues and check logs. The host uses your
+  existing GitHub CLI sign-in and falls back to the CLI if it cannot connect directly.
+  Forks with several remotes follow the CLI’s repository selection even without a configured default.
+  Slow credential rotation only sends the waiting request to the CLI.
+- Prefetch the first GitHub commits page, keep short hashes monospaced and return to the previous discussion from a reference. Slow repeated failures of the optional event listener.
+- Open same-repository PR and Issue references in Ait and link commit hashes in GitHub discussions.
+- Preserve concurrent GitHub edits, request reviews from collaborators and reconnect PR event streams.
+- Keep GitHub reviews in place on resize, distinguish pending data from empty results and reuse completed Actions logs.
+- Interleave GitHub activity and grouped changes with PR discussions and reviews.
+- Browse PR commits by date with per-commit checks, copyable SHAs and cursor pagination.
+- Pick reviewers, assignees and colored labels in searchable GitHub sidebar menus.
+- Show PR creation time, commit counts, branch owners and author roles on GitHub reviews.
+- Refresh visible GitHub pages from shared gh event streams and fall back to visibility-aware polling.
+- Prefetch GitHub reviews and file changes within a bounded queue and a GraphQL quota budget.
+- Open the saved GitHub list and recent discussions in one host read while the host refreshes them.
+  Stale snapshots are read-only.
+- Review and confirm GitHub merges from Tasks or a workspace. Choose an allowed merge method,
+  edit the commit message, or update a behind branch. A changed head requires a fresh review.
+- Open a GitHub pull request in its workspace to review the conversation, inspect failing
+  checks and compare committed files side by side or in one column. Expand hidden lines or
+  a review thread’s original patch, rerun failed jobs, or select feedback and logs to preview
+  before sending them to an agent. Update the Host daemon to use the new view.
+- In **Tasks → GitHub**, filter open issues and pull requests by project, attach an item to a chat
+  or use it to start a worktree. Choose whether to assign the issue to yourself and include a
+  closing reference when opening a pull request.
+- Post comments, reply to threads, submit a review and mark files as viewed from the PR page.
+  **Host settings** shows GitHub usage and lets you opt into PR notifications, local CI repairs
+  and automatic archive after merge. Cancel a pending archive in the sidebar.
 - In **Settings → Host → Providers → DeepSeek Harness**, choose `dsh`, `npx @deepseek-ai/dsh`,
   or enter a custom launch command. Saving refreshes the model list and leaves running
   sessions alone. Clear the command to restore automatic discovery. Update the Host daemon

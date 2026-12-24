@@ -1,3 +1,10 @@
+import { randomUUID } from "node:crypto";
+import { readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { repoRoot } from "../support/helpers/ait-daemon";
+import { rejectRewind } from "../support/helpers/agent-timeline-gate";
+import { seedWorkspace } from "../support/helpers/seed-client";
 import type { Locator } from "@playwright/test";
 import { expect, test, type Page } from "../support/fixtures";
 import { openAgentRoute, seedMockAgentWorkspace } from "../support/helpers/mock-agent";
@@ -12,7 +19,20 @@ import {
 } from "../support/helpers/composer";
 import { readReplicaCache, writeReplicaCache } from "../support/helpers/replica-cache-storage";
 
-// UI plumbing contract against the dev mock provider. Real-provider behavior is tested in `daemon-e2e/*-rewind.real.e2e.test.ts`.
+// The offline Claude Code fixture supports both conversation and file rewind.
+const config = path.join(tmpdir(), "ait-rewind-claude-" + randomUUID());
+test.use({
+  e2eDaemonEnvironment: {
+    AIT_SERVER_CLAUDE_BIN: path.join(
+      repoRoot,
+      "crates/provider/claude/tests/fixtures/claude_code.py",
+    ),
+    CLAUDE_CONFIG_DIR: config,
+  },
+});
+test.afterAll(async () => {
+  await rm(config, { recursive: true, force: true });
+});
 
 async function expectUserMessageCount(page: Page, expected: number): Promise<void> {
   await expect(page.getByTestId("user-message")).toHaveCount(expected);
@@ -177,34 +197,41 @@ test.describe("Rewind sheet", () => {
   });
 
   test("rewinds from a user message sheet option", async ({ page }) => {
-    const firstPrompt = "emit 1 coalesced agent stream updates for first rewind turn.";
-    const secondPrompt = "Prepare deleted rewind turn assistant content.";
-    const replacementPrompt = "emit 1 coalesced agent stream updates for replacement rewind turn.";
-    const session = await seedMockAgentWorkspace({
-      repoPrefix: "rewind-e2e-",
-      title: "Rewind e2e",
-      initialPrompt: firstPrompt,
-      model: "ten-second-stream",
-    });
-
+    const retainedPrompt = "Keep this completed turn.";
+    const firstPrompt = "Rewind to this user prompt.";
+    const secondPrompt =
+      "Prepare deleted rewind turn assistant content. " + "Long transcript. ".repeat(120);
+    const replacementPrompt = "Show the replacement rewind turn.";
+    const workspace = await seedWorkspace({ repoPrefix: "rewind-e2e-" });
+    const checkpoint = path.join(workspace.repoPath, "tracked.txt");
     try {
-      await openAgentRoute(page, session);
+      const agent = await workspace.client.createAgent({
+        provider: "claude",
+        model: "sonnet",
+        cwd: workspace.repoPath,
+        workspaceId: workspace.workspaceId,
+        title: "Rewind e2e",
+      });
+      await openAgentRoute(page, { workspaceId: workspace.workspaceId, agentId: agent.id });
       await expectComposerVisible(page);
 
-      await expectUserMessageVisible(page, firstPrompt);
-      await expectUserMessageCount(page, 1);
-      await submitMessage(page, secondPrompt);
-      await expectUserMessageVisible(page, secondPrompt);
-      await expect(page.getByText("Cycle 1", { exact: true })).toBeVisible();
-      await expectUserMessageCount(page, 2);
-      await session.client.waitForFinish(session.agentId);
+      // Rewind excludes the target prompt and everything after it.
+      for (const prompt of [retainedPrompt, firstPrompt, secondPrompt]) {
+        await submitMessage(page, prompt);
+        await expectUserMessageVisible(page, prompt);
+        await expect(page.getByTestId("assistant-message").last()).toContainText(
+          "Claude: " + prompt,
+        );
+        expect((await workspace.client.waitForFinish(agent.id)).status).toBe("idle");
+      }
+      await expectUserMessageCount(page, 3);
 
       await scrollChatAwayFromBottom(page, {
-        deltaY: -900,
+        deltaY: -1800,
         minDistanceFromBottom: 300,
       });
-      await userMessage(page, firstPrompt).hover();
-      await page.getByTestId("rewind-menu-trigger").first().click();
+      await userMessage(page, firstPrompt).getByText(firstPrompt, { exact: true }).hover();
+      await userMessage(page, firstPrompt).getByTestId("rewind-menu-trigger").click();
       const rewindSheet = page.getByTestId("rewind-menu-content");
       await expect(rewindSheet).toBeVisible();
       await expect(
@@ -214,48 +241,52 @@ test.describe("Rewind sheet", () => {
 
       await expect(page.getByTestId("rewind-menu-content")).toHaveCount(0);
       await expect(userMessage(page, secondPrompt)).toHaveCount(0);
-      await expect(page.getByText("Cycle 1", { exact: true })).toHaveCount(0);
+      await expect(
+        page.getByTestId("assistant-message").filter({ hasText: "Prepare deleted rewind turn" }),
+      ).toHaveCount(0);
+      await expectUserMessageVisible(page, retainedPrompt);
       await expectUserMessageCount(page, 1);
       await expectComposerDraft(page, firstPrompt);
 
       await submitMessage(page, replacementPrompt);
       await expectUserMessageVisible(page, replacementPrompt);
+      await expect(page.getByTestId("assistant-message").last()).toContainText(
+        "Claude: " + replacementPrompt,
+      );
+      expect((await workspace.client.waitForFinish(agent.id)).status).toBe("idle");
       await expect(userMessage(page, secondPrompt)).toHaveCount(0);
-      await expect(page.getByText("Cycle 1", { exact: true })).toHaveCount(0);
+      await expect(
+        page.getByTestId("assistant-message").filter({ hasText: "Prepare deleted rewind turn" }),
+      ).toHaveCount(0);
+      await expectUserMessageVisible(page, retainedPrompt);
       await expectUserMessageCount(page, 2);
 
-      await fillComposerDraft(page, "");
-      await composerLocator(page).evaluate((element) => element.blur());
-      await userMessage(page, replacementPrompt).hover();
-      await page.getByTestId("rewind-menu-trigger").last().click();
-      await expect(page.getByTestId("rewind-menu-content")).toBeVisible();
-      await selectRewindOption(page, "Rewind files");
-      await expect(page.getByTestId("rewind-menu-content")).toHaveCount(0);
-      await expectComposerDraft(page, "");
-      await expectUserMessageCount(page, 2);
+      async function rewindFiles(
+        mode: "Rewind files" | "Rewind conversation and files",
+        draft: string,
+      ) {
+        await fillComposerDraft(page, draft);
+        await composerLocator(page).evaluate((element) => element.blur());
+        const message = userMessage(page, replacementPrompt);
+        await message.getByText(replacementPrompt, { exact: true }).hover();
+        await message.getByTestId("rewind-menu-trigger").click();
+        await expect(rewindSheet).toBeVisible();
+        await writeFile(checkpoint, "pending");
+        await selectRewindOption(page, mode);
+        await expect.poll(() => readFile(checkpoint, "utf8")).toBe("checkpoint restored");
+        await expect(rewindSheet).toHaveCount(0);
+      }
+      for (const draft of ["", "Keep this human draft after rewind."]) {
+        await rewindFiles("Rewind files", draft);
+        await expectComposerDraft(page, draft);
+        await expectUserMessageCount(page, 2);
+      }
 
-      const preservedDraft = "Keep this human draft after rewind.";
-      await fillComposerDraft(page, preservedDraft);
-      await composerLocator(page).evaluate((element) => element.blur());
-      await userMessage(page, replacementPrompt).hover();
-      await page.getByTestId("rewind-menu-trigger").last().click();
-      await expect(page.getByTestId("rewind-menu-content")).toBeVisible();
-      await selectRewindOption(page, "Rewind files");
-      await expect(page.getByTestId("rewind-menu-content")).toHaveCount(0);
-      await expectComposerDraft(page, preservedDraft);
-      await expectUserMessageCount(page, 2);
-
-      await fillComposerDraft(page, "");
-      await composerLocator(page).evaluate((element) => element.blur());
-      await userMessage(page, replacementPrompt).hover();
-      await page.getByTestId("rewind-menu-trigger").last().click();
-      await expect(page.getByTestId("rewind-menu-content")).toBeVisible();
-      await selectRewindOption(page, "Rewind conversation and files");
-      await expect(page.getByTestId("rewind-menu-content")).toHaveCount(0);
+      await rewindFiles("Rewind conversation and files", "");
       await expectComposerDraft(page, replacementPrompt);
       await expectUserMessageCount(page, 1);
     } finally {
-      await session.cleanup();
+      await workspace.cleanup();
     }
   });
 
@@ -266,12 +297,10 @@ test.describe("Rewind sheet", () => {
       repoPrefix: "rewind-failure-e2e-",
       title: "Rewind failure e2e",
       initialPrompt: firstPrompt,
-      featureValues: {
-        mockRewindError: rewindError,
-      },
     });
 
     try {
+      await rejectRewind(page, session.agentId, rewindError);
       await openAgentRoute(page, session);
       await expectComposerVisible(page);
 

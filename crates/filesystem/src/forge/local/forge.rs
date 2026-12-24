@@ -1,6 +1,10 @@
-//! Bounded GitHub and GitLab CLI adapters for forge operations.
+//! Bounded forge adapters for GitHub, GitLab and CNB.
 
+mod events;
 mod follow;
+mod jobs;
+mod read;
+
 mod worktree_checkout;
 
 use std::collections::BTreeMap;
@@ -18,17 +22,19 @@ use serde_json::{Value, json};
 use crate::forge::ports::{
     ChangeRequestDiffStat, CheckAnnotation, CheckDetails, CheckFailedJob, CheckOutput,
     ForgeAuthState, ForgeFailureKind, ForgeRuntime, ForgeRuntimeError, ForgeSearch,
-    ForgeSearchItem, ForgeSearchKind, ForgeSearchStates, PullRequestAction, PullRequestCheck,
-    PullRequestCreated, PullRequestMergeMethod, PullRequestStatus, PullRequestStatusRead,
-    PullRequestTimeline, PullRequestTimelineItem, TimelineCommentLocation, TimelineError,
-    TimelineErrorKind, TimelineReviewState,
+    ForgeSearchItem, ForgeSearchKind, ForgeSearchStates, GithubAccount, PullRequestAction,
+    PullRequestCheck, PullRequestCreated, PullRequestMergeMethod, PullRequestStatus,
+    PullRequestStatusRead, PullRequestTimeline, PullRequestTimelineItem, ReviewContent,
+    ReviewTarget, TimelineCommentLocation, TimelineError, TimelineErrorKind, TimelineReviewState,
 };
 use crate::support::checkout_base;
 use crate::support::process::{self, Bounds, RunError, StderrTap};
 
 mod cnb;
+mod github;
 mod gitlab;
 mod resolver;
+mod review;
 
 use resolver::{ForgeKind, HostCache};
 
@@ -57,22 +63,59 @@ query MergeMethods($owner: String!, $name: String!) {
 
 const TIMELINE_QUERY: &str = r"
 query PullRequestTimeline($owner: String!, $name: String!, $number: Int!) {
+  rateLimit { remaining limit }
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      number
+      MERGE_FIELDS
+      timelineItems(last:100,itemTypes:[PULL_REQUEST_COMMIT, HEAD_REF_FORCE_PUSHED_EVENT, REVIEW_REQUESTED_EVENT, REVIEW_REQUEST_REMOVED_EVENT, LABELED_EVENT, UNLABELED_EVENT, ASSIGNED_EVENT, UNASSIGNED_EVENT, RENAMED_TITLE_EVENT, CONVERT_TO_DRAFT_EVENT, READY_FOR_REVIEW_EVENT, CONNECTED_EVENT, DISCONNECTED_EVENT, CROSS_REFERENCED_EVENT, MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT]){
+       pageInfo {hasPreviousPage}
+       nodes {
+       __typename
+       ... on PullRequestCommit { id commit { oid url messageHeadline committedDate author {name user{login}} } }
+       ... on HeadRefForcePushedEvent {id actor{login} createdAt beforeCommit{oid} afterCommit{oid url}}
+       ... on ReviewRequestedEvent {id actor{login} createdAt requestedReviewer{... on User{login} ... on Team{slug}}}
+       ... on ReviewRequestRemovedEvent {id actor{login} createdAt requestedReviewer{... on User{login} ... on Team{slug}}}
+       ... on LabeledEvent {id actor{login} createdAt label{name color}}
+       ... on UnlabeledEvent {id actor{login} createdAt label{name color}}
+       ... on AssignedEvent {id actor{login} createdAt assignee{... on User{login}}}
+       ... on UnassignedEvent {id actor{login} createdAt assignee{... on User{login}}}
+       ... on RenamedTitleEvent {id actor{login} createdAt previousTitle currentTitle}
+       ... on ConvertToDraftEvent {id actor{login} createdAt}
+       ... on ReadyForReviewEvent {id actor{login} createdAt}
+       ... on ConnectedEvent {id actor{login} createdAt subject{... on Issue{number title url}}}
+       ... on DisconnectedEvent {id actor{login} createdAt subject{... on Issue{number title url}}}
+       ... on CrossReferencedEvent {id actor{login} createdAt source{... on Issue{number title url}}}
+       ... on MergedEvent {id actor{login} createdAt commit{oid url}}
+       ... on ClosedEvent {id actor{login} createdAt}
+       ... on ReopenedEvent {id actor{login} createdAt}
+       }
+      }
+      createdAt authorAssociation commits { totalCount }
+      repository { owner { login } }
+      headRepositoryOwner { login }
+      number url body updatedAt headRefOid baseRefOid additions deletions changedFiles
+      files(first: 100) { nodes { path viewerViewedState } }
+      author { login }
+      assignees(first: 50) { nodes { login } }
+      reviewRequests(first: 50) {
+        nodes { requestedReviewer { ... on User { login } ... on Team { slug } } }
+      }
+      labels(first: 50) { nodes { name color } }
+      closingIssuesReferences(first: 25) { nodes { number title url } }
+      latestReviews(first: 50) { nodes { state author { login } } }
       reviews(first: 100) {
-        nodes { id state body url submittedAt author { login url avatarUrl } }
+        nodes { id authorAssociation state body url submittedAt author { __typename login url avatarUrl } }
         pageInfo { hasNextPage }
       }
       comments(first: 100) {
-        nodes { id body url createdAt author { login url avatarUrl } }
+        nodes { id authorAssociation body url createdAt author { __typename login url avatarUrl } }
         pageInfo { hasNextPage }
       }
       reviewThreads(first: 100) {
         nodes {
-          id path line startLine isResolved isOutdated
+          id path line startLine diffSide isResolved isOutdated
           comments(first: 100) {
-            nodes { id body url createdAt author { login url avatarUrl } pullRequestReview { id } }
+            nodes { id authorAssociation body url createdAt diffHunk author { __typename login url avatarUrl } pullRequestReview { id } }
             pageInfo { hasNextPage }
           }
         }
@@ -90,6 +133,11 @@ pub struct LocalForge {
     cnb_executable: PathBuf,
     ssh_executable: PathBuf,
     hosts: Arc<Mutex<HostCache>>,
+    reads: read::Reader,
+    limits: github::limits::Limits,
+    pins: review::Pins,
+    jobs: jobs::RunCache,
+    streams: events::Streams,
 }
 
 impl Default for LocalForge {
@@ -99,26 +147,59 @@ impl Default for LocalForge {
 }
 
 impl LocalForge {
+    /// True only on the expected pushed commit with no staged, unstaged or untracked work.
+    #[must_use]
+    pub fn clean_head(cwd: &str, expected: &str) -> bool {
+        let path = Path::new(cwd);
+        git_required(path, &["rev-parse", "HEAD"], READ_TIMEOUT).is_ok_and(|head| head == expected)
+            && git_required(
+                path,
+                &["status", "--porcelain", "--untracked-files=all"],
+                READ_TIMEOUT,
+            )
+            .is_ok_and(|status| status.is_empty())
+    }
+
     /// Resolve `gh`, `glab`, `cnb` and SSH aliases from the server process environment.
     #[must_use]
     pub fn new() -> Self {
         Self {
+            reads: read::Reader::cli(),
             executable: PathBuf::from("gh"),
             gitlab_executable: PathBuf::from("glab"),
             cnb_executable: PathBuf::from("cnb"),
             ssh_executable: PathBuf::from("ssh"),
             hosts: Arc::default(),
+            limits: github::limits::Limits::default(),
+            pins: review::Pins::default(),
+            jobs: jobs::RunCache::default(),
+            streams: events::Streams::default(),
+        }
+    }
+
+    /// Enable pooled GitHub reads with the host's single-exchange HTTP transport.
+    /// Clones share connections, account-scoped credentials and quotas. Writes still use gh.
+    #[must_use]
+    pub fn with_github_http(client: Arc<dyn crate::forge::github_http::GithubHttp>) -> Self {
+        Self {
+            reads: read::Reader::with_client(client),
+            ..Self::new()
         }
     }
 
     #[cfg(test)]
     pub(crate) fn with_executable(executable: PathBuf) -> Self {
         Self {
+            reads: read::Reader::cli(),
             gitlab_executable: executable.with_file_name("glab"),
             cnb_executable: executable.with_file_name("cnb"),
             ssh_executable: executable.with_file_name("ssh"),
             executable,
             hosts: Arc::default(),
+            limits: github::limits::Limits::default(),
+            pins: review::Pins::default(),
+            jobs: jobs::RunCache::default(),
+            streams: events::Streams::default(),
         }
     }
 
@@ -140,7 +221,12 @@ impl LocalForge {
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GH_PROMPT_DISABLED", "1");
         command.env("GH_HOST", &context.host).env_remove("GH_REPO");
-        run_command(command, timeout, CommandFamily::Forge).map(|output| output.stdout)
+        let result =
+            run_command(command, timeout, CommandFamily::Forge).map(|output| output.stdout);
+        if let Err(error) = &result {
+            self.note_limit(cwd, context, error);
+        }
+        result
     }
 
     fn github_merge_methods(
@@ -164,7 +250,12 @@ impl LocalForge {
             format!("name={name}"),
         ];
         let output = self
-            .gh(cwd, context, &arguments, Duration::from_secs(5))
+            .fetch(
+                cwd,
+                context,
+                read::Request::Graph(MERGE_METHODS_QUERY, json!({"owner":owner,"name":name})),
+                || self.gh(cwd, context, &arguments, Duration::from_secs(5)),
+            )
             .ok()?;
         let value = parse_json(&output).ok()?;
         let repository = value.pointer("/data/repository")?;
@@ -177,6 +268,7 @@ impl LocalForge {
 
     fn status_with_context(
         &self,
+        preflight: bool,
         cwd: &Path,
         context: &ForgeContext,
     ) -> Result<PullRequestStatusRead, ForgeRuntimeError> {
@@ -189,6 +281,7 @@ impl LocalForge {
         if context.kind == ForgeKind::Cnb {
             return cnb::status(self, cwd, context);
         }
+        self.limits.check(&context.host)?;
         let branch = git_optional(
             cwd,
             &["symbolic-ref", "--quiet", "--short", "HEAD"],
@@ -202,9 +295,28 @@ impl LocalForge {
             });
         };
         let mut arguments = strings(&["pr", "view"]);
-        arguments.extend(renamed_upstream(cwd, &branch)?);
+        let upstream = renamed_upstream(cwd, &branch)?;
+        arguments.extend(upstream.clone());
         arguments.extend(strings(&["--json", STATUS_FIELDS]));
-        match self.gh(cwd, context, &arguments, READ_TIMEOUT) {
+        let result = if preflight {
+            self.gh(cwd, context, &arguments, READ_TIMEOUT)
+        } else {
+            let target = read::Target::Branch {
+                name: upstream.as_deref().unwrap_or(&branch),
+                explicit: upstream.is_some(),
+            };
+            self.fetch_gh(
+                cwd,
+                context,
+                read::Request::Items(read::Items {
+                    kind: "pr",
+                    fields: STATUS_FIELDS,
+                    target,
+                }),
+                &arguments,
+            )
+        };
+        match result {
             Ok(output) => {
                 let value = parse_json(&output)?;
                 let reset_at = workspace_reset_at(cwd, &branch)?;
@@ -241,7 +353,86 @@ impl LocalForge {
     }
 }
 
+fn encode_segment(value: &str) -> String {
+    let mut result = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            result.push(char::from(byte));
+        } else {
+            use std::fmt::Write;
+            write!(result, "%{byte:02X}").expect("writing to a String cannot fail");
+        }
+    }
+    result
+}
+
 impl ForgeRuntime for LocalForge {
+    fn watch_github(
+        &self,
+        url: &str,
+        key: &str,
+        notify: crate::forge::ports::GithubNotify,
+    ) -> crate::forge::ports::GithubWatch {
+        use crate::forge::ports::GithubWatch;
+        if self.streams.unsupported() {
+            GithubWatch::Unsupported
+        } else if self.streams.watch(&self.executable, url, key, notify) {
+            GithubWatch::Watching
+        } else {
+            GithubWatch::Busy
+        }
+    }
+    fn reader(&self, account: Option<&GithubAccount>) -> Option<Box<dyn ForgeRuntime>> {
+        let mut reader = self.clone();
+        reader.reads.account = account.cloned();
+        Some(Box::new(reader))
+    }
+
+    fn github_account(&self, cwd: &str) -> Option<GithubAccount> {
+        if let Some(account) = &self.reads.account {
+            return Some(account.clone());
+        }
+        let cwd = require_git_directory(cwd).ok()?;
+        let context = self.read_context(&cwd).ok()?;
+        if context.kind != ForgeKind::Github {
+            return None;
+        }
+        let login = read::auth::login(&self.executable, &cwd, &context.host)?;
+        Some(GithubAccount {
+            scope: read::scope(&cwd, &context, &login)?,
+            login,
+        })
+    }
+
+    fn github(
+        &self,
+        cwd: &str,
+        input: &Value,
+        write: bool,
+    ) -> Result<crate::forge::ports::GithubResponse, ForgeRuntimeError> {
+        self.github_operation(cwd, input, write)
+    }
+
+    fn review_content(
+        &self,
+        cwd: &str,
+        target: ReviewTarget<'_>,
+        base: &str,
+        path: Option<&str>,
+    ) -> Result<ReviewContent, ForgeRuntimeError> {
+        review::review_content(self, cwd, target, base, path)
+    }
+
+    fn rerun_check(
+        &self,
+        cwd: &str,
+        target: ReviewTarget<'_>,
+        run: u64,
+        job: Option<u64>,
+    ) -> Result<(), ForgeRuntimeError> {
+        review::rerun_check(self, cwd, target, run, job)
+    }
+
     fn admits_repository(
         &self,
         cwd: &str,
@@ -269,7 +460,7 @@ impl ForgeRuntime for LocalForge {
         states: ForgeSearchStates,
     ) -> Result<ForgeSearch, ForgeRuntimeError> {
         let cwd = require_git_directory(cwd)?;
-        let context = match self.forge_context(&cwd) {
+        let context = match self.read_context(&cwd) {
             Ok(context) => context,
             Err(error) if error.kind == ForgeFailureKind::NoRemote => {
                 return Ok(unavailable_search(ForgeAuthState::NoRemote));
@@ -300,7 +491,20 @@ impl ForgeRuntime for LocalForge {
                 arguments.extend(strings(&["--state", "all"]));
             }
             arguments.extend(strings(&["--limit", &limit.to_string()]));
-            (kind, self.gh(&cwd, &context, &arguments, READ_TIMEOUT))
+            let target = read::Target::Search(query, states == ForgeSearchStates::All, limit);
+            (
+                kind,
+                self.fetch_gh(
+                    &cwd,
+                    &context,
+                    read::Request::Items(read::Items {
+                        kind: command,
+                        fields,
+                        target,
+                    }),
+                    &arguments,
+                ),
+            )
         })
         .collect();
         let requested = attempts.len();
@@ -404,7 +608,7 @@ impl ForgeRuntime for LocalForge {
         cwd: &str,
     ) -> Result<PullRequestStatusRead, ForgeRuntimeError> {
         let cwd = require_git_directory(cwd)?;
-        let context = match self.forge_context(&cwd) {
+        let context = match self.read_context(&cwd) {
             Ok(context) => context,
             Err(error) if error.kind == ForgeFailureKind::NoRemote => {
                 return Ok(PullRequestStatusRead {
@@ -415,7 +619,7 @@ impl ForgeRuntime for LocalForge {
             }
             Err(error) => return Err(error),
         };
-        let mut read = self.status_with_context(&cwd, &context)?;
+        let mut read = self.status_with_context(false, &cwd, &context)?;
         if let Some(status) = &mut read.status
             && let Some(facts) = &mut status.github
         {
@@ -440,7 +644,7 @@ impl ForgeRuntime for LocalForge {
     ) -> Result<(), ForgeRuntimeError> {
         let cwd = require_git_directory(cwd)?;
         let context = self.forge_context(&cwd)?;
-        let read = self.status_with_context(&cwd, &context)?;
+        let read = self.status_with_context(true, &cwd, &context)?;
         let target = pull_request_target(&read, expected_url, action)?;
         match context.kind {
             ForgeKind::Gitlab => gitlab::update(self, &cwd, &context, target, action),
@@ -452,7 +656,22 @@ impl ForgeRuntime for LocalForge {
                     PullRequestAction::Ready => strings(&["pr", "ready", url]),
                     PullRequestAction::Close => strings(&["pr", "close", url]),
                     PullRequestAction::Merge(method) => {
-                        strings(&["pr", "merge", url, merge_method_flag(method)])
+                        let head = target
+                            .status
+                            .head_sha
+                            .as_deref()
+                            .filter(|sha| !sha.is_empty())
+                            .ok_or_else(|| {
+                                forge_error(ForgeFailureKind::Invalid, "Missing pull request head")
+                            })?;
+                        strings(&[
+                            "pr",
+                            "merge",
+                            url,
+                            merge_method_flag(method),
+                            "--match-head-commit",
+                            head,
+                        ])
                     }
                 };
                 self.gh(&cwd, &context, &arguments, WRITE_TIMEOUT)?;
@@ -469,7 +688,7 @@ impl ForgeRuntime for LocalForge {
     ) -> Result<(), ForgeRuntimeError> {
         let cwd = require_git_directory(cwd)?;
         let context = self.forge_context(&cwd)?;
-        let status = self.status_with_context(&cwd, &context)?;
+        let status = self.status_with_context(true, &cwd, &context)?;
         if context.kind == ForgeKind::Gitlab {
             return gitlab::auto_merge(self, &cwd, &context, &status, (enabled, merge_method));
         }
@@ -502,7 +721,7 @@ impl ForgeRuntime for LocalForge {
         repo_name: &str,
     ) -> Result<PullRequestTimeline, ForgeRuntimeError> {
         let cwd = require_git_directory(cwd)?;
-        let context = self.forge_context(&cwd)?;
+        let context = self.read_context(&cwd)?;
         if context.kind == ForgeKind::Gitlab {
             return gitlab::timeline::timeline(self, &cwd, &context, pr_number);
         }
@@ -513,7 +732,10 @@ impl ForgeRuntime for LocalForge {
             "api".to_owned(),
             "graphql".to_owned(),
             "-f".to_owned(),
-            format!("query={TIMELINE_QUERY}"),
+            format!(
+                "query={}",
+                TIMELINE_QUERY.replace("MERGE_FIELDS", github::merge::FIELDS)
+            ),
             // `-f` keeps names as strings; `-F` would coerce "2048" or read "@file".
             "-f".to_owned(),
             format!("owner={repo_owner}"),
@@ -522,7 +744,14 @@ impl ForgeRuntime for LocalForge {
             "-F".to_owned(),
             format!("number={pr_number}"),
         ];
-        match self.gh(&cwd, &context, &arguments, READ_TIMEOUT) {
+        let query = TIMELINE_QUERY.replace("MERGE_FIELDS", github::merge::FIELDS);
+        let variables = json!({"owner":repo_owner,"name":repo_name,"number":pr_number});
+        match self.fetch_gh(
+            &cwd,
+            &context,
+            read::Request::Graph(&query, variables),
+            &arguments,
+        ) {
             Ok(output) => parse_timeline(&output, pr_number),
             Err(error)
                 if matches!(
@@ -531,6 +760,7 @@ impl ForgeRuntime for LocalForge {
                 ) =>
             {
                 Ok(PullRequestTimeline {
+                    summary: None,
                     pr_number,
                     items: Vec::new(),
                     truncated: false,
@@ -594,7 +824,7 @@ impl ForgeRuntime for LocalForge {
         query: crate::forge::ports::CheckDetailsQuery<'_>,
     ) -> Result<CheckDetails, ForgeRuntimeError> {
         let cwd = require_git_directory(cwd)?;
-        let context = self.forge_context(&cwd)?;
+        let context = self.read_context(&cwd)?;
         if context.kind == ForgeKind::Gitlab {
             return gitlab::pipeline::check_details(self, &cwd, &context, query);
         }
@@ -627,42 +857,43 @@ impl ForgeRuntime for LocalForge {
             )
         })?;
         let repo = format!("repos/{owner}/{name}");
-        let check = parse_json(&self.gh(
-            &cwd,
-            &context,
-            &strings(&["api", &format!("{repo}/check-runs/{check_run_id}")]),
-            READ_TIMEOUT,
-        )?)?;
-        let annotations = parse_annotations(&parse_json(&self.gh(
-            &cwd,
-            &context,
-            // Query parameters stay in the path: `gh api` turns `-f` fields into a POST body.
-            &strings(&[
-                "api",
-                &format!(
-                    "{repo}/check-runs/{check_run_id}/annotations?per_page={CHECK_ANNOTATION_LIMIT}"
-                ),
-            ]),
-            READ_TIMEOUT,
-        )?)?)?;
-        let workflow_run_id = workflow_run_id.or_else(|| {
-            check
-                .pointer("/check_suite/workflow_run/id")
-                .and_then(Value::as_u64)
-        });
-        let (failed_jobs, jobs_truncated) = match workflow_run_id {
-            Some(run_id) => parse_failed_jobs(&parse_json(&self.gh(
-                &cwd,
-                &context,
-                &strings(&[
-                    "api",
-                    &format!("{repo}/actions/runs/{run_id}/jobs?per_page={CHECK_JOB_LIMIT}"),
-                ]),
-                READ_TIMEOUT,
-            )?)?)?,
-            None => (Vec::new(), false),
+        let api = jobs::Actions {
+            forge: self,
+            cwd: &cwd,
+            context: &context,
+            repo: &repo,
+            scope: query.scope,
         };
+        if query.part == Some("log") {
+            return api.log(
+                check_run_id,
+                workflow_run_id.ok_or_else(|| malformed("Missing run"))?,
+            );
+        }
+        let jobs::Overview {
+            check,
+            annotations,
+            jobs,
+            workflow_run_id,
+        } = api.overview(check_run_id, workflow_run_id)?;
+        let (mut failed_jobs, jobs_truncated) = parse_failed_jobs(&jobs, check_run_id)?;
+        let mut log = if query.part.is_none() {
+            review::load_log(self, &cwd, &context, &repo, &jobs, check_run_id)
+        } else {
+            None
+        };
+        // Keep failure logs in their existing location for older clients and agent handoff.
+        if let Some(job) = failed_jobs
+            .iter_mut()
+            .find(|job| job.job_id == check_run_id)
+        {
+            (job.log_tail, job.log_truncated) = log.take().unzip();
+        }
+        let (log_tail, log_truncated) = log.unzip();
         Ok(CheckDetails {
+            log_tail,
+            log_truncated,
+            steps: review::job_steps(&jobs, check_run_id),
             check_run_id: integer(&check, "id")?,
             workflow_run_id,
             name: string(&check, "name")?,
@@ -1291,10 +1522,14 @@ fn parse_checks(value: Option<&Value>) -> Vec<PullRequestCheck> {
                     url: optional_string(&value, "detailsUrl"),
                     workflow: optional_string(&value, "workflowName"),
                     duration: check_duration(&value),
-                    check_run_id: value.get("databaseId").and_then(Value::as_u64),
+                    check_run_id: value
+                        .get("databaseId")
+                        .and_then(Value::as_u64)
+                        .or_else(|| review::action_ids(&value).map(|(_, job)| job)),
                     workflow_run_id: value
                         .pointer("/checkSuite/workflowRun/databaseId")
-                        .and_then(Value::as_u64),
+                        .and_then(Value::as_u64)
+                        .or_else(|| review::action_ids(&value).map(|(run, _)| run)),
                     traits: None,
                 }
             }
@@ -1315,7 +1550,7 @@ fn parse_checks(value: Option<&Value>) -> Vec<PullRequestCheck> {
             }
             _ => continue,
         };
-        checks.insert(check.name.clone(), check);
+        checks.insert((check.name.clone(), check.workflow.clone()), check);
     }
     checks.into_values().collect()
 }
@@ -1378,6 +1613,7 @@ fn parse_timeline(
     let value = parse_json(output)?;
     let Some(pr) = value.pointer("/data/repository/pullRequest") else {
         return Ok(PullRequestTimeline {
+            summary: None,
             pr_number: requested_number,
             items: Vec::new(),
             truncated: false,
@@ -1390,6 +1626,7 @@ fn parse_timeline(
     };
     if pr.is_null() {
         return Ok(PullRequestTimeline {
+            summary: None,
             pr_number: requested_number,
             items: Vec::new(),
             truncated: false,
@@ -1450,6 +1687,12 @@ fn parse_timeline(
             .iter()
             .any(|thread| page_has_next(thread, "comments"));
     Ok(PullRequestTimeline {
+        summary: review::summary(pr).map(|mut summary| {
+            if let Some(rate) = value.pointer("/data/rateLimit") {
+                summary["quota"] = rate.clone();
+            }
+            summary
+        }),
         pr_number: pr
             .get("number")
             .and_then(Value::as_u64)
@@ -1546,12 +1789,15 @@ fn parse_annotations(value: &Value) -> Result<Vec<CheckAnnotation>, ForgeRuntime
         .collect())
 }
 
-fn parse_failed_jobs(value: &Value) -> Result<(Vec<CheckFailedJob>, bool), ForgeRuntimeError> {
+fn parse_failed_jobs(
+    value: &Value,
+    selected: u64,
+) -> Result<(Vec<CheckFailedJob>, bool), ForgeRuntimeError> {
     let values = value
         .get("jobs")
         .and_then(Value::as_array)
         .ok_or_else(|| malformed("Workflow jobs response is missing jobs"))?;
-    let failed = values
+    let mut failed = values
         .iter()
         .filter(|job| {
             matches!(
@@ -1561,6 +1807,12 @@ fn parse_failed_jobs(value: &Value) -> Result<(Vec<CheckFailedJob>, bool), Forge
         })
         .collect::<Vec<_>>();
     let truncated = values.len() >= CHECK_JOB_LIMIT || failed.len() > FAILED_JOB_LIMIT;
+    // Keep the chosen job in the bounded response even for a large failing matrix.
+    if let Some(index) = failed.iter().position(|job| job["id"] == selected)
+        && index >= FAILED_JOB_LIMIT
+    {
+        failed.swap(index, FAILED_JOB_LIMIT - 1);
+    }
     let jobs = failed
         .into_iter()
         .take(FAILED_JOB_LIMIT)

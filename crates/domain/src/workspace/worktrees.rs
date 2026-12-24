@@ -46,6 +46,8 @@ pub struct WorktreeChangeRequest {
 /// Creation intent, including the identity reserved by the creation coordinator.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorktreeCreation {
+    /// GitHub work item to persist with the new workspace.
+    pub linked_work: Option<crate::workspace::records::LinkedWork>,
     /// Source directory, or the selected project's root when omitted.
     pub cwd: Option<String>,
     /// Explicit active owning project.

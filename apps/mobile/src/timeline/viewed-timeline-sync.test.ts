@@ -861,6 +861,20 @@ test("disconnect cancels paging and reconnect restores membership before fresh c
   world.expectNoPendingFetch();
 });
 
+test("tracks one outage across tab switches until the host reconnects", () => {
+  const { sync } = new TimelineWorld();
+  sync.setConnected(true);
+  sync.setConnected(false);
+  const start = sync.getDisconnectedAt();
+  expect(start).toEqual(expect.any(Number));
+  sync.replaceVisibleAgentIds("workspace", ["agent-b"]);
+  sync.setConnected(false);
+  expect(sync.getDisconnectedAt()).toBe(start);
+  sync.setConnected(true);
+  expect(sync.getDisconnectedAt()).toBeNull();
+  sync.dispose();
+});
+
 test("navigation while disconnected keeps both opened chats for reconnect", async () => {
   const world = new TimelineWorld();
   world.sync.replaceVisibleAgentIds("workspace", ["agent-a"]);

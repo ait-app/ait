@@ -15,7 +15,10 @@ const MOBILE_VIEWPORT = { width: 390, height: 844 };
 
 test.use({
   e2eDaemonEnvironment: {
-    AIT_SERVER_CODEX_BIN: path.join(repoRoot, "crates/provider/tests/fixtures/codex_app_server.py"),
+    AIT_SERVER_CODEX_BIN: path.join(
+      repoRoot,
+      "crates/provider/codex/tests/fixtures/codex_app_server.py",
+    ),
   },
 });
 
@@ -251,10 +254,11 @@ test.describe("provider settings overlay stack", () => {
       await clickNewChat(page);
       await expectComposerVisible(page);
       await writeFile(catalogFile, catalog("after-refresh", "After refresh"));
+      // Opening a picker only refreshes catalogs older than a minute.
+      await page.clock.setFixedTime(new Date(Date.now() + 61_000)); // virtual time
       await openModelPicker(page);
-      const back = page.getByRole("button", { name: "Back", exact: true });
-      if (await back.isVisible()) await back.click();
-      await page.getByTestId("model-provider-codex").click();
+      // One available provider opens directly to its models, without a
+      // provider picker or a Back action.
       await expect(page.getByTestId("model-row-codex-after-refresh")).toBeVisible({
         timeout: 30_000,
       });

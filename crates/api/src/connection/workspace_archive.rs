@@ -119,12 +119,50 @@ async fn worktree(state: &Shared, params: Value) -> Result<Value, ErrorCode> {
         Ok(plan) => plan,
         Err(error) => return Ok(failure(&error)),
     };
-    let agents = retire(state, plan.workspace_ids.clone()).await?;
-    let plan = teardown(state, plan).await?;
-    match finish(state, plan).await? {
-        Ok(()) => Ok(json!({"success":true,"removedAgents":agents,"error":null})),
+    match complete(state, plan).await? {
+        Ok(agents) => Ok(json!({"success":true,"removedAgents":agents,"error":null})),
         Err(error) => Ok(failure(&error)),
     }
+}
+
+impl crate::Api {
+    /// Archive `workspace` after the host observed the merge of `url` and its grace period.
+    /// Completes the same Agent, Bot and checkout cleanup as a manual worktree archive.
+    ///
+    /// # Errors
+    /// Returns a runtime, stale target, registry or resource cleanup failure.
+    pub async fn archive_merged_workspace(
+        &self,
+        workspace: String,
+        url: String,
+    ) -> Result<(), ErrorCode> {
+        let state = &self.shared;
+        let plan = state
+            .runtime
+            .run_queued(
+                state.metadata.worktrees.clone(),
+                ErrorCode::RegistryIo,
+                move |worktrees| {
+                    worktrees
+                        .begin_merged_archive(&workspace, &url, chrono::Utc::now())
+                        .map_err(|_| ErrorCode::RegistryIo)
+                },
+            )
+            .await?;
+        complete(state, plan)
+            .await?
+            .map(|_| ())
+            .map_err(|_| ErrorCode::RegistryIo)
+    }
+}
+
+async fn complete(
+    state: &Shared,
+    plan: PendingArchive,
+) -> Result<Result<Vec<String>, WorktreesError>, ErrorCode> {
+    let agents = retire(state, plan.workspace_ids.clone()).await?;
+    let plan = teardown(state, plan).await?;
+    Ok(finish(state, plan).await?.map(|()| agents))
 }
 
 async fn begin(

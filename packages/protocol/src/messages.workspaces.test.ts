@@ -923,6 +923,7 @@ describe("workspace message schemas", () => {
           scriptName: "web",
           script: {
             scriptName: "web",
+            runId: "run-1",
             type: "service",
             hostname: "web--repo.localhost",
             port: 3000,
@@ -935,7 +936,7 @@ describe("workspace message schemas", () => {
       }),
     ).toMatchObject({
       type: "workspace.script.start.response",
-      payload: { script: { terminalId: "terminal-1", lifecycle: "running" } },
+      payload: { script: { runId: "run-1", terminalId: "terminal-1", lifecycle: "running" } },
     });
   });
 

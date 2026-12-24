@@ -1,3 +1,5 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { seedWorkspace, type SeedDaemonClient } from "./seed-client";
 import { getServerId } from "./server-id";
@@ -20,11 +22,16 @@ export interface MockAgentOptions {
   model?: string;
   thinkingOptionId?: string;
   modeId?: string;
+  planMode?: boolean;
   featureValues?: Record<string, unknown>;
 }
 
+export async function configureBrowserTurns(cwd: string, options: Record<string, unknown>) {
+  await writeFile(join(cwd, ".git", "offline-turn.json"), JSON.stringify(options));
+}
+
 /**
- * Seeds a temp git repo, opens it as a project, and creates a ready mock-provider
+ * Seeds a temp git repo, opens it as a project, and creates an offline Codex
  * agent in it via the daemon. Returns the agent id plus a cleanup that closes the
  * client and removes the repo. Pair with {@link openAgentRoute} to drive the UI.
  */
@@ -37,16 +44,19 @@ export async function seedMockAgentWorkspace(
     port: options.port,
   });
   try {
+    if (options.featureValues) {
+      await configureBrowserTurns(workspace.repoPath, options.featureValues);
+    }
     const agent = await workspace.client.createAgent({
-      provider: "mock",
+      provider: "codex",
       cwd: workspace.repoPath,
       workspaceId: workspace.workspaceId,
       title: options.title,
-      modeId: options.modeId ?? "load-test",
+      modeId: options.modeId ?? "auto",
       model: options.model ?? "e2e-fast-stream",
       thinkingOptionId: options.thinkingOptionId,
       initialPrompt: options.initialPrompt,
-      featureValues: options.featureValues,
+      featureValues: options.planMode ? { plan_mode: true } : undefined,
     });
     return {
       agentId: agent.id,

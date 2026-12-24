@@ -1,3 +1,4 @@
+import { createFrameReaders } from "../support/helpers/ait-frames";
 import { expect, test, type Page } from "../support/fixtures";
 import { clickSidebarSettings } from "../support/helpers/sidebar-menu";
 import { composerLocator, expectComposerVisible } from "../support/helpers/composer";
@@ -110,41 +111,25 @@ async function installListCommandsStub(page: Page): Promise<void> {
   await page.routeWebSocket(daemonWsRoutePattern(), (ws) => {
     const server = ws.connectToServer();
 
+    const frames = createFrameReaders();
     ws.onMessage((message) => {
+      frames.client(message);
       server.send(message);
     });
 
     server.onMessage((message) => {
-      if (typeof message !== "string") {
-        ws.send(message);
+      const response = frames.server(message);
+      if (
+        (response?.type === "agent.commands.list.response" ||
+          response?.type === "agent.commands.list.v2.response") &&
+        typeof message === "string"
+      ) {
+        const envelope = JSON.parse(message);
+        envelope.result.commands = TEST_COMMANDS;
+        envelope.result.error = null;
+        ws.send(JSON.stringify(envelope));
         return;
       }
-
-      try {
-        const parsed = JSON.parse(message) as {
-          type?: string;
-          message?: {
-            type?: string;
-            payload?: {
-              commands?: unknown;
-              error?: string | null;
-            };
-          };
-        };
-        if (
-          parsed.type === "session" &&
-          parsed.message?.type === "agent.commands.list.response" &&
-          parsed.message.payload
-        ) {
-          parsed.message.payload.commands = TEST_COMMANDS;
-          parsed.message.payload.error = null;
-          ws.send(JSON.stringify(parsed));
-          return;
-        }
-      } catch {
-        // Forward non-JSON frames unchanged.
-      }
-
       ws.send(message);
     });
   });
@@ -672,11 +657,12 @@ test.describe("Composer autocomplete", () => {
           timeout: 30_000,
         });
 
-        await page.getByRole("button", { name: "Open menu" }).click();
-        await expectMobileAgentSidebarVisible(page);
-
+        // Opening the sidebar can dismiss the popover on blur. Check the same
+        // hit target before and after, even when the popover is unmounted.
         const popoverBox = await popover.boundingBox();
         expect(popoverBox).not.toBeNull();
+        await page.getByRole("button", { name: "Open menu" }).click();
+        await expectMobileAgentSidebarVisible(page);
 
         const topTestId = await getTopTestIdAtPoint(
           page,
@@ -685,6 +671,18 @@ test.describe("Composer autocomplete", () => {
         );
 
         expect(topTestId).not.toBe("composer-autocomplete-popover");
+        await expect
+          .poll(() =>
+            popover.evaluateAll(
+              (nodes, point) =>
+                nodes.some((node) => node.contains(document.elementFromPoint(point.x, point.y))),
+              {
+                x: popoverBox!.x + popoverBox!.width / 2,
+                y: popoverBox!.y + popoverBox!.height / 2,
+              },
+            ),
+          )
+          .toBe(false);
       } finally {
         await agent.cleanup();
       }

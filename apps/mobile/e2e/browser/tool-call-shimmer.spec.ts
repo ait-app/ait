@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "../support/fixtures";
+import { createFrameReaders } from "../support/helpers/ait-frames";
 import { daemonWsRoutePattern } from "../support/helpers/daemon-port";
 import { expectComposerVisible } from "../support/helpers/composer";
 import { openAgentRoute, seedMockAgentWorkspace } from "../support/helpers/mock-agent";
@@ -14,23 +15,10 @@ interface ShimmerEvidence {
   startPx: number;
 }
 
-function parseSessionMessage(message: WebSocketMessage): Record<string, unknown> | null {
-  const raw = typeof message === "string" ? message : message.toString("utf8");
-  try {
-    const envelope = JSON.parse(raw) as { type?: unknown; message?: unknown };
-    return envelope.type === "session" && envelope.message && typeof envelope.message === "object"
-      ? (envelope.message as Record<string, unknown>)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
 function getToolCallStatus(
-  message: WebSocketMessage,
+  sessionMessage: ReturnType<ReturnType<typeof createFrameReaders>["server"]>,
   agentId: string,
 ): { callId: string; status: string } | null {
-  const sessionMessage = parseSessionMessage(message);
   if (sessionMessage?.type !== "agent.stream") {
     return null;
   }
@@ -51,9 +39,9 @@ function getToolCallStatus(
 function replaceToolCallStatus(message: WebSocketMessage, status: string): string {
   const raw = typeof message === "string" ? message : message.toString("utf8");
   const envelope = JSON.parse(raw) as {
-    message?: { payload?: { event?: { item?: { status?: string } } } };
+    params?: { event?: { item?: { status?: string } } };
   };
-  const item = envelope.message?.payload?.event?.item;
+  const item = envelope.params?.event?.item;
   if (!item) {
     throw new Error("Expected a tool-call session message");
   }
@@ -79,6 +67,7 @@ async function gateSecondToolCall(page: Page, agentId: string) {
 
   await page.routeWebSocket(daemonWsRoutePattern(), (ws) => {
     const server = ws.connectToServer();
+    const frames = createFrameReaders();
     forwardSecondRunning = () => {
       if (secondRunningMessage) {
         ws.send(secondRunningMessage);
@@ -91,7 +80,7 @@ async function gateSecondToolCall(page: Page, agentId: string) {
         return;
       }
 
-      const toolCall = getToolCallStatus(message, agentId);
+      const toolCall = getToolCallStatus(frames.server(message), agentId);
       if (!toolCall) {
         ws.send(message);
         return;

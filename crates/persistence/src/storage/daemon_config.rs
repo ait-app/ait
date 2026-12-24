@@ -17,6 +17,7 @@ const PATCH_FIELDS: &[&str] = &[
     "browserTools",
     "providers",
     "metadataGeneration",
+    "github",
     "autoArchiveAfterMerge",
     "gitWorktreeSubcommand",
     "enableTerminalAgentHooks",
@@ -259,6 +260,25 @@ fn validate_config(value: &Value) -> Result<(), DaemonConfigStoreError> {
     }) {
         return Err(DaemonConfigStoreError::Invalid);
     }
+    if let Some(github) = config.get("github") {
+        let options = github.as_object().ok_or(DaemonConfigStoreError::Invalid)?;
+        for (key, val) in options {
+            let valid = match key.as_str() {
+                "prFollow" => matches!(val.as_str(), Some("off" | "notify" | "autofix")),
+                "maxAttempts" => val.as_u64().is_some_and(|n| (1..=10).contains(&n)),
+                "templates" => val.as_object().is_some_and(|map| {
+                    map.len() <= 10
+                        && map
+                            .values()
+                            .all(|v| v.as_str().is_some_and(|s| s.len() <= 32_768))
+                }),
+                _ => false,
+            };
+            if !valid {
+                return Err(DaemonConfigStoreError::Invalid);
+            }
+        }
+    }
     boolean_field(config, "autoArchiveAfterMerge", true)?;
     GitWorktreeSubcommand::from_config(value)?;
     boolean_field(config, "enableTerminalAgentHooks", true)?;
@@ -455,6 +475,7 @@ fn reloadable_path(path: &str) -> Option<String> {
         | "cors"
         | "trustedProxies"
         | "git"
+        | "github"
         | "autoArchiveAfterMerge"
         | "gitWorktreeSubcommand"
         | "enableTerminalAgentHooks"

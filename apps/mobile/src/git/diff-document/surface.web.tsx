@@ -104,7 +104,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
   const forcePaintRef = useRef(true);
   const canvasWindowRef = useRef({ top: 0, height: 0 });
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
-  const [fileWindowTop, setFileWindowTop] = useState(0);
+  const fileWindowTopRef = useRef(0);
   const [interactionFiles, setInteractionFiles] = useState<
     ReturnType<typeof buildDiffDocumentModel>["files"]
   >([]);
@@ -159,49 +159,51 @@ export function DiffSurface(props: DiffSurfaceProps) {
   const measurement =
     readyTypographyResource === typographyResource ? typographyResource.measureText : null;
   const reviewActions = props.mode.kind === "working" ? props.mode.reviewActions : undefined;
-  const model = useMemo(() => {
-    if (!loadedTypography || !measurement) {
-      return emptyDiffDocumentModel({
+  const buildWindow = useCallback(
+    (fileWindowTop: number) => {
+      if (!loadedTypography || !measurement) {
+        return emptyDiffDocumentModel({
+          layout: props.displayPreferences.layout,
+          wrapLines: props.displayPreferences.wrapLines,
+          viewportWidth: viewport.width,
+          lineHeight: desiredTypography.lineHeight,
+        });
+      }
+      const next = workspaceCache.buildModel({
+        files: props.files,
+        collapsedFilePaths: props.collapsedFilePaths,
         layout: props.displayPreferences.layout,
         wrapLines: props.displayPreferences.wrapLines,
         viewportWidth: viewport.width,
-        lineHeight: desiredTypography.lineHeight,
+        typography: loadedTypography,
+        measureText: measurement,
+        palette: props.palette,
+        reviewActions,
+        labels: {
+          binary: t("workspace.git.diff.binaryFile"),
+          tooLarge: t("workspace.git.diff.tooLarge"),
+        },
+        materializationWindow: diffMaterializationWindow(fileWindowTop, viewport.height),
       });
-    }
-    const next = workspaceCache.buildModel({
-      files: props.files,
-      collapsedFilePaths: props.collapsedFilePaths,
-      layout: props.displayPreferences.layout,
-      wrapLines: props.displayPreferences.wrapLines,
-      viewportWidth: viewport.width,
-      typography: loadedTypography,
-      measureText: measurement,
-      palette: props.palette,
+      return next;
+    },
+    [
+      measurement,
+      props.collapsedFilePaths,
+      props.displayPreferences.layout,
+      props.displayPreferences.wrapLines,
+      props.files,
+      props.palette,
       reviewActions,
-      labels: {
-        binary: t("workspace.git.diff.binaryFile"),
-        tooLarge: t("workspace.git.diff.tooLarge"),
-      },
-      materializationWindow: diffMaterializationWindow(fileWindowTop, viewport.height),
-    });
-    return next;
-  }, [
-    fileWindowTop,
-    measurement,
-    props.collapsedFilePaths,
-    props.displayPreferences.layout,
-    props.displayPreferences.wrapLines,
-    props.files,
-    props.palette,
-    reviewActions,
-    t,
-    desiredTypography.lineHeight,
-    loadedTypography,
-    viewport.width,
-    viewport.height,
-    workspaceCache,
-  ]);
-  modelRef.current = model;
+      t,
+      desiredTypography.lineHeight,
+      loadedTypography,
+      viewport.width,
+      viewport.height,
+      workspaceCache,
+    ],
+  );
+  const model = useMemo(() => buildWindow(0), [buildWindow]);
 
   const paintStickyHeaderPool = useCallback(
     (currentModel: ReturnType<typeof buildDiffDocumentModel>, scrollTop: number) => {
@@ -430,6 +432,8 @@ export function DiffSurface(props: DiffSurfaceProps) {
       scroll.scrollTop = nextScrollTop;
     }
     previousModelRef.current = model;
+    modelRef.current = model;
+    fileWindowTopRef.current = 0;
   }, [model]);
   useLayoutEffect(() => {
     horizontalOffsetsRef.current = retainHorizontalOffsetMapForPaths(
@@ -438,27 +442,39 @@ export function DiffSurface(props: DiffSurfaceProps) {
     );
   }, [props.files]);
   const updateInteractionFiles = useCallback(
-    (scrollTop: number) => {
+    (scrollTop: number, layoutChanged = false) => {
       const windowTop = diffInteractionWindowTop(scrollTop, viewport.height);
-      setFileWindowTop((current) => (current === windowTop ? current : windowTop));
+      const moved = windowTop !== fileWindowTopRef.current;
+      if (!moved && !layoutChanged) return;
+      fileWindowTopRef.current = windowTop;
+      // Wrapped rows are already measured. Unwrapped rows acquire text fragments
+      // on demand without changing geometry, so scrolling within a file needs
+      // a new canvas window but no React commit.
+      if (moved && !model.wrapLines) {
+        modelRef.current = buildWindow(windowTop);
+        schedulePaint();
+      }
       const next = resolveVisibleFileSections({
-        files: model.files,
+        files: (modelRef.current ?? model).files,
         scrollTop: windowTop,
         viewportHeight: viewport.height,
         overscan: viewport.height * 2,
       }).files;
       setInteractionFiles((current) =>
-        current.length === next.length && current[0] === next[0] && current.at(-1) === next.at(-1)
+        !layoutChanged &&
+        current.length === next.length &&
+        current[0]?.fileIndex === next[0]?.fileIndex &&
+        current.at(-1)?.fileIndex === next.at(-1)?.fileIndex
           ? current
           : next,
       );
     },
-    [model.files, viewport.height],
+    [buildWindow, model, schedulePaint, viewport.height],
   );
   useLayoutEffect(() => {
     schedulePaint();
     paintStickyHeaderPool(model, scrollTopRef.current);
-    updateInteractionFiles(scrollTopRef.current);
+    updateInteractionFiles(scrollTopRef.current, true);
   }, [model, paintStickyHeaderPool, schedulePaint, updateInteractionFiles]);
   useEffect(
     () => () => {

@@ -1,9 +1,6 @@
-import { mkdtemp, rename, rm, symlink } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { rename } from "node:fs/promises";
 import type { DaemonClient } from "@ait/client/internal/daemon-client";
 import { test, expect } from "../support/fixtures";
-import { seedModelProvider } from "../support/helpers/agent-profiles";
 import { connectDaemonClient } from "../support/helpers/daemon-client-loader";
 import { gotoWorkspace } from "../support/helpers/launcher";
 import {
@@ -23,8 +20,9 @@ import {
   expectRememberedModel,
 } from "../support/helpers/model-memory";
 
-const PROVIDER = "model-memory-diagnostic";
-const MODEL = "pi-profile-model";
+test.use({ e2eDaemonEnvironment: { AIT_E2E_PI: "1" } });
+const PROVIDER = "pi";
+const MODEL = "e2e/pi-profile-model";
 const LABEL = "Pi profile model";
 
 async function expectProviderStatus(client: DaemonClient, cwd: string | undefined, status: string) {
@@ -63,16 +61,7 @@ for (const hostStatus of ["ready", "unavailable"] as const) {
   }) => {
     test.setTimeout(150_000);
     const workspace = await seedWorkspace({ repoPrefix: "model-memory-scope-" });
-    const binDir = await mkdtemp(path.join(tmpdir(), "paseo-model-memory-bin-"));
-    const executable = path.join(binDir, "provider-node");
-    await symlink(process.execPath, executable);
-    const provider = await seedModelProvider({
-      id: PROVIDER,
-      label: "Model memory diagnostic",
-      extends: "pi",
-      command: [executable, path.resolve("e2e/fixtures/fake-pi-rpc.mjs")],
-      models: [{ id: MODEL, label: LABEL, description: "Remembered selection diagnostic" }],
-    });
+    const executable = process.env.E2E_OFFLINE_PI_BIN!;
     const client = await connectDaemonClient<DaemonClient>({ clientIdPrefix: "model-memory" });
     try {
       await prepareCatalogState(client, executable, workspace.repoPath, hostStatus);
@@ -101,9 +90,8 @@ for (const hostStatus of ["ready", "unavailable"] as const) {
       await expectRememberedModel(page, LABEL);
     } finally {
       await client.close();
-      await provider.restore();
+      await rename(`${executable}.parked`, executable).catch(() => undefined);
       await workspace.cleanup();
-      await rm(binDir, { recursive: true, force: true });
     }
   });
 }

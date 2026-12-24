@@ -67,13 +67,24 @@ export function parseHexColor(hex: string): [number, number, number] | null {
   ];
 }
 
+function validateAlpha(alpha: number): void {
+  if (!Number.isFinite(alpha) || alpha < 0 || alpha > 1) {
+    throw new RangeError(`Color alpha must be between 0 and 1, received ${alpha}`);
+  }
+}
+
+/** Unistyles supplies CSS variables to web stylesheets and hex values on native. */
+export function themeColorWithAlpha(color: string, alpha: number): string {
+  if (!color.startsWith("var(")) return hexColorWithAlpha(color, alpha);
+  validateAlpha(alpha);
+  return `color-mix(in srgb, ${color} ${alpha * 100}%, transparent)`;
+}
+
 /** Adds alpha to a theme-owned hex color in a format accepted by Canvas and Skia. */
 export function hexColorWithAlpha(hex: string, alpha: number): string {
   const rgb = parseHexColor(hex);
   if (!rgb) throw new TypeError(`Expected a hex color, received ${hex}`);
-  if (!Number.isFinite(alpha) || alpha < 0 || alpha > 1) {
-    throw new RangeError(`Color alpha must be between 0 and 1, received ${alpha}`);
-  }
+  validateAlpha(alpha);
   const [r, g, b] = rgb.map((channel) => Math.round(channel * 255));
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }

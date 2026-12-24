@@ -16,7 +16,11 @@ import {
   type LucideIcon,
 } from "lucide-react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
-import { MenuHeader } from "@/components/headers/menu-header";
+import { SidebarMenuToggle } from "@/components/headers/menu-header";
+import { ScreenHeader } from "@/components/headers/screen-header";
+import { useGithubTarget } from "@/git/pull-request-panel/github-target";
+import { GithubWork } from "@/git/pull-request-panel/github-work";
+import { isSharedResourceHost } from "@/runtime/host-runtime";
 import { HeaderToggleButton } from "@/components/headers/header-toggle-button";
 import { HostFilter } from "@/components/hosts/host-filter";
 import { ALL_HOSTS_OPTION_ID } from "@/components/hosts/host-picker";
@@ -82,12 +86,58 @@ function BoardButton({
   );
 }
 
+// Kept in this client window across compact/desktop navigator replacements.
+let lastTaskTab: "board" | "github" = "board";
 export function TasksScreen() {
   const focused = useIsFocused();
-  return focused ? <TasksScreenContent /> : <View style={styles.container} />;
+  const [tab, setTab] = useState<"board" | "github">(lastTaskTab);
+  const target = useGithubTarget((s) => s.target);
+  useEffect(() => {
+    if (target && focused) {
+      lastTaskTab = "github";
+      setTab("github");
+    }
+  }, [target, focused]);
+  const { t } = useTranslation();
+  if (!focused) return <View style={styles.container} />;
+  return (
+    <View style={styles.container}>
+      <ScreenHeader
+        left={
+          <>
+            <SidebarMenuToggle />
+            <View accessibilityRole="tablist" style={styles.pageTabs}>
+              {(["board", "github"] as const).map((key) => (
+                <Pressable
+                  key={key}
+                  testID={"task-board-" + key}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: tab === key }}
+                  onPress={() => {
+                    lastTaskTab = key;
+                    setTab(key);
+                  }}
+                  style={({ hovered }) => [
+                    styles.pageTab,
+                    hovered && styles.scopeButtonHovered,
+                    tab === key && styles.pageTabSelected,
+                  ]}
+                >
+                  <Text style={[styles.pageTabLabel, tab === key && styles.pageTabLabelSelected]}>
+                    {key === "board" ? t("taskBoard.title") : "GitHub"}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </>
+        }
+      />
+      <TasksScreenContent github={tab === "github"} />
+    </View>
+  );
 }
 
-function TasksScreenContent() {
+function TasksScreenContent({ github }: { github: boolean }) {
   const { t } = useTranslation();
   const { theme } = useUnistyles();
   const {
@@ -232,13 +282,19 @@ function TasksScreenContent() {
       onClose={closeDetail}
     />
   ) : null;
+  if (github)
+    return (
+      <GithubWork
+        hosts={hosts.filter((host) => !isSharedResourceHost(host))}
+        initial={hostFilter?.serverId}
+      />
+    );
   return (
     <View
       style={styles.container}
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       testID="task-board"
     >
-      <MenuHeader title={t("taskBoard.title")} />
       <View style={styles.body}>
         <View style={styles.main}>
           <View style={styles.toolbar} testID="task-board-toolbar">
@@ -553,6 +609,17 @@ function TasksScreenContent() {
 
 const styles = StyleSheet.create((theme) => ({
   container: { flex: 1, minWidth: 0, minHeight: 0, backgroundColor: theme.colors.surface0 },
+  pageTabs: { flexDirection: "row", alignItems: "stretch", gap: 4 },
+  pageTab: {
+    justifyContent: "center",
+    height: 36,
+    paddingHorizontal: 10,
+    borderBottomWidth: 2,
+    borderBottomColor: "transparent",
+  },
+  pageTabSelected: { borderBottomColor: theme.colors.link },
+  pageTabLabel: { color: theme.colors.foregroundMuted, fontSize: 14, fontWeight: "500" },
+  pageTabLabelSelected: { color: theme.colors.foreground, fontWeight: "600" },
   body: { flex: 1, flexDirection: "row", minWidth: 0, minHeight: 0 },
   main: { flex: 1, minWidth: 0, minHeight: 0 },
   toolbar: {

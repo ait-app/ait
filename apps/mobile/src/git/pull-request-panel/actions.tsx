@@ -17,7 +17,9 @@ export function PullRequestActions({
   serverId,
   cwd,
   data,
+  placement = "all",
 }: {
+  placement?: "all" | "primary" | "secondary";
   serverId: string;
   cwd: string;
   data: PrPaneData;
@@ -83,9 +85,9 @@ export function PullRequestActions({
   const handleClose = useCallback(() => void run("close"), [run]);
   const handleMerge = useCallback(() => void run("merge"), [run]);
   return (
-    <View style={styles.container}>
+    <View style={placement === "all" ? styles.container : styles.inline}>
       <View style={styles.buttons}>
-        {draft ? (
+        {placement === "secondary" ? null : draft ? (
           <Button
             testID="pr-pane-ready"
             variant="default"
@@ -110,19 +112,21 @@ export function PullRequestActions({
             {merge.status === "pending" ? merge.pendingLabel : merge.label}
           </Button>
         ) : null}
-        <Button
-          testID="pr-pane-close"
-          variant="outline"
-          size="xs"
-          leftIcon={GitPullRequestClosed}
-          disabled={disabled}
-          loading={pendingPrAction === "close"}
-          onPress={handleClose}
-        >
-          {closeLabel}
-        </Button>
+        {placement !== "primary" ? (
+          <Button
+            testID="pr-pane-close"
+            variant="outline"
+            size="xs"
+            leftIcon={GitPullRequestClosed}
+            disabled={disabled}
+            loading={pendingPrAction === "close"}
+            onPress={handleClose}
+          >
+            {closeLabel}
+          </Button>
+        ) : null}
       </View>
-      {!draft && merge?.unavailableReason ? (
+      {placement !== "primary" && !draft && merge?.unavailableReason ? (
         <Text style={styles.reason}>{merge.unavailableReason}</Text>
       ) : null}
     </View>
@@ -130,6 +134,7 @@ export function PullRequestActions({
 }
 
 const styles = StyleSheet.create((theme) => ({
+  inline: { flexShrink: 1, gap: 4 },
   container: {
     paddingHorizontal: theme.spacing[4],
     paddingBottom: theme.spacing[3],

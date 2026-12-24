@@ -6,10 +6,12 @@ use anyhow::Context;
 mod agent_notices;
 mod bot;
 mod follow;
+mod github;
 mod hub;
 #[cfg(unix)]
 mod mcp_socket;
 mod notifications;
+mod pr_follow;
 mod push;
 mod schedule;
 mod voice;
@@ -176,12 +178,12 @@ impl Server {
             None => None,
         };
         let launch_instance = instance.clone();
-        let (services, sources, device, usage_ledger, agent_status) =
+        let (services, sources, device, usage_ledger, agent_status, follower) =
             tokio::task::spawn_blocking(move || {
                 let device =
                     crate::device::load_state(&config.data_dir, launch_instance.server_id)?;
                 let usage_ledger = open_usage_ledger(&config.data_dir);
-                let (mut services, sources, agent_status) = compose_services(
+                let (mut services, sources, agent_status, follower) = compose_services(
                     &config,
                     address,
                     &launch_instance,
@@ -193,7 +195,14 @@ impl Server {
                     dependencies.daemon = dependencies.daemon.with_diagnostics(diagnostics);
                     services.metadata = metadata::Service::new(dependencies);
                 }
-                Ok::<_, anyhow::Error>((services, sources, device, usage_ledger, agent_status))
+                Ok::<_, anyhow::Error>((
+                    services,
+                    sources,
+                    device,
+                    usage_ledger,
+                    agent_status,
+                    follower,
+                ))
             })
             .await
             .context("join server initialization")??;
@@ -228,6 +237,7 @@ impl Server {
             hub_notifications,
         )
         .await?;
+        follower.start(api.clone());
         Ok(Self {
             listener,
             #[cfg(unix)]
@@ -373,11 +383,12 @@ async fn persist_agent_status(agent_status: FileBackedAgentRuntimeRegistry, fini
         Err(_) => tracing::error!("Agent status write did not complete"),
     }
 }
-/// Installed services, Hub publication sources and the Agent registry the host closes on exit.
+/// Installed services, Hub sources, Agent registry and the follower started after API assembly.
 type ComposedServices = (
     Services,
     hub::sources::Sources,
     FileBackedAgentRuntimeRegistry,
+    pr_follow::Follower,
 );
 
 fn compose_services(
@@ -412,13 +423,8 @@ fn compose_services(
     let workspace_automation = Arc::new(Mutex::new(workspace_automation));
     let timeline = open_timeline(&config.data_dir)?;
     let terminals = compose_terminals(&config.data_dir, &storage);
-    let (directory, forge) = compose_directory(
-        config,
-        &storage.projects,
-        &storage.workspaces,
-        server_id,
-        (storage.changes.clone(), storage.checkout_changes.clone()),
-    )?;
+    let forge = github::forge();
+    let (directory, runtime) = compose_directory(config, forge.clone(), &storage, server_id)?;
     let directory = directory
         .with_worktrees(Arc::new(WorkspaceWorktrees::new(worktrees.clone())))
         .with_workspace_names(workspace_names.clone())
@@ -428,7 +434,12 @@ fn compose_services(
         ))
         .with_activity_source(Arc::new(terminals.activity_source()));
     let agent_execution = compose_provider(
-        (storage.agents.clone(), timeline, agent_mcp, usage_ledger),
+        (
+            storage.agents.clone(),
+            timeline.clone(),
+            agent_mcp,
+            usage_ledger,
+        ),
         (&storage.workspaces, &storage.projects, &config.data_dir),
         instance,
         providers,
@@ -446,7 +457,8 @@ fn compose_services(
         (&storage.workspaces, &storage.projects, &storage.agents),
         (&directory, &worktrees, scopes, &config_store),
     )?;
-    let filesystem = compose_filesystem(config, &storage, forge, config_store);
+    let filesystem = compose_filesystem(config, &storage, &runtime, forge, config_store.clone());
+    let follower = storage.pr_follower(config_store, &agent_execution, timeline, runtime);
     let metadata = metadata::Service::new(metadata::Dependencies {
         workspace_names,
         push_tokens: compose_push(&config.data_dir, Arc::new(storage.agents.clone()))?,
@@ -482,6 +494,7 @@ fn compose_services(
         },
         storage.publication_sources(),
         storage.agents,
+        follower,
     ))
 }
 
@@ -640,9 +653,13 @@ fn compose_agent_notices(
 fn compose_filesystem(
     config: &Config,
     storage: &Registries,
-    forge: Forge,
+    runtime: &WorkspaceRuntime,
+    forge: LocalForge,
     config_store: FileDaemonConfigStore,
 ) -> filesystem::Service {
+    let forge = runtime
+        .forge_service(Box::new(forge))
+        .with_review_cache(&config.data_dir);
     let (checkout, git_fetch) = compose_git(&config.data_dir, &storage.workspaces, config_store);
     let git_fetch = git_fetch
         .with_agent_turns(Arc::new(storage.agents.clone()))
@@ -650,7 +667,7 @@ fn compose_filesystem(
     filesystem::Service::new(filesystem::Dependencies {
         checkout,
         git_fetch,
-        forge,
+        forge: forge.with_workspaces(Arc::new(storage.workspaces.clone())),
         files: compose_files(config),
     })
 }
@@ -684,6 +701,23 @@ struct Registries {
 }
 
 impl Registries {
+    fn pr_follower(
+        &self,
+        config: FileDaemonConfigStore,
+        execution: &AgentExecution,
+        timeline: provider::storage::timeline::Timeline,
+        runtime: WorkspaceRuntime,
+    ) -> pr_follow::Follower {
+        pr_follow::Follower {
+            config,
+            workspaces: self.workspaces.clone(),
+            agents: self.agents.clone(),
+            execution: execution.clone(),
+            timeline,
+            runtime,
+        }
+    }
+
     fn publication_sources(&self) -> hub::sources::Sources {
         hub::sources::Sources {
             projects: Arc::new(self.projects.clone()),
@@ -848,17 +882,16 @@ fn compose_providers(
 
 fn compose_directory(
     config: &Config,
-    project_registry: &FileBackedProjectRegistry,
-    workspace_registry: &FileBackedWorkspaceRegistry,
+    forge: LocalForge,
+    storage: &Registries,
     server_id: String,
-    (changes, checkout_changes): (model::changes::Changes, CheckoutChanges),
-) -> anyhow::Result<(Directory, Forge)> {
+) -> anyhow::Result<(Directory, WorkspaceRuntime)> {
     let creations =
         persistence::storage::creation::open(&config.data_dir.join("creations/receipts.json"))
             .map_err(|_| anyhow::anyhow!("initialize creation receipts"))?;
     let directory = Directory::new(DirectoryDependencies {
-        projects: Box::new(project_registry.clone()),
-        workspaces: Box::new(workspace_registry.clone()),
+        projects: Box::new(storage.projects.clone()),
+        workspaces: Box::new(storage.workspaces.clone()),
         source: Box::new(LocalDirectorySource),
         config_store: Box::new(LocalProjectConfigStore),
         icon_store: Box::new(LocalProjectIconStore::new(
@@ -867,20 +900,22 @@ fn compose_directory(
         )),
         server_id,
     })
-    .with_changes(changes)
+    .with_changes(storage.changes.clone())
     .with_creations(creations);
     // Checkout facts wake only Workspace directory observers, not Agent or Hub projections.
     let runtime = WorkspaceRuntime::new(
         Box::new(LocalCheckout::new(config.data_dir.join("worktrees"))),
-        Box::new(LocalForge::new()),
+        Box::new(forge),
     )
-    .with_checkout_changes(checkout_changes);
+    .with_checkout_changes(storage.checkout_changes.clone());
     let runtime = match directory.workspace_changes() {
         Some(workspace_changes) => runtime.with_changes(workspace_changes),
         None => runtime,
     };
-    let forge = runtime.forge_service(Box::new(LocalForge::new()));
-    Ok((directory.with_runtime_source(Arc::new(runtime)), forge))
+    Ok((
+        directory.with_runtime_source(Arc::new(runtime.clone())),
+        runtime,
+    ))
 }
 
 fn compose_worktrees(

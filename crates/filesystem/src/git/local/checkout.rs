@@ -108,7 +108,7 @@ impl LocalCheckout {
         let remotes = lines(&git_required(&cwd, &["remote"], SMALL_OUTPUT_LIMIT)?);
         let preferred_remote = preferred_remote(&remotes);
         let remote_url = preferred_remote
-            .map(|remote| git_optional(&cwd, &["remote", "get-url", remote]))
+            .map(|remote| checkout_remote_url(&cwd, remote))
             .transpose()?
             .flatten();
         let branch_status = branch_status::read(
@@ -875,6 +875,25 @@ fn path_text(path: &Path) -> Result<String, CheckoutRuntimeError> {
             "Checkout path is not valid UTF-8",
         )
     })
+}
+
+// Keep the repository identity available to pasted GitHub links when
+// insteadOf points Git at a local cache. A network rewrite still wins.
+fn checkout_remote_url(cwd: &Path, remote: &str) -> Result<Option<String>, CheckoutRuntimeError> {
+    let expanded = git_optional(cwd, &["remote", "get-url", remote])?;
+    if expanded
+        .as_deref()
+        .is_some_and(|url| Path::new(url).is_absolute() || url.starts_with("file://"))
+        && let Some(configured) =
+            git_optional(cwd, &["config", "--get", &format!("remote.{remote}.url")])?
+        && (configured.starts_with("https://github.com/")
+            || configured.starts_with("git@github.com:")
+            || configured.starts_with("ssh://git@github.com/"))
+        && !configured.contains(['?', '#', '\n', '\r'])
+    {
+        return Ok(Some(configured));
+    }
+    Ok(expanded)
 }
 
 /// Remote whose same-named branch workspace actions compare with: `origin`, else the first.
@@ -1951,6 +1970,18 @@ fn all_changes_start(
         None => None,
     };
     Ok(merge_base.unwrap_or(head))
+}
+
+impl CheckoutDiff {
+    /// Parse a bounded PR patch and highlight its committed sides, never the working tree.
+    pub(crate) fn from_review_patch(cwd: &Path, patch: &str, base: &str, head: &str) -> Self {
+        let mut files = parse_diff(patch);
+        highlight::DiffHighlighter::default().highlight(&mut files, cwd, base, Some(head));
+        Self {
+            files,
+            diff_too_large: false,
+        }
+    }
 }
 
 fn parse_diff(text: &str) -> Vec<ParsedDiffFile> {

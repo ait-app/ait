@@ -82,6 +82,9 @@ function MarkdownLink({
         <InlineLinkTrigger>
           <a
             {...anchorProps}
+            data-paseo-markdown-unwrap={
+              link.sourceType === "inline-code" || link.sourceType === "text" ? "true" : undefined
+            }
             style={anchorStyle}
             onMouseEnter={handleMouseEnter}
             onMouseLeave={handleMouseLeave}
@@ -197,3 +200,14 @@ const styles = StyleSheet.create((theme) => ({
 }));
 
 export const WEB_RENDERERS: MarkdownRenderers = { codeBlock: WebCodeBlock, link: WebLink };
+
+const githubCodeStyle = (theme: Theme) => ({
+  ...codeStyle(theme),
+  inheritedStyles: { ...codeStyle(theme).inheritedStyles, fontSize: 12, lineHeight: 18 },
+  diffColors: { added: theme.colors.statusSuccess, removed: theme.colors.statusDanger },
+});
+function GithubCodeBlock({ code, language }: CodeBlockRendererProps) {
+  if (language?.toLowerCase() === "mermaid") return <MermaidFence code={code} />;
+  return <ThemedCodeBlock code={code} language={language} uniProps={githubCodeStyle} />;
+}
+export const GITHUB_RENDERERS: MarkdownRenderers = { ...WEB_RENDERERS, codeBlock: GithubCodeBlock };

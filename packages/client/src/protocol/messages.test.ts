@@ -745,3 +745,31 @@ it.each([
     agentCommandOwnership: expected,
   });
 });
+it("offers optional pull invalidations only on newer hosts", () => {
+  const method = "checkout.github.browse.request";
+  const read = (features: string[]) =>
+    parseServerInfoStatusPayload(
+      object(object(serverInfo({ server_id: "ait", features }, new Set([method]))).payload),
+    )?.features;
+  expect(read([])?.githubEvents).toBe(false);
+  expect(read(["github-events-v1"])?.githubEvents).toBe(true);
+  const payload = { url: "https://github.com/example/project/pull/7", changes: 3 };
+  expect(
+    SessionOutboundMessageSchema.parse(eventMessage("checkout.github.changed", payload)),
+  ).toEqual({ type: "checkout.github.changed", payload });
+});
+
+it("requires both check RPC and independent part support", () => {
+  const read = (features: string[], methods: string[]) =>
+    parseServerInfoStatusPayload(
+      object(object(serverInfo({ server_id: "ait", features }, new Set(methods))).payload),
+    )?.features;
+  const edit = ["checkout.github.change.request"];
+  expect(read([], edit)?.githubEditDeltas).toBe(false);
+  expect(read(["github-edit-deltas-v1"], [])?.githubEditDeltas).toBe(false);
+  expect(read(["github-edit-deltas-v1"], edit)?.githubEditDeltas).toBe(true);
+  const rpc = ["checkout.forge.get_check_details.request"];
+  expect(read([], rpc)?.githubCheckParts).toBe(false);
+  expect(read(["github-check-parts-v1"], [])?.githubCheckParts).toBe(false);
+  expect(read(["github-check-parts-v1"], rpc)?.githubCheckParts).toBe(true);
+});

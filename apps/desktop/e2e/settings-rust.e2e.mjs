@@ -39,6 +39,8 @@ try {
   });
   page = await app.firstWindow();
   page.setDefaultTimeout(10000);
+  // firstWindow may still point at Electron's initial opaque about:blank.
+  await page.waitForURL((url) => url.protocol !== "about:", { waitUntil: "commit" });
   await page.evaluate(() => {
     localStorage.setItem("@paseo:app-settings", JSON.stringify({ language: "en" }));
   });
@@ -124,7 +126,7 @@ try {
   const changelog = page.getByTestId("changelog-sheet");
   await expect(changelog).toBeVisible();
   const bundledRelease = readFileSync(path.join(root, "CHANGELOG.md"), "utf8").match(
-    /^## (\S+)[^\n]*\n+\s*- ([^\n]+)/m,
+    /^## (\d+\.\d+\.\d+)[^\n]*\n+\s*- ([^\n]+)/m,
   );
   assert(bundledRelease, "The bundled changelog must contain a release and its notes");
   await expect(changelog.getByTestId(`changelog-release-${bundledRelease[1]}`)).toContainText(
@@ -158,9 +160,11 @@ try {
   await page.getByTestId("agent-profiles-add-button").click();
   await expect(page.getByTestId("agent-profile-name-input")).toBeVisible();
   await page.getByTestId("agent-profile-cancel-button").click();
-  const skills = page.getByTestId("host-agent-skills-card");
-  await expect(skills.getByRole("button")).toBeEnabled({ timeout: 15000 });
-  await skills.getByRole("button").click();
+  const skills = page
+    .getByTestId("host-agent-skills-card")
+    .getByRole("button", { name: "Choose skills", exact: true });
+  await expect(skills).toBeEnabled({ timeout: 15000 });
+  await skills.click();
   await expect(page.getByTestId("skill-selection-sheet")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("skill-selection-sheet")).toHaveCount(0);
@@ -193,14 +197,11 @@ try {
   assert((await config()).terminalProfiles.some((profile) => profile.name === "Audit terminal"));
 
   await open("Providers");
-  await expect(page.getByTestId("host-page-providers-card")).toContainText(/codex/i, {
-    timeout: 60000,
-  });
-  await page
-    .getByTestId("host-page-providers-card")
-    .getByRole("button", { name: /codex/i })
-    .first()
-    .click();
+  const codex = page
+    .getByTestId(/^host-page-providers-(attention|available|notInstalled)$/)
+    .getByRole("button", { name: /codex/i });
+  await expect(codex).toBeVisible({ timeout: 60000 });
+  await codex.click();
   await expect(page.getByTestId("provider-settings-sheet")).toBeVisible();
   await expect(page.getByTestId("host-page-add-provider-card")).toHaveCount(0);
   await expect(

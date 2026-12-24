@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { desaturateHexColor, hexColorWithAlpha, parseHexColor } from "./color";
+import { desaturateHexColor, hexColorWithAlpha, parseHexColor, themeColorWithAlpha } from "./color";
 
 describe("parseHexColor", () => {
   it("parses six-digit hex", () => {
@@ -25,6 +25,19 @@ describe("hexColorWithAlpha", () => {
   it("rejects colors and alpha values outside its contract", () => {
     expect(() => hexColorWithAlpha("currentColor", 0.15)).toThrow();
     expect(() => hexColorWithAlpha("#3e704a", 1.1)).toThrow();
+  });
+});
+
+describe("themeColorWithAlpha", () => {
+  it("keeps desktop theme variables live when tinting diff rows", () => {
+    expect(themeColorWithAlpha("var(--colors-status-success)", 0.13)).toBe(
+      "color-mix(in srgb, var(--colors-status-success) 13%, transparent)",
+    );
+    expect(() => themeColorWithAlpha("var(--colors-status-success)", -1)).toThrow(RangeError);
+  });
+
+  it("uses rgba for native theme colors", () => {
+    expect(themeColorWithAlpha("#3e704a", 0.13)).toBe("rgba(62, 112, 74, 0.13)");
   });
 });
 

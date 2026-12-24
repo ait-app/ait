@@ -659,6 +659,7 @@ fn create_reuses_source_project_and_records_paseo_placement() {
     let created = service
         .create(
             &CreateWorktree {
+                linked_work: None,
                 workspace_id: None,
                 title: None,
                 branch_name: None,
@@ -1110,6 +1111,7 @@ pub(in crate::worktrees::service) fn service(
 
 fn create_input(project_id: Option<&str>) -> CreateWorktree {
     CreateWorktree {
+        linked_work: None,
         workspace_id: None,
         title: None,
         branch_name: None,
@@ -1173,6 +1175,7 @@ pub(in crate::worktrees::service) fn workspace(
         created_at: "2026-01-01T00:00:00.000Z".to_owned(),
         updated_at: "2026-01-01T00:00:00.000Z".to_owned(),
         archived_at: None,
+        github: None,
         auto_archived_change_request_url: None,
         pinned_at: None,
         labels: None,

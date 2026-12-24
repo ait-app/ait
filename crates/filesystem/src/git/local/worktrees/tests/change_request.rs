@@ -96,6 +96,30 @@ fn read_git(cwd: &Path, args: &[&str]) -> String {
 }
 
 #[test]
+fn single_branch_clone_tracks_pr_without_widening_origin() {
+    let (fixture, adapter, _) = fixture(false);
+    let narrow = "+refs/heads/main:refs/remotes/origin/main";
+    run(
+        &fixture.repository,
+        &["config", "remote.origin.fetch", narrow],
+    );
+    let created = create(&adapter, &fixture);
+    let cwd = Path::new(&created.worktree_path);
+    assert_eq!(
+        read_git(cwd, &["config", "--get-all", "remote.origin.fetch"]),
+        narrow
+    );
+    assert_eq!(
+        read_git(cwd, &["rev-parse", "--abbrev-ref", "@{upstream}"]),
+        "paseo-pr-123/topic"
+    );
+    assert_eq!(
+        read_git(cwd, &["rev-parse", "HEAD"]),
+        read_git(cwd, &["rev-parse", "@{upstream}"])
+    );
+}
+
+#[test]
 fn same_repo_pr_uses_unique_local_branches_and_tracks_the_original_remote_head() {
     let (fixture, adapter, remote) = fixture(false);
     let original = read_git(&fixture.repository, &["rev-parse", "topic"]);

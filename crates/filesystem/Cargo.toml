@@ -8,6 +8,14 @@ publish.workspace = true
 domain.workspace = true
 model.workspace = true
 
+# GitHub API protocol only. The host injects the network transport.
+async-trait.workspace = true
+bytes = "1"
+octocrab = { version = "0.55.6", default-features = false }
+http = "1"
+http-body-util = "0.1"
+tower = "0.5"
+secrecy.workspace = true
 tracing.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
@@ -35,7 +43,6 @@ notify.workspace = true
 workspace = true
 
 [dev-dependencies]
-async-trait.workspace = true
 criterion.workspace = true
 persistence.workspace = true
 tokio.workspace = true

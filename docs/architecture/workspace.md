@@ -150,6 +150,10 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
 - 新建托管 worktree 时，Git 之后、登记之前按源 checkout 根目录的 `.worktreeinclude`（gitignore 语法）
   复制 Git 忽略的本地文件，不覆盖已有文件，目标上级目录是符号链接时创建失败；fork PR 和恢复归档的
   worktree 不复制（[ADR-342](../decisions/workspace/adr-342-worktreeinclude-local-files.md)）。
+- 带初始 Agent 的创建请求从预留 Workspace ID 起贡献 `running` 状态。协调器完成首次派发、
+  失败或被取消后释放临时状态并通知订阅者。后续状态由 Agent 和终端提供，空工作区不受影响。
+- 从 PR 创建工作区时，若单分支克隆只跟踪目标分支，宿主在 PR 专属远端跟踪来源分支，
+  保留 `origin` 的抓取范围和独立推送地址。镜像重写为本地路径时仍用配置的 GitHub 地址识别链接。
 - 只有首次成功创建 worktree 才启动 metadata `workspace_automation` 中的 setup；setup 失败不撤销创建，
   创建完成也不表示 setup 已完成（[ADR-060](../decisions/workspace/adr-060-workspace-create-worktree.md)、
   [ADR-130](../decisions/workspace/adr-130-workspace-methods-owned-by-metadata.md)）。
@@ -245,6 +249,93 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
   归档不属于 Git 操作：入口在左侧栏的 Workspace 菜单、标题左侧的 Workspace 操作菜单、命令面板和快捷键，非 Git Workspace 同样可用。
 - Workspace 列表的 PR 徽标只读取目录摘要，PR 面板读取 checkout 详情。两者由同一份 Host 观测生成，
   客户端共用草稿状态和 CI 判断规则，包括需手动操作的检查。
+- `filesystem` 的 Forge 读取入口在仓库权限核验后，直连 github.com 读取 PR 与 Issue 列表、搜索和详情、
+  时间线、提交、选择器候选项、检查、作业、日志、文件比较所需的版本、远端补丁与文件内容及额度。
+  列表、搜索、详情和工作区按分支查询共用 gh 的目标仓库选择。先读取远端的 `gh-resolved` 默认值。
+  未配置时，从 Git 展开 `url.*.insteadOf` 后的 github.com 拉取地址中依次优先选择 `upstream`、`github`、
+  `origin`（名称不区分大小写），其余同级按 Git 的输出顺序选择。分支查询另外匹配推送远端，以区分同名的 fork 分支。
+  配置冲突、无法确定仓库或分支、主机不明、企业版或无法确认登录名时沿用 gh。
+  写入及写前核验、事件监听、登录与账号管理、Bot 跟进继续使用 gh。Git 操作、GitLab 和 CNB 沿用各自的适配器。
+- `filesystem` 的同步 Forge 工作线程将读取交给专用的 Tokio 运行时，通过通道接收结果。octocrab 经 Tower
+  调用 `filesystem::forge::github_http::GithubHttp`。daemon 在 `bins/daemon/src/host/github.rs` 实现并注入
+  该端口，负责 reqwest 连接池和系统代理。GitHub 请求、凭据、限流和 gh 回退均由 Forge 管理。
+  更换凭据时只重建鉴权客户端。GraphQL 结果按 gh 的字段结构映射，沿用原有解析、
+  RPC 和快照键。REST 的 ETag 与响应按账号、请求路径（含查询参数）和 `Accept` 在内存中配对。
+  304 只复用对应资源，讨论、评审和检查各自刷新。
+- 宿主按快照对应的登录名调用 `gh auth token --hostname github.com --user <登录名>`。同一账号的并发读取共用
+  一次取令牌操作，换账号后重新取令牌。设置 `GH_TOKEN`、`GITHUB_TOKEN` 或对应的企业版令牌环境变量时走 gh 并停用磁盘快照。
+  令牌以 `SecretString` 在内存中缓存至多 60 秒，禁止写入磁盘、日志、错误、调试输出、命令参数、子进程环境或 RPC。
+  鉴权头标为敏感，仅限 `https://api.github.com`。daemon 关闭 reqwest 自动跳转，由 octocrab 跟随作业日志跳转。
+  Forge 在每次发送前核验协议与主机（含端口），拒绝带鉴权头的跨源请求及非 HTTPS 跳转。
+- gh 自行轮换凭据。取令牌进程独立运行，等待超过 800 毫秒、请求取消、客户端断开或宿主退出都不终止它。
+  轮换仍在进行时仅本次回退 gh，后续读取可立即加入同一次轮换或使用已取得的令牌。
+  401 时丢弃该令牌，重新取得后只重试一次。再次 401、取令牌确实失败、连接、代理或证书故障时，
+  本次和随后 3 分钟内该账号的读取交给 gh。限流、权限不足、404 和 GraphQL 业务错误按原错误类型返回。
+  `ait::github_read` 的 debug 日志按次记录操作类型、所走路径和原因，仅使用固定值，不含凭据、请求参数或仓库内容。
+  Forge 只从 GitHub API 同源响应头读取 `Retry-After` 和 `X-RateLimit-*`，更新宿主的退避时间和预取额度。
+  主机退避期间，时间线、检查和日志等远端读取在选择直连或 gh 前即停止。本地快照和专用额度查询仍可用。
+- GitHub PR 面板按 URL 与头提交匹配讨论和检查，文件比较还绑定目标分支的提交
+  （[ADR-1192](../decisions/workspace/adr-1192-github-review.md)）。打开面板才取评审摘要，
+  查看文件时从共同祖先比较到头提交，展开上下文时读同一提交的文件内容。本地缺少对象时按相同版本访问 GitHub，
+  未提交的修改不会混入评审。过时的评论保留原始补丁。旧宿主缺少摘要时沿用原时间线。
+- 评论草稿仅保留在当前客户端窗口的内存中，按主机、工作项 URL 和讨论隔离。行内草稿和评审队列还绑定头提交与基准提交，
+  每条行内草稿按路径、补丁侧和行号区分。过期版本只供查看和复制，不会进入新版本的评审请求。
+  提交评审的弹窗绑定相同的 URL、头提交和基准提交。单条或批量写入行评前由宿主用刚读取的基准提交再次校验。
+- 启用 `github-check-parts-v1` 时，检查页并行读取 `overview` 和 `log`，先返回的部分可独立显示。
+  宿主按账号和仓库区分运行作业列表与按 ID 补查的单个作业，两者共用 12 项缓存，最多复用一分钟。
+  已完成的步骤与日志尾部按运行、作业 ID 和分片使用同一宿主快照预算。
+  运行的作业列表有多页且首页没有目标时，按作业 ID 单独查询并核对运行 ID、作业 ID 和完成状态。
+  旧版因截断而缓存的空步骤会重新查询。
+  旧宿主仍一次返回详情。列表中的已知信息可先显示，未完成的读取不代表空内容。
+- 重跑 GitHub Actions 需要远端写权限。宿主核对开放的 PR 与头提交，再从对应仓库确认作业所属的运行和提交。
+  可重试已成功、失败或取消的单个作业，批量重试仅限含失败检查的运行。查看检查时只读取所选作业的日志末尾，
+  去除终端控制序列，最多返回 150 行和 32 KiB。失败作业沿用 `failedJobs` 中的日志，成功作业通过检查详情的可选 `logTail` 返回。
+  跨提交的重跑需要刷新后重新选择。检查日志与评审内容视为不可信外部数据，手动交接会预览选择的材料和提示词。
+  交接材料绑定选择时的 PR 版本。读取或预览期间版本改变后需重新选择。查询仍使用仓库路径，提示词使用接收 Agent
+  的工作目录或关联工作区目录。手动交接保留用户的排队、中断或引导设置。
+- `checkout.github.browse.request` 按仓库读取开放的 Issue、PR 及详情。PR 列表一次读取草稿、合并和评审状态，
+  复用详情的检查解析规则，仅返回检查状态和评审人摘要。任务总览按 PR 编号取得详情中的
+  `prStatus` 和时间线，共用工作区的会话、检查和文件视图，无需切分支或新建工作区。任务页的文件、重试、
+  评审写入请求携带 `prNumber`，宿主在当前仓库按编号解析，再核对 URL 和提交。省略编号时沿用工作区分支。
+  编号读取不覆盖工作区的 PR 观测。`workspace.create` 的
+  worktree 来源可以附带 `linkedWork`，创建时与工作树一同持久化。MCP 的 `workspace_create` 接受正整数
+  `issue`。在唯一匹配的活动工作区启用关闭引用时，宿主创建 PR 会补上 `Fixes #N`。
+- `checkout.github.change.request` 使用 Git 远端写权限。Issue 指派和评论按 `number` 查询，核对开放状态和地址。
+  Issue 评论通过宿主取得的节点 ID 发布。PR 操作核对地址、
+  开放状态和头提交，行内评审还校验基准提交、路径、行号范围和补丁侧。通过 GitHub 节点 ID 操作讨论时校验所属 PR。
+  通过标准输入提交 JSON。客户端不接触 gh 凭据。`github.account.request` 只向宿主所有者报告登录名、权限与额度。
+  遇到限流时按主机暂停读取，直到配额重置。读取出错时保留可显示的历史值，跟进器不会据此行动。
+- 协商 `github-merge-v1` 后，时间线可携带 `summary.merge`。`checkout.github.change.request` 的合并、
+  更新分支、自动合并、转为可评审、重开和删除已合并的来源分支均绑定编号、URL 和 head SHA。
+  宿主在写前用 gh 重新解析目标和权限，立即合并仅接受 `CLEAN` 或 `UNSTABLE`，REST 合并再传 `sha`，
+  更新和开启自动合并传 `expectedHeadOid`。删除前确认来源引用仍指向已核对的头提交。旧宿主保留旧入口。
+- `github-cache-v1` 在宿主数据目录的 `github-review-v1` 内缓存成功的列表、详情、时间线与按编号读取的文件比较。
+  Unix 目录权限 0700，文件权限 0600，临时文件原子替换。键包括 GitHub 主机、本机 gh 当前账号、远端、仓库、
+  类型、编号和筛选参数，比较另含 base 和 head SHA。无法确认账号或无法保证权限时关闭落盘。启动和写入时清理，
+  最多 256 项、128 MiB、7 天。客户端按账号隔离查询，`cacheOnly` 只读快照，刷新失败保留旧内容并禁止依赖版本的写操作。
+  缓存不得绕过访客的 Git 与仓库权限校验。
+  所有者首次请求 `identity` 并指定 `cacheOnly` 时，可选的 `data.initial` 返回默认 PR 列表和前 3 条中已缓存的详情、
+  时间线，合计读取上限 512 KiB。客户端只填入对应账号的只读快照。超出预算、旧宿主和访客按需逐项读取。
+  所有者的远端浏览、时间线和文件比较读取在通过权限检查后交给宿主跟踪的任务。最多接收 8 个，至多 2 个并发使用共享短任务预算。
+  账号核验及本地快照读取不排在这些网络调用之后。写入与工作区状态观察仍按原顺序执行。
+- GitHub 列表空闲时准备前三个 PR，悬停 150 毫秒后提高对应 PR 的优先级，当前 PR 准备文件和提交第一页。工作区 PR 在确认账号、可见性和配额后也准备提交第一页。队列最多两个任务，前台不排队。跳过一分钟内的快照。配额未知、低于 20% 或可能使用移动网络时停止。
+- `github-events-v1` 在 `checkout.github.browse` 续租，要求同一账号的详情记录和 URL、编号吻合。多个窗口共用监听，12 秒续租，30 秒无续租时停止。gh 负责断线重连，24 小时重建，退出时终止进程。首次连接、重连及六类事件按秒合并，`checkout.github.changed` 通知可见页面更新。评论只刷新会话，其他事件还刷新详情和列表。宿主子进程退出且租约仍有效时重新启动。续租失败或名额不足时继续轮询，前四次快速失败后分别等待 2、4、8、12 秒，连续五次起改为每 3 分钟重试。续租成功后恢复正常续租，子进程确认连接或收到事件后重置失败计数，等待期间租约到期仍会停止。明确不支持时停止重试。页面可见时每 60 秒刷新，检查运行时为 20 秒。
+- PR 的 `createdAt`、`commitCount`、`headOwner`、`baseOwner`、`authorAssociation` 及 `associations` 均为可选字段。缺少时间时不显示更新时间作为创建时间。
+- `checkout.github.browse` 的 `choices` 用仓库、编号和 URL 约束目标，按 field、query 和 cursor 隔离缓存。评审人查询仓库协作者。
+- `github-edit-deltas-v1` 使用 `addNames` 和 `removeNames` 表示选择器打开后明确增删的名称。描述使用 `originalBody` 核对保存前重读的原文。旧宿主不开放这两类编辑，新宿主拒绝无基准的整组替换。
+- `checkout.github.browse` 的 `commits` 按 GitHub 游标读取提交标题、作者、日期、地址和检查状态。响应与当前 head 不一致时拒绝，旧宿主隐藏提交标签。
+- `summary.events` 将推送、强推、请求评审、标签、指派、改标题、草稿状态、Issue 关联和 PR 生命周期事件按时间混排。相邻同类且同一操作人的事件合并展示，`earlierEvents` 提示历史截断。
+- 主机设置 `github.prFollow` 默认关闭，所有者可用 `workspace.pr_follow.set.request` 单独覆盖。
+  跟进器复用当前 PR 的缓存、进行中的读取和退避时间。CI 结束、评审要求修改和合并按 PR、提交和事件类型去重，
+  通过 Agent 时间线通知。仅自动修复模式会发送失败的检查和日志尾。接收方为用户指定的工作区 Agent 或有本次推送记录的
+  Agent，发送前核对空闲状态和干净的本地 HEAD。按 `idle` 方式投递，忙时拒绝且不计次数，下轮重新核对。
+  同一提交最多发送一次，每个 PR 另有可配置的总上限。工作区按 PR 地址保存已接受的提交集合，
+  从旧记录中迁移仍在的修复回执，与最近 128 条通知分开保管。提交集合不发送给客户端。
+- 开启 `autoArchiveAfterMerge` 后，托管工作树首次观察到合并时写入五分钟期限。侧栏可取消。期限到达后，
+  仅当工作区 Agent 空闲、HEAD 与 PR 一致且工作树干净时，才交给 API 再核对归档目标、期限和所有权。
+  工作区标记为归档后，沿用手动归档流程，先清理 Bot、Agent、终端和自动化任务。删除托管工作树前按信任规则
+  执行 `worktree.teardown`，仍有活跃工作区引用时保留检出目录。取消或归档后记录该 PR 的 URL，
+  手动恢复不会重复归档。
 - 宿主公布 `checkout.pr.update.request` 时，面板允许把草稿转为可评审、
   合并非草稿或关闭仍开放的变更请求。合并沿用 Git 控件的条件与方式，面板在合并和关闭前要求确认。
   宿主在写入前重新解析当前分支的变更请求，拒绝 URL 与面板不符、已关闭、已合并或状态不允许的操作。
@@ -265,9 +356,9 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
   CLI 缺失、未登录或没有支持的远端为“不可用”；调用会阻塞，调用方在阻塞线程上执行。该读取不受 ADR-146 的重置时间过滤，
   因为调用方点名了编号（[ADR-287](../decisions/bot/adr-287-ticket-pull-request-follow-and-answers.md) 第 2 节）。
 - `forge.search.request` 在 `cwd` 的 origin 仓库中搜索 Issue 与 PR/MR，默认只返回打开的条目（输入区的选择器与链接
-  自动附加使用）。可选的 `state: "all"` 同时返回已合并和已关闭的条目（GitHub 为 `--state all`，GitLab 为 `--all`，CNB 为 `--state all`），
+  自动附加使用）。可选的 `state: "all"` 同时返回已合并和已关闭的条目（GitHub 的 gh 回退使用 `--state all`，GitLab 为 `--all`，CNB 为 `--state all`），
   供客户端按编号查找对话中链接指向的条目；不识别该字段的旧 daemon 仍只搜索打开的条目。条目可带作者登录名与头像地址，
-  PR 另带增删行数与变更文件数（GitHub 取自 `gh` 列表字段，头像为 `https://<host>/<login>.png`，应用账号无头像；
+  PR 另带增删行数与变更文件数（GitHub 取自列表字段，头像为 `https://<host>/<login>.png`，应用账号无头像；
   GitLab 与 CNB 列表不提供行数与文件数），以及是否为草稿 `isDraft`（GitHub 取 `isDraft`，GitLab 取 `draft`，CNB 取 `is_wip`；Issue 不带）。CNB 的 Issue 由 `--keyword` 搜索，变更请求没有服务端关键字过滤，由 daemon 按标题、正文与编号过滤（带关键字时按最近更新最多读 3 页、每页 100 条）。这些字段均可缺省，旧客户端忽略它们。
 - 后台 fetch 只服务于已激活的目录订阅，按规范化 `git-common-dir` 合并仓库，每 180 秒执行一次
   `git fetch origin --prune --quiet`。全进程最多两个并发，单次限 120 秒并禁用凭据提示；

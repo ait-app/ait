@@ -48,6 +48,7 @@ export interface PrPaneActivity {
   provider: PullRequestProvider;
   id: string;
   kind: ActivityKind;
+  association?: string;
   author: string;
   authorUrl?: string | null;
   avatarColor: string;
@@ -55,6 +56,7 @@ export interface PrPaneActivity {
   reviewState?: ReviewState;
   body: string;
   age: string;
+  createdAt?: number;
   url: string;
   /** For inline review comments: the review this comment was submitted with. */
   reviewId?: string;
@@ -91,7 +93,13 @@ export interface PrPaneData {
   state: PrState;
   url: string;
   reviewDecision: "approved" | "changes_requested" | "pending";
+  mergeable?: "CONFLICTING" | "MERGEABLE" | "UNKNOWN";
+  reviewRequired?: boolean;
   awaitingReviewers: string[];
+  summary?: PullRequestTimeline["summary"];
+  truncated?: boolean;
+  baseRefName?: string;
+  headRefName?: string;
   checks: PrPaneCheck[];
   /**
    * The forge's already-validated native facts, passed through so pane native
@@ -121,8 +129,26 @@ export function mapPrPaneData(
     return null;
   }
 
-  const timelineMatchesStatus = timeline?.prNumber === number;
+  const timelineMatchesStatus =
+    timeline?.prNumber === number &&
+    (!timeline.summary ||
+      (timeline.summary.url === status.url &&
+        (!status.headSha || timeline.summary.headSha === status.headSha)));
+  const summary = timelineMatchesStatus ? timeline.summary : undefined;
   const provider = toProviderMetadata(forge);
+  // GitHub can attach threads to a review without a top-level message.
+  // Replies may have their own review id and must not create empty review events.
+  const anchors = new Set<string>();
+  if (forge === "github" && timelineMatchesStatus) {
+    const threads = new Set<string>();
+    for (const item of timeline.items) {
+      if (item.kind !== "comment" || !item.body.trim()) continue;
+      const id = item.threadId ?? item.location?.threadId;
+      if (!id || threads.has(id)) continue;
+      threads.add(id);
+      if (item.reviewId) anchors.add(item.reviewId);
+    }
+  }
   const forgeSpecific = parseClientForgeFacts(status.forgeSpecific);
 
   return {
@@ -136,12 +162,25 @@ export function mapPrPaneData(
     state: derivePrState(status),
     url: status.url,
     reviewDecision: mapReviewDecision(status.reviewDecision),
-    // Requested reviewers are intentionally unwired until the server exposes them.
-    awaitingReviewers: [],
+    ...(forge === "github" && summary
+      ? {
+          mergeable: status.mergeable,
+          reviewRequired: status.reviewDecision?.toUpperCase() === "REVIEW_REQUIRED",
+        }
+      : {}),
+    baseRefName: status.baseRefName,
+    headRefName: status.headRefName,
+    summary,
+    truncated: timelineMatchesStatus && timeline.truncated,
+    awaitingReviewers: Object.entries(summary?.reviewers ?? {})
+      .filter(([, state]) => state === "PENDING")
+      .map(([login]) => login),
     checks: mapChecks(status, forge),
     ...(forgeSpecific ? { forgeSpecific } : {}),
     activity: timelineMatchesStatus
-      ? timeline.items.flatMap((item) => mapActivity(item, nowMs, forge))
+      ? timeline.items.flatMap((item) =>
+          mapActivity(item, nowMs, forge, anchors.has(item.id), summary?.associations?.[item.id]),
+        )
       : [],
   };
 }
@@ -233,7 +272,13 @@ function formatCheckTiming(duration: string | undefined, status: CheckStatus): s
   return status === "pending" ? `running ${duration}` : duration;
 }
 
-function mapActivity(item: PullRequestTimelineItem, nowMs: number, forge: Forge): PrPaneActivity[] {
+function mapActivity(
+  item: PullRequestTimelineItem,
+  nowMs: number,
+  forge: Forge,
+  anchorsThread: boolean,
+  association?: string,
+): PrPaneActivity[] {
   if (item.kind === "comment") {
     if (item.body.trim() === "") {
       return [];
@@ -243,11 +288,13 @@ function mapActivity(item: PullRequestTimelineItem, nowMs: number, forge: Forge)
         id: item.id,
         provider: forge,
         kind: "comment",
+        ...(association ? { association } : {}),
         author: item.author,
         authorUrl: item.authorUrl,
         avatarColor: deriveAvatarColor(item.author),
         avatarUrl: item.avatarUrl,
         body: item.body,
+        createdAt: item.createdAt,
         age: formatAge(item.createdAt, nowMs),
         url: item.url,
         reviewId: item.reviewId,
@@ -258,7 +305,7 @@ function mapActivity(item: PullRequestTimelineItem, nowMs: number, forge: Forge)
     ];
   }
 
-  if (item.reviewState === "commented" && item.body.trim() === "") {
+  if (!anchorsThread && item.reviewState === "commented" && item.body.trim() === "") {
     return [];
   }
 
@@ -267,12 +314,14 @@ function mapActivity(item: PullRequestTimelineItem, nowMs: number, forge: Forge)
       id: item.id,
       provider: forge,
       kind: "review",
+      ...(association ? { association } : {}),
       author: item.author,
       authorUrl: item.authorUrl,
       avatarColor: deriveAvatarColor(item.author),
       avatarUrl: item.avatarUrl,
       reviewState: item.reviewState,
       body: item.body,
+      createdAt: item.createdAt,
       age: formatAge(item.createdAt, nowMs),
       url: item.url,
     },

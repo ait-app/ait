@@ -1,4 +1,6 @@
-import { useCallback, useMemo, useState } from "react";
+import { formatTimeAgo } from "@/utils/time";
+import { useGithubText } from "./review-ui";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Image, Pressable, ScrollView, Text, View, type ViewStyle } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
@@ -45,6 +47,7 @@ import type { PrState } from "@/git/pr-status";
 import { PullRequestStateIcon } from "@/git/pull-request-state-icon";
 import { CLIENT_FORGE_VIEW_MODULES } from "@/git/forges/view";
 import type { PaneNativeContribution } from "@/git/client-forge-module";
+import { ReviewPage, type ReviewNavigation } from "./review-page";
 import { PrActivitySkeleton } from "./activity-skeleton";
 import {
   collapseActivity,
@@ -159,6 +162,8 @@ function removeLoadingCheck(current: ReadonlySet<string>, checkKey: string): Rea
 }
 
 export function PullRequestPane({
+  repositoryReview,
+  workspaceId,
   serverId,
   cwd,
   data,
@@ -170,6 +175,17 @@ export function PullRequestPane({
   data: PrPaneData;
   activityLoading: boolean;
   workspaceAttachmentScopeKey?: string;
+  workspaceId?: string | null;
+  repositoryReview?: {
+    scope?: string;
+    stale?: boolean;
+    pending?: import("./review-page").PendingReview;
+    createdAt?: string;
+    actions: ReactNode;
+    refresh: () => void;
+    refreshing: boolean;
+    navigation?: ReviewNavigation;
+  };
 }) {
   const { t } = useTranslation();
   const isCompact = useIsCompactFormFactor();
@@ -452,6 +468,52 @@ export function PullRequestPane({
       })
     : null;
 
+  if (data.forge === "github" && data.summary) {
+    return (
+      <ReviewPage
+        key={JSON.stringify([serverId, cwd, data.url])}
+        serverId={serverId}
+        cwd={cwd}
+        workspaceId={workspaceId}
+        data={data}
+        pending={repositoryReview?.pending}
+        scope={repositoryReview?.scope}
+        stale={repositoryReview?.stale}
+        createdAt={repositoryReview?.createdAt}
+        summary={data.summary}
+        entries={timelineEntries}
+        prNumber={repositoryReview ? data.number : undefined}
+        navigation={repositoryReview?.navigation}
+        onRefresh={repositoryReview?.refresh ?? (refreshSupported ? handleRefresh : undefined)}
+        refreshing={repositoryReview?.refreshing ?? isRefreshing}
+        actions={
+          repositoryReview ? (
+            repositoryReview.actions
+          ) : updateSupported && (data.state === "draft" || data.state === "open") ? (
+            <PullRequestActions serverId={serverId} cwd={cwd} data={data} placement="primary" />
+          ) : null
+        }
+        extraActions={
+          !repositoryReview &&
+          updateSupported &&
+          (data.state === "draft" || data.state === "open") ? (
+            <PullRequestActions serverId={serverId} cwd={cwd} data={data} placement="secondary" />
+          ) : null
+        }
+        addCheck={attachEnabled ? handleAddCheckLogsToChat : undefined}
+        attach={
+          attachEnabled
+            ? (entry) =>
+                entry.kind === "thread"
+                  ? handleAddThreadToChat(entry)
+                  : handleAddActivityToChat(entry.activity)
+            : undefined
+        }
+        addAll={attachEnabled ? handleAddAllToChat : undefined}
+      />
+    );
+  }
+
   return (
     <View style={styles.root} testID="pr-pane">
       <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
@@ -608,6 +670,7 @@ function stateLabelStyle(state: PrState) {
 }
 
 interface TimelineEntryCallbacks {
+  embedded?: boolean;
   attachEnabled: boolean;
   brandLabel: string;
   onAddToChat: (activity: PrPaneActivity) => void;
@@ -739,7 +802,17 @@ function ActivityAvatar({ activity, size }: { activity: PrPaneActivity; size: nu
 }
 
 function ActivityVerb({ activity }: { activity: PrPaneActivity }) {
-  const verb = getActivityVerb(activity).toLowerCase();
+  const tr = useGithubText();
+  const verb = tr(
+    getActivityVerb(activity).toLowerCase(),
+    activity.kind === "comment"
+      ? "评论了"
+      : activity.reviewState === "approved"
+        ? "已批准"
+        : activity.reviewState === "changes_requested"
+          ? "要求修改"
+          : "已评审",
+  );
   if (activity.kind === "review" && activity.reviewState === "approved") {
     return (
       <View style={styles.verbGroup}>
@@ -776,7 +849,9 @@ function ActivityHeader({
       </Text>
       <ActivityVerb activity={activity} />
       <View style={styles.headerTrailing}>
-        <Text style={styles.ageText}>{activity.age}</Text>
+        <Text style={styles.ageText}>
+          {activity.createdAt ? formatTimeAgo(new Date(activity.createdAt)) : activity.age}
+        </Text>
         {children}
       </View>
     </>
@@ -784,6 +859,7 @@ function ActivityHeader({
 }
 
 function SingleActivityCard({
+  embedded,
   entry,
   collapsed,
   attachEnabled,
@@ -810,7 +886,7 @@ function SingleActivityCard({
 
   return (
     <View
-      style={hasBody ? styles.card : styles.eventRow}
+      style={embedded ? undefined : hasBody ? styles.card : styles.eventRow}
       onPointerEnter={handlePointerEnter}
       onPointerLeave={handlePointerLeave}
       testID="pr-pane-activity-row"
@@ -851,6 +927,7 @@ function SingleActivityCard({
 }
 
 function ThreadCard({
+  embedded,
   entry,
   collapsed,
   attachEnabled,
@@ -863,7 +940,7 @@ function ThreadCard({
   collapsed: boolean;
 }) {
   return (
-    <View style={styles.card} testID="pr-pane-activity-row">
+    <View style={embedded ? undefined : styles.card} testID="pr-pane-activity-row">
       <ThreadBlock
         thread={entry}
         collapsed={collapsed}
@@ -878,6 +955,7 @@ function ThreadCard({
 }
 
 function ReviewCard({
+  embedded,
   entry,
   collapsed,
   collapsedEntryIds,
@@ -903,7 +981,7 @@ function ReviewCard({
 
   return (
     <View
-      style={styles.card}
+      style={embedded ? undefined : styles.card}
       onPointerEnter={handlePointerEnter}
       onPointerLeave={handlePointerLeave}
       testID="pr-pane-activity-row"

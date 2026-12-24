@@ -539,6 +539,25 @@ describe("AgentStreamView rows", () => {
     expect(second).toMatchObject({ message: "Prompt u2", isPending: true });
   });
 
+  it("keeps an old host's untracked optimistic command visible and idle through acceptance", () => {
+    // Ait v1 advertises canonical prompts exactly when it implements send.
+    // Earlier hosts could accept the command without tracking a submission.
+    h.session = createSession({ serverInfo: { features: {} } });
+    const prompt = "/goal clear";
+    const command = userMessage("u1", 1, { text: prompt, clientMessageId: "untracked" });
+    const expectIdleRow = () => {
+      expect(propsOf("UserMessage")).toMatchObject([{ message: prompt, isPending: false }]);
+      expect(container?.querySelector('[data-testid="turn-working-indicator"]')).toBeNull();
+    };
+    render(createProps({ streamItems: [command] }));
+    expectIdleRow();
+    render(
+      createProps({ streamItems: [command, assistantMessage("a1", 2, { text: "Goal cleared." })] }),
+    );
+    expectIdleRow();
+    expect(propsOf("AssistantMessage")).toMatchObject([{ message: "Goal cleared." }]);
+  });
+
   it("renders an assistant message with the workspace it resolves images and links in", () => {
     render(createProps({ streamItems: [userMessage("u1", 1), assistantMessage("a1", 2)] }));
 

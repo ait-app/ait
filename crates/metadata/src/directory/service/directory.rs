@@ -24,6 +24,7 @@ use model::workspace::registry::{MutationSubscription, ProjectRegistry, Workspac
 use crate::support::random::random_hyphenated_id;
 
 mod activity;
+pub(crate) use activity::InitialAgent;
 
 /// Safe application error for registry-backed directory operations.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -146,6 +147,8 @@ pub(crate) struct ProjectConfigRead {
     pub(crate) config: Option<serde_json::Value>,
     /// Matching file revision, or none when absent.
     pub(crate) revision: Option<ProjectConfigRevision>,
+    /// Whether worktree setup differs from HEAD, if known.
+    pub(crate) uncommitted_setup: Option<bool>,
 }
 
 /// Successful project configuration write.
@@ -157,6 +160,8 @@ pub(crate) struct ProjectConfigWritten {
     pub(crate) config: serde_json::Value,
     /// Revision after installation.
     pub(crate) revision: ProjectConfigRevision,
+    /// Whether worktree setup differs from HEAD, if known.
+    pub(crate) uncommitted_setup: Option<bool>,
 }
 
 /// Effective project icon bytes and MIME type.
@@ -663,6 +668,9 @@ impl Directory {
             .read(&repo_root)
             .map_err(map_config_read_error)?;
         Ok(ProjectConfigRead {
+            uncommitted_setup: self
+                .source
+                .uncommitted_worktree_setup(&repo_root, document.config.as_ref()),
             repo_root,
             config: document.config,
             revision: document.revision.map(application_config_revision),
@@ -690,6 +698,9 @@ impl Directory {
             .map_err(map_config_write_error)?
         {
             ProjectConfigWrite::Written { config, revision } => Ok(ProjectConfigWritten {
+                uncommitted_setup: self
+                    .source
+                    .uncommitted_worktree_setup(&repo_root, Some(&config)),
                 repo_root,
                 config,
                 revision: application_config_revision(revision),
@@ -876,6 +887,34 @@ impl Directory {
                 workspace.auto_name = None;
                 updated_at.clone_into(&mut workspace.updated_at);
                 workspace
+            })
+            .map_err(map_error)
+    }
+
+    /// Set the workspace follow override or consume its pending archive.
+    /// # Errors
+    /// Returns registry failures.
+    pub(crate) fn set_pr_follow(
+        &self,
+        id: &str,
+        mode: Option<domain::workspace::records::PrFollow>,
+        agent: Option<&str>,
+        cancel: bool,
+    ) -> Result<Option<PersistedWorkspaceRecord>, DirectoryError> {
+        self.workspaces
+            .update(id, &|old| {
+                let mut record = old.clone();
+                let github = record.github.get_or_insert_default();
+                if cancel {
+                    if let Some(url) = github.archive_url.take() {
+                        record.auto_archived_change_request_url = Some(url);
+                    }
+                    github.archive_at = None;
+                } else {
+                    github.pr_follow = mode;
+                    github.agent_id = agent.map(str::to_owned);
+                }
+                record
             })
             .map_err(map_error)
     }
@@ -1196,6 +1235,7 @@ fn workspace_record(
         created_at: timestamp.to_owned(),
         updated_at: timestamp.to_owned(),
         archived_at: None,
+        github: None,
         auto_archived_change_request_url: None,
         pinned_at: None,
         labels: None,

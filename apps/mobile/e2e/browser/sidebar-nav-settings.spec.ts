@@ -19,7 +19,9 @@ test.describe("Sidebar items in Appearance settings", () => {
     await gotoAppShell(page);
 
     await test.step("the sidebar starts in the default order", async () => {
-      await expectSidebarOrder(page, ["new-workspace", "history", "search", "schedules"]);
+      await expectSidebarOrder(page, ["new-workspace", "tasks", "history", "search", "schedules"]);
+      // The isolated owner has no shares, so Shared is configurable but not in the shell.
+      await expectSidebarItemHidden(page, "shared");
     });
 
     await test.step("the Sidebar section lists every item in the same order", async () => {
@@ -30,8 +32,10 @@ test.describe("Sidebar items in Appearance settings", () => {
       );
       await expectSidebarNavSettingsOrder(page, [
         "new-workspace",
+        "tasks",
         "history",
         "search",
+        "shared",
         "schedules",
       ]);
       await expectSidebarNavSettingsRow(page, {
@@ -46,24 +50,37 @@ test.describe("Sidebar items in Appearance settings", () => {
       ).toBeVisible();
     });
 
-    await test.step("moving Schedules up twice lifts it above History", async () => {
+    await test.step("moving Schedules past Shared, Search and History persists its order", async () => {
       await moveSidebarNavItemUp(page, "schedules");
       await expectSidebarNavSettingsOrder(page, [
         "new-workspace",
+        "tasks",
         "history",
-        "schedules",
         "search",
+        "schedules",
+        "shared",
       ]);
       await moveSidebarNavItemUp(page, "schedules");
       await expectSidebarNavSettingsOrder(page, [
         "new-workspace",
+        "tasks",
+        "history",
+        "schedules",
+        "search",
+        "shared",
+      ]);
+      await moveSidebarNavItemUp(page, "schedules");
+      await expectSidebarNavSettingsOrder(page, [
+        "new-workspace",
+        "tasks",
         "schedules",
         "history",
         "search",
+        "shared",
       ]);
 
       await leaveSettings(page);
-      await expectSidebarOrder(page, ["new-workspace", "schedules", "history", "search"]);
+      await expectSidebarOrder(page, ["new-workspace", "tasks", "schedules", "history", "search"]);
     });
 
     await test.step("turning History off removes it from the sidebar", async () => {
@@ -71,28 +88,32 @@ test.describe("Sidebar items in Appearance settings", () => {
       await setSidebarNavItemVisible(page, "history", false);
       await expectStoredSidebarNav(page, [
         { key: "new-workspace", visible: true },
+        { key: "tasks", visible: true },
         { key: "schedules", visible: true },
         { key: "history", visible: false },
         { key: "search", visible: true },
+        { key: "shared", visible: true },
       ]);
 
       await leaveSettings(page);
       await expectSidebarItemHidden(page, "history");
-      await expectSidebarOrder(page, ["new-workspace", "schedules", "search"]);
+      await expectSidebarOrder(page, ["new-workspace", "tasks", "schedules", "search"]);
     });
 
     await test.step("the sidebar keeps that shape across a reload", async () => {
       await page.reload();
       await expectSidebarItemHidden(page, "history");
-      await expectSidebarOrder(page, ["new-workspace", "schedules", "search"]);
+      await expectSidebarOrder(page, ["new-workspace", "tasks", "schedules", "search"]);
     });
   });
 
   test("renders no top-level items when every one is turned off", async ({ page }) => {
     await seedSidebarNavPreferences(page, [
       { key: "new-workspace", visible: false },
+      { key: "tasks", visible: false },
       { key: "history", visible: false },
       { key: "search", visible: false },
+      { key: "shared", visible: false },
       { key: "schedules", visible: false },
     ]);
     await gotoAppShell(page);
@@ -100,8 +121,10 @@ test.describe("Sidebar items in Appearance settings", () => {
     // The sidebar itself still renders; only its top-level nav items are gone.
     await expectSidebarFooterVisible(page, { timeout: 30_000 });
     await expectSidebarItemHidden(page, "new-workspace");
+    await expectSidebarItemHidden(page, "tasks");
     await expectSidebarItemHidden(page, "history");
     await expectSidebarItemHidden(page, "search");
+    await expectSidebarItemHidden(page, "shared");
     await expectSidebarItemHidden(page, "schedules");
   });
 });

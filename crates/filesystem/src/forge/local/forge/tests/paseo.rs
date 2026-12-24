@@ -229,20 +229,24 @@ fn unsupported_empty_reviews_are_omitted_but_meaningful_review_bodies_are_retain
 fn failed_jobs_include_actionable_conclusions_and_cap_the_result_at_five() {
     let jobs: Vec<_> = ["success", "failure", "timed_out", "action_required", "cancelled", "failure", "failure"]
         .iter().enumerate().map(|(index,conclusion)|json!({"id":index+1,"name":format!("job-{index}"),"conclusion":conclusion})).collect();
-    let (failed, truncated) = parse_failed_jobs(&json!({"jobs":jobs})).unwrap();
+    let (failed, truncated) = parse_failed_jobs(&json!({"jobs":jobs}), 2).unwrap();
     assert_eq!(
         failed.iter().map(|job| job.job_id).collect::<Vec<_>>(),
         [2, 3, 4, 5, 6]
     );
     assert!(truncated);
     assert!(failed.iter().all(|job| job.log_tail.is_none()));
+    let (failed, truncated) = parse_failed_jobs(&json!({"jobs":jobs}), 7).unwrap();
+    assert!(truncated);
+    assert_eq!(failed.len(), 5);
+    assert_eq!(failed.last().unwrap().job_id, 7);
 }
 
 #[test]
 fn full_workflow_page_marks_truncation_even_when_all_jobs_succeeded() {
     let jobs = vec![json!({"id":1,"name":"ok","conclusion":"success"}); 100];
-    let (failed, truncated) = parse_failed_jobs(&json!({"jobs":jobs})).unwrap();
+    let (failed, truncated) = parse_failed_jobs(&json!({"jobs":jobs}), 2).unwrap();
     assert!(failed.is_empty());
     assert!(truncated);
-    assert!(!parse_failed_jobs(&json!({"jobs":[]})).unwrap().1);
+    assert!(!parse_failed_jobs(&json!({"jobs":[]}), 2).unwrap().1);
 }

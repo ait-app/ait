@@ -14,6 +14,9 @@ import {
 } from "@/desktop/desktop-window";
 import { WindowSidebarMenuToggle } from "./menu-header";
 
+vi.mock("@/stores/navigation-active-workspace-store", () => ({
+  useActiveWorkspaceSelection: () => null,
+}));
 vi.mock("@/constants/layout", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/constants/layout")>()),
   getIsElectronRuntime: () => true,

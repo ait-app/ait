@@ -9,7 +9,7 @@ import {
   submitMessage,
 } from "../support/helpers/composer";
 import { expectNearBottom, scrollChatAwayFromBottom } from "../support/helpers/agent-bottom-anchor";
-import { holdRewindCompletion } from "../support/helpers/agent-timeline-gate";
+import { holdRewindCompletion, rejectRewind } from "../support/helpers/agent-timeline-gate";
 import { openAgentRoute, seedMockAgentWorkspace } from "../support/helpers/mock-agent";
 
 async function completeSubmittedTurn(
@@ -73,7 +73,8 @@ test.describe("Agent message rewind", () => {
 
       const rewind = rewindConversation(page, userMessage, rewoundPrompt);
       await rewindCompletion.waitForDelayedResponse();
-      await expect(page.getByTestId("rewind-menu-conversation")).toBeDisabled();
+      await expect(page.getByTestId("rewind-menu-content")).toHaveCount(0);
+      await expect(userMessage.getByTestId("rewind-menu-trigger")).toBeDisabled();
       expect(rewindCompletion.timelineStreamCount()).toBe(0);
       rewindCompletion.release();
       await rewind;
@@ -99,6 +100,7 @@ test.describe("Agent message rewind", () => {
     });
 
     try {
+      await rejectRewind(page, agent.agentId, rewindError);
       await openAgentRoute(page, agent);
       await expectComposerVisible(page);
       await submitMessage(page, prompt);
@@ -117,7 +119,7 @@ test.describe("Agent message rewind", () => {
   });
 
   test("does not offer rewind for daemon-handled prompts", async ({ page }) => {
-    const commandPrompt = "/mock handled-command";
+    const commandPrompt = "/goal clear";
     const providerPrompt = "Keep this provider-bound prompt rewindable.";
     const agent = await seedMockAgentWorkspace({
       repoPrefix: "message-rewind-daemon-command-",
@@ -133,7 +135,9 @@ test.describe("Agent message rewind", () => {
       await submitMessage(page, commandPrompt);
       const commandMessage = page.getByTestId("user-message").filter({ hasText: commandPrompt });
       await expect(commandMessage).toBeVisible();
-      await expect(page.getByText("Mock command handled", { exact: true })).toBeVisible();
+      await expect(page.getByText("Goal cleared.", { exact: true })).toBeVisible();
+      await expect(commandMessage).toHaveAttribute("aria-busy", "false");
+      await expectAgentIdle(page);
       await commandMessage.getByText(commandPrompt, { exact: true }).hover();
       await expect(
         commandMessage.getByRole("button", { name: "Rewind to this message", exact: true }),
@@ -147,6 +151,7 @@ test.describe("Agent message rewind", () => {
       await expect(
         providerMessage.getByRole("button", { name: "Rewind to this message", exact: true }),
       ).toBeVisible();
+      await expect(page.getByText("Cycle 1", { exact: true })).toBeVisible();
       await cancelAgent(page);
       await expectAgentIdle(page);
     } finally {

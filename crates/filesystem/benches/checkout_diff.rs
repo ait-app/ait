@@ -32,17 +32,23 @@ use tokio::runtime::Runtime as Tokio;
 
 // Cargo passes the complete package dependency set to this benchmark.
 use base64 as _;
+use bytes as _;
 use chrono as _;
+use http as _;
+use http_body_util as _;
 #[cfg(unix)]
 use libc as _;
 use memchr as _;
 #[cfg(target_os = "macos")]
 use notify as _;
+use octocrab as _;
 use persistence as _;
+use secrecy as _;
 use serde as _;
 use sha2 as _;
 use thiserror as _;
 use tokio_util as _;
+use tower as _;
 use tracing as _;
 use two_face as _;
 use uuid as _;

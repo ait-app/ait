@@ -17,6 +17,7 @@ test.describe("Plan card markdown", () => {
     const session = await seedMockAgentWorkspace({
       repoPrefix: "plan-card-markdown-",
       title: "Plan card markdown e2e",
+      planMode: true,
       initialPrompt: "Emit synthetic plan approval.",
     });
 

@@ -436,6 +436,9 @@ pub struct SuperWorkspaceMemberPayload {
 #[serde(rename_all = "camelCase")]
 #[serde(from = "WorkspaceDescriptorInput")]
 pub struct WorkspaceDescriptorPayload {
+    /// Linked work and follow preferences for this workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github: Option<crate::workspace::records::WorkspaceGithub>,
     /// Paseo `id` field; see the pinned source schema.
     pub id: String,
     /// Paseo `projectId` field; see the pinned source schema.
@@ -535,6 +538,9 @@ pub struct WorkspaceDescriptorPayload {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct WorkspaceDescriptorInput {
+    /// Optional GitHub work item and follow settings.
+    #[serde(default)]
+    github: Option<crate::workspace::records::WorkspaceGithub>,
     /// Paseo `id` field; see the pinned source schema.
     id: String,
     /// Paseo `projectId` field; see the pinned source schema.
@@ -629,6 +635,7 @@ struct WorkspaceDescriptorInput {
 impl From<WorkspaceDescriptorInput> for WorkspaceDescriptorPayload {
     fn from(input: WorkspaceDescriptorInput) -> Self {
         Self {
+            github: input.github,
             id: input.id,
             project_id: input.project_id,
             project_display_name: input.project_display_name,

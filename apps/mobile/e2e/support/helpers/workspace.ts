@@ -1,5 +1,5 @@
 import { execSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -205,28 +205,6 @@ export function readRepoRef(repoPath: string, ref: string): string {
   return execSync(`git rev-parse ${JSON.stringify(ref)}`, { cwd: repoPath, stdio: "pipe" })
     .toString()
     .trim();
-}
-
-/**
- * The base identity the daemon recorded in worktree.json: the display name the UI reads back,
- * and the exact ref every comparison and action resolves through.
- */
-export async function readWorktreeBaseMetadata(
-  worktreePath: string,
-): Promise<{ baseRefName: string; baseRef?: string }> {
-  const gitDir = execSync("git rev-parse --absolute-git-dir", { cwd: worktreePath, stdio: "pipe" })
-    .toString()
-    .trim();
-  const metadata = JSON.parse(
-    await readFile(path.join(gitDir, "paseo", "worktree.json"), "utf8"),
-  ) as { baseRefName?: string; baseRef?: string };
-  if (!metadata.baseRefName) {
-    throw new Error(`worktree.json has no baseRefName: ${worktreePath}`);
-  }
-  return {
-    baseRefName: metadata.baseRefName,
-    ...(metadata.baseRef ? { baseRef: metadata.baseRef } : {}),
-  };
 }
 
 export async function readWorktreeBranchInfo({ worktreePath }: { worktreePath: string }): Promise<{

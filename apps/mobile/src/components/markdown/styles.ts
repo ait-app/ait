@@ -7,15 +7,19 @@ const WEB_CONTAINER = { userSelect: "text", WebkitUserSelect: "text" } as const;
 
 export function createMarkdownStyles(
   theme: Theme,
-  { compact = false, blockGap }: { compact?: boolean; blockGap: number },
+  {
+    compact = false,
+    github = false,
+    blockGap,
+  }: { compact?: boolean; github?: boolean; blockGap: number },
 ): { markdownStyle: MarkdownStyle; selectionColor: string; containerStyle?: typeof WEB_CONTAINER } {
-  const fontSize = compact ? theme.fontSize.base : theme.fontSize.content;
+  const fontSize = github || compact ? theme.fontSize.base : theme.fontSize.content;
   // Every block is followed by the same gap; the library drops it after the last block.
   const block = { marginTop: 0, marginBottom: blockGap };
   const paragraph = {
     fontSize,
     fontFamily: theme.fontFamily.ui,
-    lineHeight: Math.round(fontSize * 1.4),
+    lineHeight: Math.round(fontSize * (github ? 1.5 : 1.4)),
     color: theme.colors.foreground,
     ...block,
   };
@@ -30,9 +34,9 @@ export function createMarkdownStyles(
     selectionColor: theme.colors.terminal.selectionBackground,
     markdownStyle: {
       paragraph,
-      h1: heading(1.6),
-      h2: heading(1.4),
-      h3: heading(1.2),
+      h1: heading(github ? 2 : 1.6),
+      h2: heading(github ? 1.5 : 1.4),
+      h3: heading(github ? 1.25 : 1.2),
       h4: heading(1.1),
       h5: heading(1),
       h6: { ...heading(1), color: theme.colors.foregroundMuted },
@@ -68,7 +72,7 @@ export function createMarkdownStyles(
       },
       code: {
         fontFamily: theme.fontFamily.mono === "ui-monospace" && !isWeb ? "" : theme.fontFamily.mono,
-        fontSize: theme.fontSize.code,
+        fontSize: github ? fontSize * 0.85 : theme.fontSize.code,
         color: theme.colors.foreground,
         backgroundColor: theme.colors.surface2,
         borderColor: "transparent",
@@ -76,7 +80,8 @@ export function createMarkdownStyles(
       codeBlock: {
         ...paragraph,
         fontFamily: theme.fontFamily.mono === "ui-monospace" && !isWeb ? "" : theme.fontFamily.mono,
-        fontSize: theme.fontSize.code,
+        fontSize: github ? fontSize * 0.85 : theme.fontSize.code,
+        ...(github ? { lineHeight: 17 } : {}),
         backgroundColor: theme.colors.surface2,
         borderColor: theme.colors.border,
         borderRadius: 8,

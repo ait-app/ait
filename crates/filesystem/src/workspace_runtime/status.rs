@@ -130,6 +130,41 @@ impl Entry {
 }
 
 impl WorkspaceRuntime {
+    /// Follow a checkout with the directory refresh schedule, including its backoff.
+    /// Join an existing read, and never act on a cached result after a read failure.
+    #[must_use]
+    pub fn follow_status(&self, requested: &str) -> Option<serde_json::Value> {
+        let cwd = existing_directory(requested).ok()?;
+        let identity = self.inner.git.identity(&cwd).ok()?;
+        identity.remote.as_ref()?;
+        let observation = self.with_entry(&cwd, requested, |entry| {
+            entry.set_forge_identity(identity);
+            if let Some(flight) = &entry.flight {
+                return Some(Observation::Pending(flight.clone()));
+            }
+            if entry.forge_read.due(self.inner.forge_refresh) {
+                return Some(Observation::Pending(entry.start_forge()));
+            }
+            if entry.value.forge.as_ref()?.error.is_some() || entry.forge_read.dirty {
+                return None;
+            }
+            entry
+                .pull_request
+                .as_ref()
+                .map(|(_, read)| Observation::Cached(read.clone()))
+        })??;
+        let read = match observation {
+            Observation::Cached(read) => read,
+            Observation::Pending(flight) => flight.run(&self.inner, &cwd)?.as_ref().ok()?.clone(),
+        };
+        if read.status.as_ref()?.forge != "github" {
+            return None;
+        }
+        let mut payload =
+            crate::forge::rpc::pull_request_status_event(requested, Arc::unwrap_or_clone(read))?;
+        Some(payload["status"].take())
+    }
+
     /// Build the Host Forge service using this runtime for current PR observations and
     /// `operations` for independent operations, including write validation.
     #[must_use]
