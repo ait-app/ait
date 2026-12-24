@@ -214,7 +214,7 @@ impl LocalManagedWorktrees {
             let worktree_path = target
                 .canonicalize()
                 .map_err(|error| WorktreeError::Io(error.to_string()))?;
-            let workspace_cwd = worktree_path.join(&repository.relative_cwd);
+            let workspace_cwd = within(&worktree_path, &repository.relative_cwd);
             if !workspace_cwd.is_dir() {
                 return Err(WorktreeError::Invalid(format!(
                     "Selected project directory is missing from the worktree: {}",
@@ -627,7 +627,7 @@ impl WorkspaceRecoveryRuntime for LocalManagedWorktrees {
             .map_err(map_recovery_error)?;
         let created_root =
             normalized_absolute(Path::new(&created.worktree_path)).map_err(map_recovery_error)?;
-        let restored_cwd = created_root.join(relative_cwd);
+        let restored_cwd = within(&created_root, &relative_cwd);
         if created_root != previous_root || !restored_cwd.is_dir() {
             let _ = self.remove_worktree(
                 &OwnedWorktree {
@@ -1359,6 +1359,16 @@ fn path_text(path: &Path) -> Result<String, WorktreeError> {
     path.to_str()
         .map(str::to_owned)
         .ok_or_else(|| WorktreeError::Invalid("worktree path is not UTF-8".to_owned()))
+}
+
+/// `relative` below `root`. An empty `relative` is `root` itself: `Path::join("")` would add a
+/// trailing separator, and the Workspace directory is compared with other paths as text.
+fn within(root: &Path, relative: &Path) -> PathBuf {
+    if relative.as_os_str().is_empty() {
+        root.to_path_buf()
+    } else {
+        root.join(relative)
+    }
 }
 
 #[cfg(test)]
