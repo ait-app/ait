@@ -4,6 +4,7 @@ mod commands;
 mod config;
 mod history;
 mod mcp;
+pub mod native_mcp;
 mod probe;
 mod rewind;
 mod session;
@@ -109,6 +110,11 @@ impl PiClient {
 
 #[async_trait::async_trait]
 impl AgentClient for PiClient {
+    fn native_mcp(&self) -> Option<Box<dyn provider_core::ports::native_mcp::NativeMcp>> {
+        native_mcp::native_mcp(|name| provider_native::mcp_json::variable(&self.environment, name))
+            .map(|servers| Box::new(servers) as _)
+    }
+
     async fn create_side_questions(
         &self,
         spec: &provider_core::ports::side_questions::SideRunnerSpec,

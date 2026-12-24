@@ -16,6 +16,8 @@ pub mod elicitation;
 pub mod goal;
 pub mod images;
 pub mod json_lines;
+/// Format-preserving edits of native JSON MCP configuration files.
+pub mod mcp_json;
 pub mod metadata_process;
 pub mod model_route;
 pub mod notes;

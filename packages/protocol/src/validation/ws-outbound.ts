@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import { WSOutboundMessageSchema } from "../generated/validation/ws-outbound.aot.js";
+import { AGENT_MCP_RESPONSE_SCHEMAS } from "../mcp-servers.js";
 import type { WSOutboundMessage } from "../messages.js";
 
 type WSOutboundValidationResult =
@@ -15,5 +16,16 @@ interface WSOutboundGeneratedValidator {
 const wsOutboundValidator = WSOutboundMessageSchema as WSOutboundGeneratedValidator;
 
 export function validateWSOutboundMessage(input: unknown): WSOutboundValidationResult {
-  return wsOutboundValidator.safeParse(input);
+  const parsed = wsOutboundValidator.safeParse(input);
+  if (!parsed.success || parsed.data.type !== "session") return parsed;
+  // The generated validator keeps unknown keys. MCP definitions can carry secrets, so a field a
+  // newer daemon adds to them must not reach a client.
+  const schema = AGENT_MCP_RESPONSE_SCHEMAS.get(parsed.data.message.type);
+  if (!schema) return parsed;
+  const message = schema.safeParse(parsed.data.message);
+  if (!message.success) return { success: false, error: message.error };
+  return {
+    success: true,
+    data: { ...parsed.data, message: message.data } as WSOutboundMessage,
+  };
 }

@@ -168,6 +168,14 @@ pub enum ErrorCode {
     WorkspaceLabelStorageUncertain,
     /// The connection's scope does not admit this operation; the target is not disclosed.
     Forbidden,
+    /// No agent CLI configures an MCP server of this name.
+    McpNotFound,
+    /// MCP definitions disagree, or a configuration file kept changing while it was written.
+    McpConflict,
+    /// An agent CLI cannot express or accept this MCP server definition.
+    McpUnsupported,
+    /// An MCP configuration file cannot be understood or written.
+    McpIo,
 }
 
 impl ErrorCode {
@@ -214,6 +222,10 @@ impl ErrorCode {
                 "Workspace label storage outcome is uncertain; restart before retrying"
             }
             Self::Forbidden => "Operation is not permitted on this connection",
+            Self::McpNotFound => "MCP server was not found",
+            Self::McpConflict => "MCP definitions differ or changed; reload and try again",
+            Self::McpUnsupported => "This agent does not support that MCP server definition",
+            Self::McpIo => "An MCP configuration file is unreadable or could not be written",
         }
     }
 
@@ -229,6 +241,7 @@ impl ErrorCode {
                 | Self::CatalogBusy
                 | Self::AgentIo
                 | Self::RegistryIo
+                | Self::McpConflict
                 | Self::DaemonIo
                 | Self::WorkspaceLabelStorageUncertain
         )

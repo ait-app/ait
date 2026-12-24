@@ -23,6 +23,8 @@ serde.workspace = true
 serde_json.workspace = true
 # Respect Codex credential storage mode before reusing a native account.
 toml.workspace = true
+# Edit `[mcp_servers]` in Codex's config.toml without disturbing comments or formatting.
+toml_edit.workspace = true
 secrecy.workspace = true
 sha2.workspace = true
 tempfile.workspace = true

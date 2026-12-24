@@ -10,6 +10,8 @@ pub mod environment;
 pub mod harness_evidence;
 /// Native history discovery and inspection facts.
 pub mod native_history;
+/// Reading and editing the MCP servers in a CLI's own user-level configuration.
+pub mod native_mcp;
 pub mod preset;
 /// Request usage that adapters report to the harness usage ledger.
 pub mod usage_ledger;

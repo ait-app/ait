@@ -3,6 +3,7 @@
 mod catalog;
 mod config;
 mod file_changes;
+pub mod native_mcp;
 mod questions;
 mod quota;
 mod session;
@@ -58,6 +59,11 @@ impl MiniMaxClient {
 
 #[async_trait::async_trait]
 impl AgentClient for MiniMaxClient {
+    fn native_mcp(&self) -> Option<Box<dyn provider_core::ports::native_mcp::NativeMcp>> {
+        native_mcp::native_mcp(|name| provider_native::mcp_json::variable(&self.environment, name))
+            .map(|servers| Box::new(servers) as _)
+    }
+
     fn supports_agent_mcp(&self) -> bool {
         true
     }

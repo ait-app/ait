@@ -5,6 +5,7 @@ mod config;
 mod discovery;
 mod history;
 mod launcher;
+pub mod native_mcp;
 mod observation;
 mod quota;
 mod rewind;

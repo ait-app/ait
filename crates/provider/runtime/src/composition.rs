@@ -11,6 +11,7 @@ use crate::service::agent_manager::{AgentManager, AgentManagerError};
 use crate::service::summary_generation::Generation;
 use crate::storage::usage_ledger::SqliteUsageLedger;
 use provider_core::ports::agent_session::AgentClient;
+use provider_core::ports::native_mcp::NativeMcp;
 
 /// Configured provider adapters, registered with the foreground manager and used for auxiliary
 /// generation. `provider-builtin` decides which adapters it holds.
@@ -53,6 +54,17 @@ impl Providers {
     #[must_use]
     pub fn harness_evidence(&self) -> HarnessEvidence {
         HarnessEvidence::from_clients(&self.clients)
+    }
+
+    /// The user-level MCP configuration ports the configured adapters declare.
+    ///
+    /// Returns provider id and port in registration order, without reading any file.
+    #[must_use]
+    pub fn native_mcp(&self) -> Vec<(String, Box<dyn NativeMcp>)> {
+        self.clients
+            .iter()
+            .filter_map(|client| Some((client.provider().to_owned(), client.native_mcp()?)))
+            .collect()
     }
 
     /// Register the configured adapters with the foreground `manager`.

@@ -36,6 +36,7 @@ type HostSection =
   | "projects"
   | "connections"
   | "agents"
+  | "mcp"
   | "metadata"
   | "workspaces"
   | "storage"

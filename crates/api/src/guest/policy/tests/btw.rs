@@ -42,6 +42,7 @@ pub(super) async fn guest_with_attention(reason: &str) -> (Guest, AgentExecution
     state.provider = Arc::new(provider::dispatch::State {
         runtime: previous.runtime.clone(),
         skills: previous.skills.clone(),
+        mcp_servers: previous.mcp_servers.clone(),
         agent_execution: execution.clone(),
         summary_source: previous.summary_source.clone(),
         directory_changes: previous.directory_changes.clone(),

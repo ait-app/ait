@@ -102,7 +102,11 @@ impl From<model::ErrorCode> for ErrorCode {
             | model::ErrorCode::AgentNotFound
             | model::ErrorCode::CatalogBusy
             | model::ErrorCode::AgentIo
-            | model::ErrorCode::Forbidden => Self::RegistryIo,
+            | model::ErrorCode::Forbidden
+            | model::ErrorCode::McpNotFound
+            | model::ErrorCode::McpConflict
+            | model::ErrorCode::McpUnsupported
+            | model::ErrorCode::McpIo => Self::RegistryIo,
         }
     }
 }

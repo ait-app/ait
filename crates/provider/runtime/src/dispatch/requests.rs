@@ -25,6 +25,24 @@ pub(super) async fn skills(
         .await
 }
 
+/// Execute a routed host-wide MCP server management request.
+/// # Errors
+/// Returns an encoding or queue failure when the response cannot be delivered.
+pub(super) async fn mcp_servers(
+    method: Method,
+    context: Context,
+    state: &State,
+) -> Result<(), QueueError> {
+    context
+        .rpc(
+            method,
+            state.mcp_servers.clone(),
+            ErrorCode::McpIo,
+            crate::mcp_servers::service::McpServers::execute,
+        )
+        .await
+}
+
 /// Execute a routed Agent directory request; list pages and subscriptions stay on `connection`.
 /// `method` is positioned after `agent`.
 /// # Errors

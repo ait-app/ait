@@ -11,6 +11,7 @@ mod framing;
 mod history;
 mod interactions;
 mod mcp;
+pub mod native_mcp;
 mod prompt;
 mod rewind;
 mod roles;
@@ -215,6 +216,11 @@ pub fn installed_program(environment: impl Fn(&str) -> Option<OsString>) -> Path
 
 #[async_trait::async_trait]
 impl AgentClient for OmpClient {
+    fn native_mcp(&self) -> Option<Box<dyn provider_core::ports::native_mcp::NativeMcp>> {
+        let roots = history::paths::roots(self).ok()?;
+        Some(Box::new(native_mcp::OmpServers::new(roots.agent)))
+    }
+
     async fn create_side_questions(
         &self,
         spec: &provider_core::ports::side_questions::SideRunnerSpec,

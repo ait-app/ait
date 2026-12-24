@@ -672,6 +672,23 @@ DSH 以安装包 `@deepseek-ai/dsh-tool-todo` 的 `todo/write` 日志契约为�
 - MCP 配置不得出现在原生进程参数中；Claude 的 `--mcp-config` 只接收 transport 持有的私有临时文件
   路径（[ADR-202](../decisions/providers/adr-202-agent-mcp-injection.md)）。
 
+## 原生 MCP 配置管理
+
+与上一节的会话注入相互独立：Host 所有者通过 `agent.mcp.*` 管理本机各 CLI **用户级**配置里已有的
+MCP 服务器，格式与使用方法见 [MCP 手册](../operations/mcp.md#管理各-agent-cli-的-mcp-服务器)。
+
+- 原生配置文件是唯一事实来源，Ait 不保存定义库。唯一例外是没有单项停用开关的 CLI（Claude）：停用时把条目
+  原样移到 `<data-dir>/parked-mcp-servers.json`，先保存再删除；启用时先写回再清除。原生文件里重新出现同名项时
+  以原生为准。
+- adapter 经 `AgentClient::native_mcp` 声明 `provider-core` 的 `NativeMcp` 端口，只做文本翻译：读哪些文件、
+  解析条目、对单个名称应用一次修改。所有文件访问归运行时，因此大小上限、原子替换、写前比对重试和多文件失败回滚
+  只实现一次。运行时不比较 provider id；未声明端口的 adapter 不参与。
+- 形状无法理解的文件只上报 `unreadable`，从不写入；修改只触碰目标条目，保留其余内容、顺序和 TOML/JSONC 注释。
+- 端口的 `rewrites` 声明一个值是否会被该 CLI 展开或执行。复制与保存要求源和目标对每个值的判断一致，避免
+  字面量变成命令或引用变成字面量。
+- 这组方法只对所有者开放（整机分享的访客同样拒绝，读也拒绝），不出现在 daemon MCP 工具中：读取会接触凭据，
+  写入决定各 CLI 会运行哪些程序。响应不含环境变量和请求头的值。
+
 ## 会话导出
 
 - 上下文详情中的导出入口读取整个已保存 Timeline，而不是当前 UI 页。选择 Markdown/HTML，以及

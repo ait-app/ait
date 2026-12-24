@@ -397,6 +397,8 @@ fn compose_services(
         names: workspace_names,
         presets: provider_presets,
     } = compose_providers(&config.data_dir, &storage.workspaces, usage_ledger);
+    let mcp_servers =
+        provider::mcp_servers::service::McpServers::new(providers.native_mcp(), &config.data_dir);
     let WorkspaceServices {
         automation: workspace_automation,
         state: workspace_state,
@@ -473,6 +475,7 @@ fn compose_services(
                 execution: agent_execution.clone(),
                 summary_generator,
                 skills,
+                mcp_servers,
             }),
             schedule: schedules,
             browser: Broker::default(),

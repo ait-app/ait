@@ -8851,3 +8851,93 @@ test.each([true, false])("Agent statistics respect host support %s", async (supp
   mock.triggerMessage(wrapSessionMessage({ type: "agent.statistics.get.response", payload }));
   await expect(result).resolves.toEqual(payload);
 });
+
+test.each([
+  {
+    operation: "list",
+    call: (client: DaemonClient) => client.listMcpServers(),
+    sent: {},
+  },
+  {
+    operation: "set_enabled",
+    call: (client: DaemonClient) =>
+      client.setMcpServerEnabled({ name: "docs", provider: "codex", enabled: false }),
+    sent: { name: "docs", provider: "codex", enabled: false },
+  },
+  {
+    operation: "save",
+    call: (client: DaemonClient) =>
+      client.saveMcpServer({
+        name: "docs",
+        mode: "update",
+        source: "claude",
+        config: { type: "stdio", command: "npx", env: { TOKEN: null } },
+        providers: ["claude"],
+      }),
+    sent: {
+      name: "docs",
+      mode: "update",
+      source: "claude",
+      config: { type: "stdio", command: "npx", env: { TOKEN: null } },
+      providers: ["claude"],
+    },
+  },
+  {
+    operation: "remove",
+    call: (client: DaemonClient) => client.removeMcpServer("docs"),
+    sent: { name: "docs" },
+  },
+])("sends agent.mcp.$operation and returns the snapshot", async ({ operation, call, sent }) => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "mcp",
+    transportFactory: () => mock.transport,
+    reconnect: { enabled: false },
+    logger: createMockLogger(),
+  });
+  clients.push(client);
+  const connected = client.connect();
+  mock.triggerOpen();
+  await connected;
+  const pending = call(client);
+  const request = parseSentFrame(mock.sent[0]);
+  expect(request).toEqual({
+    type: `agent.mcp.${operation}.request`,
+    requestId: request.requestId,
+    ...sent,
+  });
+  const payload = { requestId: request.requestId, providers: [], servers: [] };
+  mock.triggerMessage(wrapSessionMessage({ type: `agent.mcp.${operation}.response`, payload }));
+  await expect(pending).resolves.toEqual(payload);
+});
+
+test("reads one MCP definition from the chosen CLI", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "mcp-get",
+    transportFactory: () => mock.transport,
+    reconnect: { enabled: false },
+    logger: createMockLogger(),
+  });
+  clients.push(client);
+  const connected = client.connect();
+  mock.triggerOpen();
+  await connected;
+  const pending = client.getMcpServer("docs", "codex");
+  const request = parseSentFrame(mock.sent[0]);
+  expect(request).toMatchObject({
+    type: "agent.mcp.get.request",
+    name: "docs",
+    provider: "codex",
+  });
+  const payload = {
+    requestId: request.requestId,
+    name: "docs",
+    provider: "codex",
+    config: { type: "http", url: "https://a", headers: { Authorization: null } },
+  };
+  mock.triggerMessage(wrapSessionMessage({ type: "agent.mcp.get.response", payload }));
+  await expect(pending).resolves.toEqual(payload);
+});

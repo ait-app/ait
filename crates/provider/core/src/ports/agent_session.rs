@@ -478,6 +478,13 @@ pub trait AgentClient: Debug + Send + Sync {
         Err(AgentSessionError::Unavailable)
     }
 
+    /// The user-level MCP configuration of this adapter's CLI, for the Host owner to manage.
+    ///
+    /// The default is for adapters whose CLI configuration the host does not edit.
+    fn native_mcp(&self) -> Option<Box<dyn super::native_mcp::NativeMcp>> {
+        None
+    }
+
     /// Whether this adapter accepts a session-private HTTP MCP connection.
     fn supports_agent_mcp(&self) -> bool {
         false

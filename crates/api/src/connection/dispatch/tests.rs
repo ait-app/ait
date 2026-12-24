@@ -77,6 +77,7 @@ async fn provider_handles_host_skills_through_its_own_service() {
         skills: Arc::new(Mutex::new(provider::skills::service::Skills::new(
             Box::new(store),
         ))),
+        mcp_servers: api.shared.provider.mcp_servers.clone(),
         agent_execution: api.shared.provider.agent_execution.clone(),
         summary_source: api.shared.provider.summary_source.clone(),
         directory_changes: None,

@@ -63,6 +63,17 @@ fn catalog_has_unique_registered_methods_and_closed_schemas() {
 }
 
 #[test]
+fn mcp_server_management_is_never_a_daemon_tool() {
+    for tool in catalog::all() {
+        assert!(
+            !tool.methods.iter().any(|m| m.starts_with("agent.mcp.")),
+            "{}",
+            tool.name
+        );
+    }
+}
+
+#[test]
 fn negotiates_supported_versions_and_latest_for_unknown_clients() {
     for version in VERSIONS.iter().copied().chain(["future"]) {
         let result = initialize(&json!({"protocolVersion":version,"capabilities":{},"clientInfo":{"name":"test","version":"1"}}), None).unwrap();

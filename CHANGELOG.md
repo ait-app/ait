@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Host settings → MCP servers** lists the MCP servers already set up in the agent CLIs on that
+  Host: Claude Code, Codex, OpenCode, Pi, Oh My Pi, Antigravity and MiniMax. Turn a server on or
+  off for each CLI, copy it to another CLI, edit it, add one or remove it. Ait changes only that
+  server's entry in each CLI's own configuration file, and never shows saved environment variable
+  or header values. Changes apply to newly opened sessions. Update the Host daemon to use it.
+
 - In **Settings → Host → Providers → DeepSeek Harness**, choose `dsh`, `npx @deepseek-ai/dsh`,
   or enter a custom launch command. Saving refreshes the model list and leaves running
   sessions alone. Clear the command to restore automatic discovery. Update the Host daemon

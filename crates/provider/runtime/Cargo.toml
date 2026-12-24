@@ -32,6 +32,8 @@ pulldown-cmark.workspace = true
 regex.workspace = true
 # Encode opaque preview continuation cursors on the session-history wire.
 base64.workspace = true
+# Redact credentials and queries from MCP server addresses before they reach a client.
+url.workspace = true
 # File-backed registries behind the `testing` execution worker; only `test-support` enables it.
 persistence = { workspace = true, optional = true }
 

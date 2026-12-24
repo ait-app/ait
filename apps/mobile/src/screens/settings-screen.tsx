@@ -59,7 +59,12 @@ import {
   type SupportedLocale,
 } from "@/i18n/locales";
 import { returnFromSettings, type SettingsView } from "@/navigation/settings-navigation";
-import { useHostRuntimeIsConnected, useHosts } from "@/runtime/host-runtime";
+import { useHostFeature } from "@/runtime/host-features";
+import {
+  isSharedResourceServerId,
+  useHostRuntimeIsConnected,
+  useHosts,
+} from "@/runtime/host-runtime";
 import { supportsAccountRelay } from "@/runtime/account-state";
 import { OnlineServiceSection } from "@/screens/settings/online-service-section";
 import ProjectSettingsScreen from "@/screens/project-settings-screen";
@@ -79,6 +84,7 @@ import {
 } from "@/screens/settings/host-page";
 import { KeyboardShortcutsSection } from "@/screens/settings/keyboard-shortcuts-section";
 import { LayoutSection } from "@/screens/settings/layout/layout-section";
+import { McpServersPage } from "@/mcp-servers";
 import { MetadataGenerationPage } from "@/screens/settings/metadata-generation-page";
 import { ValueMenuItem } from "@/components/settings";
 import { useLastWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
@@ -121,6 +127,7 @@ import {
   Network,
   Palette,
   PanelsTopLeft,
+  Plug,
   Plus,
   Server,
   Settings,
@@ -191,6 +198,7 @@ const HOST_SECTION_ITEMS: HostSectionItem[] = [
   { id: "connections", labelKey: "settings.hostSections.connections", icon: Network },
   { id: "access-rules", labelKey: "sharing.rules", icon: Shield },
   { id: "agents", labelKey: "settings.hostSections.agents", icon: Bot },
+  { id: "mcp", labelKey: "settings.hostSections.mcp", icon: Plug },
   { id: "metadata", labelKey: "settings.hostSections.metadata", icon: Sparkles },
   { id: "workspaces", labelKey: "settings.hostSections.workspaces", icon: FolderGit2 },
   { id: "storage", labelKey: "settings.hostSections.storage", icon: HardDrive },
@@ -212,6 +220,8 @@ function renderHostSettingsContent(
       return <HostConnectionsPage serverId={view.serverId} onHostRemoved={onHostRemoved} />;
     case "agents":
       return <HostAgentsPage serverId={view.serverId} />;
+    case "mcp":
+      return <McpServersPage key={view.serverId} serverId={view.serverId} />;
     case "metadata":
       return <MetadataGenerationPage serverId={view.serverId} />;
     case "workspaces":
@@ -1001,6 +1011,9 @@ function SettingsSidebar({
       state.snapshot?.shares ?? [],
     ),
   );
+  const supportsMcp =
+    useHostFeature(activeHostServerId, "mcpServerManagement") &&
+    !isSharedResourceServerId(activeHostServerId ?? "");
   const localServerId = useLocalDaemonServerId();
   const sortedHosts = useSortedHosts(hosts, localServerId);
   const hasHosts = sortedHosts.length > 0;
@@ -1054,8 +1067,10 @@ function SettingsSidebar({
             onAddHost={onAddHost}
             enableBuiltInDaemonOption={enableBuiltInDaemonOption}
           />
-          {HOST_SECTION_ITEMS.filter(
-            (item) => canManage || item.id === "host" || item.id === "connections",
+          {HOST_SECTION_ITEMS.filter((item) =>
+            item.id === "mcp"
+              ? canManage && supportsMcp
+              : canManage || item.id === "host" || item.id === "connections",
           ).map((item) => (
             <SidebarSectionButton
               key={item.id}

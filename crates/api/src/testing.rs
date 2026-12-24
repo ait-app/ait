@@ -40,6 +40,7 @@ use persistence::storage::daemon_config::FileDaemonConfigStore;
 use persistence::storage::project_config::LocalProjectConfigStore;
 use persistence::storage::project_icon::LocalProjectIconStore;
 use persistence::storage::registry::{FileBackedProjectRegistry, FileBackedWorkspaceRegistry};
+use provider::mcp_servers::service::McpServers;
 use provider::service::agent_execution::{AgentExecution, ExecutionDependencies};
 use provider::service::agent_manager::AgentManager;
 use provider::service::agent_runtime::AgentRuntimeDirectory;
@@ -266,6 +267,7 @@ pub fn provider(root: &Path, registries: &Registries, manager: AgentManager) -> 
     let skills = root.join("skills");
     let targets = ["a", "b", "c"].map(|name| skills.join(name));
     provider::Service::new(provider::Dependencies {
+        mcp_servers: McpServers::new(Vec::new(), root),
         skills: Skills::new(Box::new(
             LocalSkills::new(&skills.join("source"), &targets, &skills.join("state")).unwrap(),
         )),

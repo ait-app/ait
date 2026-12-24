@@ -26,7 +26,16 @@ it("retains full directory capabilities for whole-node shares", () => {
     features: ["directory-sync-v1", "directory-subscriptions-v1"],
   };
   const methods = new Set(Object.values(METHODS).map((spec) => spec.method));
-  expect(serverInfo(info, methods, "node")).toEqual(serverInfo(info, methods));
+  const host = object(serverInfo(info, methods));
+  const hostPayload = object(host.payload);
+  // The one exception: MCP servers are the owner's own CLI configuration.
+  expect(serverInfo(info, methods, "node")).toEqual({
+    ...host,
+    payload: {
+      ...hostPayload,
+      features: { ...object(hostPayload.features), mcpServerManagement: false },
+    },
+  });
 });
 it.each(["workspace", "project"] as const)(
   "uses scoped snapshots for a %s guest even when the host advertises full directories",
@@ -744,4 +753,25 @@ it.each([
   expect(object(object(message).payload).features).toMatchObject({
     agentCommandOwnership: expected,
   });
+});
+
+it("offers MCP server management only to the host owner of a daemon that declares it", () => {
+  expect(info([])?.features?.mcpServerManagement).toBe(false);
+  expect(info(["agent.mcp.list.request"])?.features?.mcpServerManagement).toBe(true);
+});
+
+it.each([
+  ["node", "operate"],
+  ["node", undefined],
+  ["project", undefined],
+  ["workspace", undefined],
+  ["agent", undefined],
+] as const)("hides MCP servers from a %s share (%s)", (scope, permission) => {
+  const message = serverInfo(
+    { server_id: "shared", features: [] },
+    new Set(["agent.mcp.list.request"]),
+    scope,
+    permission,
+  );
+  expect(object(object(message).payload).features).toMatchObject({ mcpServerManagement: false });
 });

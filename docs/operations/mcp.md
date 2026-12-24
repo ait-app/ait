@@ -18,6 +18,31 @@ macOS 或 Linux 主机需要已登录的图形桌面，并且 Provider 进程能
 
 开关默认关闭。开启后，Ait 在此 Agent 的 MCP 配置中加入 `cua-driver mcp`，由 Provider 通过标准输入输出连接。恢复同一个 Agent 时继续使用该配置，新草稿单独选择。共享给访客的主机不提供此入口。
 
+## 管理各 Agent CLI 的 MCP 服务器
+
+Host 所有者可以在客户端查看本机各 CLI 已安装的用户级 MCP 服务器，按 CLI 启用或停用、复制到另一个 CLI、
+新增、编辑和删除。访客（包括整机分享）不能查看或修改。只有本机存在配置目录的 CLI 会被写入。
+
+| CLI         | 用户级配置                                                             | 停用方式                              |
+| ----------- | ---------------------------------------------------------------------- | ------------------------------------- |
+| Claude Code | `$CLAUDE_CONFIG_DIR/.claude.json`，否则 `~/.claude.json`               | 移出文件，由 Ait 代存                 |
+| Codex       | `$CODEX_HOME/config.toml`，否则 `~/.codex/config.toml`                 | `enabled = false`                     |
+| OpenCode    | `~/.config/opencode` 下的 `opencode.json` 与 `opencode.jsonc`          | `enabled: false`（v2 为 `disabled`）  |
+| Pi          | `$PI_CODING_AGENT_DIR` 或 `~/.pi/agent` 下的 `mcp.json`                | `enabled: false`                      |
+| Oh My Pi    | 当前 profile 的 agent 目录下的 `mcp.json`                              | `enabled: false` 加 `disabledServers` |
+| Antigravity | `~/.gemini/config/mcp_config.json`                                     | `disabled: true`                      |
+| MiniMax     | `$MINIMAX_DATA_DIR`、`$MAVIS_DATA_DIR` 或 `~/.minimax` 下的 `mcp.json` | `enabled: false`                      |
+
+- 改动对**新打开的会话**生效，正在运行的会话不会重新加载。
+- 复制到另一个 CLI 只带连接字段（命令、参数、环境变量、工作目录，或地址与请求头）；超时、工具审批等原生选项
+  不复制，OAuth 登录状态也不复制，需要在目标 CLI 中重新登录。
+- 显示「不支持」的格子是目标无法表达该定义：依赖 `bearer_token_env_var` 等环境变量取凭据、值中带 `${...}` 等
+  插值（Pi、Oh My Pi 还会执行 `!命令`、展开 `$NAME`，含这类值的定义只能在按同样方式解释它的 CLI 之间复制或一起保存）、目标没有对应传输或工作目录字段、名称不符合目标规则。各 CLI 中同名定义不一致时不能直接复制，先编辑使其一致。
+- 新名称限 64 个字符的字母、数字、`_`、`-`，`ait` 保留。已有的其他名称仍可启停和删除。
+- 配置文件损坏时该 CLI 显示为无法读取，Ait 不会改写它。CLI 同时在改写自己的文件导致多次冲突时，操作失败并可重试。
+- 删除只清除当前可读取的 CLI 中的条目；未安装或无法读取的 CLI 由 Ait 代存的定义会保留。
+- 不涵盖项目级配置、插件提供的 MCP 和 DeepSeek Harness。
+
 ## 工作区浏览器
 
 在桌面端连接目标 Host，在「设置 → Host → 智能体」打开工具注入和「浏览器工具」，然后新建 Agent 或让客户端重新发现工具。标签使用该工作区浏览器的登录状态。

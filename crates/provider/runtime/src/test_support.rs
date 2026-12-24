@@ -55,6 +55,9 @@ pub(crate) fn state(
                 .unwrap(),
             ),
         ))),
+        mcp_servers: Arc::new(std::sync::Mutex::new(
+            crate::mcp_servers::service::McpServers::new(Vec::new(), root),
+        )),
         agent_execution: execution,
         summary_source: Arc::new(Unavailable),
         directory_changes: None,

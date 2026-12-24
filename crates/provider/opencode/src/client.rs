@@ -105,6 +105,16 @@ impl OpenCodeClient {
 
 #[async_trait::async_trait]
 impl AgentClient for OpenCodeClient {
+    fn native_mcp(&self) -> Option<Box<dyn provider_core::ports::native_mcp::NativeMcp>> {
+        crate::native_mcp::native_mcp(|name| {
+            self.environment
+                .get(name)
+                .map(std::ffi::OsString::from)
+                .or_else(|| std::env::var_os(name))
+        })
+        .map(|servers| Box::new(servers) as _)
+    }
+
     async fn create_side_questions(
         &self,
         spec: &provider_core::ports::side_questions::SideRunnerSpec,

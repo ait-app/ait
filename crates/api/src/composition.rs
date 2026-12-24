@@ -33,6 +33,7 @@ pub(super) struct Parts {
     pub(super) browser: browser::broker::Broker,
     /// Orchestration skill selection and installation.
     pub(super) skills: provider::skills::service::Skills,
+    pub(super) mcp_servers: provider::mcp_servers::service::McpServers,
     /// Durable push registration and lease renewal.
     pub(super) push_tokens: metadata::push::service::PushTokens,
     /// Connection-owned voice and dictation with independently selected speech engines.
@@ -85,6 +86,7 @@ impl From<Services> for Parts {
             schedules: services.schedule,
             browser: services.browser,
             skills: provider.skills,
+            mcp_servers: provider.mcp_servers,
             push_tokens: metadata.push_tokens,
             speech: services.voice,
             terminals: services.terminal,

@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use model::summary::SummaryGenerator;
 
+use crate::mcp_servers::service::McpServers;
 use crate::service::agent_execution::AgentExecution;
 use crate::skills::service::Skills;
 
@@ -12,6 +13,8 @@ use crate::skills::service::Skills;
 pub struct Dependencies {
     /// Host-wide orchestration skill selection and installation.
     pub skills: Skills,
+    /// Management of the MCP servers configured for the agent CLIs.
+    pub mcp_servers: McpServers,
     /// Native execution, runtime directory, provider catalog, and timeline.
     pub execution: AgentExecution,
     /// Shared model-backed wording generation used by other components.

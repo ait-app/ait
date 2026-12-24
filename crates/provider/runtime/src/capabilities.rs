@@ -8,6 +8,7 @@ use model::methods::MethodSpec;
 pub fn implemented_methods() -> impl Iterator<Item = MethodSpec> {
     [
         crate::skills::service::METHODS,
+        crate::mcp_servers::service::METHODS,
         crate::rpc::agent_runtime::METHODS,
         crate::dispatch::agent_execution::METHODS,
         crate::rpc::timeline::METHODS,

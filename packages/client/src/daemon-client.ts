@@ -165,6 +165,8 @@ import type {
   AgentSkillSelection,
   AgentSkillsStatus,
   AgentSkillsSaveResult,
+  McpServerConfig,
+  McpSnapshot,
 } from "@ait/protocol/messages";
 import type {
   AgentPermissionRequest,
@@ -6091,6 +6093,58 @@ export class DaemonClient {
     options?: { requestingAgentId?: string },
   ): Promise<void> {
     await this.respondToPermissionAndWait(agentId, requestId, response, undefined, options);
+  }
+
+  /** The MCP servers installed in this Host's agent CLIs, with secrets redacted. */
+  async listMcpServers(): Promise<McpSnapshot> {
+    return this.sendCorrelatedSessionRequest({
+      message: { type: "agent.mcp.list.request" },
+      responseType: "agent.mcp.list.response",
+    });
+  }
+
+  /** One server's definition as held by one CLI. Env and header values are always null. */
+  async getMcpServer(
+    name: string,
+    provider?: string,
+  ): Promise<{ name: string; provider: string; config: McpServerConfig }> {
+    return this.sendCorrelatedSessionRequest({
+      message: { type: "agent.mcp.get.request", name, ...(provider ? { provider } : {}) },
+      responseType: "agent.mcp.get.response",
+    });
+  }
+
+  async setMcpServerEnabled(input: {
+    name: string;
+    provider: string;
+    enabled: boolean;
+  }): Promise<McpSnapshot> {
+    return this.sendCorrelatedSessionRequest({
+      message: { type: "agent.mcp.set_enabled.request", ...input },
+      responseType: "agent.mcp.set_enabled.response",
+    });
+  }
+
+  /** Write a definition to the listed CLIs; a null env or header value keeps `source`'s value. */
+  async saveMcpServer(input: {
+    name: string;
+    mode: "create" | "update";
+    source?: string;
+    config: McpServerConfig;
+    providers: string[];
+  }): Promise<McpSnapshot> {
+    return this.sendCorrelatedSessionRequest({
+      message: { type: "agent.mcp.save.request", ...input },
+      responseType: "agent.mcp.save.response",
+    });
+  }
+
+  /** Remove a server from every CLI that holds it. */
+  async removeMcpServer(name: string): Promise<McpSnapshot> {
+    return this.sendCorrelatedSessionRequest({
+      message: { type: "agent.mcp.remove.request", name },
+      responseType: "agent.mcp.remove.response",
+    });
   }
 
   async getAgentSkillsStatus(): Promise<AgentSkillsStatus> {

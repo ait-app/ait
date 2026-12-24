@@ -5,6 +5,7 @@ mod history;
 mod inputs;
 mod inspection;
 mod metadata;
+pub mod native_mcp;
 mod permissions;
 mod rewind;
 mod roles;
@@ -178,6 +179,11 @@ impl ClaudeClient {
 
 #[async_trait::async_trait]
 impl AgentClient for ClaudeClient {
+    fn native_mcp(&self) -> Option<Box<dyn provider_core::ports::native_mcp::NativeMcp>> {
+        native_mcp::native_mcp(|name| provider_native::mcp_json::variable(&self.environment, name))
+            .map(|servers| Box::new(servers) as _)
+    }
+
     async fn create_side_questions(
         &self,
         spec: &provider_core::ports::side_questions::SideRunnerSpec,

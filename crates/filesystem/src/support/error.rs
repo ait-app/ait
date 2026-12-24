@@ -64,6 +64,10 @@ impl From<model::ErrorCode> for ErrorCode {
             | model::ErrorCode::LabelNameTaken
             | model::ErrorCode::WorkspaceLabelStorageUncertain
             | model::ErrorCode::Forbidden
+            | model::ErrorCode::McpNotFound
+            | model::ErrorCode::McpConflict
+            | model::ErrorCode::McpUnsupported
+            | model::ErrorCode::McpIo
             | model::ErrorCode::ProjectIo => Self::ProjectIo,
         }
     }

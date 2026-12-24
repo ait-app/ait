@@ -16,6 +16,8 @@ pub struct State {
     pub runtime: Arc<Runtime>,
     /// Host-wide skills service, synchronized independently of native execution.
     pub skills: Arc<Mutex<crate::skills::service::Skills>>,
+    /// Host-wide MCP server management, serialized like skills.
+    pub mcp_servers: Arc<Mutex<crate::mcp_servers::service::McpServers>>,
     /// Native Agent executor.
     pub agent_execution: crate::service::agent_execution::AgentExecution,
     /// Isolated generator used for explicit chat-history compaction requests.
@@ -126,6 +128,7 @@ pub async fn dispatch(
         ("agent", ("timeline", _)) => {
             none(requests::timeline(method.rest().rest(), context, state, connection).await)
         }
+        ("agent", ("mcp", _)) => none(requests::mcp_servers(method, context, state).await),
         ("agent", ("skills", _)) => none(requests::skills(method, context, state).await),
         (
             "agent",

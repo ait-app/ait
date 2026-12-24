@@ -141,6 +141,8 @@ fn worker_lanes_keep_streams_and_subscriptions_with_their_connection_owner() {
         ("dictation.stream.start", 1),
         ("checkout.diff.subscribe.request", 2),
         ("file.upload.request", 2),
+        ("agent.mcp.list.request", 2),
+        ("agent.mcp.save.request", 2),
         ("agent.skills.get_status.request", 2),
         ("agent.skills.reconcile.request", 2),
         ("agent.skills.uninstall.request", 2),
@@ -176,6 +178,7 @@ fn worker_lanes_keep_streams_and_subscriptions_with_their_connection_owner() {
         ("relay.status.request", 0),
         ("unknown.request", 0),
         ("agent.skills.unknown.request", 0),
+        ("agent.mcp.unknown.request", 0),
         ("workspace.worktree.unknown.request", 0),
         ("project.github.unknown.request", 0),
     ] {

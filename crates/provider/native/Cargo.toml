@@ -14,7 +14,10 @@ chrono.workspace = true
 # Classify native failure messages and keep only URL origins in diagnostics.
 regex.workspace = true
 url.workspace = true
-serde_json.workspace = true
+# Rewritten and set-aside MCP entries keep the key order the user wrote.
+serde_json = { workspace = true, features = ["preserve_order"] }
+# Edit native JSON/JSONC MCP files without disturbing comments, order or formatting.
+jsonc-parser.workspace = true
 # Durable payload-free auxiliary ownership markers.
 serde.workspace = true
 sha2.workspace = true

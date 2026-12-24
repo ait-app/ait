@@ -206,6 +206,8 @@ export function serverInfo(
     // explicit so it cannot disappear from the producer silently.
     pluginTimelineItems: false,
     skillManagement: has("agent.skills.get_status.request"),
+    // MCP servers are the Host owner's own CLI configuration: no share may read or change them.
+    mcpServerManagement: !guestScope && has("agent.mcp.list.request"),
     "terminal-restore-modes": has("terminal.subscribe.request"),
     "terminal-input-mode-replay": has("terminal.subscribe.request"),
     "terminal-size-ownership": has("terminal.input"),

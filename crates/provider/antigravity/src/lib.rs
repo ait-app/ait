@@ -6,6 +6,7 @@ mod diagnostics;
 mod discovery;
 mod harness;
 mod input;
+pub mod native_mcp;
 mod quota;
 mod side;
 mod summary;
@@ -84,6 +85,11 @@ impl AntigravityClient {
 
 #[async_trait::async_trait]
 impl AgentClient for AntigravityClient {
+    fn native_mcp(&self) -> Option<Box<dyn provider_core::ports::native_mcp::NativeMcp>> {
+        native_mcp::native_mcp(|name| provider_native::mcp_json::variable(&self.environment, name))
+            .map(|servers| Box::new(servers) as _)
+    }
+
     /// ACP `session/new` and `session/resume` carry HTTP `mcpServers` for that process only;
     /// AGY's own `mcp_config.json` is never written.
     fn supports_agent_mcp(&self) -> bool {

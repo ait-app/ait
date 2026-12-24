@@ -21,6 +21,27 @@ import {
 } from "./workspace-storage.js";
 import { SuperWorkspaceSchema, SuperWorkspaceSourceSchema } from "./super-workspace.js";
 import { BOT_REQUEST_SCHEMAS, BOT_RESPONSE_SCHEMAS } from "./bot/rpc-schemas.js";
+import {
+  AgentMcpGetRequestSchema,
+  AgentMcpGetResponseSchema,
+  AgentMcpListRequestSchema,
+  AgentMcpListResponseSchema,
+  AgentMcpRemoveRequestSchema,
+  AgentMcpRemoveResponseSchema,
+  AgentMcpSaveRequestSchema,
+  AgentMcpSaveResponseSchema,
+  AgentMcpSetEnabledRequestSchema,
+  AgentMcpSetEnabledResponseSchema,
+} from "./mcp-servers.js";
+export type {
+  McpCellState,
+  McpProvider,
+  McpServer,
+  McpServerConfig,
+  McpServerType,
+  McpSnapshot,
+  McpTransport,
+} from "./mcp-servers.js";
 import { AgentProfileSchema, AgentSkillSelectionSchema } from "./agent-profile.js";
 export {
   AgentProfileSchema,
@@ -3858,6 +3879,11 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   AgentSkillsUninstallRequestSchema,
   AgentSkillsSaveSelectionRequestSchema,
   AgentSkillsImportLegacySelectionRequestSchema,
+  AgentMcpListRequestSchema,
+  AgentMcpGetRequestSchema,
+  AgentMcpSetEnabledRequestSchema,
+  AgentMcpSaveRequestSchema,
+  AgentMcpRemoveRequestSchema,
   GetDaemonConfigRequestMessageSchema,
   SetDaemonConfigRequestMessageSchema,
   ReadProjectConfigRequestMessageSchema,
@@ -4300,6 +4326,7 @@ export const ServerInfoStatusPayloadSchema = z
         pluginTimelineItems: z.boolean().optional(),
         // COMPAT(skillManagement): added in v0.4.0, remove gate after 2027-08-16.
         skillManagement: z.boolean().optional(),
+        mcpServerManagement: z.boolean().optional(),
         // COMPAT(terminalRestoreModes): added in v0.1.81, remove gate after 2026-11-23.
         "terminal-restore-modes": z.boolean().optional(),
         // COMPAT(terminalInputModeReplay): added in v0.2.6, remove gate after 2027-02-02.
@@ -7679,6 +7706,11 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   SessionEventsSetSubscriptionResponseSchema,
   BrowserAutomationExecuteRequestSchema,
   AgentTimelineAppendResponseSchema,
+  AgentMcpListResponseSchema,
+  AgentMcpGetResponseSchema,
+  AgentMcpSetEnabledResponseSchema,
+  AgentMcpSaveResponseSchema,
+  AgentMcpRemoveResponseSchema,
   AgentSkillsGetStatusResponseSchema,
   AgentSkillsReconcileResponseSchema,
   AgentSkillsUninstallResponseSchema,

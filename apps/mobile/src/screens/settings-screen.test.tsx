@@ -63,6 +63,7 @@ vi.mock("@/runtime/hub-service-store", () => ({
 }));
 vi.mock("@/runtime/host-runtime", () => ({
   useHosts: () => h.hosts,
+  isSharedResourceServerId: (serverId: string) => serverId.startsWith("shared:"),
   useHostRuntimeIsConnected: (serverId: string) => h.connected.has(serverId),
 }));
 vi.mock("@/stores/session-store", () => ({
@@ -667,6 +668,18 @@ describe("SettingsScreen layout", () => {
     expect(renderScreen(section("online-service")).queryByTestId("page-online-service")).toBeNull();
     cleanup();
     expect(renderScreen(section("editor")).queryByTestId("page-editor")).toBeNull();
+  });
+});
+
+describe("SettingsScreen MCP servers entry", () => {
+  it("is listed only for a host that offers MCP server management", () => {
+    const without = renderScreen(section("general"));
+    expect(without.queryByTestId("settings-host-section-mcp")).toBeNull();
+    without.unmount();
+
+    h.sessions = { local: { serverInfo: { features: { mcpServerManagement: true } } } };
+    const view = renderScreen(section("general"));
+    expect(view.getByTestId("settings-host-section-mcp").textContent).toBe("MCP servers");
   });
 });
 

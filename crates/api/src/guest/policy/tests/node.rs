@@ -52,6 +52,11 @@ async fn management_requires_a_whole_node_grant() {
             "publication.stop.request",
             "relay.start.request",
             "provider.usage.get.request",
+            "agent.mcp.list.request",
+            "agent.mcp.get.request",
+            "agent.mcp.set_enabled.request",
+            "agent.mcp.save.request",
+            "agent.mcp.remove.request",
             "unknown.method",
             "daemon.unknown.request",
         ] {

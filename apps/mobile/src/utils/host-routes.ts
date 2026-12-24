@@ -441,6 +441,7 @@ const HOST_SECTION_SLUGS = [
   "connections",
   "access-rules",
   "agents",
+  "mcp",
   "metadata",
   "workspaces",
   "storage",
