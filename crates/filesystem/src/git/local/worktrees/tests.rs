@@ -186,6 +186,26 @@ fn creates_from_nested_cwd_maps_directory_and_seeds_untracked_config() {
 }
 
 #[test]
+fn creates_from_repository_root_with_workspace_directory_equal_to_worktree_path() {
+    let fixture = Fixture::new();
+    let created = fixture
+        .adapter()
+        .create(&ManagedWorktreeCreate {
+            cwd: path(&fixture.repository),
+            slug: "root-workspace".to_owned(),
+            mode: WorktreeCreateMode::BranchOff {
+                base_ref: Some("main".to_owned()),
+                branch_name: "root-workspace".to_owned(),
+            },
+        })
+        .expect("create worktree");
+
+    // Clients key checkout status by this text, so it must not end with a separator.
+    assert_eq!(created.workspace_cwd, created.worktree_path);
+    assert!(!created.workspace_cwd.ends_with('/'));
+}
+
+#[test]
 fn lists_only_managed_worktrees_with_branch_and_head() {
     let fixture = Fixture::new();
     let adapter = fixture.adapter();
