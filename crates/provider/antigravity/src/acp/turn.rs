@@ -49,18 +49,24 @@ impl Controls {
         session: &str,
         projection: &mut Projection,
     ) -> Result<(), AgentSessionError> {
-        let request = acp_permissions::admit(
-            message,
-            session,
-            true,
-            &mut *self.pending.lock().map_err(|_| AgentSessionError::Failed)?,
-            project,
-        )?;
+        let mut pending = self.pending.lock().map_err(|_| AgentSessionError::Failed)?;
+        let request = acp_permissions::admit(message, session, true, &mut pending, project)?;
         projection.flush_with_assistant_key();
-        projection
-            .stream
-            .events
-            .push_back(AgentTurnEvent::PermissionRequested(request));
+        let events = &mut projection.stream.events;
+        if request["kind"] == "question" {
+            // AGY asks a step's question only once its permission check is settled. ACP carries no
+            // notice of a check settled elsewhere, so withdraw it here; AGY awaits no reply.
+            let call = &request["metadata"]["toolCallId"];
+            events.extend(
+                pending
+                    .extract_if(.., |_, retained| {
+                        retained.schema.is_none()
+                            && retained.request["metadata"]["toolCallId"] == *call
+                    })
+                    .map(|(id, _)| AgentTurnEvent::PermissionResolved(id)),
+            );
+        }
+        events.push_back(AgentTurnEvent::PermissionRequested(request));
         Ok(())
     }
 
