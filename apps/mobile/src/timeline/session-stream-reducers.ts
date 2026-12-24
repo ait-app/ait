@@ -14,7 +14,9 @@ import {
   flushHeadToTail,
   hydrateStreamState,
   isAgentToolCallItem,
+  isUnreconciledLocalUserMessage,
   mergeAgentToolCallItem,
+  precedesHistoryPage,
   replaceWithCanonicalStream,
   reduceStreamUpdate,
   streamTimelineItemIdentity,
@@ -448,13 +450,22 @@ function mergeTimelineWindow(args: {
     tail: retainedTail,
     head: retainedHead,
   });
+  // A submitted prompt has no position of its own yet; it stays above the row it precedes.
+  // Read that row before the merge, which may replace it with its copy from the window.
+  const submittedSeqs = new Map<string, number>();
+  let followingSeq = Number.POSITIVE_INFINITY;
+  for (const item of currentTail.toReversed()) {
+    if (item.kind === "user_message" && isUnreconciledLocalUserMessage(item)) {
+      submittedSeqs.set(item.id, followingSeq);
+    } else {
+      followingSeq = item.timelineCursor?.seq ?? followingSeq;
+    }
+  }
+  const sortSeq = (item: StreamItem) =>
+    item.timelineCursor?.seq ?? submittedSeqs.get(item.id) ?? Number.POSITIVE_INFINITY;
   const tail = [...reconciled.tail, ...reconciled.page]
     .map((item, order) => ({ item, order }))
-    .sort((left, right) => {
-      const leftSeq = left.item.timelineCursor?.seq ?? Number.POSITIVE_INFINITY;
-      const rightSeq = right.item.timelineCursor?.seq ?? Number.POSITIVE_INFINITY;
-      return leftSeq - rightSeq || left.order - right.order;
-    })
+    .sort((left, right) => sortSeq(left.item) - sortSeq(right.item) || left.order - right.order)
     .map(({ item }) => item);
   const cursor = mergeTimelineCoverage(currentCursor, {
     startSeq,
@@ -543,6 +554,7 @@ function applyTimelineReplacePath(args: {
       epoch: payload.epoch,
       endSeq: payload.endCursor?.seq ?? null,
     },
+    hasOlder: payload.hasOlder,
   });
   const cursor: TimelineCursor | null =
     payload.startCursor && payload.endCursor
@@ -815,18 +827,39 @@ function mergeTimelineIdentityBoundary(
   ];
 }
 
+function pageContainsSubmittedMessage(page: StreamItem[], submitted: StreamItem): boolean {
+  return page.some(
+    (item) =>
+      item.kind === "user_message" &&
+      upsertUserMessageAcrossStream({
+        tail: [submitted],
+        head: [],
+        message: item,
+        insert: "none",
+        presentation: "existing",
+      }).location?.matched === true,
+  );
+}
+
 function mergeOlderTimelinePage(input: {
   page: StreamItem[];
   currentTail: StreamItem[];
   epoch: string;
   startSeq: number;
   endSeq: number;
+  hasOlder: boolean;
 }): StreamItem[] {
   const retainedBefore: StreamItem[] = [];
+  const messagesBeforePage: StreamItem[] = [];
   const currentAtOrAfterPage: StreamItem[] = [];
   for (const item of input.currentTail) {
     const cursor = item.timelineCursor;
-    if (cursor?.epoch !== input.epoch) {
+    if (
+      precedesHistoryPage(item, input.page, input.hasOlder) &&
+      !pageContainsSubmittedMessage(input.page, item)
+    ) {
+      messagesBeforePage.push(item);
+    } else if (cursor?.epoch !== input.epoch) {
       currentAtOrAfterPage.push(item);
     } else if (cursor.seq < input.startSeq) {
       retainedBefore.push(item);
@@ -834,7 +867,11 @@ function mergeOlderTimelinePage(input: {
       currentAtOrAfterPage.push(item);
     }
   }
-  return [...retainedBefore, ...mergePrependedCanonicalTail(input.page, currentAtOrAfterPage)];
+  return [
+    ...retainedBefore,
+    ...messagesBeforePage,
+    ...mergePrependedCanonicalTail(input.page, currentAtOrAfterPage),
+  ];
 }
 
 function replaceLiveAssistantWithProjectedText(params: {
@@ -1244,6 +1281,7 @@ function applyAcceptedTimelinePage(input: {
       epoch: payload.epoch,
       startSeq: payload.startCursor?.seq ?? acceptedUnits[0]?.seq ?? 0,
       endSeq: payload.endCursor?.seq ?? acceptedUnits.at(-1)?.seqEnd ?? 0,
+      hasOlder: payload.hasOlder,
     }),
     head: currentHead,
     acknowledgedClientMessageIds: [],
