@@ -367,6 +367,9 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   单个 Provider 的模型、模式、功能查询仍等待本目录的发现
   （[ADR-339](../decisions/providers/adr-339-provider-catalog-without-cold-waits.md)、
   [ADR-343](../decisions/providers/adr-343-persisted-provider-catalog.md)）。
+- 会话 lane 后台排空原生 session 时暂存 Agent 事件：先存入运行时观测，再按原顺序发出事件，
+  最后唤醒完成等待者。因此收到事件后的独立读取已能看到事件所描述的控制字段；前台请求期间的事件
+  不暂存（[ADR-1222](../decisions/providers/adr-1222-agent-events-after-committed-observations.md)）。
 - 独立读取只在 Provider、原生持久句柄、配置和 runtime 信息完全一致时复用会话所有者发布的
   动态模式与功能；比较用的配置只存在内存中，不进入响应或事件
   （[ADR-205](../decisions/providers/adr-205-provider-execution-contracts.md)）。

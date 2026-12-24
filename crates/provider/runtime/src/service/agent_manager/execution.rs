@@ -6,6 +6,7 @@ use serde_json::Value;
 use tokio::sync::OwnedSemaphorePermit;
 
 use super::{AgentManager, AgentManagerError, HistoryState, ownership::Owner};
+use crate::storage::timeline::Timeline;
 
 impl AgentManager {
     pub(super) fn verify_history(
@@ -45,7 +46,12 @@ impl AgentManager {
             preset_ready: BTreeMap::new(),
             start_retries: self.start_retries.clone(),
             events: self.events.clone(),
-            timeline: self.timeline.clone(),
+            // An owning lane holds its events back until its observations are committed.
+            timeline: if owner.is_some() {
+                self.timeline.as_ref().map(Timeline::scoped)
+            } else {
+                self.timeline.clone()
+            },
             side_store: self.side_store.clone(),
             side_runners: BTreeMap::new(),
             side_dirty: BTreeSet::new(),
@@ -184,6 +190,21 @@ impl AgentManager {
             owner.place(workspace)?;
         }
         Ok(())
+    }
+
+    /// Hold this lane's Agent events until [`Self::release_events`], so that independent reads,
+    /// which see only committed observations, already show what an event reports.
+    pub(crate) fn hold_events(&self) {
+        if let Some(timeline) = &self.timeline {
+            timeline.events().hold();
+        }
+    }
+
+    /// Deliver the events held since [`Self::hold_events`], in order.
+    pub(crate) fn release_events(&self) {
+        if let Some(timeline) = &self.timeline {
+            timeline.events().release();
+        }
     }
 
     /// Forget routing aliases only after every native resource has been released.

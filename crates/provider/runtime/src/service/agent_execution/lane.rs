@@ -103,13 +103,14 @@ async fn reconcile(
     let handle = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
         handle.block_on(async move {
+            state.manager.hold_events();
             state.observe_messages();
             let result = state
                 .manager
                 .reconcile()
                 .await
                 .map_err(|_| ErrorCode::AgentIo);
-            let _ = state.publish();
+            let _ = state.commit();
             (state, result)
         })
     })
@@ -185,6 +186,8 @@ async fn poll(mut state: ExecutionState) -> Result<ExecutionState, ErrorCode> {
     tokio::task::spawn_blocking(move || {
         handle.block_on(async move {
             let started = Instant::now();
+            // Events of this drain wait until its observations are published below.
+            state.manager.hold_events();
             state.observe_messages();
             // A background drain never fails the lane, so its errors are logged instead of dropped.
             if let Err(error) = state.manager.reconcile().await {
@@ -218,7 +221,7 @@ async fn poll(mut state: ExecutionState) -> Result<ExecutionState, ErrorCode> {
             if let Err(error) = state.manager.dispatch_pending_inputs().await {
                 tracing::warn!(error = ?error, "Queued Agent input dispatch failed");
             }
-            if let Err(error) = state.publish() {
+            if let Err(error) = state.commit() {
                 tracing::warn!(error = ?error, "Agent state publication failed");
             }
             if state.manager.has_sessions() {
@@ -261,13 +264,14 @@ async fn close(mut state: ExecutionState) -> Result<(), ErrorCode> {
     let handle = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
         handle.block_on(async move {
+            state.manager.hold_events();
             state.observe_messages();
             let result = state
                 .manager
                 .close_all()
                 .await
                 .map_err(|_| ErrorCode::AgentIo);
-            let _ = state.publish();
+            let _ = state.commit();
             state.manager.release_owner();
             result
         })

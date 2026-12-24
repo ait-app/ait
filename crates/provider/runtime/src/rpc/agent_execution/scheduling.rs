@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use super::{ErrorCode, ExecutionState};
-use crate::service::agent_manager::ownership::Owner;
+use crate::service::agent_manager::ownership::{Owner, Published};
 
 impl ExecutionState {
     /// Clone shared services while allocating no native session or per-Agent thread.
@@ -36,10 +36,32 @@ impl ExecutionState {
         }
     }
 
+    /// [Publish](Self::publish) the observations, delivering the Agent events held since
+    /// [`AgentManager::hold_events`](crate::service::agent_manager::AgentManager::hold_events)
+    /// after independent readers can see what they report and before waiters wake. Held events
+    /// are delivered even when publication fails, so none is lost.
+    /// # Errors
+    /// Returns registry, timeline or shared observation failures.
+    pub(crate) fn commit(&mut self) -> Result<(), ErrorCode> {
+        let mut published = Vec::new();
+        let stored = self.store(&mut published);
+        self.manager.release_events();
+        self.owners.wake(&published);
+        stored
+    }
+
     /// Publish only state that has passed the manager's durable commit boundary.
     /// # Errors
     /// Returns registry, timeline or shared observation failures.
     pub(crate) fn publish(&mut self) -> Result<(), ErrorCode> {
+        let mut published = Vec::new();
+        let stored = self.store(&mut published);
+        self.owners.wake(&published);
+        stored
+    }
+
+    /// Store each owned Agent's committed observation, collecting those whose waiters to wake.
+    fn store(&mut self, published: &mut Vec<Published>) -> Result<(), ErrorCode> {
         self.observe_messages();
         for id in self.manager.owned_agents() {
             self.owners
@@ -57,7 +79,7 @@ impl ExecutionState {
                     .get(&id)
                     .and_then(|observer| observer.borrow().clone())
             );
-            self.owners.publish(&id, result)?;
+            published.extend(self.owners.publish(&id, result)?);
         }
         Ok(())
     }

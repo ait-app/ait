@@ -115,3 +115,32 @@ fn pending_overflow_and_closed_transport_cancel_delivery() {
     hub.publish("agent", "update", &json!({"revision":99}));
     assert!(outbound.failure().is_cancelled());
 }
+
+#[test]
+fn a_held_scope_publishes_in_order_on_release_while_other_handles_publish_directly() {
+    let hub = EventHub::default();
+    let publisher = Arc::new(Publisher::default());
+    hub.set_publisher(publisher.clone());
+    let scope = hub.scoped();
+    let sibling = scope.clone();
+    let delivered = || publisher.0.lock().unwrap().clone();
+
+    scope.hold();
+    scope.publish("agent", "agent_stream", &json!({"seq":1}));
+    sibling.publish("agent", "agent_stream", &json!({"seq":2}));
+    hub.publish("other", "agent_stream", &json!({"seq":3}));
+    assert_eq!(delivered(), [("agent_stream".to_owned(), json!({"seq":3}))]);
+
+    scope.release();
+    let seqs: Vec<_> = delivered()
+        .into_iter()
+        .map(|(_, params)| params["seq"].clone())
+        .collect();
+    assert_eq!(seqs, [json!(3), json!(1), json!(2)]);
+
+    scope.publish("agent", "agent_stream", &json!({"seq":4}));
+    assert_eq!(delivered().len(), 4);
+    hub.hold();
+    hub.publish("other", "agent_stream", &json!({"seq":5}));
+    assert_eq!(delivered().len(), 5);
+}
