@@ -22,6 +22,7 @@
     "check:format": "oxfmt --check .",
     "package:daemon": "node scripts/release-assets.mjs daemon",
     "build:daemon": "cargo build -p daemon --bin aitd",
+    "ci:desktop-packaging": "npm ci --workspace=@ait/desktop --workspace=@ait/client --workspace=@ait/protocol --include-workspace-root",
     "build:ui-deps": "npm run build:sdk && npm run build:highlight && npm run build --workspace=@ait/expo-two-way-audio",
     "postinstall": "node scripts/postinstall-patches.mjs",
     "build:sdk": "npm run build --workspace=@ait/client",

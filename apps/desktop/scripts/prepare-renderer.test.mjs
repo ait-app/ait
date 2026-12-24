@@ -39,10 +39,10 @@ test("without a prebuilt export the desktop UI is built locally", () => {
   assert.deepEqual(scripts, ["build:desktop-assets"]);
 });
 
-test("a prebuilt export only compiles the workspace packages", ({ onTestFinished }) => {
+test("a prebuilt export only compiles the SDK", ({ onTestFinished }) => {
   vi.stubEnv("AIT_DESKTOP_UI_DIST", fixture(onTestFinished).source);
   const scripts = [];
   // The fixture has no index.html, so this stops before touching apps/mobile/dist.
   assert.throws(() => prepareRenderer((script) => scripts.push(script)), /No exported desktop UI/);
-  assert.deepEqual(scripts, ["build:ui-deps"]);
+  assert.deepEqual(scripts, ["build:sdk"]);
 });

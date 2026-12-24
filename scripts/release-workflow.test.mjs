@@ -46,12 +46,10 @@ test("every release job builds the requested source with validated rebuild input
 });
 
 test("release builds check translations before building or publishing artifacts", () => {
+  // Desktop packages ship the desktop-ui export, and publication waits for it through Windows.
   for (const [name, buildStep] of [
-    ["windows", "Build Windows desktop without daemon"],
     ["web-client", "Build and check web client image"],
     ["desktop-ui", "Export desktop UI"],
-    ["linux", "Package Linux desktop"],
-    ["macos", "Package, sign, and notarize macOS desktop"],
     ["android-play", "Build shared UI dependencies"],
   ]) {
     const steps = workflow.jobs[name].steps;
@@ -119,6 +117,21 @@ test("desktop packages share one exported UI", () => {
     assert.equal(steps[download]["continue-on-error"], true, job);
     assert(dist.includes(`steps.${steps[download].id}.outcome == 'success' &&`), job);
     assert(dist.endsWith("|| '' }}"), job);
+  }
+  for (const job of ["windows", "linux", "macos"]) {
+    const { steps } = jobs[job];
+    assert(!steps.some((step) => step.run === "npm ci" && !step.if), job);
+    const install = steps.find((step) => step.name === "Install desktop packaging dependencies");
+    assert.match(install.run, /npm run ci:desktop-packaging/, job);
+    // Tags from before the slim install still build every UI dependency while packaging.
+    assert.match(install.run, /else\n\s*npm ci\n/, job);
+  }
+  for (const job of ["linux", "macos"]) {
+    const { steps } = jobs[job];
+    const download = steps.findIndex((step) => step.id === "desktop-ui");
+    const full = steps[download + 1];
+    assert.equal(full.run, "npm ci", job);
+    assert.equal(full.if, "steps.desktop-ui.outcome != 'success'", job);
   }
   const macRunners = Object.values(jobs).filter((job) => job["runs-on"].startsWith("macos"));
   assert.equal(macRunners.length, 1);
