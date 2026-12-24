@@ -23,6 +23,9 @@ export const modelSelector = {
   showShownModels: "Afficher uniquement les modèles cochés",
   retry: "Réessayer",
   retrying: "Nouvelle tentative...",
+  noProviders: "Aucun Agent n’est disponible sur cet hôte",
+  noProvidersHint:
+    "Installez sur cet hôte une CLI d’Agent comme Claude Code ou Codex, puis ouvrez Paramètres → Fournisseurs et appuyez sur Rafraîchir.",
   noMatches: "Aucun modèle ne correspond à votre recherche",
   noMatchesForQuery: "Aucun modèle ne correspond à « {{query}} »",
   searchAllPlaceholder: "Rechercher dans tous les modèles...",
