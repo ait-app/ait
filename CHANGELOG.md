@@ -10,6 +10,10 @@
 - A prompt no longer appears below its own replies when you send it, switch to another
   workspace, and return after the session has produced a long response. It used to stay at the
   bottom until you scrolled up far enough to load earlier messages.
+- Antigravity: when a hook makes AGY ask for approval before one of its questions, the question
+  now replaces an approval you have not answered, instead of leaving both cards open. This needs
+  AGY 1.6.4 or newer; earlier releases can wait forever at that point. Update the Host daemon
+  to use it.
 
 ## 0.3.27 - 2026-12-24
 
