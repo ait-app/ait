@@ -74,6 +74,8 @@ async fn probe_version(client: &OpenCodeClient, cwd: &str) -> Result<String, Age
 }
 
 /// Whether the native release has the validated ACP catalog and form implementation.
+/// The 1.x arm is removed with `OpenCode` 1.x support in 0.4.0
+/// (docs/plans/README.md, compatibility cleanup).
 pub(super) fn supported(version: &str) -> bool {
     let mut numbers = version
         .split(['.', '-', '+'])
@@ -280,6 +282,7 @@ async fn launch(
         elapsed_ms = started.elapsed().as_millis(),
         "opencode.startup.version"
     );
+    // Removed with OpenCode 1.x support in 0.4.0 (docs/plans/README.md, compatibility cleanup).
     let legacy = version.starts_with("1.");
     let mut command = native(client, role.confinement)?;
     command.arg("acp").envs(&client.environment);
