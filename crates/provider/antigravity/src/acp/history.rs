@@ -20,6 +20,7 @@ use super::{daemons::Daemons, projection::Projection};
 use crate::{AntigravityClient, PROVIDER, discovery};
 
 /// First sentence of `summary::PREAMBLE`; AGY truncates long auto-generated titles.
+/// AGY 1.6.4 stops listing its own headless runs, but older releases and earlier runs still do.
 const SUMMARY_TITLE_PREFIX: &str = "Generate only the requested structured metadata.";
 const MAX_SCAN_LIMIT: usize = 4096;
 const MAX_LIST_PAGES: usize = 64;

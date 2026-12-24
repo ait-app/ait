@@ -233,7 +233,9 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   以文字提问；主会话初始化时声明该能力，BTW 辅助进程不声明。表单与审批共用未决请求和
   `PermissionRequested`（`kind: "question"`）链路：`q<n>` 选项与 `q<n>_other` 自由回答折叠为一个问题，
   按原生顺序排列，回答由 `provider_native::acp_questions` 转回原生字段。关闭提问回传 `decline` 且不显示
-  权限拒绝卡片，取消回传 `cancel`；提问界面无法展示的表单以 JSON-RPC 错误拒绝，由 AGY 改为文字提问
+  权限拒绝卡片，取消回传 `cancel`；提问界面无法展示的表单以 JSON-RPC 错误拒绝，由 AGY 改为文字提问。
+  AGY 可在同一步骤先请求审批再提问；提问到达时撤回同一 `toolCallId` 尚未回答的审批并发布 `PermissionResolved`，
+  不向 AGY 补发答复
   （[Antigravity 操作手册](../operations/antigravity.md#提问)）。
   会话配置中的 MCP 只接受 HTTP 项，随 ACP `session/new` 与 `session/resume` 的 `mcpServers` 交付，
   不以 AGY 声明 `mcpCapabilities.http` 为前提

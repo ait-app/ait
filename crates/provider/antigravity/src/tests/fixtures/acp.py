@@ -86,6 +86,17 @@ def ask(content):
         'message': 'The agent has 3 questions.',
         'requestedSchema': {'type': 'object', 'properties': properties}}})
 
+def ask_permission():
+    """Check permission on the `ask_question` step first, as AGY 1.6.4 does for a `PreToolUse` hook."""
+    call = {'toolCallId': 'ask', 'name': 'ask_question', 'title': 'Run ask_question',
+            'kind': 'other', 'status': 'pending'}
+    update({'sessionUpdate': 'tool_call', **call, 'status': 'in_progress'})
+    update({'sessionUpdate': 'tool_call_update', **call})
+    emit({'id': 40, 'method': 'session/request_permission', 'params': {
+        'sessionId': session, 'toolCall': {'sessionUpdate': 'tool_call', **call},
+        'options': [{'optionId': 'allow', 'name': 'Allow', 'kind': 'allow_once'},
+                    {'optionId': 'deny', 'name': 'Deny', 'kind': 'reject_once'}]}})
+
 def done(reason='end_turn'):
     emit({'id': prompt_id, 'result': {'stopReason': reason, 'usage': {
         'inputTokens': 10, 'outputTokens': 3, 'cachedReadTokens': 5, 'cachedWriteTokens': 0,
@@ -252,7 +263,15 @@ for line in sys.stdin:
             continue
         if content.startswith('question'):
             scenario = content
-            ask(content)
+            if content in ['question-permission', 'question-supersedes']:
+                ask_permission()
+            if content == 'question-supersedes':
+                # Another call's approval stays open; AGY sends no notice for the settled one.
+                emit({'id': 'permission', 'method': 'session/request_permission', 'params': {
+                    'sessionId': session, 'toolCall': {'toolCallId': 'file', 'title': 'write_file'},
+                    'options': [{'optionId': 'yes', 'name': 'Allow once', 'kind': 'allow_once'}]}})
+            if content != 'question-permission':
+                ask(content)
             continue
         if approval:
             scenario = content
@@ -297,6 +316,13 @@ for line in sys.stdin:
             done('end_turn' if scenario == 'race' else 'cancelled')
     elif method == 'session/close':
         reply(request, {})
+    elif request.get('id') == 40:
+        if request['result']['outcome'].get('optionId') == 'allow':
+            update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'ask', 'status': 'in_progress'})
+            ask(scenario)
+        else:
+            update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'ask', 'status': 'failed'})
+            done()
     elif request.get('id') == 41:
         if 'error' in request:
             # AGY asks in chat when the client refuses the form.
