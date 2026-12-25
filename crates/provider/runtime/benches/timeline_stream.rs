@@ -5,7 +5,7 @@
 //! latest page after the deltas arrived unread, as a client opening a running Agent does.
 //!
 //! Run with `cargo bench -p provider --features test-support --bench timeline_stream`; compare
-//! runs with Criterion's `--save-baseline <name>` and `--baseline <name>`.
+//! runs with Criterion's `--save-baseline <name>` and `--baseline <name>` (any name but `new`).
 
 use std::time::Duration;
 

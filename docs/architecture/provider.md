@@ -471,6 +471,11 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   与 plugin 条目，提交后才发布 `agent.timeline.replacement`
   （[ADR-040](../decisions/providers/adr-040-native-session-import-refresh-context.md)、
   [ADR-125](../decisions/providers/adr-125-durable-timeline-projection-pages.md)）。
+- 流式增量提交时只写入 `progress` 源行并发布事件，展示索引允许落后；分页读取和写入完成条目前，先在同一事务里把
+  `display_sources` 最大 seq 之后的增量行按连续片段合并进索引，读到的页面与逐条维护时一致。各 SQLite 连接缓存
+  编译好的语句，并启用 QPSG，避免绑定新值时重新编译。耗时用
+  `cargo bench -p provider --features test-support --bench timeline_stream` 跟踪
+  （[ADR-1249](../decisions/providers/adr-1249-deferred-stream-projection.md)）。
 - 原生程序丢弃已流出的输出时，adapter 发出 `AgentTurnEvent::Retracted` 列出条目 key，运行时删除对应的已提交行与
   增量行并按上一条换代；没有命中的 key 不换代。Claude Code 在无法解析的工具调用后丢弃整条回复重试，
   用重试提示的 `retracted_message_uuids` 和下一条回复的 `supersedes` 指明被丢弃的 assistant 记录；
