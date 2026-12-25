@@ -177,7 +177,7 @@ ACP 没有权限模式、question 和外部会话导入。默认不会因原生 
 Provider 模型菜单直接读取原生 Host 的 `models/catalog`（Host 对该方法返回 404 时，改用旧版的 `session/modelCatalog`），不会为读取目录创建原生会话、选择模型或发送输入。情景模式、默认模式和权限选项也来自只读原生目录，创建/恢复时仍由原生状态校验选择。目录读取不再依赖默认会话能否成功初始化。CLI 启动、原生目录或认证错误仍可能使 Provider 显示错误。
 
 读取失败时，错误信息给出 `dsh --version` 报告的版本、程序路径和下一步操作，并说明该版本是否在 Ait 支持的范围内（目前为 0.2 至 0.4）。DSH 的原生 Host 不提供可协商的协议版本，因此范围外的版本仍会尝试连接，不会仅因版本号被拒绝。
-仓库的 [DeepSeek Harness smoke](../../.github/workflows/deepseek-harness-smoke.yml) 工作流每天用 npm 的 `latest`、`next` 和 `alpha` 版本检查启动、连接和模型列表。
+仓库的 [Provider smoke](../../.github/workflows/provider-smoke.yml) 工作流每天用 npm 的 `latest`、`next` 和 `alpha` 版本检查启动、模型列表，以及[一段真实 CLI 对话](provider-replay.md#用真实-cli-和本地模型对话)。
 
 ## DeepSeek 账号余额
 

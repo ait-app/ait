@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::{Router, extract::State, routing::post};
+use provider_native::scripted_model::{ScriptedModel, hold_conversation};
 use tokio_util::task::AbortOnDropHandle;
 
 use super::*;
@@ -46,8 +47,41 @@ async fn response(State(requests): State<Arc<AtomicUsize>>) -> impl axum::respon
     ([("content-type", "text/event-stream")], body)
 }
 
-async fn offline_spec(client: &CodexClient, cwd: &Path) -> AgentSessionSpec {
-    let mut spec = AgentSessionSpec {
+/// The installed CLI with `home` as its native state and `origin` as its only model provider.
+fn offline_client(home: &Path, origin: &str) -> CodexClient {
+    std::fs::write(
+        home.join("config.toml"),
+        format!(
+            "model = \"offline-model\"\nmodel_provider = \"offline\"\n\
+        [model_providers.offline]\nname = \"Offline fixture\"\n\
+        base_url = \"{origin}/v1\"\nwire_api = \"responses\"\n\
+        requires_openai_auth = false\nsupports_websockets = false\n"
+        ),
+    )
+    .unwrap();
+    let mut client = CodexClient::new(
+        std::env::var_os("AIT_SERVER_CODEX_BIN").map_or_else(|| "codex".into(), Into::into),
+    );
+    client.environment = serde_json::from_value(json!({"CODEX_HOME":home})).unwrap();
+    client
+}
+
+async fn next(session: &mut dyn AgentSession) -> AgentTurnEvent {
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let Some(event) = session.poll_turn().unwrap() {
+                return event;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("a Codex event should arrive")
+}
+
+/// A session on a model the CLI does not know, so it offers its default tools.
+fn offline_spec(cwd: &Path) -> AgentSessionSpec {
+    AgentSessionSpec {
         provider: "codex".into(),
         cwd: cwd.to_str().unwrap().into(),
         config: StoredAgentConfig {
@@ -57,7 +91,11 @@ async fn offline_spec(client: &CodexClient, cwd: &Path) -> AgentSessionSpec {
         confinement: None,
         prompt_suggestions: false,
         workspace_id: None,
-    };
+    }
+}
+
+async fn persistent_spec(client: &CodexClient, cwd: &Path) -> AgentSessionSpec {
+    let mut spec = offline_spec(cwd);
     // Exercise Persistent on CLIs that bundle it, keeping the fallback for older installations.
     let catalog = client.discover(&spec.cwd).await.unwrap();
     if let Some(model) = catalog
@@ -88,38 +126,21 @@ async fn installed_codex_offline_turns_rewind_and_unarchive_use_the_current_prot
     let cwd = root.path().join("work");
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&cwd).unwrap();
-    std::fs::write(
-        home.join("config.toml"),
-        format!(
-            "model = \"offline-model\"\nmodel_provider = \"offline\"\n\
-        [model_providers.offline]\nname = \"Offline fixture\"\n\
-        base_url = \"http://{address}/v1\"\nwire_api = \"responses\"\n\
-        requires_openai_auth = false\nsupports_websockets = false\n"
-        ),
-    )
-    .unwrap();
-    let mut client = CodexClient::new(
-        std::env::var_os("AIT_SERVER_CODEX_BIN").map_or_else(|| "codex".into(), Into::into),
-    );
-    client.environment = serde_json::from_value(json!({"CODEX_HOME":home})).unwrap();
-    let spec = offline_spec(&client, &cwd).await;
+    let client = offline_client(&home, &format!("http://{address}"));
+    let spec = persistent_spec(&client, &cwd).await;
     let mut session = client.create_session(&spec).await.unwrap();
     let handle = session.persistence().unwrap();
     for (index, prompt) in ["first", "second"].into_iter().enumerate() {
         session.start_turn(prompt, &spec.config).await.unwrap();
-        let outcome = tokio::time::timeout(Duration::from_secs(20), async {
-            loop {
-                match session.poll_turn().unwrap() {
-                    Some(AgentTurnEvent::Completed(text)) => break text,
-                    Some(AgentTurnEvent::Failed) => {
-                        panic!("offline Codex failed: {:?}", session.failure_message())
-                    }
-                    _ => tokio::time::sleep(Duration::from_millis(5)).await,
+        let outcome = loop {
+            match next(session.as_mut()).await {
+                AgentTurnEvent::Completed(text) => break text,
+                AgentTurnEvent::Failed => {
+                    panic!("offline Codex failed: {:?}", session.failure_message())
                 }
+                _ => {}
             }
-        })
-        .await
-        .unwrap();
+        };
         assert_eq!(outcome, Some(format!("Offline response {}", index + 1)));
     }
     session.close().await.unwrap();
@@ -166,4 +187,25 @@ async fn installed_codex_offline_turns_rewind_and_unarchive_use_the_current_prot
     assert_eq!(resumed.persistence().unwrap().session_id, handle.session_id);
     resumed.close().await.unwrap();
     assert_eq!(requests.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+#[ignore = "requires installed Codex and loopback binding; uses no external model or credentials"]
+async fn installed_codex_holds_a_conversation_and_reopens_it() {
+    let model = ScriptedModel::start().await;
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("codex-home");
+    let cwd = root.path().join("work");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&cwd).unwrap();
+    let client = offline_client(&home, model.origin());
+    let spec = offline_spec(&cwd);
+    hold_conversation(
+        &client,
+        &spec,
+        r#"exec_command {"cmd":"echo approved > approved.txt","sandbox_permissions":"require_escalated","justification":"Write a file"}"#,
+        &cwd.join("approved.txt"),
+        async |session| next(session).await,
+    )
+    .await;
 }

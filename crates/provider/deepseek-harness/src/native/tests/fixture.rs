@@ -323,7 +323,14 @@ async fn rpc(State(host): State<Host>, headers: HeaderMap, Json(request): Json<V
 }
 
 pub(super) async fn next(session: &mut dyn AgentSession) -> AgentTurnEvent {
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    next_within(session, std::time::Duration::from_secs(5)).await
+}
+
+pub(super) async fn next_within(
+    session: &mut dyn AgentSession,
+    limit: std::time::Duration,
+) -> AgentTurnEvent {
+    tokio::time::timeout(limit, async {
         loop {
             if let Some(event) = session.poll_turn().unwrap() {
                 return event;

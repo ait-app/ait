@@ -24,13 +24,17 @@ tracing.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 uuid.workspace = true
+# Serve the loopback model for installed CLI tests; only `test-support` enables it.
+axum = { workspace = true, optional = true }
 
 [dev-dependencies]
+axum.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [features]
-# The stdio record/replay peer for adapter tests; never enabled by production dependents.
-test-support = []
+# The stdio record/replay peer and loopback model for adapter tests; never enabled by production
+# dependents.
+test-support = ["dep:axum"]
 
 [lints]
 workspace = true

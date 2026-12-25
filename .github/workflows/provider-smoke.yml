@@ -1,0 +1,86 @@
+name: Provider smoke
+
+# Native CLIs change their protocols between releases, and not every change is in their release
+# notes. Each published npm channel holds a conversation with a loopback model here, so a break
+# shows before the next Ait release. No account is used and no prompt leaves the runner.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/provider-smoke.yml
+      - crates/provider/native/src/scripted_model.rs
+      - crates/provider/**/installed_conversation.rs
+      - crates/provider/codex/src/tests/installed/offline.rs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: provider-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  conversation:
+    name: ${{ matrix.crate }} (${{ matrix.channel }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: [claude, codex, deepseek-harness]
+        channel: [latest, stable, next, alpha]
+        include:
+          - crate: claude
+            package: "@anthropic-ai/claude-code"
+            command: claude
+            variable: AIT_SERVER_CLAUDE_BIN
+            tests: installed_claude_control_protocol_ installed_claude_holds_
+          - crate: codex
+            package: "@openai/codex"
+            command: codex
+            variable: AIT_SERVER_CODEX_BIN
+            tests: installed::offline
+          - crate: deepseek-harness
+            package: "@deepseek-ai/dsh"
+            command: dsh
+            variable: AIT_TEST_DSH_BIN
+            tests: launcher::tests::installed_launcher_ installed_host_ installed_dsh_
+        # Channels a package does not publish.
+        exclude:
+          - { crate: claude, channel: alpha }
+          - { crate: codex, channel: stable }
+          - { crate: codex, channel: next }
+          - { crate: deepseek-harness, channel: stable }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+      # Match rust-toolchain.toml.
+      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - name: Install ${{ matrix.package }}
+        env:
+          PACKAGE: ${{ matrix.package }}@${{ matrix.channel }}
+          COMMAND: ${{ matrix.command }}
+          VARIABLE: ${{ matrix.variable }}
+        run: |
+          npm install --global "$PACKAGE"
+          "$COMMAND" --version
+          echo "$VARIABLE=$(command -v "$COMMAND")" >> "$GITHUB_ENV"
+      # The key is a placeholder; without one DSH lists no models. A filter that matches nothing
+      # still succeeds, so a renamed test must not pass unnoticed.
+      - name: Hold a conversation through the adapter
+        env:
+          CRATE: provider-${{ matrix.crate }}
+          TESTS: ${{ matrix.tests }}
+          DEEPSEEK_API_KEY: loopback-only
+        shell: bash
+        run: |
+          read -ra tests <<< "$TESTS"
+          cargo test --locked -p "$CRATE" --no-default-features --lib -- --ignored "${tests[@]}" | tee smoke.log
+          ! grep -q "ok. 0 passed" smoke.log

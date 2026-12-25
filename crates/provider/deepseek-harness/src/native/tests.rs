@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 mod agent_mcp;
 mod fixture;
 mod imports;
+mod installed_conversation;
 mod installed_history;
 mod interactions;
 mod presets;
