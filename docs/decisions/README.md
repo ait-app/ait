@@ -48,7 +48,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 ## Daemon 与协议
 
 - [ADR-1175：API 只接受完整服务，测试使用离线服务](daemon/adr-1175-complete-services-and-offline-test-services.md)
-- [ADR-1162：客户端事件分段路由，组件内部改用封闭的操作枚举](daemon/adr-1162-segmented-events-and-closed-operations.md)
+- [ADR-1162：客户端事件分段路由，组件内部改用封闭的操作枚举](daemon/adr-1162-segmented-events-and-closed-operations.md)（经 [ADR-1244](providers/adr-1244-typed-in-process-agent-operations.md) 修订）
 - [ADR-1154：Context 持有 Runtime 与 Outbound，去掉生命周期参数](daemon/adr-1154-owned-context-resources.md)
 - [ADR-1144：bot、provider、metadata 内部执行表按方法分段匹配](daemon/adr-1144-segmented-service-tables.md)（经 [ADR-1162](daemon/adr-1162-segmented-events-and-closed-operations.md) 修订）
 - [ADR-1135：按方法名分段逐级路由请求](daemon/adr-1135-segmented-method-routing.md)（经 [ADR-1144](daemon/adr-1144-segmented-service-tables.md)、[ADR-1162](daemon/adr-1162-segmented-events-and-closed-operations.md) 修订）
@@ -167,6 +167,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 ## Provider、Agent 与会话
 
+- [ADR-1244：进程内调用 Agent 执行时直接传 `Operation`](providers/adr-1244-typed-in-process-agent-operations.md)
 - [ADR-1224：会话 lane 先提交运行时观测，再发出 Agent 事件](providers/adr-1224-agent-events-after-committed-observations.md)
 - [ADR-1207：排队输入投影暴露会话启动重试状态](providers/adr-1207-queued-input-start-retry-status.md)
 - [ADR-1174：AGY 经同进程 harness 接通主会话轮中插话与原生步骤编号对齐](providers/adr-1174-agy-harness-root-steering.md)
