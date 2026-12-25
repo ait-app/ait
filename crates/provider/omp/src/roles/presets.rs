@@ -84,7 +84,9 @@ pub(crate) async fn save(
     preset: &Preset,
 ) -> Result<(), PresetError> {
     check_name(&preset.name)?;
-    preset.validate().map_err(PresetError::Rejected)?;
+    preset
+        .validate()
+        .map_err(|violation| PresetError::Rejected(violation.to_string()))?;
     let _guard = client.preset_writes.lock().await;
     let (layers_result, catalog_result) =
         tokio::join!(layers(client, cwd), client.role_catalog(cwd));
