@@ -78,6 +78,15 @@ for line in sys.stdin:
                 {"value":"sonnet", "displayName":"Sonnet", "supportedEffortLevels":["low", "high"]},
                 {"value":"default", "displayName":"Default"}],
                 "commands":[{"name":"review", "description":"Review changes", "argumentHint":"file"}]}
+        elif kind == "set_model":
+            model = message["request"]["model"]
+            result = {}
+        elif kind == "get_settings":
+            if (cwd / "no-get-settings").exists():
+                emit({"type":"control_response", "response":{"subtype":"error", "request_id":message["request_id"],
+                    "error":"Unsupported control request subtype: get_settings"}})
+                continue
+            result = {"applied":{"model":model, "effort":"high"}}
         elif kind == "mcp_status":
             connector = {"name":"claude.ai Bonsai staging", "status":"connected",
                  "config":{"type":"claudeai-proxy", "url":"https://staging.example.invalid/mcp"},

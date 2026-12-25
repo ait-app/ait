@@ -512,6 +512,23 @@ async fn native_result_errors_and_initialize_deadlines_are_not_successes() {
 }
 
 #[tokio::test]
+async fn discovery_reports_the_effort_the_cli_applies_by_default() {
+    let (root, client, spec) = fixture();
+    let default_efforts = async || {
+        let models = client.discover(&spec.cwd).await.unwrap().models;
+        models
+            .iter()
+            .map(|model| model["defaultThinkingOptionId"].clone())
+            .collect::<Vec<_>>()
+    };
+
+    // The second model lists no effort levels, so it has no default either.
+    assert_eq!(default_efforts().await, [json!("high"), Value::Null]);
+    std::fs::write(root.path().join("no-get-settings"), "").unwrap();
+    assert_eq!(default_efforts().await, [Value::Null, Value::Null]);
+}
+
+#[tokio::test]
 #[ignore = "requires a locally installed Claude Code CLI; sends no model request"]
 async fn installed_claude_control_protocol_discovers_models_without_inference() {
     let root = tempfile::tempdir().unwrap();
@@ -529,6 +546,16 @@ async fn installed_claude_control_protocol_discovers_models_without_inference() 
             .models
             .iter()
             .all(|model| model["provider"] == "claude")
+    );
+    let options = |model: &Value| model["thinkingOptions"].as_array().unwrap().clone();
+    assert!(
+        models
+            .models
+            .iter()
+            .filter(|model| !options(model).is_empty())
+            .all(|model| options(model)
+                .iter()
+                .any(|option| option["id"] == model["defaultThinkingOptionId"]))
     );
 }
 
