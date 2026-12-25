@@ -176,10 +176,12 @@ RPC envelope 的 JSON 编解码由 `model::rpc` 统一提供；metadata 与 file
 `implemented_methods()` 提供能力清单；metadata 声明基础连接方法。
 请求进入系统时把方法名拆成 `model::methods::Method`，与不带生命周期参数、持有 `Arc<Runtime>`
 和 `Outbound` 句柄的 `Context` 并列传递；
-按命名空间路由到唯一所属组件，组件内再按后续段逐级消费，业务执行表也逐段匹配。
+按命名空间路由到唯一所属组件，组件内再按后续段逐级消费，业务执行表也逐段匹配；
+宿主进程内调用 Agent 执行时直接传 provider 的公开 `Operation`。
 见 [ADR-1135](../decisions/daemon/adr-1135-segmented-method-routing.md)、
 [ADR-1144](../decisions/daemon/adr-1144-segmented-service-tables.md)、
 [ADR-1162](../decisions/daemon/adr-1162-segmented-events-and-closed-operations.md)、
+[ADR-1244](../decisions/providers/adr-1244-typed-in-process-agent-operations.md)、
 [ADR-1154](../decisions/daemon/adr-1154-owned-context-resources.md)、
 [ADR-100](../decisions/daemon/adr-100-crate-level-service-installation.md)。
 
