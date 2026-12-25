@@ -37,6 +37,8 @@ export AIT_SERVER_CLAUDE_BIN=/absolute/path/to/claude
 后续发送、等待、取消、审批与历史查询沿用已有 Agent 接口。
 可选 `modeId`：`default`、`plan`、`acceptEdits`、`auto`、`bypassPermissions`。
 省略 `model` 和 `thinkingOptionId` 时使用 Claude 默认配置。
+模型列表中的 `defaultThinkingOptionId` 是 Claude Code 对该模型实际采用的推理等级（通过 `get_settings` 逐个查询，
+包含 Claude 自身设置的影响），应用新建 Agent 时据此预选；不支持该查询的旧版 CLI 没有这个字段。
 
 模型/模式切换在下一轮生效；服务重启或取消后继续使用同一原生 Session UUID。
 fast mode 和关闭思考按 CLI 模型列表中的 `supportsFastMode`、`supportsThinkingOff` 展示；旧版 CLI 没有报告的，

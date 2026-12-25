@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- New Claude Code agents now start at the effort Claude Code itself would use, such as medium on
+  Opus 5.6 and Sonnet 5.6. Ait used to preselect the lowest level, low, for a model you had not
+  used before. The effort Ait remembers for a model you have already used stays as it is, so if
+  that is low and you did not mean it, pick another once. Update the Host daemon to use it.
+
 - **MiniMax Code** agents now warn you when an MCP server from the workspace's `.mcp.json` is
   waiting for approval. MiniMax Code 0.9.0 and newer do not connect these servers until you
   approve them on the Host, and ask again for each new worktree and after each change, but gave
