@@ -1,6 +1,7 @@
 //! Local daemon entry point.
 
 mod config;
+mod data_layout;
 mod device;
 mod diagnostics;
 mod host;
@@ -97,7 +98,7 @@ async fn run(
     // the daemon was started from can be deleted while it runs; its data directory stays.
     std::env::set_current_dir(&config.data_dir).context("enter data directory")?;
     let diagnostics = diagnostics::Diagnostics::start(
-        config.data_dir.join("diagnostics"),
+        data_layout::diagnostics(&config.data_dir),
         provider_builtin::providers(&config.data_dir).harness_evidence(),
     )
     .context("start diagnostic collector")?;

@@ -3,6 +3,7 @@ mod identity;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::Path;
 
+use crate::data_layout;
 use anyhow::{Context, bail};
 use uuid::Uuid;
 
@@ -20,7 +21,7 @@ impl InstanceLease {
         let directory = directory
             .canonicalize()
             .context("resolve server data directory")?;
-        let lock_path = directory.join("instance.lock");
+        let lock_path = data_layout::instance_lock(&directory);
         reject_symlink(&lock_path)?;
         let lock = OpenOptions::new()
             .create(true)
@@ -58,7 +59,7 @@ impl InstanceLease {
     /// Whether another process currently holds `directory`'s lease, without creating anything.
     /// A brief shared probe only runs after a startup failure, to explain that failure.
     pub(crate) fn held(directory: &Path) -> bool {
-        let lock_path = directory.join("instance.lock");
+        let lock_path = data_layout::instance_lock(directory);
         if reject_symlink(&lock_path).is_err() {
             return false;
         }

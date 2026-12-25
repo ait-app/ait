@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::notifications::{Notifier, schedule_notification};
+use crate::data_layout;
 use provider::service::agent_execution::Operation;
 
 /// Upper bound for one completion wait; pending requests are re-checked after each wait.
@@ -124,7 +125,7 @@ pub(super) fn compose(
     let data = data
         .canonicalize()
         .context("resolve schedule data directory")?;
-    let store = FileStore::new(data.join("schedules/schedules.json"));
+    let store = FileStore::new(data_layout::schedules(&data));
     // Recover owned workspaces before marking interrupted occurrences settled.
     recover_interrupted(&store.load()?, &execution, &directory)?;
     Schedules::spawn(

@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::data_layout;
 use anyhow::Context;
 use bot::mcp::Scopes;
 use bot::ports::{Credentials, GITHUB_KEY_BYTES};
@@ -131,7 +132,7 @@ pub(super) fn compose<
     scopes: Arc<Scopes>,
     worktrees: Arc<dyn WorktreeProvisioning>,
 ) -> anyhow::Result<Bots> {
-    let root = data.join("workspace-bots");
+    let root = data_layout::workspace_bots(data);
     let bots = Bots::spawn(Dependencies {
         store: Arc::new(FileStore::new(root.clone())),
         workspaces: Arc::new(workspaces.clone()),
@@ -142,13 +143,13 @@ pub(super) fn compose<
             github_keys: root.join("github-keys"),
         }),
         scopes,
-        image_directory: Some(data.join("agents/provider-images")),
+        image_directory: Some(data_layout::provider_images(data)),
         worktrees,
     })
     .context("start Bot service")?;
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
         // Removed in 0.4.0 with `bot::legacy` (docs/plans/README.md, compatibility cleanup).
-        let legacy = data.join("bots");
+        let legacy = data_layout::legacy_bots(data);
         runtime.spawn(async move {
             bot::legacy::discard(&legacy, &execution).await;
         });
