@@ -29,6 +29,11 @@
   before the installation used to leave it out until the daemon restarted. Update the Host
   daemon to use it.
 
+- In a workspace created as a worktree, the Git button and the pull request panel now follow
+  what the sidebar shows without a manual refresh: a new pull request, a changed check result,
+  a merge, or changes made in a terminal. They used to keep what they showed when the
+  workspace was opened. The Host daemon needs no update.
+
 ## 0.3.28 - 2026-12-25
 
 - In **Settings → Host → Providers → DeepSeek Harness**, choose `dsh`, `npx @deepseek-ai/dsh`,

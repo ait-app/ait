@@ -1,4 +1,5 @@
 import type { Query, QueryClient } from "@tanstack/react-query";
+import { checkoutCacheDirectory } from "./checkout-cache-directory";
 import { prPanePipelineQueryKind, prPaneTimelineQueryKind } from "./pull-request-panel/query-keys";
 
 interface CheckoutQueryIdentity {
@@ -11,16 +12,18 @@ interface CheckoutQueryScope {
   cwd?: string;
 }
 
-type CheckoutQueryKey = readonly unknown[];
+type CheckoutQueryKey = readonly [kind: string, serverId: string, cwd: string, ...unknown[]];
 
 // A commit's file diff is immutable for a given sha+path, so every consumer
 // can share the same long-lived cache policy.
 export const COMMIT_FILE_DIFF_STALE_TIME = 5 * 60_000;
 
 export function checkoutStatusQueryKey(serverId: string, cwd: string) {
-  return ["checkoutStatus", serverId, cwd] as const;
+  return ["checkoutStatus", serverId, checkoutCacheDirectory(cwd)] as const;
 }
 
+// Unlike the keys around it, the diff key keeps the directory as its caller spelled it: the
+// push router matches the key against the subscription route, which carries that spelling.
 export function checkoutDiffQueryKey(
   serverId: string,
   cwd: string,
@@ -32,11 +35,11 @@ export function checkoutDiffQueryKey(
 }
 
 export function checkoutPrStatusQueryKey(serverId: string, cwd: string) {
-  return ["checkoutPrStatus", serverId, cwd] as const;
+  return ["checkoutPrStatus", serverId, checkoutCacheDirectory(cwd)] as const;
 }
 
 export function checkoutCommitsQueryKey(serverId: string, cwd: string) {
-  return ["checkoutCommits", serverId, cwd] as const;
+  return ["checkoutCommits", serverId, checkoutCacheDirectory(cwd)] as const;
 }
 
 export function checkoutCommitFileDiffQueryKey(
@@ -45,7 +48,7 @@ export function checkoutCommitFileDiffQueryKey(
   sha: string,
   path: string,
 ) {
-  return ["checkoutCommitFileDiff", serverId, cwd, sha, path] as const;
+  return ["checkoutCommitFileDiff", serverId, checkoutCacheDirectory(cwd), sha, path] as const;
 }
 
 export async function invalidateCheckoutGitQueriesForClient(
@@ -113,13 +116,15 @@ function checkoutQueryPredicate(
   queryKind: CheckoutQueryKey[0],
   scope: CheckoutQueryScope,
 ): (query: Query) => boolean {
+  // Compared in the cache spelling on both sides, which also covers diff keys.
+  const directory = scope.cwd === undefined ? undefined : checkoutCacheDirectory(scope.cwd);
   return (query) => {
     const key = query.queryKey;
     return (
       isCheckoutQueryKey(key) &&
       key[0] === queryKind &&
       key[1] === scope.serverId &&
-      (scope.cwd === undefined || key[2] === scope.cwd)
+      (directory === undefined || checkoutCacheDirectory(key[2]) === directory)
     );
   };
 }

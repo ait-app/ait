@@ -16,6 +16,7 @@ import {
   resolveWorkingDiffComparison,
   selectWorkingDiffComparison,
 } from "@/git/working-diff-comparison";
+import { normalizeWorkspacePath } from "@/utils/workspace-identity";
 import {
   applyCheckoutStatusUpdateFromEvent,
   ensureCheckoutStatus,
@@ -338,6 +339,61 @@ describe("applyCheckoutStatusUpdateFromEvent", () => {
     });
     expect(queryClient.getQueryData(checkoutPrStatusQueryKey(serverId, otherCwd))).toBeUndefined();
   });
+
+  // The host addresses a push by the directory it recorded for the workspace. A worktree
+  // created from a project root was recorded with a trailing separator, and a Windows host
+  // records backslashes; the session store hands screens the directory without either.
+  it.each([
+    ["a trailing separator", "/Users/me/worktrees/big-termite/"],
+    ["Windows separators", "C:\\Users\\me\\repo"],
+  ])(
+    "delivers a push to the queries a workspace screen watches when the host recorded the directory with %s",
+    (_spelling, recorded) => {
+      const queryClient = createQueryClient();
+      const workspaceDirectory = normalizeWorkspacePath(recorded) ?? "";
+      const statusKey = checkoutStatusQueryKey(serverId, workspaceDirectory);
+      const prKey = checkoutPrStatusQueryKey(serverId, workspaceDirectory);
+      const commitsKey = checkoutCommitsQueryKey(serverId, workspaceDirectory);
+      const timelineKey = prPaneTimelineQueryKey({
+        serverId,
+        cwd: workspaceDirectory,
+        prNumber: 42,
+      });
+      const pipelineKey = prPanePipelineQueryKey({
+        serverId,
+        cwd: workspaceDirectory,
+        pipelineId: 9001,
+        changeRequestNumber: 42,
+      });
+      // What the screen read for itself before the pull request existed.
+      queryClient.setQueryData(statusKey, checkoutStatus({ cwd: workspaceDirectory }));
+      queryClient.setQueryData(prKey, prStatus({ cwd: workspaceDirectory, status: null }));
+      queryClient.setQueryData(commitsKey, { commits: [] });
+      queryClient.setQueryData(timelineKey, { items: [] });
+      queryClient.setQueryData(pipelineKey, { stages: [] });
+      // A comparison chosen on that screen while the checkout was clean.
+      const comparison = { serverId, cwd: workspaceDirectory };
+      selectWorkingDiffComparison({ ...comparison, comparison: "all", isDirty: false });
+
+      const pushedStatus = checkoutStatus({ cwd: recorded, isDirty: true });
+      const pushedPr = prStatus({ cwd: recorded });
+      applyCheckoutStatusUpdateFromEvent({
+        queryClient,
+        serverId,
+        message: checkoutStatusUpdate(pushedStatus, pushedPr),
+      });
+
+      expect(queryClient.getQueryData(prKey)).toEqual(pushedPr);
+      expect(queryClient.getQueryData(statusKey)).toEqual({ ...pushedStatus, prStatus: pushedPr });
+      expect(queryClient.getQueryState(commitsKey)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(timelineKey)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(pipelineKey)?.isInvalidated).toBe(true);
+      // The push expired it: it does not return when the checkout is clean again.
+      expect(
+        resolveWorkingDiffComparison({ ...comparison, isDirty: false, allSupported: true }),
+      ).toBe("base");
+    },
+  );
 
   it("keeps a pushed merge when an earlier PR refresh finishes late", async () => {
     const queryClient = createQueryClient();

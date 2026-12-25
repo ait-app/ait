@@ -296,6 +296,11 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
   首次读取失败之后的第一次成功读取照常推送。并发的状态读取按开始的先后排序，较早开始的读取不覆盖已发布的
   较新状态。没有目录订阅的 checkout 不做周期性刷新
   （[ADR-324](../decisions/workspace/adr-324-checkout-status-push-from-runtime-cache.md)）。
+- `checkout.status.update` 及其 `prStatus` 中的目录是读取方给出的写法，通常是 Workspace 登记的 `cwd`。它可以带末尾
+  分隔符（#1231 之前从项目根目录新建的 worktree 都这样登记），Windows 上使用反斜杠；客户端的界面读到的却是会话存储
+  规范化后的目录，不带末尾分隔符并统一为正斜杠。客户端因此不按事件中的文本逐字寻址：状态、PR、提交和 PR 时间线的
+  缓存键都经 [`checkoutCacheDirectory`](../../apps/mobile/src/git/checkout-cache-directory.ts) 取同一写法，
+  否则推送会存进没有界面读取的缓存项，侧边栏已更新而 Git 控件和 PR 面板停在旧状态。Diff 由订阅路由匹配，不按目录寻址。
 
 ## Checkout 刷新与背压
 
