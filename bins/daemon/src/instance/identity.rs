@@ -4,6 +4,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
 
+use crate::data_layout;
 use uuid::Uuid;
 
 /// Stable identity loading or publication failed.
@@ -24,7 +25,7 @@ pub(crate) enum IdentityError {
 /// # Errors
 /// Returns invalid-state or I/O errors without overwriting an existing identity.
 pub(crate) fn load_or_create(directory: &Path) -> Result<Uuid, IdentityError> {
-    let path = directory.join("server-id");
+    let path = data_layout::server_id(directory);
     match fs::symlink_metadata(&path) {
         Ok(metadata) if !metadata.is_file() || metadata.file_type().is_symlink() => {
             return Err(IdentityError::Invalid);

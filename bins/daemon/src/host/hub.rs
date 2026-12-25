@@ -21,6 +21,7 @@ use serde_json::Value;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
+use crate::data_layout;
 use events::Event;
 use markers::{Marker, Markers};
 use outbox::{DIRECTORY, EVENTS, Job, Outbox, OutboxFull};
@@ -130,7 +131,7 @@ pub(super) async fn start(
     native: bool,
 ) -> anyhow::Result<Worker> {
     let store = Arc::new(persistence::storage::hub::FileOutbox::new(
-        data.join("hub/publications.json"),
+        data_layout::hub_publications(data),
     ));
     let outbox = blocking(move || Outbox::open(store)).await?;
     let center = api.hub_center();

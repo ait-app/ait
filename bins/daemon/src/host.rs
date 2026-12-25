@@ -62,6 +62,7 @@ use provider::storage::usage_ledger::SqliteUsageLedger;
 use tokio::net::TcpListener;
 
 use crate::config::Config;
+use crate::data_layout;
 use crate::instance::InstanceLease;
 
 type HostLink = host_link::service::Service<
@@ -207,7 +208,7 @@ impl Server {
         .with_agent_tokens(agent_tokens)?
         .with_browser_origins(web_origins)?
         .with_share_store(Arc::new(persistence::storage::hub::FileOutbox::new(
-            data_dir.join("hub/shares.json"),
+            data_layout::hub_shares(&data_dir),
         )))?;
         let (store, state) = device;
         let center = crate::device::HttpCenter::new()?;
@@ -549,8 +550,9 @@ fn compose_workspace_notepads(
     config: &Config,
     workspaces: &FileBackedWorkspaceRegistry,
 ) -> WorkspaceNotepads {
-    let store =
-        persistence::storage::notepad::FileNotepadStore::new(config.data_dir.join("notepads"));
+    let store = persistence::storage::notepad::FileNotepadStore::new(data_layout::notepads(
+        &config.data_dir,
+    ));
     WorkspaceNotepads::new(Arc::new(store), Box::new(workspaces.clone()))
 }
 
@@ -657,13 +659,12 @@ fn compose_filesystem(
 }
 
 fn open_directory_registries(config: &Config) -> anyhow::Result<Registries> {
-    let projects = FileBackedProjectRegistry::new(config.data_dir.join("projects/projects.json"));
-    let workspaces =
-        FileBackedWorkspaceRegistry::new(config.data_dir.join("projects/workspaces.json"));
+    let projects = FileBackedProjectRegistry::new(data_layout::projects(&config.data_dir));
+    let workspaces = FileBackedWorkspaceRegistry::new(data_layout::workspaces(&config.data_dir));
     projects.initialize()?;
     workspaces.initialize()?;
     let changes = model::changes::Changes::default();
-    let agents = FileBackedAgentRuntimeRegistry::new(config.data_dir.join("agents/agents.json"))
+    let agents = FileBackedAgentRuntimeRegistry::new(data_layout::agents(&config.data_dir))
         .with_changes(changes.clone());
     agents.initialize()?;
     Ok(Registries {
@@ -718,7 +719,7 @@ fn terminal_runtime(data_dir: &std::path::Path) -> Box<dyn terminal::ports::Runt
     // Unit tests run inside the test harness, which cannot serve as a terminal host.
     #[cfg(all(unix, not(test)))]
     {
-        let socket = data_dir.join(TERMINAL_HOST_SOCKET);
+        let socket = data_layout::terminal_host_socket(data_dir);
         if let Ok(Ok(runtime)) = std::env::current_exe()
             .map(|executable| terminal::host::HostRuntime::connect(&socket, &executable))
         {
@@ -730,10 +731,6 @@ fn terminal_runtime(data_dir: &std::path::Path) -> Box<dyn terminal::ports::Runt
     let _ = data_dir;
     Box::new(terminal::local::LocalRuntime)
 }
-
-/// Terminal host socket, relative to the data directory.
-#[cfg(all(unix, not(test)))]
-const TERMINAL_HOST_SOCKET: &str = "terminal-host.sock";
 
 /// The live daemon configuration and the local Git and forge adapters shared by every Host
 /// service: one set of diff caches, live configuration for worktree lookups, and one forge host
@@ -747,8 +744,8 @@ struct LocalAdapters {
 
 impl LocalAdapters {
     fn new(data_dir: &std::path::Path) -> Self {
-        let config = FileDaemonConfigStore::with_defaults(data_dir.join("config.json"));
-        let worktrees = data_dir.join("worktrees");
+        let config = FileDaemonConfigStore::with_defaults(data_layout::daemon_config(data_dir));
+        let worktrees = data_layout::worktrees(data_dir);
         Self {
             checkout: LocalCheckout::new(worktrees.clone())
                 .with_daemon_config(Arc::new(config.clone())),
@@ -889,7 +886,7 @@ fn compose_directory(
     (changes, checkout_changes): (model::changes::Changes, CheckoutChanges),
 ) -> anyhow::Result<(Directory, Forge)> {
     let creations =
-        persistence::storage::creation::open(&config.data_dir.join("creations/receipts.json"))
+        persistence::storage::creation::open(&data_layout::creation_receipts(&config.data_dir))
             .map_err(|_| anyhow::anyhow!("initialize creation receipts"))?;
     let directory = Directory::new(DirectoryDependencies {
         projects: Box::new(project_registry.clone()),
@@ -897,7 +894,7 @@ fn compose_directory(
         source: Box::new(LocalDirectorySource),
         config_store: Box::new(LocalProjectConfigStore),
         icon_store: Box::new(LocalProjectIconStore::new(
-            config.data_dir.join("projects/icons"),
+            data_layout::project_icons(&config.data_dir),
             &config.data_dir,
         )),
         server_id,
@@ -996,7 +993,7 @@ fn compose_daemon(
 fn open_timeline(
     data_dir: &std::path::Path,
 ) -> anyhow::Result<provider::storage::timeline::Timeline> {
-    provider::storage::timeline::Timeline::open(&data_dir.join("agents/timeline.sqlite3"))
+    provider::storage::timeline::Timeline::open(&data_layout::timeline(data_dir))
         .map_err(|_| anyhow::anyhow!("initialize Agent timeline"))
 }
 
@@ -1004,7 +1001,7 @@ fn open_timeline(
 fn open_side_store(
     data_dir: &std::path::Path,
 ) -> anyhow::Result<provider::storage::side::SideStore> {
-    provider::storage::side::SideStore::open(&data_dir.join("agents/side-questions.sqlite3"))
+    provider::storage::side::SideStore::open(&data_layout::side_questions(data_dir))
         .map_err(|_| anyhow::anyhow!("initialize Agent side-question store"))
 }
 
@@ -1050,7 +1047,7 @@ fn compose_provider(
     let mut manager = AgentManager::new(Box::new(agent_runtime_registry.clone()))
         .with_agent_mcp(mcp)
         .with_side_store(open_side_store(data_dir)?)
-        .with_catalog_cache(data_dir.join("agents/provider-catalog.json"))
+        .with_catalog_cache(data_layout::provider_catalog(data_dir))
         .with_timeline(timeline)
         .with_creations(directory.creations())
         .with_summary_generation(generator)
@@ -1100,7 +1097,7 @@ fn compose_push(
 ) -> anyhow::Result<metadata::push::service::PushTokens> {
     let tokens = metadata::push::service::PushTokens::open(
         Box::new(persistence::storage::push::FileTokenStore::new(
-            data_dir.join("push-tokens.json"),
+            data_layout::push_tokens(data_dir),
         )),
         Utc::now().timestamp_millis(),
     )
@@ -1117,14 +1114,19 @@ fn compose_skills(data: &std::path::Path) -> anyhow::Result<provider::skills::se
         .context("resolve skills data directory")?;
     let home = std::env::var_os("AIT_SERVER_SKILLS_HOME")
         .or_else(|| std::env::var_os("HOME"))
-        .map_or_else(|| data.join("agent-home"), std::path::PathBuf::from);
-    let source = std::env::var_os("AIT_SERVER_SKILLS_BUNDLE")
-        .map_or_else(|| data.join("skills-bundle"), std::path::PathBuf::from);
+        .map_or_else(|| data_layout::agent_home(&data), std::path::PathBuf::from);
+    let source = std::env::var_os("AIT_SERVER_SKILLS_BUNDLE").map_or_else(
+        || data_layout::skills_bundle(&data),
+        std::path::PathBuf::from,
+    );
     let targets = [".agents/skills", ".claude/skills", ".codex/skills"].map(|path| home.join(path));
-    let store =
-        provider::skills::local::LocalSkills::new(&source, &targets, &data.join("skills-state"))
-            .map_err(|error| anyhow::anyhow!("invalid skills configuration: {error:?}"))?
-            .with_bundled();
+    let store = provider::skills::local::LocalSkills::new(
+        &source,
+        &targets,
+        &data_layout::skills_state(&data),
+    )
+    .map_err(|error| anyhow::anyhow!("invalid skills configuration: {error:?}"))?
+    .with_bundled();
     let mut skills = provider::skills::service::Skills::new(Box::new(store));
     if let Err(error) = skills.distribute() {
         tracing::warn!(?error, "automatic Agent skill distribution failed");

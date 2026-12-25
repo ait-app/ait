@@ -1,5 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
+use crate::data_layout;
 use anyhow::Context;
 use provider::service::agent_execution::AgentExecution;
 use provider::service::agent_execution::Operation;
@@ -20,7 +21,7 @@ pub(super) fn compose(
 ) -> anyhow::Result<Speech> {
     let speech = Speech::from_environment(
         Some(Arc::new(NativeAgents(execution))),
-        &data_dir.join("models/local-speech"),
+        &data_layout::local_speech_models(data_dir),
         &std::env::current_exe().context("resolve speech worker executable")?,
     )
     .context("initialize speech backends")?;
