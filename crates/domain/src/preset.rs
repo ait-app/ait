@@ -81,46 +81,82 @@ fn valid_fallback_value(value: &Value) -> bool {
         })
 }
 
+/// A structural rule a preset or preset list breaks; its message is client-readable.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PresetViolation {
+    /// The name is empty, too long or holds control bytes.
+    #[error("Preset name must be 1-256 characters without control bytes")]
+    Name,
+    /// The model is empty, too long or holds control bytes.
+    #[error("Preset model must be bounded text without control bytes")]
+    Model,
+    /// The thinking option is not bounded text.
+    #[error("Preset thinking option must be bounded text")]
+    ThinkingOption,
+    /// More feature values than a preset may hold.
+    #[error("Preset has too many feature values")]
+    TooManyFeatures,
+    /// A feature key that is not a valid name.
+    #[error("Preset feature key {0:?} is not a valid name")]
+    FeatureKey(String),
+    /// A feature whose value is null.
+    #[error("Preset feature {0:?} must not be null")]
+    NullFeature(String),
+    /// A model fallback chain that is neither `native` nor a bounded selector list.
+    #[error("Preset fallback chain {0:?} must be \"native\" or up to 32 model selectors")]
+    FallbackChain(String),
+    /// The feature values cannot be serialized.
+    #[error("Preset feature values are not serializable")]
+    Unserializable,
+    /// The serialized feature values exceed the configuration budget.
+    #[error("Preset feature values exceed the configuration budget")]
+    FeatureBudget,
+    /// More presets than one provider may hold.
+    #[error("Too many presets for one provider")]
+    TooManyPresets,
+    /// Two presets share a name.
+    #[error("Preset {0:?} is defined twice")]
+    Duplicate(String),
+}
+
 impl ProviderPreset {
     /// Reject an unusable preset before it reaches a store or a client.
     ///
     /// # Errors
-    /// Returns the first structural violation as a client-readable reason.
-    pub fn validate(&self) -> Result<(), String> {
+    /// Returns the first structural violation.
+    pub fn validate(&self) -> Result<(), PresetViolation> {
         if !valid_text(&self.name) {
-            return Err("Preset name must be 1-256 characters without control bytes".to_owned());
+            return Err(PresetViolation::Name);
         }
         if self.model.trim().is_empty()
             || self.model.len() > MAX_PRESET_MODEL
             || self.model.chars().any(char::is_control)
         {
-            return Err("Preset model must be bounded text without control bytes".to_owned());
+            return Err(PresetViolation::Model);
         }
         if let Some(thinking) = &self.thinking_option_id
             && !valid_text(thinking)
         {
-            return Err("Preset thinking option must be bounded text".to_owned());
+            return Err(PresetViolation::ThinkingOption);
         }
         if self.feature_values.len() > MAX_PRESET_FEATURES {
-            return Err("Preset has too many feature values".to_owned());
+            return Err(PresetViolation::TooManyFeatures);
         }
         for (key, value) in &self.feature_values {
             if !valid_feature_key(key) {
-                return Err(format!("Preset feature key {key:?} is not a valid name"));
+                return Err(PresetViolation::FeatureKey(key.clone()));
             }
             if value.is_null() {
-                return Err(format!("Preset feature {key:?} must not be null"));
+                return Err(PresetViolation::NullFeature(key.clone()));
             }
             if key.starts_with("modelFallback.") && !valid_fallback_value(value) {
-                return Err(format!(
-                    "Preset fallback chain {key:?} must be \"native\" or up to 32 model selectors"
-                ));
+                return Err(PresetViolation::FallbackChain(key.clone()));
             }
         }
         let bytes = serde_json::to_vec(&self.feature_values)
-            .map_err(|_| "Preset feature values are not serializable".to_owned())?;
+            .map_err(|_| PresetViolation::Unserializable)?;
         if bytes.len() > MAX_PRESET_BYTES {
-            return Err("Preset feature values exceed the configuration budget".to_owned());
+            return Err(PresetViolation::FeatureBudget);
         }
         Ok(())
     }
@@ -130,15 +166,15 @@ impl ProviderPreset {
 ///
 /// # Errors
 /// Returns the first structural violation; an empty list is always valid.
-pub fn validate_presets(presets: &[ProviderPreset]) -> Result<(), String> {
+pub fn validate_presets(presets: &[ProviderPreset]) -> Result<(), PresetViolation> {
     if presets.len() > MAX_PRESETS {
-        return Err("Too many presets for one provider".to_owned());
+        return Err(PresetViolation::TooManyPresets);
     }
     let mut names = BTreeSet::new();
     for preset in presets {
         preset.validate()?;
         if !names.insert(preset.name.as_str()) {
-            return Err(format!("Preset {:?} is defined twice", preset.name));
+            return Err(PresetViolation::Duplicate(preset.name.clone()));
         }
     }
     Ok(())

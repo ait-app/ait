@@ -268,7 +268,9 @@ impl PresetService {
         original: Option<&str>,
     ) -> Result<(), PresetError> {
         let preset = &editable(preset.clone());
-        preset.validate().map_err(PresetError::Rejected)?;
+        preset
+            .validate()
+            .map_err(|violation| PresetError::Rejected(violation.to_string()))?;
         if let Some(client) = client
             && client.preset_backend() == PresetBackend::Native
         {
