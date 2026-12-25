@@ -137,6 +137,8 @@ pub(super) async fn request(
             } = command
             {
                 let _permit = permit;
+                // A request can change anything an observation shows.
+                state.observed = None;
                 let started = Instant::now();
                 let queue_ms = queued.elapsed().as_millis();
                 if owned {
@@ -221,7 +223,7 @@ async fn poll(mut state: ExecutionState) -> Result<ExecutionState, ErrorCode> {
             if let Err(error) = state.manager.dispatch_pending_inputs().await {
                 tracing::warn!(error = ?error, "Queued Agent input dispatch failed");
             }
-            if let Err(error) = state.commit() {
+            if let Err(error) = state.commit_drain(!pending.is_empty()) {
                 tracing::warn!(error = ?error, "Agent state publication failed");
             }
             if state.manager.has_sessions() {

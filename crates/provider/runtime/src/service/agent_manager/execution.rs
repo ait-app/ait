@@ -207,6 +207,19 @@ impl AgentManager {
         }
     }
 
+    /// Whether a live session handled anything but streamed progress since the last call or still
+    /// has an event to settle. Always true with a side runner, whose state no event reports here.
+    pub(crate) fn take_unobserved(&mut self) -> bool {
+        let side_questions = !self.side_runners.is_empty();
+        self.live
+            .values_mut()
+            .fold(side_questions, |unobserved, agent| {
+                std::mem::take(&mut agent.observation) == super::Observation::Stale
+                    || agent.pending.is_some()
+                    || unobserved
+            })
+    }
+
     /// Forget routing aliases only after every native resource has been released.
     pub(crate) fn release_owner(&self) {
         if !self.has_sessions()

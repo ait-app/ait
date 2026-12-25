@@ -699,3 +699,19 @@ async fn idle_poll_and_idempotent_cancel_do_not_evict_the_session() {
     assert_eq!(client.0.lock().unwrap().close_calls, 0);
     assert!(client.0.lock().unwrap().events.is_empty());
 }
+
+#[tokio::test]
+async fn only_events_beyond_streamed_progress_leave_the_observation_stale() {
+    let (mut manager, _, client) = running().await;
+    manager = manager.with_timeline(Timeline::memory().unwrap());
+    let push = |event| client.0.lock().unwrap().events.push_back(event);
+    manager.take_unobserved();
+    push(progress("one", "text"));
+    manager.poll().await.unwrap();
+    assert!(!manager.take_unobserved());
+    push(AgentTurnEvent::CommandsChanged);
+    push(progress("two", "text"));
+    manager.poll().await.unwrap();
+    assert!(manager.take_unobserved());
+    assert!(!manager.take_unobserved());
+}

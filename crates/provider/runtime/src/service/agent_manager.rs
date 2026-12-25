@@ -169,6 +169,17 @@ struct LiveAgent {
     pending_steers: Vec<crate::storage::timeline::inbox::QueuedInputSummary>,
     /// Usage ledger calls of this session's turns.
     calls: ledger::Calls,
+    observation: Observation,
+}
+
+/// Whether independent readers may still see a live Agent as it was before its latest event.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Observation {
+    /// Only streamed progress was handled since the last [`AgentManager::take_unobserved`].
+    #[default]
+    Current,
+    /// Another event was handled, so the published observation may be out of date.
+    Stale,
 }
 
 impl LiveAgent {
@@ -205,6 +216,7 @@ impl LiveAgent {
             child_permissions: child_permissions::Pending::default(),
             pending_steers: Vec::new(),
             calls,
+            observation: Observation::Stale,
         }
     }
 

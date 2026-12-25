@@ -7,6 +7,7 @@ mod contracts;
 mod environment;
 mod export;
 mod interrupted_creation;
+mod observations;
 mod placement;
 mod preset_selection;
 mod queue;

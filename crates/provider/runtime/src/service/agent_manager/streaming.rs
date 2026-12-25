@@ -505,6 +505,10 @@ fn take_processed(id: &str, agent: &mut super::LiveAgent) {
     {
         agent.calls.observe_text(text);
     }
+    // Streamed progress only reaches the Timeline; anything else may change what readers observe.
+    if !matches!(agent.pending, Some(AgentTurnEvent::Progress { .. })) {
+        agent.observation = super::Observation::Stale;
+    }
     match agent.pending.take() {
         Some(AgentTurnEvent::Started(turn)) => adopt_started(agent, turn),
         Some(AgentTurnEvent::RequestUsage(usage)) => agent.calls.record(id, usage),
