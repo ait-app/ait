@@ -339,7 +339,19 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
   const pendingAutoScrollFrameRef = useRef<number | null>(null);
   const pendingAutoScrollTimeoutRef = useRef<number | null>(null);
   const historyStartReadyRef = useRef(false);
-  const readingAnchor = useMemo(createReadingAnchor, []);
+  const historyVirtualizedIndexById = useMemo(
+    () => new Map(segments.historyVirtualized.map((row, index) => [row.id, index])),
+    [segments.historyVirtualized],
+  );
+  // An older page that extends a tool-call run renames the run's row. The reading
+  // anchor asks which rows are left, and moves to the next one the reader could see.
+  const isTimelineRow = useStableEvent(
+    (id: string) =>
+      historyVirtualizedIndexById.has(id) ||
+      segments.historyMounted.some((row) => row.id === id) ||
+      segments.liveHead.some((row) => row.id === id),
+  );
+  const readingAnchor = useMemo(() => createReadingAnchor(isTimelineRow), [isTimelineRow]);
   const measuredRowHeights = useRef(new Map<string, { width: number; height: number }>());
   const pendingRowMeasureFrameRef = useRef<number | null>(null);
   const syncRowMeasurePassesRef = useRef(0);
@@ -378,9 +390,9 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
   const rowVirtualizerRef = useRef<Virtualizer<HTMLElement, Element> | null>(null);
   const rangeExtractor = useCallback(
     (range: VirtualRange): number[] => {
-      const anchorIndex = segments.historyVirtualized.findIndex(
-        (row) => row.id === readingAnchor.getRowId(),
-      );
+      const anchorId = readingAnchor.getRowId();
+      const anchorIndex =
+        (anchorId === null ? undefined : historyVirtualizedIndexById.get(anchorId)) ?? -1;
       const container = scrollContainerRef.current;
       // TanStack has computed the new measurements before calling the extractor.
       // Select against the pending anchor correction, before mounting any rows at
@@ -413,7 +425,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
         ]),
       ].sort((left, right) => left - right);
     },
-    [chatFindRowIndexes, readingAnchor, segments.historyVirtualized],
+    [chatFindRowIndexes, historyVirtualizedIndexById, readingAnchor],
   );
   const virtualOffsetListener = useRef<((offset: number, scrolling: boolean) => void) | null>(null);
   const observeVirtualOffset = useCallback<typeof observeElementOffset>((instance, onOffset) => {
