@@ -756,30 +756,6 @@ impl LocalAdapters {
     }
 }
 
-/// The live daemon configuration and the local Git and forge adapters shared by every Host
-/// service: one set of diff caches, live configuration for worktree lookups, and one forge host
-/// cache.
-struct LocalAdapters {
-    config: FileDaemonConfigStore,
-    worktrees: std::path::PathBuf,
-    checkout: LocalCheckout,
-    forge: LocalForge,
-}
-
-impl LocalAdapters {
-    fn new(data_dir: &std::path::Path) -> Self {
-        let config = FileDaemonConfigStore::with_defaults(data_dir.join("config.json"));
-        let worktrees = data_dir.join("worktrees");
-        Self {
-            checkout: LocalCheckout::new(worktrees.clone())
-                .with_daemon_config(Arc::new(config.clone())),
-            config,
-            forge: LocalForge::new(),
-            worktrees,
-        }
-    }
-}
-
 fn compose_git(
     adapters: &LocalAdapters,
     workspace_registry: &FileBackedWorkspaceRegistry,
