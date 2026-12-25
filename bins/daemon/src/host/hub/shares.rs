@@ -7,7 +7,7 @@
 //! never publishes never receives one.
 
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use model::hub::{CallError, Center, LinkState};
 use model::share::{Audience, Outcome, PUBLISH_METHOD, Published, Rejected, ShareBook};
