@@ -390,30 +390,31 @@ fn compose_services(
     let storage = open_directory_registries(config)?;
     let skills = compose_skills(&config.data_dir)?;
     let server_id = instance.server_id.to_string();
+    let adapters = LocalAdapters::new(&config.data_dir);
     let ProviderSetup {
-        config: config_store,
         providers,
         generator: summary_generator,
         names: workspace_names,
         presets: provider_presets,
-    } = compose_providers(&config.data_dir, &storage.workspaces, usage_ledger);
+    } = compose_providers(&config.data_dir, &storage, &adapters, usage_ledger);
     let WorkspaceServices {
         automation: workspace_automation,
         state: workspace_state,
         recovery: workspace_recovery,
         storage: workspace_storage,
         worktrees,
-    } = compose_workspace_services(config, &storage, &config_store, &server_id);
+    } = compose_workspace_services(&adapters, &storage, &server_id);
     let worktrees = Arc::new(Mutex::new(
         worktrees.with_workspace_names(Arc::new(workspace_names.clone())),
     ));
-    let (agent_mcp, scopes) = compose_agent_mcp(address, agent_tokens, &config_store);
-    let daemon = compose_daemon(config_store.clone(), address, &server_id)?;
+    let (agent_mcp, scopes) = compose_agent_mcp(address, agent_tokens, &adapters.config);
+    let daemon = compose_daemon(adapters.config.clone(), address, &server_id)?;
     let workspace_automation = Arc::new(Mutex::new(workspace_automation));
     let timeline = open_timeline(&config.data_dir)?;
     let terminals = compose_terminals(&config.data_dir, &storage);
     let (directory, forge) = compose_directory(
         config,
+        &adapters,
         &storage.projects,
         &storage.workspaces,
         server_id,
@@ -444,9 +445,9 @@ fn compose_services(
         config,
         &agent_execution,
         (&storage.workspaces, &storage.projects, &storage.agents),
-        (&directory, &worktrees, scopes, &config_store),
+        (&directory, &worktrees, scopes, &adapters),
     )?;
-    let filesystem = compose_filesystem(config, &storage, forge, config_store);
+    let filesystem = compose_filesystem(config, &storage, forge, &adapters);
     let metadata = metadata::Service::new(metadata::Dependencies {
         workspace_names,
         push_tokens: compose_push(&config.data_dir, Arc::new(storage.agents.clone()))?,
@@ -571,11 +572,11 @@ fn compose_background(
         &FileBackedProjectRegistry,
         &FileBackedAgentRuntimeRegistry,
     ),
-    (directory, worktrees, scopes, daemon_config): (
+    (directory, worktrees, scopes, adapters): (
         &Directory,
         &Arc<Mutex<Worktrees>>,
         Arc<::bot::mcp::Scopes>,
-        &FileDaemonConfigStore,
+        &LocalAdapters,
     ),
 ) -> anyhow::Result<Background> {
     let bots = bot::compose(
@@ -596,7 +597,7 @@ fn compose_background(
         bots.attach_follow(
             &runtime,
             Arc::new(follow::ForgePulls {
-                forge: Arc::new(Mutex::new(Forge::new(Box::new(LocalForge::new())))),
+                forge: Arc::new(Mutex::new(Forge::new(Box::new(adapters.forge.clone())))),
                 workspaces: Arc::new(workspaces.clone()),
             }),
             Arc::new(follow::AgentWorkers {
@@ -614,7 +615,7 @@ fn compose_background(
         worktrees.clone(),
         (scopes, notifier),
     )?;
-    let observer = compose_agent_notices(execution, agents, daemon_config);
+    let observer = compose_agent_notices(execution, agents, &adapters.config);
     Ok((schedules, bots, observer))
 }
 
@@ -641,9 +642,9 @@ fn compose_filesystem(
     config: &Config,
     storage: &Registries,
     forge: Forge,
-    config_store: FileDaemonConfigStore,
+    adapters: &LocalAdapters,
 ) -> filesystem::Service {
-    let (checkout, git_fetch) = compose_git(&config.data_dir, &storage.workspaces, config_store);
+    let (checkout, git_fetch) = compose_git(adapters, &storage.workspaces);
     let git_fetch = git_fetch
         .with_agent_turns(Arc::new(storage.agents.clone()))
         .with_checkout_changes(storage.checkout_changes.clone());
@@ -734,17 +735,38 @@ fn terminal_runtime(data_dir: &std::path::Path) -> Box<dyn terminal::ports::Runt
 #[cfg(all(unix, not(test)))]
 const TERMINAL_HOST_SOCKET: &str = "terminal-host.sock";
 
+/// The live daemon configuration and the local Git and forge adapters shared by every Host
+/// service: one set of diff caches, live configuration for worktree lookups, and one forge host
+/// cache.
+struct LocalAdapters {
+    config: FileDaemonConfigStore,
+    worktrees: std::path::PathBuf,
+    checkout: LocalCheckout,
+    forge: LocalForge,
+}
+
+impl LocalAdapters {
+    fn new(data_dir: &std::path::Path) -> Self {
+        let config = FileDaemonConfigStore::with_defaults(data_dir.join("config.json"));
+        let worktrees = data_dir.join("worktrees");
+        Self {
+            checkout: LocalCheckout::new(worktrees.clone())
+                .with_daemon_config(Arc::new(config.clone())),
+            config,
+            forge: LocalForge::new(),
+            worktrees,
+        }
+    }
+}
+
 fn compose_git(
-    data_dir: &std::path::Path,
+    adapters: &LocalAdapters,
     workspace_registry: &FileBackedWorkspaceRegistry,
-    config_store: FileDaemonConfigStore,
 ) -> (Checkout, filesystem::git::service::git_fetch::GitFetch) {
-    let root = data_dir.join("worktrees");
-    let local = LocalCheckout::new(root.clone()).with_daemon_config(Arc::new(config_store));
-    let checkout = Checkout::new(Box::new(local))
+    let checkout = Checkout::new(Box::new(adapters.checkout.clone()))
         .with_workspace_registry(Arc::new(workspace_registry.clone()));
     let fetch = filesystem::git::service::git_fetch::GitFetch::new(Arc::new(
-        filesystem::git::local::git_fetch::LocalGitFetch::new(root),
+        filesystem::git::local::git_fetch::LocalGitFetch::new(adapters.worktrees.clone()),
     ));
     (checkout, fetch)
 }
@@ -758,16 +780,13 @@ struct WorkspaceServices {
 }
 
 fn compose_workspace_services(
-    config: &Config,
+    adapters: &LocalAdapters,
     storage: &Registries,
-    config_store: &FileDaemonConfigStore,
     server_id: &str,
 ) -> WorkspaceServices {
-    let managed = LocalManagedWorktrees::new(
-        config.data_dir.join("worktrees"),
-        Arc::new(LocalForge::new()),
-    )
-    .with_daemon_config(Arc::new(config_store.clone()));
+    let managed =
+        LocalManagedWorktrees::new(adapters.worktrees.clone(), Arc::new(adapters.forge.clone()))
+            .with_daemon_config(Arc::new(adapters.config.clone()));
     let worktrees = compose_worktrees(
         managed.clone(),
         &storage.projects,
@@ -806,7 +825,6 @@ fn compose_workspace_services(
 }
 
 struct ProviderSetup {
-    config: FileDaemonConfigStore,
     providers: Providers,
     generator: Arc<dyn SummaryGenerator>,
     names: WorkspaceNames,
@@ -816,10 +834,12 @@ struct ProviderSetup {
 /// Share the same live configuration between foreground launches, summaries and presets.
 fn compose_providers(
     data_dir: &std::path::Path,
-    registry: &FileBackedWorkspaceRegistry,
+    storage: &Registries,
+    adapters: &LocalAdapters,
     usage_ledger: Option<&Arc<SqliteUsageLedger>>,
 ) -> ProviderSetup {
-    let config_store = FileDaemonConfigStore::with_defaults(data_dir.join("config.json"));
+    let config_store = &adapters.config;
+    let registry = &storage.workspaces;
     let commands = config_store.clone();
     let workspaces = registry.clone();
     let mut providers = provider_builtin::providers_with_launch_commands(
@@ -849,11 +869,10 @@ fn compose_providers(
     let workspace_names = WorkspaceNames::new(
         Arc::new(registry.clone()),
         api::summary_source(summary_generator.clone()),
-        Arc::new(LocalCheckout::new(data_dir.join("worktrees"))),
+        Arc::new(adapters.checkout.clone()),
     );
     let presets = provider::service::presets::PresetService::new(Arc::new(config_store.clone()));
     ProviderSetup {
-        config: config_store,
         providers,
         generator: summary_generator,
         names: workspace_names,
@@ -863,6 +882,7 @@ fn compose_providers(
 
 fn compose_directory(
     config: &Config,
+    adapters: &LocalAdapters,
     project_registry: &FileBackedProjectRegistry,
     workspace_registry: &FileBackedWorkspaceRegistry,
     server_id: String,
@@ -886,15 +906,15 @@ fn compose_directory(
     .with_creations(creations);
     // Checkout facts wake only Workspace directory observers, not Agent or Hub projections.
     let runtime = WorkspaceRuntime::new(
-        Box::new(LocalCheckout::new(config.data_dir.join("worktrees"))),
-        Box::new(LocalForge::new()),
+        Box::new(adapters.checkout.clone()),
+        Box::new(adapters.forge.clone()),
     )
     .with_checkout_changes(checkout_changes);
     let runtime = match directory.workspace_changes() {
         Some(workspace_changes) => runtime.with_changes(workspace_changes),
         None => runtime,
     };
-    let forge = runtime.forge_service(Box::new(LocalForge::new()));
+    let forge = runtime.forge_service(Box::new(adapters.forge.clone()));
     Ok((directory.with_runtime_source(Arc::new(runtime)), forge))
 }
 
