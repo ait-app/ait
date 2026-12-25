@@ -55,6 +55,9 @@ const FEATURES: &[&str] = &[
     // The `super_workspace` creation source: one Workspace holding a worktree of each
     // selected project (ADR-1160).
     "workspace-super-v1",
+    // `workspace.member.add` and `workspace.member.remove` edit the projects of a super
+    // workspace (ADR-1235).
+    "workspace-super-members-v1",
 ];
 
 /// macOS and Linux can confine Agent writes (ADR-215, ADR-340); other hosts reject sandboxed

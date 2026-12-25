@@ -962,11 +962,6 @@ fn run_setup(
             error: failure,
         },
     );
-    if let Some(inner) = inner.upgrade() {
-        lock(&inner.state)
-            .setup_running
-            .remove(&workspace.workspace_id);
-    }
 }
 
 #[derive(Debug)]
@@ -982,19 +977,26 @@ fn publish_setup(inner: &Weak<Inner>, workspace: &WorkspacePlacement, progress: 
     let Some(inner) = inner.upgrade() else {
         return;
     };
-    lock(&inner.state).store_setup(
-        workspace.workspace_id.clone(),
-        SetupSnapshot {
-            revision: 0,
-            lifecycle: progress.lifecycle,
-            worktree_path: workspace.worktree_path.clone(),
-            branch_name: workspace.branch_name.clone(),
-            log: progress.log.to_owned(),
-            commands: progress.commands.to_vec(),
-            truncated: progress.truncated,
-            error: progress.error,
-        },
-    );
+    {
+        let mut state = lock(&inner.state);
+        // Whoever reads the final snapshot can start the next setup.
+        if progress.lifecycle != SetupLifecycle::Running {
+            state.setup_running.remove(&workspace.workspace_id);
+        }
+        state.store_setup(
+            workspace.workspace_id.clone(),
+            SetupSnapshot {
+                revision: 0,
+                lifecycle: progress.lifecycle,
+                worktree_path: workspace.worktree_path.clone(),
+                branch_name: workspace.branch_name.clone(),
+                log: progress.log.to_owned(),
+                commands: progress.commands.to_vec(),
+                truncated: progress.truncated,
+                error: progress.error,
+            },
+        );
+    }
     publish_setup_snapshot(&inner, workspace);
 }
 

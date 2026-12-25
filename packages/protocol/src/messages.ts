@@ -19,7 +19,12 @@ import {
   WorkspaceStorageScanRequestSchema,
   WorkspaceStorageScanResponseSchema,
 } from "./workspace-storage.js";
-import { SuperWorkspaceSchema, SuperWorkspaceSourceSchema } from "./super-workspace.js";
+import {
+  SuperWorkspaceMemberAddRequestSchema,
+  SuperWorkspaceMemberRemoveRequestSchema,
+  SuperWorkspaceSchema,
+  SuperWorkspaceSourceSchema,
+} from "./super-workspace.js";
 import { BOT_REQUEST_SCHEMAS, BOT_RESPONSE_SCHEMAS } from "./bot/rpc-schemas.js";
 import { AgentProfileSchema, AgentSkillSelectionSchema } from "./agent-profile.js";
 export {
@@ -3953,6 +3958,8 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   PaseoWorktreeListRequestSchema,
   PaseoWorktreeArchiveRequestSchema,
   CreatePaseoWorktreeRequestSchema,
+  SuperWorkspaceMemberAddRequestSchema,
+  SuperWorkspaceMemberRemoveRequestSchema,
   WorkspaceSetupStatusRequestSchema,
   WorkspaceSetupSubscribeRequestSchema,
   WorkspaceSetupSummaryRequestSchema,
@@ -4389,6 +4396,8 @@ export const ServerInfoStatusPayloadSchema = z
         workspaceReadOnly: z.boolean().optional(),
         // Host can create super workspaces (`workspace-super-v1`).
         workspaceSuper: z.boolean().optional(),
+        // Host can add and remove super workspace members (`workspace-super-members-v1`).
+        workspaceSuperMembers: z.boolean().optional(),
         // COMPAT(selectiveAgentTimeline): added in v0.1.106, remove after 2027-01-12.
         selectiveAgentTimeline: z.boolean().optional(),
         agentTimelineCachedReads: z.boolean().optional(),
@@ -6859,6 +6868,24 @@ export const PaseoWorktreeArchiveResponseSchema = z.object({
   }),
 });
 
+const SuperWorkspaceMemberResultSchema = z.object({
+  // The updated workspace, or null when the edit failed.
+  workspace: WorkspaceDescriptorPayloadSchema.nullable(),
+  error: z.string().nullable(),
+  errorCode: z.string().optional(),
+  requestId: z.string(),
+});
+
+export const SuperWorkspaceMemberAddResponseSchema = z.object({
+  type: z.literal("workspace.member.add.response"),
+  payload: SuperWorkspaceMemberResultSchema,
+});
+
+export const SuperWorkspaceMemberRemoveResponseSchema = z.object({
+  type: z.literal("workspace.member.remove.response"),
+  payload: SuperWorkspaceMemberResultSchema,
+});
+
 export const CreatePaseoWorktreeResponseSchema = z.object({
   type: z.literal("workspace.worktree.create.response"),
   payload: z.object({
@@ -7857,6 +7884,8 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   PaseoWorktreeListResponseSchema,
   PaseoWorktreeArchiveResponseSchema,
   CreatePaseoWorktreeResponseSchema,
+  SuperWorkspaceMemberAddResponseSchema,
+  SuperWorkspaceMemberRemoveResponseSchema,
   FileExplorerResponseSchema,
   FileSubscribeResponseSchema,
   FileUnsubscribeResponseSchema,

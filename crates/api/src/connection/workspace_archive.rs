@@ -1,5 +1,6 @@
 //! Resource closure between metadata archive and owned checkout removal.
 
+use domain::workspace::records::PersistedWorkspaceRecord;
 use metadata::worktrees::service::worktrees::{
     ArchiveScope, ArchiveWorktree, PendingArchive, WorktreesError,
 };
@@ -158,8 +159,7 @@ async fn finish(
 /// Run `worktree.teardown` of a checkout the plan will remove, after its processes are retired.
 ///
 /// Teardown is best effort: a configuration error or failing command is logged and the
-/// archive continues, so a broken teardown can never pin a worktree on disk. Commands run on
-/// a blocking thread without holding the worktree or automation service.
+/// archive continues, so a broken teardown can never pin a worktree on disk.
 /// # Errors
 /// Returns runtime admission failures while selecting or preparing the teardown.
 async fn teardown(state: &Shared, plan: PendingArchive) -> Result<PendingArchive, ErrorCode> {
@@ -179,11 +179,23 @@ async fn teardown(state: &Shared, plan: PendingArchive) -> Result<PendingArchive
             return Ok(plan);
         }
     };
+    run_teardown(&state.metadata, workspace).await?;
+    Ok(plan)
+}
+
+/// Run `worktree.teardown` in the checkouts of `workspace` on a blocking thread, without
+/// holding the worktree or automation service. A failure is logged only.
+/// # Errors
+/// Returns runtime admission failures while preparing the teardown.
+pub(super) async fn run_teardown(
+    metadata: &metadata::dispatch::State,
+    workspace: PersistedWorkspaceRecord,
+) -> Result<(), ErrorCode> {
     let workspace_id = workspace.workspace_id.clone();
-    let job = state
+    let job = metadata
         .runtime
         .run_queued(
-            state.metadata.workspace_automation.clone(),
+            metadata.workspace_automation.clone(),
             ErrorCode::RegistryIo,
             move |automation| Ok(automation.prepare_teardown(&workspace)),
         )
@@ -204,7 +216,7 @@ async fn teardown(state: &Shared, plan: PendingArchive) -> Result<PendingArchive
             "Worktree teardown failed; removing the checkout anyway"
         );
     }
-    Ok(plan)
+    Ok(())
 }
 
 async fn retire(state: &Shared, workspace_ids: Vec<String>) -> Result<Vec<String>, ErrorCode> {

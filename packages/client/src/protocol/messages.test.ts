@@ -351,6 +351,17 @@ describe("Ait host capabilities", () => {
     expect(read(["workspace-sandbox-v1"], ["workspace.create.request"])).toBe(false);
     expect(read(["workspace-super-v1"], [])).toBe(false);
   });
+  it("offers member edits of super workspaces only with the feature and both methods", () => {
+    const read = (features: string[], methods: string[]) =>
+      parseServerInfoStatusPayload(
+        object(object(serverInfo({ server_id: "ait", features }, new Set(methods))).payload),
+      )?.features?.workspaceSuperMembers;
+    const methods = ["workspace.member.add.request", "workspace.member.remove.request"];
+    expect(read(["workspace-super-members-v1"], methods)).toBe(true);
+    expect(read(["workspace-super-v1"], methods)).toBe(false);
+    expect(read(["workspace-super-members-v1"], methods.slice(0, 1))).toBe(false);
+    expect(read(["workspace-super-members-v1"], methods.slice(1))).toBe(false);
+  });
   it("offers the all-changes comparison only when the host advertises it", () => {
     const read = (features: string[], methods: string[]) =>
       parseServerInfoStatusPayload(

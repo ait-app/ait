@@ -41,6 +41,16 @@ export const workspace = {
       "Tous les espaces, agents et terminaux. Bots et planifications en lecture seule.",
     terminal: "Terminaux indépendants",
     terminalHint: "Compte de l’hôte, hors isolation des agents",
+    projects: {
+      title: "Projets",
+      remove: "Retirer {{project}}",
+      removeTitle: "Retirer {{project}} de cet espace de travail ?",
+      removeMessage:
+        "Le dossier « {{directory}} » sera supprimé du disque, avec toutes les modifications non validées.\n\nLa branche {{branch}} reste dans le dépôt du projet.",
+      full: "Un super-espace de travail peut contenir jusqu’à {{limit}} projets.",
+      updateHost: "Mettez à jour l’hôte pour ajouter ou retirer des projets.",
+      failed: "Impossible de modifier les projets de cet espace de travail",
+    },
   },
   computerUse: {
     label: "Contrôle du bureau",

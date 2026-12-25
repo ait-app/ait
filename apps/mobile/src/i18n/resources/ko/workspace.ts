@@ -38,6 +38,16 @@ export const workspace = {
     nodeGuestHint: "모든 작업 공간, Agent 및 터미널 제어. Bot과 일정은 읽기 전용",
     terminal: "독립 터미널",
     terminalHint: "호스트 사용자로 실행. Agent 격리 제외",
+    projects: {
+      title: "프로젝트",
+      remove: "{{project}} 제거",
+      removeTitle: "이 작업 공간에서 {{project}} 프로젝트를 제거할까요?",
+      removeMessage:
+        "‘{{directory}}’ 폴더가 커밋되지 않은 변경 사항과 함께 디스크에서 삭제됩니다.\n\n{{branch}} 브랜치는 프로젝트 저장소에 그대로 남습니다.",
+      full: "슈퍼 작업 공간에는 프로젝트를 최대 {{limit}}개까지 담을 수 있습니다.",
+      updateHost: "프로젝트를 추가하거나 제거하려면 호스트를 업데이트하세요.",
+      failed: "이 작업 공간의 프로젝트를 변경할 수 없습니다",
+    },
   },
   computerUse: {
     label: "데스크톱 제어",

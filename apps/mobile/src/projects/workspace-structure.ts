@@ -48,8 +48,8 @@ interface ProjectKeyed {
 
 /**
  * The synthetic project that only groups super workspaces. Its root is a private directory that
- * stays empty, so it is listed like a project but its root is never opened, configured or offered
- * as the source of new work. Only the key identifies it.
+ * stays empty, so it only names a group of workspaces: it is never opened, configured, shared or
+ * offered as the source of new work. Only the key identifies it.
  */
 export function isSuperWorkspaceProject(project: ProjectKeyed): boolean {
   return project.projectKey === SUPER_WORKSPACE_PROJECT_KEY;
@@ -60,16 +60,38 @@ export function compareSuperWorkspaceFirst(left: ProjectKeyed, right: ProjectKey
   return Number(isSuperWorkspaceProject(right)) - Number(isSuperWorkspaceProject(left));
 }
 
+/**
+ * A host's synthetic project exists for the user only while it holds a super workspace. A host
+ * can still list it when it is empty, so an empty one is dropped here, for each host separately.
+ */
+function visibleSessionProjects(session: WorkspaceStructureSession): ProjectDescriptor[] {
+  const projects = Array.from(session.projects);
+  if (!projects.some(isSuperWorkspaceProject)) return projects;
+  const used = new Set(Array.from(session.workspaces, (workspace) => workspace.projectId));
+  return projects.filter(
+    (project) => !isSuperWorkspaceProject(project) || used.has(project.projectId),
+  );
+}
+
 /** The single app boundary that turns host-local projects into grouped display projects. */
 export function buildWorkspaceStructureProjects(input: {
   sessions: WorkspaceStructureSession[];
 }): WorkspaceStructureProject[] {
+  const sessions = input.sessions.map((session) => {
+    // Iterators such as `Map.values()` can be read only once, and these are read twice.
+    const workspaces = Array.from(session.workspaces);
+    return {
+      serverId: session.serverId,
+      projects: visibleSessionProjects({ ...session, workspaces }),
+      workspaces,
+    };
+  });
   const byProject = new Map<string, ProjectDraft>();
   const projectEntries: Array<{ serverId: string; project: ProjectDescriptor }> = [];
   const keyCountsByServer = new Map<string, Map<string, number>>();
   const viewKeyByServerProjectId = new Map<string, Map<string, string>>();
 
-  for (const session of input.sessions) {
+  for (const session of sessions) {
     for (const project of session.projects) {
       projectEntries.push({ serverId: session.serverId, project });
       const sharedKey = project.projectKey ?? null;
@@ -98,7 +120,7 @@ export function buildWorkspaceStructureProjects(input: {
     );
   }
 
-  for (const session of input.sessions) {
+  for (const session of sessions) {
     for (const workspace of session.workspaces) {
       const viewKey = viewKeyByServerProjectId.get(session.serverId)?.get(workspace.projectId);
       if (!viewKey) continue;

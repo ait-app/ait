@@ -38,6 +38,16 @@ export const workspace = {
     nodeGuestHint: "可操作全部工作区、Agent 和终端，Bot 和定时任务只读",
     terminal: "独立终端",
     terminalHint: "以主机用户身份运行，不受 Agent 隔离限制",
+    projects: {
+      title: "项目",
+      remove: "移除 {{project}}",
+      removeTitle: "从此工作区移除 {{project}}？",
+      removeMessage:
+        "文件夹“{{directory}}”将从磁盘删除，其中未提交的变更也会一并删除。\n\n分支 {{branch}} 会保留在该项目的仓库中。",
+      full: "一个超级工作区最多包含 {{limit}} 个项目。",
+      updateHost: "请更新主机以添加或移除项目。",
+      failed: "无法更改此工作区的项目",
+    },
   },
   computerUse: {
     label: "桌面操作",

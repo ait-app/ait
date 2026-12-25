@@ -560,7 +560,22 @@ impl Directory {
         {
             return Ok(refreshed);
         }
-        if let Some(archived) = matching.iter().find(|workspace| workspace.is_archived())
+        let archived = matching.iter().find(|workspace| workspace.is_archived());
+        // The worktree service orders this with archiving the Project of the super workspaces.
+        if let Some(archived) = archived.filter(|workspace| workspace.super_workspace.is_some())
+            && let Some(worktrees) = self.worktrees()
+            && self
+                .projects
+                .get(&archived.project_id)
+                .map_err(map_error)?
+                .is_some()
+        {
+            return worktrees
+                .reopen_super(&archived.workspace_id, timestamp)
+                .map(|reopened| reopened.workspace)
+                .map_err(|_| DirectoryError::Registry);
+        }
+        if let Some(archived) = archived
             && self
                 .projects
                 .get(&archived.project_id)

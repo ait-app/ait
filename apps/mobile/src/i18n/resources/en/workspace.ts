@@ -39,6 +39,16 @@ export const workspace = {
     nodeGuestHint: "All workspaces, agents and terminals. Read-only bots and schedules.",
     terminal: "Standalone terminals",
     terminalHint: "Runs as the host user outside agent isolation",
+    projects: {
+      title: "Projects",
+      remove: "Remove {{project}}",
+      removeTitle: "Remove {{project}} from this workspace?",
+      removeMessage:
+        "The folder “{{directory}}” is deleted from disk, together with any uncommitted changes.\n\nThe branch {{branch}} stays in the project's repository.",
+      full: "A super workspace can hold up to {{limit}} projects.",
+      updateHost: "Update the host to add or remove projects.",
+      failed: "Unable to change the projects of this workspace",
+    },
   },
   computerUse: {
     label: "Desktop control",

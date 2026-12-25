@@ -254,6 +254,9 @@ export function serverInfo(
     workspaceReadOnly:
       serverFeatures.has("workspace-readonly-v1") && has("workspace.create.request"),
     workspaceSuper: serverFeatures.has("workspace-super-v1") && has("workspace.create.request"),
+    workspaceSuperMembers:
+      serverFeatures.has("workspace-super-members-v1") &&
+      supports(["workspace.member.add.request", "workspace.member.remove.request"]),
     selectiveAgentTimeline: has("agent.timeline.set_subscription.request"),
     agentTimelineCachedReads:
       has("agent.timeline.get.request") && serverFeatures.has("agent-timeline-cached-reads-v1"),

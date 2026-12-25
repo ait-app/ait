@@ -62,11 +62,16 @@ Project 很少单独出现在线路上，更多是被别的结构携带：
 - 按根目录分配：`get_or_create_active_by_root` 复用根路径等价的、最早创建的未归档 Project，没有才分配新标识。
   所以同一根目录正常情况下只对应一个活动 Project。
 - 移除不是归档：`project.remove.request` 先归档该 Project 下所有未归档的 Workspace，再把 Project 记录从文件中删除，
-  并清掉自定义图标。Project 不存在时移除视为成功。
+  并清掉自定义图标。Project 不存在时移除视为成功。只有合成 Project 会被归档，见下。
 - 变更事件在落盘之后发布。观察者失败时返回 `Observer` 错误，但那次写入已经提交，不会回滚。
 - 合成 Project 在第一次创建 super workspace 时登记，`kind` 为 `non_git`。它的根目录是托管根目录下专用的
   空目录 `.super-workspaces`，不是它名下 Workspace 所在的位置：Project 分享可达根目录之下的全部路径，
   以托管根目录为根会把所有托管 worktree 一起分享出去。因此只能按 `projectKey` 识别它，不能按根路径。
   按根目录复用或刷新 Project 时保留这个 key，它也不能作为新建 worktree 或 super workspace 成员的来源，
   directory 来源解析到它时以 `invalid_request` 拒绝。名下还有未归档的 Workspace 时移除它会被拒绝
-  （`accepted: false`），因为移除不动磁盘文件，会让成员 worktree 失去归属。客户端把它排在其他 Project 之前。
+  （`accepted: false`），因为移除不动磁盘文件，会让成员 worktree 失去归属。
+- 合成 Project 只在名下有未归档的 Workspace 时处于活动状态：一次归档使它名下不再有未归档的 Workspace 时，
+  daemon 把它的记录归档，客户端收到的是 `project.update` 的 `remove`；下一次创建 super workspace 时恢复
+  同一条记录，`projectId` 不变。daemon 启动时对已经为空的合成 Project 做同样的处理。客户端不把它当作
+  项目：它只是 super workspace 的分组，排在其他 Project 之前，不出现在项目设置里，名下没有 Workspace 时
+  不显示（[ADR-1235](../decisions/workspace/adr-1235-super-workspace-members.md)）。
