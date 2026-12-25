@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.29 - 2026-12-26
 
 - Ait no longer opens a Google sign-in page in your browser while it refreshes Antigravity
   quota in the background. This happened when the Antigravity CLI (agy) could not renew its
