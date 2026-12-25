@@ -1,3 +1,5 @@
+import { checkoutCacheDirectory } from "@/git/checkout-cache-directory";
+
 export const prPaneTimelineQueryKind = "prPaneTimeline";
 
 export function prPaneTimelineQueryKey({
@@ -9,7 +11,7 @@ export function prPaneTimelineQueryKey({
   cwd: string;
   prNumber: number | null;
 }) {
-  return [prPaneTimelineQueryKind, serverId, cwd, prNumber] as const;
+  return [prPaneTimelineQueryKind, serverId, checkoutCacheDirectory(cwd), prNumber] as const;
 }
 
 export const prPanePipelineQueryKind = "prPanePipeline";
@@ -26,5 +28,11 @@ export function prPanePipelineQueryKey({
   /** MR iid the pipeline is fetched by; part of the key since the fetch routes by it. */
   changeRequestNumber: number;
 }) {
-  return [prPanePipelineQueryKind, serverId, cwd, pipelineId, changeRequestNumber] as const;
+  return [
+    prPanePipelineQueryKind,
+    serverId,
+    checkoutCacheDirectory(cwd),
+    pipelineId,
+    changeRequestNumber,
+  ] as const;
 }
