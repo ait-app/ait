@@ -245,6 +245,22 @@ fn xdg_base_variables_are_joined_with_the_provider_child() {
 }
 
 #[test]
+fn a_confined_minimax_agent_cannot_approve_workspace_mcp_servers() {
+    let worktree = LinkedWorktree::absolute();
+
+    let policy = policy(
+        &confinement(&worktree.base.join("wt")),
+        MINIMAX_STATE,
+        &lookup(&[("HOME", "/nonexistent-home")]),
+    )
+    .expect("resolvable policy");
+
+    let state = PathBuf::from("/nonexistent-home/.minimax");
+    assert!(policy.trees().contains(&state));
+    assert!(policy.protected().contains(&state.join("mcp")));
+}
+
+#[test]
 fn missing_or_relative_home_fails_closed() {
     let worktree = LinkedWorktree::absolute();
     let root = worktree.base.join("wt");

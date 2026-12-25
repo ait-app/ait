@@ -95,6 +95,11 @@ fn exec_model_args_converts_acp_and_slash_identities() {
         (Some("minimax/flash".into()), Some("low".into()))
     );
     assert_eq!(
+        exec_model_args(Some("minimax/MiniMax-M3.1-Flash"), Some("default")).unwrap(),
+        (Some("minimax/MiniMax-M3.1-Flash".into()), None),
+        "0.9.2 refuses `default` on the direct API key route"
+    );
+    assert_eq!(
         exec_model_args(Some("invalid-model"), None),
         Err(AgentSessionError::Rejected)
     );

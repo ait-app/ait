@@ -22,7 +22,7 @@ pub mod process;
 
 pub(super) const BWRAP: &str = "/usr/bin/bwrap";
 pub(super) static LAUNCHER: launcher::Launcher = launcher::Launcher::new();
-const PROTECTED_DIRECTORIES: [&str; 12] = [
+const PROTECTED_DIRECTORIES: [&str; 13] = [
     "hooks",
     "worktrees",
     "modules",
@@ -35,6 +35,7 @@ const PROTECTED_DIRECTORIES: [&str; 12] = [
     "python-env",
     "profiles",
     "builtin",
+    "mcp",
 ];
 
 /// Wrap `program` with writable mounts from `policy`, returning a command ready for args.
