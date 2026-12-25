@@ -13,6 +13,7 @@ use crate::forge::ports::{
 };
 use model::workspace::worktrees::ChangeRequestResolver;
 
+use super::command::classify_command_error;
 use super::*;
 
 #[cfg(unix)]
