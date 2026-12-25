@@ -29,6 +29,7 @@ use crate::composition::Providers;
 use crate::protocol::resume::Overrides;
 use crate::protocol::timeline::FetchRequest;
 use crate::rpc::timeline::fetch_stored;
+use crate::service::agent_execution::Operation;
 use crate::service::agent_execution::{AgentExecution, ExecutionDependencies};
 use crate::service::agent_manager::ownership::Owners;
 use crate::service::agent_manager::{AgentManager, AgentManagerError, AgentRegistration};
@@ -547,10 +548,13 @@ pub(crate) fn spawn(
 /// # Panics
 /// Fails the test on an error result or when no result arrives within 30 seconds.
 pub async fn request(execution: &AgentExecution, method: &str, params: Value) -> Value {
-    tokio::time::timeout(Duration::from_secs(30), execution.execute(method, params))
-        .await
-        .unwrap_or_else(|_| panic!("{method} timed out"))
-        .unwrap_or_else(|error| panic!("{method}: {error:?}"))
+    tokio::time::timeout(
+        Duration::from_secs(30),
+        execution.execute(Operation::parse(method).unwrap(), params),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("{method} timed out"))
+    .unwrap_or_else(|error| panic!("{method}: {error:?}"))
 }
 
 /// Largest serialized size, in bytes, of one display timeline entry the runtime stores.

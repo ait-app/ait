@@ -16,6 +16,7 @@ use filesystem::forge::service::Forge;
 use model::ErrorCode;
 use model::workspace::registry::WorkspaceRegistry;
 use provider::service::agent_execution::AgentExecution;
+use provider::service::agent_execution::Operation;
 use serde_json::{Value, json};
 
 /// Newest timeline entries of each Agent searched for what it wrote on a pull request.
@@ -108,7 +109,7 @@ impl Workers for AgentWorkers {
             let page = self
                 .execution
                 .execute(
-                    "agent.timeline.get.request",
+                    Operation::Timeline,
                     json!({"agentId":agent,"direction":"tail","limit":TIMELINE_ENTRIES}),
                 )
                 .await;
@@ -141,7 +142,7 @@ impl Workers for AgentWorkers {
         let sent = self
             .execution
             .execute(
-                "agent.message.send.request",
+                Operation::Send,
                 json!({"agentId":agent,"text":text,"messageId":message_id,
                     "activeTurnBehavior":"steer"}),
             )

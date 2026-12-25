@@ -338,14 +338,11 @@ async fn assert_provider_children_publish(prompt: &str) {
     let mut peer = Peer::new(&execution);
     peer.subscribe(json!({"agentIds":[id]}), 8).await;
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":prompt}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":prompt}))
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(registry.get(id).unwrap().unwrap().last_error, None);
@@ -373,17 +370,14 @@ async fn assert_provider_children_publish(prompt: &str) {
             .any(|update| update["kind"] == "timeline" && update["item"]["text"] == " answer")
     );
     let children = execution
-        .execute(
-            "agent.provider_subagents.list.request",
-            json!({"parentAgentId":id}),
-        )
+        .execute(Operation::Subagents, json!({"parentAgentId":id}))
         .await
         .unwrap();
     assert_eq!(children["subagents"].as_array().unwrap().len(), 1);
     let child = children["subagents"][0]["id"].as_str().unwrap();
     let page = execution
         .execute(
-            "agent.provider_subagents.timeline.get.request",
+            Operation::ChildTimeline,
             json!({"parentAgentId":id,"subagentId":child}),
         )
         .await
@@ -422,16 +416,13 @@ async fn assert_provider_children_publish(prompt: &str) {
 async fn assert_child_restart(fixture: &Fixture, id: &str, child: &str) {
     let (execution, _) = worker(fixture);
     let children = execution
-        .execute(
-            "agent.provider_subagents.list.request",
-            json!({"parentAgentId":id}),
-        )
+        .execute(Operation::Subagents, json!({"parentAgentId":id}))
         .await
         .unwrap();
     assert_eq!(children["subagents"][0]["id"], child);
     let page = execution
         .execute(
-            "agent.provider_subagents.timeline.get.request",
+            Operation::ChildTimeline,
             json!({"parentAgentId":id,"subagentId":child}),
         )
         .await

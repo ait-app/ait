@@ -31,7 +31,7 @@ async fn configuration_commits_atomically_applies_next_turn_and_survives_restart
     let id = created["agentId"].as_str().unwrap();
     let configured = execution
         .execute(
-            "agent.config.apply.request",
+            Operation::Configure,
             json!({"agentId":id,
         "config":{"modelId":"changed-model","thinkingOptionId":"high"}}),
         )
@@ -40,10 +40,7 @@ async fn configuration_commits_atomically_applies_next_turn_and_survives_restart
     assert_eq!(configured["accepted"], true);
     assert_invalid_configurations(&execution, &registry, id).await;
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"hang"}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":"hang"}))
         .await
         .unwrap();
     let first = fixture
@@ -56,7 +53,7 @@ async fn configuration_commits_atomically_applies_next_turn_and_survives_restart
     assert_eq!(first["params"]["effort"], "high");
     let changed = execution
         .execute(
-            "agent.model.set.request",
+            Operation::Model,
             json!({"agentId":id,"modelId":"next-model"}),
         )
         .await
@@ -68,27 +65,24 @@ async fn configuration_commits_atomically_applies_next_turn_and_survives_restart
     );
     execution
         .execute(
-            "agent.thinking.set.request",
+            Operation::Thinking,
             json!({"agentId":id,"thinkingOptionId":null}),
         )
         .await
         .unwrap();
     assert_eq!(
         execution
-            .execute(
-                "agent.finish.wait.request",
-                json!({"agentId":id,"timeoutMs":1})
-            )
+            .execute(Operation::Wait, json!({"agentId":id,"timeoutMs":1}))
             .await
             .unwrap()["status"],
         "timeout"
     );
     execution
-        .execute("agent.cancel.request", json!({"agentId":id}))
+        .execute(Operation::Cancel, json!({"agentId":id}))
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     execution.shutdown().await.unwrap();
@@ -108,10 +102,7 @@ async fn assert_invalid_configurations(
         json!({"modelId":"other","thinkingOptionId":"imaginary"}),
     ] {
         let result = execution
-            .execute(
-                "agent.config.apply.request",
-                json!({"agentId":id,"config":config}),
-            )
+            .execute(Operation::Configure, json!({"agentId":id,"config":config}))
             .await
             .unwrap();
         assert_eq!(result["accepted"], false);
@@ -120,7 +111,7 @@ async fn assert_invalid_configurations(
     assert_eq!(
         execution
             .execute(
-                "agent.config.apply.request",
+                Operation::Configure,
                 json!({"agentId":id,
         "config":{"unsupported":true}})
             )
@@ -129,16 +120,13 @@ async fn assert_invalid_configurations(
     );
     assert_eq!(
         execution
-            .execute("agent.model.set.request", json!({"agentId":id}))
+            .execute(Operation::Model, json!({"agentId":id}))
             .await,
         Err(ErrorCode::InvalidMessage)
     );
     assert_eq!(
         execution
-            .execute(
-                "agent.model.set.request",
-                json!({"agentId":id,"modelId":true})
-            )
+            .execute(Operation::Model, json!({"agentId":id,"modelId":true}))
             .await,
         Err(ErrorCode::InvalidMessage)
     );
@@ -147,14 +135,11 @@ async fn assert_invalid_configurations(
 async fn assert_configuration_after_restart(fixture: &Fixture, id: &str) {
     let (restarted, reopened) = worker(fixture);
     restarted
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"next"}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":"next"}))
         .await
         .unwrap();
     restarted
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     let second = fixture
@@ -166,10 +151,7 @@ async fn assert_configuration_after_restart(fixture: &Fixture, id: &str) {
     assert_eq!(second["params"]["model"], "next-model");
     assert_eq!(second["params"]["effort"], Value::Null);
     restarted
-        .execute(
-            "agent.model.set.request",
-            json!({"agentId":id,"modelId":null}),
-        )
+        .execute(Operation::Model, json!({"agentId":id,"modelId":null}))
         .await
         .unwrap();
     assert!(
@@ -183,13 +165,13 @@ async fn assert_configuration_after_restart(fixture: &Fixture, id: &str) {
             .is_none()
     );
     restarted
-        .execute("agent.archive.request", json!({"agentId":id}))
+        .execute(Operation::Archive, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(
         restarted
             .execute(
-                "agent.thinking.set.request",
+                Operation::Thinking,
                 json!({"agentId":id,"thinkingOptionId":"low"})
             )
             .await
@@ -213,7 +195,7 @@ fn worker_with_creations(
 async fn create(worker: &AgentExecution, fixture: &Fixture) -> Value {
     worker
         .execute(
-            "agent.create.request",
+            Operation::Create,
             json!({"config":{
                 "provider":"codex","cwd":fixture.cwd,"title":"Native test"
             }}),
@@ -232,41 +214,32 @@ async fn worker_runs_cancels_waits_and_restores_durable_native_identity() {
     assert_eq!(created["agent"]["providerUnavailable"], false);
     assert_eq!(
         execution
-            .execute(
-                "agent.message.send.request",
-                json!({"agentId":id,"text":"hello"})
-            )
+            .execute(Operation::Send, json!({"agentId":id,"text":"hello"}))
             .await
             .unwrap()["accepted"],
         true
     );
     let finished = execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(finished["status"], "idle");
     assert_eq!(finished["lastMessage"], "Echo: hello");
     assert!(registry.get(id).unwrap().unwrap().requires_attention);
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"hang"}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":"hang"}))
         .await
         .unwrap();
     assert_eq!(
         execution
-            .execute("internal.voice.send", json!({"agentId":id,"text":"busy"}))
+            .execute(Operation::VoiceSend, json!({"agentId":id,"text":"busy"}))
             .await
             .unwrap()["accepted"],
         false
     );
     assert_eq!(
         execution
-            .execute(
-                "agent.finish.wait.request",
-                json!({"agentId":id,"timeoutMs":10})
-            )
+            .execute(Operation::Wait, json!({"agentId":id,"timeoutMs":10}))
             .await
             .unwrap()["status"],
         "timeout"
@@ -275,18 +248,18 @@ async fn worker_runs_cancels_waits_and_restores_durable_native_identity() {
     let wait_id = id.to_owned();
     let task = tokio::spawn(async move {
         waiter
-            .execute("agent.finish.wait.request", json!({"agentId":wait_id}))
+            .execute(Operation::Wait, json!({"agentId":wait_id}))
             .await
     });
     execution
-        .execute("agent.cancel.request", json!({"agentId":id}))
+        .execute(Operation::Cancel, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(task.await.unwrap().unwrap()["status"], "idle");
     assert!(!registry.get(id).unwrap().unwrap().requires_attention);
     execution
         .execute(
-            "agent.update.request",
+            Operation::Update,
             json!({"agentId":id,"name":"Renamed","labels":{"latest":"yes"}}),
         )
         .await
@@ -298,7 +271,7 @@ async fn worker_runs_cancels_waits_and_restores_durable_native_identity() {
     );
     let (restarted, _) = worker(&fixture);
     let resumed = restarted
-        .execute("agent.resume.request", json!({"handle":handle}))
+        .execute(Operation::Resume, json!({"handle":handle}))
         .await
         .unwrap();
     assert_eq!(resumed["agentId"], id);
@@ -306,14 +279,14 @@ async fn worker_runs_cancels_waits_and_restores_durable_native_identity() {
     assert_eq!(resumed["agent"]["labels"]["latest"], "yes");
     restarted
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"after restart"}),
         )
         .await
         .unwrap();
     assert_eq!(
         restarted
-            .execute("agent.finish.wait.request", json!({"agentId":id}))
+            .execute(Operation::Wait, json!({"agentId":id}))
             .await
             .unwrap()["lastMessage"],
         "Echo: after restart"
@@ -329,21 +302,18 @@ async fn explicit_resume_reactivates_archived_agents_and_delete_does_not_resurre
     let created = create(&execution, &fixture).await;
     let id = created["agentId"].as_str().unwrap();
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"hang"}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":"hang"}))
         .await
         .unwrap();
     execution
-        .execute("agent.archive.request", json!({"agentId":id}))
+        .execute(Operation::Archive, json!({"agentId":id}))
         .await
         .unwrap();
     let archived = registry.get(id).unwrap().unwrap();
     assert!(archived.archived_at.is_some());
     execution
         .execute(
-            "agent.resume.request",
+            Operation::Resume,
             json!({"handle":created["agent"]["persistence"]}),
         )
         .await
@@ -356,22 +326,19 @@ async fn explicit_resume_reactivates_archived_agents_and_delete_does_not_resurre
             .any(|request| request["method"] == "thread/resume")
     );
     let accepted = execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"restored"}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":"restored"}))
         .await
         .unwrap();
     assert_eq!(accepted["accepted"], true);
     assert_eq!(
         execution
-            .execute("agent.finish.wait.request", json!({"agentId":id}))
+            .execute(Operation::Wait, json!({"agentId":id}))
             .await
             .unwrap()["lastMessage"],
         "Echo: restored"
     );
     execution
-        .execute("agent.delete.request", json!({"agentId":id}))
+        .execute(Operation::Delete, json!({"agentId":id}))
         .await
         .unwrap();
     assert!(registry.get(id).unwrap().is_none());
@@ -387,18 +354,18 @@ async fn delete_forgets_the_display_history_and_input_receipts_of_the_agent() {
     let id = created["agentId"].as_str().unwrap();
     execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"hello","messageId":"deleted-message"}),
         )
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
 
     execution
-        .execute("agent.delete.request", json!({"agentId":id}))
+        .execute(Operation::Delete, json!({"agentId":id}))
         .await
         .unwrap();
 
@@ -424,29 +391,23 @@ async fn failures_are_durable_and_a_new_turn_can_resume_after_native_exit() {
     let id = created["agentId"].as_str().unwrap();
     for prompt in ["fail", "approval", "exit"] {
         execution
-            .execute(
-                "agent.message.send.request",
-                json!({"agentId":id,"text":prompt}),
-            )
+            .execute(Operation::Send, json!({"agentId":id,"text":prompt}))
             .await
             .unwrap();
         let result = execution
-            .execute("agent.finish.wait.request", json!({"agentId":id}))
+            .execute(Operation::Wait, json!({"agentId":id}))
             .await
             .unwrap();
         assert_eq!(result["status"], "error", "{prompt}");
         assert!(registry.get(id).unwrap().unwrap().last_error.is_some());
     }
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"recovered"}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":"recovered"}))
         .await
         .unwrap();
     assert_eq!(
         execution
-            .execute("agent.finish.wait.request", json!({"agentId":id}))
+            .execute(Operation::Wait, json!({"agentId":id}))
             .await
             .unwrap()["lastMessage"],
         "Echo: recovered"
@@ -468,12 +429,7 @@ async fn request_validation_rejects_unimplemented_creation_and_message_semantics
         json!({"config":{"provider":"codex","cwd":fixture.cwd,"title":"😀".repeat(101)}}),
         json!({"agentId":"invalid","config":{"provider":"codex","cwd":fixture.cwd}}),
     ] {
-        assert!(
-            execution
-                .execute("agent.create.request", params)
-                .await
-                .is_err()
-        );
+        assert!(execution.execute(Operation::Create, params).await.is_err());
     }
     assert_eq!(
         registry.list().unwrap(),
@@ -487,35 +443,27 @@ async fn request_validation_rejects_unimplemented_creation_and_message_semantics
         json!({"agentId":id,"text":"x","unknownAttachments":[]}),
     ] {
         assert_eq!(
-            execution
-                .execute("agent.message.send.request", params)
-                .await,
+            execution.execute(Operation::Send, params).await,
             Err(ErrorCode::UnsupportedCapability)
         );
     }
     assert_eq!(
         execution
-            .execute(
-                "agent.message.send.request",
-                json!({"agentId":id,"text":" "})
-            )
+            .execute(Operation::Send, json!({"agentId":id,"text":" "}))
             .await
             .unwrap()["accepted"],
         false
     );
     assert!(
         execution
-            .execute(
-                "agent.finish.wait.request",
-                json!({"agentId":id,"timeoutMs":0})
-            )
+            .execute(Operation::Wait, json!({"agentId":id,"timeoutMs":0}))
             .await
             .is_err()
     );
     assert!(
         execution
             .execute(
-                "agent.resume.request",
+                Operation::Resume,
                 json!({"handle":{"provider":"codex","sessionId":"missing"}})
             )
             .await
@@ -523,7 +471,7 @@ async fn request_validation_rejects_unimplemented_creation_and_message_semantics
     );
     assert_eq!(
         execution
-            .execute("agent.cancel.request", json!({"agentId":id}))
+            .execute(Operation::Cancel, json!({"agentId":id}))
             .await
             .unwrap()["error"],
         Value::Null
@@ -531,7 +479,7 @@ async fn request_validation_rejects_unimplemented_creation_and_message_semantics
     let unicode_title = format!("  {}  ", "😀".repeat(100));
     let unicode = execution
         .execute(
-            "agent.create.request",
+            Operation::Create,
             json!({"config":{
                 "provider":"codex","cwd":fixture.cwd,"title":unicode_title
             }}),
@@ -539,16 +487,13 @@ async fn request_validation_rejects_unimplemented_creation_and_message_semantics
         .await
         .unwrap();
     assert_eq!(unicode["agent"]["title"], "😀".repeat(100));
-    let listed = execution
-        .execute("agent.list.request", json!({}))
-        .await
-        .unwrap();
+    let listed = execution.execute(Operation::List, json!({})).await.unwrap();
     assert_eq!(listed["entries"][0]["agent"]["providerUnavailable"], false);
     execution.shutdown().await.unwrap();
     execution.shutdown().await.unwrap();
     assert!(
         execution
-            .execute("agent.get.request", json!({"agentId":id}))
+            .execute(Operation::Get, json!({"agentId":id}))
             .await
             .is_err()
     );

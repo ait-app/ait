@@ -4,6 +4,7 @@ use model::{Context, ErrorCode};
 
 use super::ConnectionSubscriptions;
 use crate::Shared;
+use provider::service::agent_execution::Operation;
 
 /// Component that owns a method namespace, or a composed operation inside one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -249,7 +250,7 @@ async fn daemon_snapshot(
     let value = state
         .provider
         .agent_execution
-        .execute("internal.provider.availability", serde_json::json!({}))
+        .execute(Operation::KnownAvailable, serde_json::json!({}))
         .await?;
     let providers =
         serde_json::from_value(value["providers"].clone()).map_err(|_| ErrorCode::AgentIo)?;

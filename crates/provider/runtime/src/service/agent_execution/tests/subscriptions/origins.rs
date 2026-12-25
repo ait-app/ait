@@ -10,14 +10,11 @@ async fn agent_notice_origin_reaches_only_connections_that_know_newer_origins() 
     let id = created["agentId"].as_str().unwrap();
     let text = domain::input_envelope::agent_notice("Agent finished");
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":text}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":text}))
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
 

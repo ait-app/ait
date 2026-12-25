@@ -56,7 +56,7 @@ fn native_starts(fixture: &Fixture) -> usize {
 
 async fn create_keyed(execution: &AgentExecution, request: &Value) -> Value {
     execution
-        .execute("agent.create.request", request.clone())
+        .execute(Operation::Create, request.clone())
         .await
         .unwrap()
 }
@@ -105,7 +105,7 @@ async fn an_interrupted_creation_stays_uncertain_with_a_prompt_or_without_a_save
     let created = create_keyed(&execution, &prompted).await;
     let id = created["agentId"].as_str().unwrap().to_owned();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     execution.shutdown().await.unwrap();
@@ -180,7 +180,10 @@ async fn an_interrupted_creation_stays_uncertain_when_its_saved_agent_is_not_its
             Before::Orphaned => Some(("agent.delete.request", json!({"agentId":parent}))),
         };
         if let Some((method, params)) = change {
-            execution.execute(method, params).await.unwrap();
+            execution
+                .execute(Operation::parse(method).unwrap(), params)
+                .await
+                .unwrap();
         }
         execution.shutdown().await.unwrap();
         receipts.rewind(Phase::Accepted);

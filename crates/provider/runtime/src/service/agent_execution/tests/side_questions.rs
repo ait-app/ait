@@ -155,7 +155,7 @@ async fn blocked_side_admission_does_not_block_main_cancel_progress_or_next_prom
     let execution = side_worker(&fixture, &gate);
     let created = execution
         .execute(
-            "agent.create.request",
+            Operation::Create,
             json!({"config":{
                 "provider":"codex", "cwd":fixture.cwd, "model":"gpt-6"
             }}),
@@ -164,10 +164,7 @@ async fn blocked_side_admission_does_not_block_main_cancel_progress_or_next_prom
         .expect("main session");
     let id = created["agentId"].as_str().expect("agent id").to_owned();
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"hang"}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":"hang"}))
         .await
         .expect("main running");
     let side = {
@@ -176,7 +173,7 @@ async fn blocked_side_admission_does_not_block_main_cancel_progress_or_next_prom
         tokio::spawn(async move {
             execution
                 .execute(
-                    "agent.side_question.ask.request",
+                    Operation::SideAsk,
                     json!({"agentId":id,"requestId":"side-first","question":"why?"}),
                 )
                 .await
@@ -216,7 +213,7 @@ async fn blocked_side_admission_does_not_block_main_cancel_progress_or_next_prom
         "accepted"
     );
     let read = execution
-        .execute("agent.get.request", json!({"agentId":id}))
+        .execute(Operation::Get, json!({"agentId":id}))
         .await
         .expect("main directory projection");
     assert_eq!(
@@ -229,13 +226,13 @@ async fn blocked_side_admission_does_not_block_main_cancel_progress_or_next_prom
     );
     assert_eq!(
         execution
-            .execute("agent.side_question.cancel.request", json!({"agentId":id}))
+            .execute(Operation::SideCancel, json!({"agentId":id}))
             .await
             .expect("side cancellation")["cancelled"],
         true
     );
     let history = execution
-        .execute("agent.side_question.history.request", json!({"agentId":id}))
+        .execute(Operation::SideHistory, json!({"agentId":id}))
         .await
         .expect("side history");
     assert_eq!(history["records"][0]["status"], "cancelled");
@@ -248,10 +245,13 @@ async fn execute_ready(
     params: Value,
     reason: &str,
 ) -> Value {
-    tokio::time::timeout(Duration::from_secs(5), execution.execute(method, params))
-        .await
-        .expect(reason)
-        .expect("runtime operation")
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        execution.execute(Operation::parse(method).unwrap(), params),
+    )
+    .await
+    .expect(reason)
+    .expect("runtime operation")
 }
 
 fn side_worker(fixture: &Fixture, gate: &Arc<Gate>) -> AgentExecution {

@@ -7,6 +7,7 @@ use serde_json::json;
 use tokio::sync::mpsc;
 
 use super::*;
+use provider::service::agent_execution::Operation;
 
 mod cycles;
 mod deleted;
@@ -73,7 +74,8 @@ struct Fake {
 
 #[async_trait::async_trait]
 impl Execution for Fake {
-    async fn execute(&self, method: &str, params: Value) -> Result<Value, ErrorCode> {
+    async fn execute(&self, operation: Operation, params: Value) -> Result<Value, ErrorCode> {
+        let method = operation.as_str();
         match method {
             "agent.message.send.request" => {
                 let reply = self

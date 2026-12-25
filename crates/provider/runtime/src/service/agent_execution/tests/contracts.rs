@@ -7,6 +7,7 @@ use provider_core::ports::agent_session::AgentSessionError;
 use provider_core::protocol::prompt::AgentPrompt;
 
 mod fixture;
+use crate::service::agent_execution::Operation;
 use fixture::{ChildOutput, CommandOwnership, Harness};
 
 #[tokio::test]
@@ -32,7 +33,7 @@ async fn child_control_wait_does_not_block_parent_permission_and_returns_native_
     let child_id = child.clone();
     let control_admitted = harness.state.lock().unwrap().control_admitted.clone();
     let control = tokio::spawn(async move {
-        executor.execute("agent.subagents.guide.request", json!({"parentAgentId":parent,"childAgentId":child_id,"message":"  guide\n","expectedRevision":revision})).await
+        executor.execute(Operation::ChildGuide, json!({"parentAgentId":parent,"childAgentId":child_id,"message":"  guide\n","expectedRevision":revision})).await
     });
     tokio::time::timeout(
         std::time::Duration::from_secs(3),
@@ -42,7 +43,7 @@ async fn child_control_wait_does_not_block_parent_permission_and_returns_native_
     .expect("control admitted");
     assert!(!control.is_finished(), "native receipt is still pending");
     tokio::time::timeout(std::time::Duration::from_secs(2), harness.execution.execute(
-        "agent.permission.resolve.request",
+        Operation::Permission,
         json!({"agentId":harness.id,"requestId":"permission-1","response":{"behavior":"allow"}}),
     )).await.expect("permission must not wait for child control").unwrap();
     assert_eq!(harness.state.lock().unwrap().permission_answers, 1);
@@ -214,7 +215,7 @@ async fn attention_clear_accepts_the_documented_agent_id_array() {
     let result = harness
         .execution
         .execute(
-            "agent.attention.clear.request",
+            Operation::ClearAttention,
             json!({"agentId":[harness.id.clone()]}),
         )
         .await;
@@ -278,10 +279,7 @@ async fn unsupported_command_catalog_preserves_legacy_gui_routing_without_hiding
     harness.state.lock().unwrap().command_error = Some(AgentSessionError::Failed);
     let failure = harness
         .execution
-        .execute(
-            "agent.commands.list.v2.request",
-            json!({"agentId":harness.id}),
-        )
+        .execute(Operation::CommandsV2, json!({"agentId":harness.id}))
         .await;
     assert_eq!(failure.unwrap_err(), crate::rpc::ErrorCode::AgentIo);
     harness.execution.shutdown().await.unwrap();

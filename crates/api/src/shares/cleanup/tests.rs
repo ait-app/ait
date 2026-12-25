@@ -13,7 +13,7 @@ async fn revocation_cancels_agents_beyond_the_first_directory_page() {
     let pages = RefCell::new(0);
     cancel_pages(|method, params| {
         let result = match method {
-            "agent.list.request" => {
+            Operation::List => {
                 assert_eq!(params["filter"]["labels"][GUEST_SHARE_LABEL], grant.share_id.to_string());
                 assert_eq!(params["filter"]["labels"][GUEST_USER_LABEL], grant.user_id.to_string());
                 assert_eq!(params["sort"], json!([{"key": "created_at", "direction": "asc"}]));
@@ -26,11 +26,11 @@ async fn revocation_cancels_agents_beyond_the_first_directory_page() {
                     json!({"entries": [{"agent": {"id": "agent-200"}}], "pageInfo": {"hasMore": false}})
                 }
             }
-            "agent.cancel.request" => {
+            Operation::Cancel => {
                 cancelled.borrow_mut().push(params["agentId"].as_str().unwrap().to_owned());
                 json!({"accepted": true})
             }
-            _ => panic!("unexpected method {method}"),
+            _ => panic!("unexpected method {method:?}"),
         };
         ready(Ok(result))
     }, grant).await;
@@ -45,7 +45,7 @@ async fn one_failed_cancellation_does_not_skip_later_agents() {
     let mut cancelled = Vec::new();
     cancel_pages(
         |method, params| {
-            if method == "agent.list.request" {
+            if method == Operation::List {
                 return ready(Ok(
                     json!({"entries": [{"agent": {"id": "gone"}}, {"agent": {"id": "running"}}]}),
                 ));

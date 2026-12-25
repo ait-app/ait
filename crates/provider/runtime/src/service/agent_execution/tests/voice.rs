@@ -42,7 +42,7 @@ async fn abandoned_voice_admission_is_skipped_or_interrupted_without_a_receipt_r
     assert!(sending.await.unwrap_err().is_cancelled());
     std::fs::write(fixture.cwd.join("release-voice-admission"), "ready").unwrap();
     let finished = execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(finished["status"], "idle");
@@ -62,14 +62,14 @@ async fn voice_turn_receipts_fence_cancellation_and_results_against_later_turns(
     let agent = create(&execution, &fixture).await;
     let id = agent["agentId"].as_str().unwrap();
     let sent = execution
-        .execute("internal.voice.send", json!({"agentId":id,"text":"hang"}))
+        .execute(Operation::VoiceSend, json!({"agentId":id,"text":"hang"}))
         .await
         .unwrap();
     assert_eq!(sent["accepted"], true);
     let turn = sent["turnId"].as_str().unwrap();
     let rejected = execution
         .execute(
-            "internal.voice.cancel",
+            Operation::VoiceCancel,
             json!({"agentId":id,"turnId":"different-turn"}),
         )
         .await
@@ -77,45 +77,45 @@ async fn voice_turn_receipts_fence_cancellation_and_results_against_later_turns(
     assert_eq!(rejected["cancelled"], false);
     assert_eq!(
         execution
-            .execute("internal.voice.status", json!({"agentId":id,"turnId":turn}))
+            .execute(Operation::VoiceStatus, json!({"agentId":id,"turnId":turn}))
             .await
             .unwrap()["status"],
         "running"
     );
     assert_eq!(
         execution
-            .execute("internal.voice.cancel", json!({"agentId":id,"turnId":turn}))
+            .execute(Operation::VoiceCancel, json!({"agentId":id,"turnId":turn}))
             .await
             .unwrap()["cancelled"],
         true
     );
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     let later = execution
-        .execute("internal.voice.send", json!({"agentId":id,"text":"hang"}))
+        .execute(Operation::VoiceSend, json!({"agentId":id,"text":"hang"}))
         .await
         .unwrap();
     let later_turn = later["turnId"].as_str().unwrap();
     assert_ne!(later_turn, turn);
     assert_eq!(
         execution
-            .execute("internal.voice.cancel", json!({"agentId":id,"turnId":turn}))
+            .execute(Operation::VoiceCancel, json!({"agentId":id,"turnId":turn}))
             .await
             .unwrap()["cancelled"],
         false
     );
     assert_eq!(
         execution
-            .execute("internal.voice.status", json!({"agentId":id,"turnId":turn}))
+            .execute(Operation::VoiceStatus, json!({"agentId":id,"turnId":turn}))
             .await,
         Err(ErrorCode::IdempotencyConflict)
     );
     assert_eq!(
         execution
             .execute(
-                "internal.voice.status",
+                Operation::VoiceStatus,
                 json!({"agentId":id,"turnId":later_turn})
             )
             .await

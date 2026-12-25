@@ -64,14 +64,11 @@ async fn blocked_native_resume_allows_same_connection_cached_history_fork_and_su
     let first_id = first["agentId"].as_str().unwrap();
     for id in [first_id, second["agentId"].as_str().unwrap()] {
         original
-            .execute(
-                "agent.message.send.request",
-                json!({"agentId":id,"text":"stored"}),
-            )
+            .execute(Operation::Send, json!({"agentId":id,"text":"stored"}))
             .await
             .unwrap();
         original
-            .execute("agent.finish.wait.request", json!({"agentId":id}))
+            .execute(Operation::Wait, json!({"agentId":id}))
             .await
             .unwrap();
     }
@@ -166,7 +163,7 @@ async fn execution_response_slots_are_bounded_until_delivery_and_preserve_comman
     assert_eq!(second.receive().await.unwrap()["accepted"], true);
     assert_eq!(first.receive().await.unwrap()["accepted"], true);
     let agent = execution
-        .execute("agent.get.request", json!({"agentId":id}))
+        .execute(Operation::Get, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(agent["agent"]["model"], "second-model");

@@ -1,18 +1,16 @@
 use super::*;
+use crate::service::agent_execution::Operation as Op;
 
 async fn persisted(fixture: &Fixture) -> String {
     let (original, _) = worker(fixture);
     let agent = create(&original, fixture).await;
     let id = agent["agentId"].as_str().unwrap().to_owned();
     original
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"stored"}),
-        )
+        .execute(Op::Send, json!({"agentId":id,"text":"stored"}))
         .await
         .unwrap();
     original
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Op::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     original.shutdown().await.unwrap();
@@ -26,7 +24,7 @@ async fn cached(execution: &AgentExecution, id: &str, options: Value) -> Value {
     }
     tokio::time::timeout(
         Duration::from_secs(5),
-        execution.execute("agent.timeline.get.request", params),
+        execution.execute(Op::Timeline, params),
     )
     .await
     .unwrap()
@@ -52,10 +50,7 @@ async fn stored_tail_returns_before_native_history_and_older_pages_remain_availa
         let id = id.clone();
         tokio::spawn(async move {
             execution
-                .execute(
-                    "agent.timeline.get.request",
-                    json!({"agentId":id,"limit":1}),
-                )
+                .execute(Op::Timeline, json!({"agentId":id,"limit":1}))
                 .await
         })
     };
@@ -97,7 +92,7 @@ async fn empty_history_still_waits_for_native_import_instead_of_reporting_a_cach
         tokio::spawn(async move {
             execution
                 .execute(
-                    "agent.timeline.get.request",
+                    Op::Timeline,
                     json!({"agentId":agent["agentId"],"allowCached":true,"limit":40}),
                 )
                 .await
@@ -121,24 +116,15 @@ async fn queued_input_uses_the_saved_timeline_without_reading_a_single_native_pa
 
     for text in ["continue", "next"] {
         let prompt = json!({"agentId":id,"text":text,"messageId":text});
-        let sent = execution
-            .execute("agent.message.send.request", prompt.clone())
-            .await
-            .unwrap();
+        let sent = execution.execute(Op::Send, prompt.clone()).await.unwrap();
         let error = registry.get(&id).unwrap().unwrap().last_error;
         assert_eq!(sent["accepted"], true, "{error:?}");
         let finished = execution
-            .execute(
-                "agent.finish.wait.request",
-                json!({"agentId":id,"timeoutMs":5000}),
-            )
+            .execute(Op::Wait, json!({"agentId":id,"timeoutMs":5000}))
             .await
             .unwrap();
         assert_eq!(finished["lastMessage"], format!("Echo: {text}"));
-        let duplicate = execution
-            .execute("agent.message.send.request", prompt)
-            .await
-            .unwrap();
+        let duplicate = execution.execute(Op::Send, prompt).await.unwrap();
         assert_eq!(duplicate["accepted"], true);
     }
 
@@ -151,7 +137,7 @@ async fn queued_input_uses_the_saved_timeline_without_reading_a_single_native_pa
     assert_eq!(entries[5]["item"]["text"], "Echo: next");
     assert_eq!(registry.get(&id).unwrap().unwrap().last_error, None);
     let outline = execution
-        .execute("agent.timeline.list_prompts.request", json!({"agentId":id}))
+        .execute(Op::Prompts, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(outline["prompts"][0]["preview"], "stored");
@@ -165,7 +151,7 @@ async fn queued_input_uses_the_saved_timeline_without_reading_a_single_native_pa
     // A strict read can still reconcile a later complete history and clear the refresh flag.
     fixture.mode("normal");
     execution
-        .execute("agent.timeline.get.request", json!({"agentId":id}))
+        .execute(Op::Timeline, json!({"agentId":id}))
         .await
         .unwrap();
     let fresh = cached(&execution, &id, json!({})).await;
@@ -185,7 +171,7 @@ async fn scrolling_fetches_only_missing_windows_and_keeps_the_cursor_across_rest
     let (execution, _) = worker(&fixture);
     let resumed = execution
         .execute(
-            "agent.resume.request",
+            Op::Resume,
             json!({"handle":created["agent"]["persistence"]}),
         )
         .await
@@ -203,7 +189,7 @@ async fn scrolling_fetches_only_missing_windows_and_keeps_the_cursor_across_rest
     assert_eq!(tail["entries"][39]["item"]["messageId"], "reply-4599");
     assert_eq!(tail["historyNeedsRefresh"], false);
     let outline = execution
-        .execute("agent.timeline.list_prompts.request", json!({"agentId":id}))
+        .execute(Op::Prompts, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(outline["epoch"], tail["epoch"]);
@@ -249,17 +235,13 @@ async fn a_stalled_history_page_cannot_hold_the_native_writer() {
     let hydration = {
         let execution = execution.clone();
         let id = id.clone();
-        tokio::spawn(async move {
-            execution
-                .execute("agent.timeline.get.request", json!({"agentId":id}))
-                .await
-        })
+        tokio::spawn(async move { execution.execute(Op::Timeline, json!({"agentId":id})).await })
     };
     entered(&gate).await;
     let sent = tokio::time::timeout(
         Duration::from_secs(5),
         execution.execute(
-            "agent.message.send.request",
+            Op::Send,
             json!({"agentId":id,"text":"still running","messageId":"running"}),
         ),
     )
@@ -268,10 +250,7 @@ async fn a_stalled_history_page_cannot_hold_the_native_writer() {
     .unwrap();
     assert_eq!(sent["accepted"], true);
     execution
-        .execute(
-            "agent.finish.wait.request",
-            json!({"agentId":id,"timeoutMs":5000}),
-        )
+        .execute(Op::Wait, json!({"agentId":id,"timeoutMs":5000}))
         .await
         .unwrap();
     assert!(!hydration.is_finished());
@@ -293,9 +272,7 @@ async fn failed_native_revalidation_retains_the_committed_tail() {
     let tail = cached(&execution, &id, json!({})).await;
 
     assert_eq!(
-        execution
-            .execute("agent.timeline.get.request", json!({"agentId":id}))
-            .await,
+        execution.execute(Op::Timeline, json!({"agentId":id})).await,
         Err(ErrorCode::AgentIo)
     );
     let retained = cached(&execution, &id, json!({})).await;
@@ -313,7 +290,7 @@ async fn cached_requests_validate_the_complete_request_before_native_work() {
     assert_eq!(
         execution
             .execute(
-                "agent.timeline.get.request",
+                Op::Timeline,
                 json!({"agentId":id,"allowCached":true,"unknown":true}),
             )
             .await,

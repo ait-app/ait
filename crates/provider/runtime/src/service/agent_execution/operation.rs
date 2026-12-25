@@ -39,83 +39,155 @@ impl Target {
     }
 }
 
-/// Every operation accepted by the native worker, including trusted host-only commands.
+/// Every operation accepted by the native worker, including trusted host-only commands, each
+/// named by the wire method it answers. In-process callers name the operation directly; wire
+/// requests are decoded once at admission.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Operation {
+pub enum Operation {
+    /// `agent.create.request`.
     Create,
+    /// `agent.resume.request`.
     Resume,
+    /// `agent.message.send.request`.
     Send,
+    /// `agent.queue.update.request`.
     QueueUpdate,
+    /// `agent.cancel.request`.
     Cancel,
+    /// `agent.finish.wait.request`.
     Wait,
+    /// `agent.model.set.request`.
     Model,
+    /// `agent.model_preset.select.request`.
     ModelPreset,
+    /// `agent.model_preset.context.request`.
     ModelPresetContext,
+    /// `agent.thinking.set.request`.
     Thinking,
+    /// `agent.config.apply.request`.
     Configure,
+    /// `agent.mode.set.request`.
     Mode,
+    /// `agent.feature.set.request`.
     Feature,
+    /// `agent.permission.resolve.request`.
     Permission,
+    /// `provider.sessions.recent.list.request`.
     RecentSessions,
+    /// `provider.sessions.preview.get.request`.
     SessionPreview,
+    /// `agent.import.request`.
     Import,
+    /// `agent.refresh.request`.
     Refresh,
+    /// `agent.fork_context.request`.
     ForkContext,
+    /// `agent.rewind.request`.
     Rewind,
+    /// `agent.commands.list.request`.
     Commands,
+    /// `agent.commands.list.v2.request`.
     CommandsV2,
+    /// `agent.provider_subagents.list.request`.
     Subagents,
+    /// `agent.subagents.list.request`.
     UnifiedSubagents,
+    /// `agent.subagents.guide.request`.
     ChildGuide,
+    /// `agent.subagents.stop.request`.
     ChildStop,
+    /// `agent.provider_subagents.timeline.get.request`.
     ChildTimeline,
+    /// `provider.connection.request`.
     Connection,
+    /// `provider.diagnostic.request`.
     Diagnostic,
     /// `provider.mcp.list.request`: the MCP servers a session in a directory would load.
     McpServers,
+    /// `provider.presets.describe.request`.
     PresetDescribe,
+    /// `provider.presets.list.request`.
     PresetList,
+    /// `provider.presets.save.request`.
     PresetSave,
+    /// `provider.presets.delete.request`.
     PresetDelete,
+    /// `provider.usage.list.request`.
     Usage,
+    /// `provider.usage.get.request`.
     UsageGet,
+    /// `provider.usage.ledger.request`.
     UsageLedger,
+    /// `agent.statistics.get.request`.
     Statistics,
+    /// `provider.available.list.request`.
     Available,
     /// `internal.provider.availability`: availability from discovered entries, for daemon
     /// status and diagnostics; waits only for a Provider that has no answer yet.
     KnownAvailable,
+    /// `provider.models.list.request`.
     Models,
+    /// `provider.modes.list.request`.
     Modes,
+    /// `provider.features.list.request`.
     Features,
+    /// `provider.snapshot.get.request`.
     Snapshot,
+    /// `provider.snapshot.refresh.request`.
     RefreshSnapshot,
+    /// `agent.get.request`.
     Get,
+    /// `agent.list.request`.
     List,
+    /// `agent.history.get.request`.
     History,
+    /// `agent.update.request`.
     Update,
+    /// `agent.archive.request`.
     Archive,
+    /// `agent.delete.request`.
     Delete,
+    /// `agent.detach.request`.
     Detach,
+    /// `agent.attention.clear.request`.
     ClearAttention,
+    /// `agent.items.close.request`.
     CloseItems,
+    /// `agent.timeline.get.request`.
     Timeline,
+    /// `agent.timeline.search.request`.
     SearchTimeline,
+    /// `agent.timeline.list_prompts.request`.
     Prompts,
+    /// `internal.bot`.
     Bot,
+    /// `internal.workspace.agent.create`.
     WorkspaceCreate,
+    /// `internal.workspace.retire`.
     RetireWorkspaces,
+    /// `internal.agent.directory.prepare`.
     PrepareDirectory,
+    /// `internal.agent.identities.resolve`.
     ResolveIdentities,
+    /// `internal.voice.send`.
     VoiceSend,
+    /// `internal.voice.status`.
     VoiceStatus,
+    /// `internal.voice.cancel`.
     VoiceCancel,
+    /// `internal.realtime.start`.
     Realtime,
+    /// `internal.timeline.append`.
     AppendTimeline,
+    /// `internal.execution.wake`.
     Wake,
+    /// `agent.side_question.ask.request`.
     SideAsk,
+    /// `agent.side_question.cancel.request`.
     SideCancel,
+    /// `agent.side_question.history.request`.
     SideHistory,
+    /// `agent.side_question.transfer.request`.
     SideTransfer,
 }
 
@@ -252,7 +324,8 @@ impl Operation {
     }
 
     /// Return the canonical wire name for downstream protocol projection and diagnostics.
-    pub(crate) const fn as_str(self) -> &'static str {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Create => "agent.create.request",
             Self::Resume => "agent.resume.request",

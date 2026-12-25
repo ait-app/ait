@@ -5,6 +5,7 @@ use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
 
 use provider::service::agent_execution::AgentExecution;
+use provider::service::agent_execution::Operation;
 
 fn worker(
     root: &Path,
@@ -50,10 +51,7 @@ async fn unknown_resume_preserves_symlink_spelling_from_metadata_and_overrides()
         } else {
             json!({"handle":{"provider":"pi","sessionId":SESSION,"metadata":{"cwd":linked}}})
         };
-        let response = execution
-            .execute("agent.resume.request", params)
-            .await
-            .unwrap();
+        let response = execution.execute(Operation::Resume, params).await.unwrap();
         let id = response["agentId"].as_str().unwrap();
         let record = registry.get(id).unwrap().unwrap();
         assert_eq!(record.cwd, cwd);
@@ -90,11 +88,11 @@ async fn unknown_resume_preserves_symlink_spelling_from_metadata_and_overrides()
         std::fs::rename(file, &renamed).unwrap();
         let (restarted, _) = worker(directory.path(), &cwd, client);
         restarted
-            .execute("agent.resume.request", json!({"handle":record.persistence}))
+            .execute(Operation::Resume, json!({"handle":record.persistence}))
             .await
             .unwrap();
         restarted
-            .execute("agent.refresh.request", json!({"agentId":id}))
+            .execute(Operation::Refresh, json!({"agentId":id}))
             .await
             .unwrap();
         restarted.shutdown().await.unwrap();
@@ -269,7 +267,7 @@ async fn imported_thinking_from_an_earlier_model_is_clamped_before_the_first_pro
 
     let resumed = execution
         .execute(
-            "agent.resume.request",
+            Operation::Resume,
             json!({"handle":{"provider":"pi","sessionId":SESSION,"metadata":{"cwd":cwd}}}),
         )
         .await
@@ -286,17 +284,14 @@ async fn imported_thinking_from_an_earlier_model_is_clamped_before_the_first_pro
     );
     let sent = execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"after import","messageId":"after-import"}),
         )
         .await
         .unwrap();
     assert_eq!(sent["accepted"], true);
     execution
-        .execute(
-            "agent.finish.wait.request",
-            json!({"agentId":id,"timeoutMs":5000}),
-        )
+        .execute(Operation::Wait, json!({"agentId":id,"timeoutMs":5000}))
         .await
         .unwrap();
     assert!(registry.get(id).unwrap().unwrap().last_error.is_none());

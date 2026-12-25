@@ -4,6 +4,7 @@ use domain::agent_runtime::{AgentPersistenceHandle, StoredAgentConfig};
 use tokio::sync::{Notify, Semaphore};
 
 use super::*;
+use crate::service::agent_execution::Operation as Op;
 
 mod cached_timeline;
 use provider_core::ports::agent_session::{
@@ -163,10 +164,7 @@ async fn slow_create_does_not_block_another_session_read_turn_or_completion() {
         let cwd = fixture.cwd.clone();
         tokio::spawn(async move {
             execution
-                .execute(
-                    "agent.create.request",
-                    json!({"config":{"provider":"codex","cwd":cwd}}),
-                )
+                .execute(Op::Create, json!({"config":{"provider":"codex","cwd":cwd}}))
                 .await
         })
     };
@@ -177,22 +175,19 @@ async fn slow_create_does_not_block_another_session_read_turn_or_completion() {
     let id = second["agentId"].as_str().unwrap();
     assert!(!first.is_finished());
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"independent"}),
-        )
+        .execute(Op::Send, json!({"agentId":id,"text":"independent"}))
         .await
         .unwrap();
     let finished = tokio::time::timeout(
         Duration::from_secs(5),
-        execution.execute("agent.finish.wait.request", json!({"agentId":id})),
+        execution.execute(Op::Wait, json!({"agentId":id})),
     )
     .await
     .unwrap()
     .unwrap();
     assert_eq!(finished["lastMessage"], "Echo: independent");
     let read = execution
-        .execute("agent.timeline.get.request", json!({"agentId":id}))
+        .execute(Op::Timeline, json!({"agentId":id}))
         .await
         .unwrap();
     assert!(read["entries"].is_array());
@@ -210,7 +205,7 @@ async fn slow_discovery_does_not_block_directory_reads_or_native_events() {
     let agent = create(&execution, &fixture).await;
     let id = agent["agentId"].as_str().unwrap();
     let initial = execution
-        .execute("provider.snapshot.get.request", json!({"cwd":fixture.cwd}))
+        .execute(Op::Snapshot, json!({"cwd":fixture.cwd}))
         .await
         .unwrap();
     assert_eq!(initial["entries"][0]["status"], "loading");
@@ -221,29 +216,26 @@ async fn slow_discovery_does_not_block_directory_reads_or_native_events() {
     entered(&gate).await;
     let read = tokio::time::timeout(
         Duration::from_secs(5),
-        execution.execute("agent.get.request", json!({"agentId":id})),
+        execution.execute(Op::Get, json!({"agentId":id})),
     )
     .await
     .unwrap()
     .unwrap();
     assert_eq!(read["agent"]["id"], id);
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"streaming"}),
-        )
+        .execute(Op::Send, json!({"agentId":id,"text":"streaming"}))
         .await
         .unwrap();
     let finished = tokio::time::timeout(
         Duration::from_secs(5),
-        execution.execute("agent.finish.wait.request", json!({"agentId":id})),
+        execution.execute(Op::Wait, json!({"agentId":id})),
     )
     .await
     .unwrap()
     .unwrap();
     assert_eq!(finished["lastMessage"], "Echo: streaming");
     let repeated = execution
-        .execute("provider.snapshot.get.request", json!({"cwd":fixture.cwd}))
+        .execute(Op::Snapshot, json!({"cwd":fixture.cwd}))
         .await
         .unwrap();
     assert_eq!(repeated["entries"][0]["status"], "loading");
@@ -268,7 +260,7 @@ async fn concurrent_resumes_share_one_writer_and_leave_other_reads_available() {
         let handle = agent["agent"]["persistence"].clone();
         tokio::spawn(async move {
             execution
-                .execute("agent.resume.request", json!({"handle":handle}))
+                .execute(Op::Resume, json!({"handle":handle}))
                 .await
         })
     };
@@ -278,13 +270,13 @@ async fn concurrent_resumes_share_one_writer_and_leave_other_reads_available() {
         let handle = agent["agent"]["persistence"].clone();
         tokio::spawn(async move {
             execution
-                .execute("agent.resume.request", json!({"handle":handle}))
+                .execute(Op::Resume, json!({"handle":handle}))
                 .await
         })
     };
     let listed = tokio::time::timeout(
         Duration::from_secs(5),
-        execution.execute("agent.list.request", json!({})),
+        execution.execute(Op::List, json!({})),
     )
     .await
     .unwrap()
@@ -293,10 +285,7 @@ async fn concurrent_resumes_share_one_writer_and_leave_other_reads_available() {
     assert!(listed["entries"][0]["agent"]["providerUnavailable"].is_boolean());
     assert!(!first.is_finished());
     let waiting = execution
-        .execute(
-            "agent.finish.wait.request",
-            json!({"agentId":agent["agentId"],"timeoutMs":10}),
-        )
+        .execute(Op::Wait, json!({"agentId":agent["agentId"],"timeoutMs":10}))
         .await
         .unwrap();
     assert_eq!(waiting["status"], "timeout");
@@ -321,21 +310,13 @@ async fn concurrent_cold_history_reads_share_hydration_without_starting_a_writer
     let first = {
         let execution = execution.clone();
         let id = agent["agentId"].clone();
-        tokio::spawn(async move {
-            execution
-                .execute("agent.timeline.get.request", json!({"agentId":id}))
-                .await
-        })
+        tokio::spawn(async move { execution.execute(Op::Timeline, json!({"agentId":id})).await })
     };
     entered(&gate).await;
     let second = {
         let execution = execution.clone();
         let id = agent["agentId"].clone();
-        tokio::spawn(async move {
-            execution
-                .execute("agent.timeline.get.request", json!({"agentId":id}))
-                .await
-        })
+        tokio::spawn(async move { execution.execute(Op::Timeline, json!({"agentId":id})).await })
     };
     assert_eq!(gate.calls.load(Ordering::SeqCst), 1);
     gate.release.add_permits(1);
@@ -343,7 +324,7 @@ async fn concurrent_cold_history_reads_share_hydration_without_starting_a_writer
     second.await.unwrap().unwrap();
     assert_eq!(gate.calls.load(Ordering::SeqCst), 1);
     let view = execution
-        .execute("agent.get.request", json!({"agentId":agent["agentId"]}))
+        .execute(Op::Get, json!({"agentId":agent["agentId"]}))
         .await
         .unwrap();
     assert_eq!(view["agent"]["status"], "closed");
@@ -376,7 +357,7 @@ async fn archive_and_delete_wait_for_the_related_resume_and_do_not_block_other_s
             let handle = agent["agent"]["persistence"].clone();
             tokio::spawn(async move {
                 execution
-                    .execute("agent.resume.request", json!({"handle":handle}))
+                    .execute(Op::Resume, json!({"handle":handle}))
                     .await
             })
         };
@@ -384,7 +365,11 @@ async fn archive_and_delete_wait_for_the_related_resume_and_do_not_block_other_s
         let mutation = {
             let execution = execution.clone();
             let id = agent["agentId"].clone();
-            tokio::spawn(async move { execution.execute(method, json!({"agentId":id})).await })
+            tokio::spawn(async move {
+                execution
+                    .execute(Op::parse(method).unwrap(), json!({"agentId":id}))
+                    .await
+            })
         };
         fenced(&execution, agent["agentId"].as_str().unwrap()).await;
         let independent =
@@ -396,7 +381,7 @@ async fn archive_and_delete_wait_for_the_related_resume_and_do_not_block_other_s
         resume.await.unwrap().unwrap();
         mutation.await.unwrap().unwrap();
         let view = execution
-            .execute("agent.get.request", json!({"agentId":agent["agentId"]}))
+            .execute(Op::Get, json!({"agentId":agent["agentId"]}))
             .await;
         if method == "agent.delete.request" {
             let view = view.unwrap();
@@ -407,10 +392,7 @@ async fn archive_and_delete_wait_for_the_related_resume_and_do_not_block_other_s
         }
         assert_eq!(
             execution
-                .execute(
-                    "agent.get.request",
-                    json!({"agentId":independent["agentId"]})
-                )
+                .execute(Op::Get, json!({"agentId":independent["agentId"]}))
                 .await
                 .unwrap()["agent"]["status"],
             "idle"
@@ -432,7 +414,7 @@ async fn workspace_retirement_includes_a_creation_whose_native_factory_has_not_c
         tokio::spawn(async move {
             execution
                 .execute(
-                    "agent.create.request",
+                    Op::Create,
                     json!({"agentId":id,"config":{"provider":"codex","cwd":cwd}}),
                 )
                 .await
@@ -443,7 +425,7 @@ async fn workspace_retirement_includes_a_creation_whose_native_factory_has_not_c
         let execution = execution.clone();
         tokio::spawn(async move {
             execution
-                .execute("internal.workspace.retire", json!(["wks_0123456789abcdef"]))
+                .execute(Op::RetireWorkspaces, json!(["wks_0123456789abcdef"]))
                 .await
         })
     };
@@ -454,7 +436,7 @@ async fn workspace_retirement_includes_a_creation_whose_native_factory_has_not_c
     let retired = retiring.await.unwrap().unwrap();
     assert_eq!(retired, json!([id]));
     let view = execution
-        .execute("agent.get.request", json!({"agentId":id}))
+        .execute(Op::Get, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(view["agent"]["status"], "closed");
@@ -472,10 +454,7 @@ async fn global_session_budget_counts_an_inflight_factory_and_is_released_by_del
         let cwd = fixture.cwd.clone();
         tokio::spawn(async move {
             execution
-                .execute(
-                    "agent.create.request",
-                    json!({"config":{"provider":"codex","cwd":cwd}}),
-                )
+                .execute(Op::Create, json!({"config":{"provider":"codex","cwd":cwd}}))
                 .await
         })
     };
@@ -487,7 +466,7 @@ async fn global_session_budget_counts_an_inflight_factory_and_is_released_by_del
     assert_eq!(
         execution
             .execute(
-                "agent.create.request",
+                Op::Create,
                 json!({"config":{"provider":"codex","cwd":fixture.cwd}})
             )
             .await,
@@ -495,7 +474,7 @@ async fn global_session_budget_counts_an_inflight_factory_and_is_released_by_del
     );
     assert_eq!(gate.calls.load(Ordering::SeqCst), 32);
     execution
-        .execute("agent.delete.request", json!({"agentId":ids[0]}))
+        .execute(Op::Delete, json!({"agentId":ids[0]}))
         .await
         .unwrap();
     create(&execution, &fixture).await;
@@ -513,7 +492,7 @@ async fn automatic_archive_fences_a_child_factory_and_waits_for_all_related_writ
     let execution = gated(&fixture, &gate);
     let parent = execution
         .execute(
-            "agent.create.request",
+            Op::Create,
             json!({"config":{"provider":"codex","cwd":fixture.cwd},"autoArchive":true}),
         )
         .await
@@ -526,7 +505,7 @@ async fn automatic_archive_fences_a_child_factory_and_waits_for_all_related_writ
         tokio::spawn(async move {
             execution
                 .execute(
-                    "agent.create.request",
+                    Op::Create,
                     json!({"callerAgentId":parent,"config":{"provider":"codex","cwd":cwd}}),
                 )
                 .await
@@ -535,7 +514,7 @@ async fn automatic_archive_fences_a_child_factory_and_waits_for_all_related_writ
     entered(&gate).await;
     execution
         .execute(
-            "agent.message.send.request",
+            Op::Send,
             json!({"agentId":parent["agentId"],"text":"finish"}),
         )
         .await
@@ -544,11 +523,7 @@ async fn automatic_archive_fences_a_child_factory_and_waits_for_all_related_writ
     let waiting = {
         let execution = execution.clone();
         let id = parent["agentId"].clone();
-        tokio::spawn(async move {
-            execution
-                .execute("agent.finish.wait.request", json!({"agentId":id}))
-                .await
-        })
+        tokio::spawn(async move { execution.execute(Op::Wait, json!({"agentId":id})).await })
     };
     create(&execution, &fixture).await;
     assert!(!waiting.is_finished());
@@ -561,7 +536,7 @@ async fn automatic_archive_fences_a_child_factory_and_waits_for_all_related_writ
         .unwrap();
     assert_eq!(finished["final"]["status"], "closed");
     let child = execution
-        .execute("agent.get.request", json!({"agentId":child["agentId"]}))
+        .execute(Op::Get, json!({"agentId":child["agentId"]}))
         .await
         .unwrap();
     assert!(child["agent"]["archivedAt"].is_string());
@@ -596,11 +571,9 @@ async fn late_history_cannot_recreate_a_deleted_agent() {
         let history = {
             let execution = execution.clone();
             let id = agent["agentId"].clone();
-            tokio::spawn(async move {
-                execution
-                    .execute("agent.timeline.get.request", json!({"agentId":id}))
-                    .await
-            })
+            tokio::spawn(
+                async move { execution.execute(Op::Timeline, json!({"agentId":id})).await },
+            )
         };
         entered(&gate).await;
         execution
@@ -632,10 +605,7 @@ async fn creation_revalidates_workspace_after_a_delayed_native_factory() {
         let cwd = fixture.cwd.clone();
         tokio::spawn(async move {
             execution
-                .execute(
-                    "agent.create.request",
-                    json!({"config":{"provider":"codex","cwd":cwd}}),
-                )
+                .execute(Op::Create, json!({"config":{"provider":"codex","cwd":cwd}}))
                 .await
         })
     };
@@ -668,16 +638,13 @@ async fn committed_reader_does_not_start_native_hydration_after_its_cache_marker
     let agent = create(&original, &fixture).await;
     original
         .execute(
-            "agent.message.send.request",
+            Op::Send,
             json!({"agentId":agent["agentId"],"text":"stored"}),
         )
         .await
         .unwrap();
     original
-        .execute(
-            "agent.finish.wait.request",
-            json!({"agentId":agent["agentId"]}),
-        )
+        .execute(Op::Wait, json!({"agentId":agent["agentId"]}))
         .await
         .unwrap();
     original.shutdown().await.unwrap();
@@ -699,11 +666,7 @@ async fn committed_reader_does_not_start_native_hydration_after_its_cache_marker
     let cold = {
         let execution = execution.clone();
         let id = agent["agentId"].clone();
-        tokio::spawn(async move {
-            execution
-                .execute("agent.timeline.get.request", json!({"agentId":id}))
-                .await
-        })
+        tokio::spawn(async move { execution.execute(Op::Timeline, json!({"agentId":id})).await })
     };
     entered(&gate).await;
     gate.release.add_permits(1);
