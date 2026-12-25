@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.29 - 2026-12-26
 
 - New Claude Code agents now start at the effort Claude Code itself would use, such as medium on
   Opus 5.6 and Sonnet 5.6. Ait used to preselect the lowest level, low, for a model you had not
