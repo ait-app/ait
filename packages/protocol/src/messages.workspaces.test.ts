@@ -1449,6 +1449,65 @@ describe("workspace message schemas", () => {
     expect(parsed.workspaceKind).toBe("directory");
   });
 
+  test.each(["add", "remove"])("parses the super workspace member %s RPC", (operation) => {
+    const request = {
+      type: `workspace.member.${operation}.request`,
+      requestId: "req-member",
+      workspaceId: "ws-super",
+      projectId: "proj-server",
+    };
+    expect(SessionInboundMessageSchema.parse(request)).toEqual(request);
+    expect(SessionInboundMessageSchema.safeParse({ ...request, projectId: "" }).success).toBe(
+      false,
+    );
+
+    const type = `workspace.member.${operation}.response`;
+    const failure = {
+      type,
+      payload: {
+        requestId: "req-member",
+        workspace: null,
+        error: "The project is not a member.",
+        errorCode: "invalid_request",
+      },
+    };
+    expect(SessionOutboundMessageSchema.parse(failure)).toEqual(failure);
+
+    const members = [
+      {
+        projectId: "proj-ait",
+        name: "ait",
+        worktreeRoot: "/data/worktrees/holy-gorilla/ait",
+        branch: "holy-gorilla",
+      },
+    ];
+    const updated = SessionOutboundMessageSchema.parse({
+      type,
+      payload: {
+        requestId: "req-member",
+        workspace: {
+          id: "ws-super",
+          projectId: "proj-super",
+          projectDisplayName: "Super Workspaces",
+          projectRootPath: "/data/worktrees/.super-workspaces",
+          workspaceDirectory: "/data/worktrees/holy-gorilla",
+          projectKind: "non_git",
+          workspaceKind: "directory",
+          name: "holy-gorilla",
+          status: "done",
+          activityAt: null,
+          scripts: [],
+          superWorkspace: { members },
+        },
+        error: null,
+      },
+    });
+    expect(updated).toMatchObject({
+      type,
+      payload: { workspace: { superWorkspace: { members } }, error: null },
+    });
+  });
+
   test("marks read-only workspaces with readOnly and keeps sandbox closed", () => {
     const baseWorkspace = {
       id: "ws-readonly",

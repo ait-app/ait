@@ -15,6 +15,7 @@ import {
 } from "@/runtime/host-runtime";
 import type { WorkspaceDescriptor } from "@/stores/session-store";
 import { useWorkspace } from "@/stores/session-store-hooks";
+import { SuperWorkspaceProjectsSection } from "./super-workspace-projects-section";
 import { IncomingSharing, OutgoingSharing } from "./workspace-sharing";
 
 const WorkspaceBotSettings = lazy(() =>
@@ -108,8 +109,8 @@ export function WorkspaceSettingsScreen({
   const guest = isSharedResourceHost(host);
   const WorkspaceSharing = guest ? IncomingSharing : OutgoingSharing;
   const cwd = workspace.workspaceDirectory;
-  const showBot =
-    experimentalFeatures && supportsBot && cwd && (!guest || getSharedHostScope(host) === "node");
+  const managesHost = !guest || getSharedHostScope(host) === "node";
+  const showBot = experimentalFeatures && supportsBot && cwd && managesHost;
   const offline = status === "offline" || status === "error";
   return (
     <ScrollView
@@ -132,6 +133,15 @@ export function WorkspaceSettingsScreen({
         ) : null}
       </View>
       <AgentIsolation workspace={workspace} guest={guest} />
+      {workspace.superWorkspace ? (
+        <SuperWorkspaceProjectsSection
+          serverId={serverId}
+          workspaceId={workspaceId}
+          members={workspace.superWorkspace.members}
+          online={status === "online"}
+          canManage={managesHost}
+        />
+      ) : null}
       {status === "online" ? (
         <WorkspaceSharing workspace={workspace} host={host} interactive={interactive} />
       ) : (

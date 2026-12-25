@@ -8464,6 +8464,73 @@ test("workspace storage starts a scan and reads its progress", async () => {
   });
 });
 
+test("super workspace member edits resolve with the workspace or the host's refusal", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "super-members",
+    logger: createMockLogger(),
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+  const connected = client.connect();
+  mock.triggerOpen();
+  await connected;
+
+  const edit = { workspaceId: "ws-super", projectId: "proj-server" };
+  const member = {
+    projectId: "proj-server",
+    name: "server",
+    worktreeRoot: "/data/worktrees/holy-gorilla/server",
+    branch: "holy-gorilla",
+  };
+  const adding = client.addSuperWorkspaceMember(edit);
+  const add = parseSentFrame(mock.sent[0]);
+  expect(add).toMatchObject({ type: "workspace.member.add.request", ...edit });
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "workspace.member.add.response",
+      payload: {
+        requestId: add.requestId,
+        workspace: {
+          id: "ws-super",
+          projectId: "proj-super",
+          projectDisplayName: "Super Workspaces",
+          projectRootPath: "/data/worktrees/.super-workspaces",
+          workspaceDirectory: "/data/worktrees/holy-gorilla",
+          projectKind: "non_git",
+          workspaceKind: "directory",
+          name: "holy-gorilla",
+          status: "done",
+          activityAt: null,
+          scripts: [],
+          superWorkspace: { members: [member] },
+        },
+        error: null,
+      },
+    }),
+  );
+  await expect(adding).resolves.toMatchObject({
+    workspace: { id: "ws-super", superWorkspace: { members: [member] } },
+    error: null,
+  });
+
+  const removing = client.removeSuperWorkspaceMember(edit);
+  const remove = parseSentFrame(mock.sent[1]);
+  expect(remove).toMatchObject({ type: "workspace.member.remove.request", ...edit });
+  const refusal = {
+    requestId: remove.requestId,
+    workspace: null,
+    error: "Archive the workspace instead.",
+    errorCode: "invalid_request",
+  };
+  mock.triggerMessage(
+    wrapSessionMessage({ type: "workspace.member.remove.response", payload: refusal }),
+  );
+  await expect(removing).resolves.toEqual(refusal);
+});
+
 test("host resource statistics gate old hosts and correlate a typed snapshot", async () => {
   for (const supported of [false, true]) {
     const mock = createMockTransport();

@@ -1490,6 +1490,27 @@ describe("Rust v1 connection", () => {
       h.transport.close();
     }
   });
+  it("sends super workspace member edits on the fifth connection with flat parameters", () => {
+    const h = harness();
+    try {
+      h.ready();
+      const edit = { workspaceId: "w1", projectId: "p1" };
+      h.send({ type: "workspace.member.remove.request", requestId: "member-1", ...edit });
+      expect(h.last(4)).toMatchObject({
+        method: "workspace.member.remove.request",
+        request_id: "member-1",
+        params: edit,
+      });
+      const result = { workspace: null, error: "Last member", errorCode: "invalid_request" };
+      h.sockets[4].message({ type: "response", request_id: "member-1", result });
+      expect(h.received.at(-1)).toEqual({
+        type: "workspace.member.remove.response",
+        payload: { ...result, requestId: "member-1" },
+      });
+    } finally {
+      h.transport.close();
+    }
+  });
   it("sends notepad RPCs on the background channel and adapts the result", () => {
     const h = harness();
     const notepad = {

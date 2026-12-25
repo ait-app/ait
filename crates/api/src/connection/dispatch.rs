@@ -10,6 +10,7 @@ use crate::Shared;
 enum Owner {
     WorkspaceCreation,
     WorkspaceArchive,
+    WorkspaceMembers,
     Shares,
     Publication,
     Relay,
@@ -41,6 +42,7 @@ fn owner(method: &Method, params: &serde_json::Value, publication: bool) -> Opti
         ("workspace", ("archive", "") | ("worktree", "archive")) | ("project", ("remove", "")) => {
             Owner::WorkspaceArchive
         }
+        ("workspace", ("member", _)) => Owner::WorkspaceMembers,
         ("share" | "rules", _) => Owner::Shares,
         // Retired with the other Relay control methods in 0.4.0 (see `relay::rpc::METHODS`).
         ("relay", ("stop", "")) if publication => Owner::Publication,
@@ -96,6 +98,7 @@ pub(super) async fn request(
     match owner {
         Owner::WorkspaceCreation => super::workspace_creation::request(context, state).await,
         Owner::WorkspaceArchive => super::workspace_archive::request(method, context, state).await,
+        Owner::WorkspaceMembers => super::workspace_members::request(&method, context, state),
         Owner::Shares => crate::shares::rpc::request(&method, context, state).await,
         Owner::Publication => crate::publication::request(&method, context, state).await,
         Owner::Relay => relay::rpc::request(

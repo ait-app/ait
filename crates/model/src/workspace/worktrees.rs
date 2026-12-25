@@ -59,6 +59,24 @@ pub trait WorktreeProvisioning: Debug + Send + Sync {
             message: "Super workspaces are not supported by this host".to_owned(),
         })
     }
+
+    /// Make the archived super workspace `workspace_id` active again on the directory it still
+    /// has, together with the Project that owns it.
+    ///
+    /// The default refuses with `unsupported_capability`, as [`Self::create_super`] does.
+    ///
+    /// # Errors
+    /// Returns unknown workspace and registry failures.
+    fn reopen_super(
+        &self,
+        _workspace_id: &str,
+        _timestamp: &str,
+    ) -> Result<CreatedWorktreeWorkspace, WorktreeCreationError> {
+        Err(WorktreeCreationError {
+            code: "unsupported_capability",
+            message: "Super workspaces are not supported by this host".to_owned(),
+        })
+    }
 }
 
 /// Blocking forge lookup that turns a selected change request into Git checkout facts.
@@ -148,19 +166,39 @@ pub trait ManagedWorktrees: Debug + Send + Sync {
 
     /// Create one managed linked checkout at `slot` inside a super workspace directory.
     ///
-    /// `input.mode` must branch off: the member starts from its base on a new branch of
-    /// exactly that name. The checkout directory is `slot.name`, not `input.slug`.
+    /// `input.mode` is `BranchOff`, which starts the member from its base on a new branch of
+    /// exactly that name, or `Continue`, which checks out the existing local branch. The
+    /// checkout directory is `slot.name`, not `input.slug`.
     ///
     /// # Errors
     /// Returns `NotAllowed` for a slot outside a super workspace directory of the managed
-    /// root, `Invalid` when the branch name is taken or the mode does not branch off, and
-    /// the failures of [`Self::create`]. A failed call leaves neither the checkout nor the
-    /// branch it made, unless that branch already holds commits of its own.
+    /// root, `Invalid` for another mode or when the name of a new branch is taken,
+    /// `BranchAlreadyCheckedOut` when a continued branch is in use, and the failures of
+    /// [`Self::create`]. A failed call leaves no checkout. It also takes back the branch it
+    /// made, unless that branch already holds commits of its own, and never deletes a
+    /// continued one.
     fn create_member(
         &self,
         input: &ManagedWorktreeCreate,
         slot: &SuperWorkspaceSlot,
     ) -> Result<CreatedManagedWorktree, WorktreeError>;
+
+    /// Delete the member checkout at `slot` with its uncommitted changes and unregister it
+    /// from the repository at `repo_root`. The branch stays. A checkout that is already gone
+    /// is not an error.
+    ///
+    /// # Errors
+    /// Returns `NotAllowed` for a slot outside a super workspace directory of the managed
+    /// root or one that a link stands in for, `Invalid` for a member name that is not one
+    /// path component, or a filesystem failure when the checkout remains.
+    fn remove_member(
+        &self,
+        slot: &SuperWorkspaceSlot,
+        repo_root: &str,
+    ) -> Result<(), WorktreeError>;
+
+    /// Whether the repository at `repo_root` has the local branch `branch`.
+    fn has_local_branch(&self, repo_root: &str, branch: &str) -> bool;
 
     /// Delete the local branch `branch` of the repository at `repo_root`, undoing a member
     /// whose checkout is already gone. A missing branch is not an error.

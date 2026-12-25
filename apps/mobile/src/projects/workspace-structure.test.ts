@@ -243,4 +243,37 @@ describe("buildWorkspaceStructureProjects super workspaces", () => {
     expect(result.map((entry) => entry.projectName)).toEqual(["Super Workspaces", "Alpha", "Beta"]);
     expect(result[0]?.workspaceKeys).toEqual(["host-a:ws-host-a", "host-b:ws-host-b"]);
   });
+
+  test("leaves the group out while it holds no workspace, on each host separately", () => {
+    const session = (serverId: string, workspaceIds: string[]) => {
+      const projects = [
+        project({ id: "prj_a", key: "a", root: "/a", name: "Alpha" }),
+        project({
+          id: `prj_super_${serverId}`,
+          key: SUPER_WORKSPACE_PROJECT_KEY,
+          root: "/data/worktrees/.super-workspaces",
+          name: "Super Workspaces",
+        }),
+      ];
+      const workspaces = workspaceIds.map((id) =>
+        workspace(id, `prj_super_${serverId}`, `/data/worktrees/${id}`),
+      );
+      // The store passes one-shot iterators.
+      return { serverId, projects: projects.values(), workspaces: workspaces.values() };
+    };
+
+    const empty = buildWorkspaceStructureProjects({
+      sessions: [session("host-a", []), session("host-b", [])],
+    });
+    expect(empty.map((entry) => entry.projectName)).toEqual(["Alpha"]);
+    expect(empty[0]?.hosts.map((host) => host.serverId)).toEqual(["host-a", "host-b"]);
+
+    const [group, ...others] = buildWorkspaceStructureProjects({
+      sessions: [session("host-a", []), session("host-b", ["holy-gorilla"])],
+    });
+    expect(group?.projectKey).toBe(SUPER_WORKSPACE_PROJECT_KEY);
+    expect(group?.hosts.map((host) => host.serverId)).toEqual(["host-b"]);
+    expect(group?.workspaceKeys).toEqual(["host-b:holy-gorilla"]);
+    expect(others.map((entry) => entry.projectName)).toEqual(["Alpha"]);
+  });
 });

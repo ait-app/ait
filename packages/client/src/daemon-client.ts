@@ -782,6 +782,10 @@ export type WorkspaceNotepadWritePayload = Extract<
   SessionOutboundMessage,
   { type: "workspace.notepad.write.response" }
 >["payload"];
+export type SuperWorkspaceMemberPayload = Extract<
+  SessionOutboundMessage,
+  { type: "workspace.member.add.response" }
+>["payload"];
 export type WorkspaceStoragePayload = Extract<
   SessionOutboundMessage,
   { type: "workspace.storage.get.response" }
@@ -5123,6 +5127,45 @@ export class DaemonClient {
         ...(input.scope !== undefined ? { scope: input.scope } : {}),
       },
       responseType: "workspace.worktree.archive.response",
+    });
+  }
+
+  /**
+   * Check out one more project into a super workspace. Requires `workspaceSuperMembers`.
+   * Failures the host understands resolve with `workspace: null` and an `error`.
+   */
+  addSuperWorkspaceMember(input: {
+    workspaceId: string;
+    projectId: string;
+  }): Promise<SuperWorkspaceMemberPayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"workspace.member.add.response">({
+      message: {
+        type: "workspace.member.add.request",
+        workspaceId: input.workspaceId,
+        projectId: input.projectId,
+      },
+      // A checkout of a large repository has no useful upper bound.
+      timeout: 0,
+    });
+  }
+
+  /**
+   * Delete one member's worktree, with its uncommitted changes, and take it off a super
+   * workspace. The branch stays. Requires `workspaceSuperMembers`; failures resolve as for
+   * `addSuperWorkspaceMember`.
+   */
+  removeSuperWorkspaceMember(input: {
+    workspaceId: string;
+    projectId: string;
+  }): Promise<SuperWorkspaceMemberPayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"workspace.member.remove.response">({
+      message: {
+        type: "workspace.member.remove.request",
+        workspaceId: input.workspaceId,
+        projectId: input.projectId,
+      },
+      // The project's own teardown command runs first.
+      timeout: 0,
     });
   }
 

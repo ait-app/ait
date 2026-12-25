@@ -25,6 +25,9 @@ paths:
 - 关系：在 [ADR-060](adr-060-workspace-create-worktree.md) 的统一创建入口上增加第三种来源；directory 与
   worktree 来源不变。归档时“仍有未归档 Workspace 引用就不删除 checkout”的规则
   （[ADR-130](adr-130-workspace-methods-owned-by-metadata.md)）扩展到整个 super workspace 目录。
+- 后续修订：[ADR-1236](adr-1236-super-workspace-members.md) 让成员可以在创建之后加入和移除（加入时接着已有的
+  同名分支），合成 Project 只在名下有未归档的 Workspace 时登记为活动，客户端不再把它列为项目。
+  第 3、4、12、14 条按该 ADR 理解。
 
 ## 背景
 

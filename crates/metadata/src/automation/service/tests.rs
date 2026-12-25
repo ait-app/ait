@@ -163,16 +163,22 @@ impl WorkspaceAutomationRuntime for Runtime {
         Ok(true)
     }
     fn setup_snapshot(&self, workspace_id: &str) -> Option<SetupSnapshot> {
-        (workspace_id == "snapshot").then(|| SetupSnapshot {
-            revision: 1,
-            lifecycle: SetupLifecycle::Completed,
-            worktree_path: "/repo".to_owned(),
-            branch_name: "main".to_owned(),
-            log: String::new(),
-            commands: Vec::new(),
-            truncated: false,
-            error: None,
-        })
+        ["snapshot", "running"]
+            .contains(&workspace_id)
+            .then(|| SetupSnapshot {
+                revision: 1,
+                lifecycle: if workspace_id == "running" {
+                    SetupLifecycle::Running
+                } else {
+                    SetupLifecycle::Completed
+                },
+                worktree_path: "/repo".to_owned(),
+                branch_name: "main".to_owned(),
+                log: String::new(),
+                commands: Vec::new(),
+                truncated: false,
+                error: None,
+            })
     }
 }
 
@@ -385,6 +391,54 @@ fn a_super_workspace_hands_its_member_checkouts_to_the_runtime() {
             members: Vec::new(),
         }]
     );
+}
+
+#[test]
+fn an_added_member_runs_its_setup_alone() {
+    use domain::workspace::records::{SuperWorkspace, SuperWorkspaceMember};
+    let (service, workspaces, runtime) = service();
+    let member = |project_id: &str, name: &str| SuperWorkspaceMember {
+        project_id: project_id.to_owned(),
+        name: name.to_owned(),
+        worktree_root: format!("/managed/brave-otter/{name}"),
+        cwd: format!("/managed/brave-otter/{name}"),
+        main_repo_root: format!("/{name}"),
+        branch: "brave-otter".to_owned(),
+        base_branch: None,
+    };
+    workspaces.0.lock().unwrap().push(PersistedWorkspaceRecord {
+        cwd: "/managed/brave-otter".to_owned(),
+        super_workspace: Some(SuperWorkspace {
+            members: vec![member("prj_app", "app"), member("prj_docs", "docs")],
+        }),
+        ..workspace("super", false, false)
+    });
+
+    assert!(service.start_member_setup("super", "prj_docs").unwrap());
+    // Neither runs the setup of the directory that holds the members.
+    assert!(!service.start_member_setup("super", "prj_gone").unwrap());
+    assert!(!service.start_member_setup("trusted", "prj").unwrap());
+    let setups = runtime.setups.lock().unwrap();
+    let [placement] = setups.as_slice() else {
+        panic!("one setup expected: {setups:?}");
+    };
+    assert_eq!(placement.cwd, "/managed/brave-otter");
+    assert_eq!(
+        placement
+            .members
+            .iter()
+            .map(|member| member.cwd.as_str())
+            .collect::<Vec<_>>(),
+        ["/managed/brave-otter/docs"]
+    );
+}
+
+#[test]
+fn only_an_unfinished_setup_counts_as_running() {
+    let (service, _, _) = service();
+    assert!(service.setup_running("running"));
+    assert!(!service.setup_running("snapshot"));
+    assert!(!service.setup_running("trusted"));
 }
 
 fn service() -> (WorkspaceAutomation, Workspaces, Runtime) {

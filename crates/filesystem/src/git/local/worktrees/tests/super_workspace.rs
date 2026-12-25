@@ -609,3 +609,181 @@ fn a_link_in_the_place_of_a_super_workspace_directory_is_not_followed() {
     assert!(Path::new(&other).is_dir());
     assert_eq!(std::fs::read_dir(&other).expect("directory").count(), 0);
 }
+
+fn continue_input(cwd: &Path) -> ManagedWorktreeCreate {
+    ManagedWorktreeCreate {
+        mode: WorktreeCreateMode::Continue {
+            branch_name: "brave-otter".to_owned(),
+        },
+        ..member_input(cwd)
+    }
+}
+
+#[test]
+fn a_removed_member_keeps_its_branch_and_can_continue_on_it() {
+    let fixture = Fixture::new();
+    let second = second_repository(&fixture);
+    let adapter = fixture.adapter();
+    let repo_root = path(&fixture.repository);
+    let directory = adapter
+        .create_super_directory("brave-otter", &[])
+        .expect("directory");
+    let member = slot(&directory, "repository");
+    assert!(!adapter.has_local_branch(&repo_root, "brave-otter"));
+    let created = adapter
+        .create_member(&member_input(&fixture.repository), &member)
+        .expect("member");
+    let other = adapter
+        .create_member(&member_input(&second), &slot(&directory, "second"))
+        .expect("other member");
+    let checkout = PathBuf::from(&created.worktree_path);
+    commit(&checkout, "work.txt");
+    std::fs::write(checkout.join("uncommitted.txt"), "lost\n").expect("uncommitted change");
+
+    adapter.remove_member(&member, &repo_root).expect("remove");
+
+    assert!(!checkout.exists());
+    assert_eq!(registered(&fixture.repository).len(), 1);
+    assert!(adapter.has_local_branch(&repo_root, "brave-otter"));
+    assert!(Path::new(&other.worktree_path).is_dir());
+    assert_eq!(registered(&second).len(), 2);
+    // Nothing is left to remove the second time.
+    adapter.remove_member(&member, &repo_root).expect("retry");
+
+    let again = adapter
+        .create_member(&continue_input(&fixture.repository), &member)
+        .expect("continued member");
+    assert_eq!(again.worktree_path, created.worktree_path);
+    assert_eq!(again.branch_name, "brave-otter");
+    assert_eq!(again.base_branch, created.base_branch);
+    assert_eq!(again.comparison_base_ref, created.comparison_base_ref);
+    assert_eq!(branch(&checkout), "brave-otter");
+    assert!(checkout.join("work.txt").exists());
+    assert!(!checkout.join("uncommitted.txt").exists());
+}
+
+#[test]
+fn a_member_deleted_by_hand_is_unregistered_and_does_not_hold_its_branch() {
+    let fixture = Fixture::new();
+    let adapter = fixture.adapter();
+    let repo_root = path(&fixture.repository);
+    let directory = adapter
+        .create_super_directory("brave-otter", &[])
+        .expect("directory");
+    let member = slot(&directory, "repository");
+    let created = adapter
+        .create_member(&member_input(&fixture.repository), &member)
+        .expect("member");
+    std::fs::remove_dir_all(&created.worktree_path).expect("delete by hand");
+    assert_eq!(registered(&fixture.repository).len(), 2);
+    adapter.remove_member(&member, &repo_root).expect("remove");
+    assert_eq!(registered(&fixture.repository).len(), 1);
+
+    adapter
+        .create_member(&continue_input(&fixture.repository), &member)
+        .expect("continued member");
+    std::fs::remove_dir_all(&directory).expect("delete by hand");
+    // Git still records the checkout, yet the branch is free to continue.
+    adapter
+        .create_member(&continue_input(&fixture.repository), &member)
+        .expect("continued again");
+    assert_eq!(registered(&fixture.repository).len(), 2);
+}
+
+#[test]
+fn a_failed_continuation_leaves_the_branch_alone() {
+    let fixture = Fixture::new();
+    let adapter = fixture.adapter();
+    let directory = adapter
+        .create_super_directory("brave-otter", &[])
+        .expect("directory");
+    let member = slot(&directory, "repository");
+    assert_eq!(
+        adapter
+            .create_member(&continue_input(&fixture.repository), &member)
+            .unwrap_err(),
+        WorktreeError::UnknownBranch("brave-otter".to_owned())
+    );
+
+    // The branch holds no commit of its own, so only its origin protects it from the rollback.
+    run(&fixture.repository, &["branch", "brave-otter"]);
+    let uncommitted = fixture.repository.join("uncommitted");
+    std::fs::create_dir(&uncommitted).expect("uncommitted directory");
+    assert!(matches!(
+        adapter.create_member(&continue_input(&uncommitted), &member),
+        Err(WorktreeError::Invalid(message)) if message.contains("missing from the worktree")
+    ));
+    assert_eq!(std::fs::read_dir(&directory).expect("directory").count(), 0);
+    assert_eq!(registered(&fixture.repository).len(), 1);
+    assert_eq!(branches(&fixture.repository), ["brave-otter", "main"]);
+
+    run(&fixture.repository, &["switch", "--quiet", "brave-otter"]);
+    assert_eq!(
+        adapter
+            .create_member(&continue_input(&fixture.repository), &member)
+            .unwrap_err(),
+        WorktreeError::BranchAlreadyCheckedOut("brave-otter".to_owned())
+    );
+    assert_eq!(branches(&fixture.repository), ["brave-otter", "main"]);
+
+    // The other modes could check a member out on a branch of another name.
+    let checkout = ManagedWorktreeCreate {
+        mode: WorktreeCreateMode::Checkout {
+            branch_name: "main".to_owned(),
+        },
+        ..member_input(&fixture.repository)
+    };
+    assert!(matches!(
+        adapter.create_member(&checkout, &member),
+        Err(WorktreeError::Invalid(_))
+    ));
+}
+
+#[test]
+fn member_removal_refuses_everything_but_a_member_slot() {
+    let fixture = Fixture::new();
+    let adapter = fixture.adapter();
+    let repo_root = path(&fixture.repository);
+    let directory = adapter
+        .create_super_directory("brave-otter", &[])
+        .expect("directory");
+    let created = adapter
+        .create_member(
+            &member_input(&fixture.repository),
+            &slot(&directory, "repository"),
+        )
+        .expect("member");
+    for name in ["", ".", "..", "nested/name", "../brave-otter"] {
+        assert!(
+            matches!(
+                adapter.remove_member(&slot(&directory, name), &repo_root),
+                Err(WorktreeError::Invalid(_))
+            ),
+            "{name}"
+        );
+    }
+    let managed_root = fixture.managed_root.canonicalize().expect("managed root");
+    for outside in [
+        managed_root.join("abcd1234"),
+        managed_root,
+        fixture.root.path().to_path_buf(),
+    ] {
+        assert_eq!(
+            adapter.remove_member(&slot(&path(&outside), "repository"), &repo_root),
+            Err(WorktreeError::NotAllowed),
+            "{}",
+            outside.display()
+        );
+    }
+    #[cfg(unix)]
+    {
+        let link = Path::new(&directory).join("link");
+        std::os::unix::fs::symlink(&created.worktree_path, &link).expect("link");
+        assert_eq!(
+            adapter.remove_member(&slot(&directory, "link"), &repo_root),
+            Err(WorktreeError::NotAllowed)
+        );
+    }
+    assert!(Path::new(&created.worktree_path).is_dir());
+    assert!(fixture.repository.is_dir());
+}

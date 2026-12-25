@@ -41,6 +41,16 @@ export const workspace = {
       "Todos los espacios, agentes y terminales. Bots y tareas programadas de solo lectura.",
     terminal: "Terminales independientes",
     terminalHint: "Usuario del host, sin aislamiento del agente",
+    projects: {
+      title: "Proyectos",
+      remove: "Quitar {{project}}",
+      removeTitle: "¿Quitar {{project}} de este espacio de trabajo?",
+      removeMessage:
+        "La carpeta «{{directory}}» se eliminará del disco, junto con los cambios no confirmados.\n\nLa rama {{branch}} se conserva en el repositorio del proyecto.",
+      full: "Un superespacio de trabajo puede contener hasta {{limit}} proyectos.",
+      updateHost: "Actualiza el host para añadir o quitar proyectos.",
+      failed: "No se pueden cambiar los proyectos de este espacio de trabajo",
+    },
   },
   computerUse: {
     label: "Control del escritorio",

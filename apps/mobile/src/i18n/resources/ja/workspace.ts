@@ -38,6 +38,16 @@ export const workspace = {
     nodeGuestHint: "全ワークスペース・Agent・端末の操作。Bot とスケジュールは閲覧のみ",
     terminal: "独立したターミナル",
     terminalHint: "ホストユーザーで実行。Agent の隔離対象外",
+    projects: {
+      title: "プロジェクト",
+      remove: "{{project}} を外す",
+      removeTitle: "{{project}} をこのワークスペースから外しますか？",
+      removeMessage:
+        "フォルダー「{{directory}}」は、未コミットの変更とともにディスクから削除されます。\n\nブランチ {{branch}} はプロジェクトのリポジトリに残ります。",
+      full: "スーパーワークスペースに含められるプロジェクトは最大 {{limit}} 個です。",
+      updateHost: "プロジェクトを追加または外すにはホストを更新してください。",
+      failed: "このワークスペースのプロジェクトを変更できません",
+    },
   },
   computerUse: {
     label: "デスクトップ操作",

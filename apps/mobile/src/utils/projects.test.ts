@@ -41,30 +41,32 @@ function workspace(id: string, projectId: string, root: string): WorkspaceDescri
 }
 
 describe("buildProjects", () => {
-  test("lists the super workspace project first", () => {
+  test("lists the super workspace project first, and only while it holds a workspace", () => {
     const named = (id: string, key: string, name: string) => ({
       ...descriptor(id, key, `/${id}`),
       projectDisplayName: name,
     });
-    const result = buildProjects({
-      hosts: [
-        {
-          serverId: "host-a",
-          serverName: "Host A",
-          isOnline: true,
-          projects: [
-            named("prj_a", "a", "Alpha"),
-            named("prj_super", SUPER_WORKSPACE_PROJECT_KEY, "Super Workspaces"),
-          ],
-          workspaces: [],
-        },
-      ],
-    });
+    const projectKeys = (workspaces: WorkspaceDescriptor[]) =>
+      buildProjects({
+        hosts: [
+          {
+            serverId: "host-a",
+            serverName: "Host A",
+            isOnline: true,
+            projects: [
+              named("prj_a", "a", "Alpha"),
+              named("prj_super", SUPER_WORKSPACE_PROJECT_KEY, "Super Workspaces"),
+            ],
+            workspaces,
+          },
+        ],
+      }).projects.map((project) => project.projectKey);
 
-    expect(result.projects.map((project) => project.projectKey)).toEqual([
+    expect(projectKeys([workspace("ws-super", "prj_super", "/data/worktrees/super")])).toEqual([
       SUPER_WORKSPACE_PROJECT_KEY,
       "a",
     ]);
+    expect(projectKeys([])).toEqual(["a"]);
   });
 
   test("uses the grouped project list while retaining each host project id", () => {

@@ -9,8 +9,8 @@ use domain::workspace::registry::{
     ActiveProjectInput, RegistryError, WorkspaceMutationContext, generate_workspace_id,
 };
 use domain::workspace::worktrees::{
-    ManagedWorktreeCreate, OwnedSuperWorkspace, SuperWorkspaceCreation, SuperWorkspaceSlot,
-    WorktreeCreateMode, WorktreeError,
+    CreatedManagedWorktree, ManagedWorktreeCreate, OwnedSuperWorkspace, SuperWorkspaceCreation,
+    SuperWorkspaceSlot, WorktreeCreateMode, WorktreeError,
 };
 use model::workspace::worktrees::ManagedWorktrees;
 
@@ -20,7 +20,7 @@ use super::{
 };
 
 /// Most member projects one super workspace may hold.
-const MAX_MEMBERS: usize = 16;
+pub(super) const MAX_MEMBERS: usize = 16;
 /// Derived display name of the Project that owns every super workspace of a host.
 const PROJECT_NAME: &str = "Super Workspaces";
 /// Member directory name of a repository whose root has no usable name.
@@ -92,6 +92,8 @@ impl Worktrees {
             Ok(created) => return Ok(created),
             Err(cause) => cause,
         };
+        // The Project is made ready before the Workspace is stored.
+        self.archive_empty_super_project(timestamp);
         if let Err(rollback) = self.managed.remove_super_directory(&owned) {
             return Err(WorktreesError::Rollback {
                 cause: Box::new(cause),
@@ -126,13 +128,7 @@ impl Worktrees {
             {
                 return Err(invalid(&format!("Project {project_id} is selected twice")));
             }
-            let project = self.active_project(project_id)?;
-            if is_super_project(&project) {
-                return Err(invalid(
-                    "The super workspace project cannot be a member of a super workspace",
-                ));
-            }
-            let repo_root = self.managed.repository_root(&project.root_path)?;
+            let (project, repo_root) = self.member_project(project_id)?;
             if let Some(other) = sources.iter().find(|source| source.repo_root == repo_root) {
                 return Err(invalid(&format!(
                     "Projects {} and {} are in the same Git repository; select one of them",
@@ -140,7 +136,8 @@ impl Worktrees {
                     project.display_name()
                 )));
             }
-            let name = member_name(&repo_root, &sources);
+            let taken: Vec<&str> = sources.iter().map(|source| source.name.as_str()).collect();
+            let name = member_name(&repo_root, &taken);
             sources.push(MemberSource {
                 project,
                 repo_root,
@@ -148,6 +145,22 @@ impl Worktrees {
             });
         }
         Ok(sources)
+    }
+
+    /// The active project `id` and the root of its Git repository, when it may be a member of
+    /// a super workspace.
+    pub(super) fn member_project(
+        &self,
+        id: &str,
+    ) -> Result<(PersistedProjectRecord, String), WorktreesError> {
+        let project = self.active_project(id)?;
+        if is_super_project(&project) {
+            return Err(invalid(
+                "The super workspace project cannot be a member of a super workspace",
+            ));
+        }
+        let repo_root = self.managed.repository_root(&project.root_path)?;
+        Ok((project, repo_root))
     }
 
     /// Check out every member in `directory` on a branch named like it, adding each to
@@ -174,15 +187,11 @@ impl Worktrees {
                     name: source.name.clone(),
                 },
             )?;
-            members.push(SuperWorkspaceMember {
-                project_id: source.project.project_id.clone(),
-                name: source.name.clone(),
-                worktree_root: created.worktree_path,
-                cwd: created.workspace_cwd,
-                main_repo_root: created.repo_root,
-                branch: created.branch_name,
-                base_branch: created.base_branch.or(created.comparison_base_ref),
-            });
+            members.push(member_record(
+                source.project.project_id.clone(),
+                source.name.clone(),
+                created,
+            ));
         }
         Ok(())
     }
@@ -195,16 +204,7 @@ impl Worktrees {
         directory: &str,
         timestamp: &str,
     ) -> Result<CreatedWorkspace, WorktreesError> {
-        let project = self
-            .projects
-            .get_or_create_active_by_root(&ActiveProjectInput {
-                root_path: self.managed.super_project_root()?,
-                kind: PersistedProjectKind::NonGit,
-                display_name: PROJECT_NAME.to_owned(),
-                project_key: Some(SUPER_WORKSPACE_PROJECT_KEY.to_owned()),
-                timestamp: timestamp.to_owned(),
-            })
-            .map_err(map_registry)?;
+        let project = self.active_super_project(timestamp)?;
         let workspace = PersistedWorkspaceRecord {
             workspace_id: input.workspace_id.clone().map_or_else(
                 || generate_workspace_id().map_err(|_| WorktreesError::Registry),
@@ -252,6 +252,130 @@ impl Worktrees {
             Ok(()) | Err(RegistryError::Observer) => Ok(CreatedWorkspace { workspace, project }),
             Err(error) => Err(map_registry(error)),
         }
+    }
+
+    /// The Project of the super workspaces, active: the archived record comes back with its
+    /// identity, and the first super workspace of a host registers it.
+    fn active_super_project(
+        &self,
+        timestamp: &str,
+    ) -> Result<PersistedProjectRecord, WorktreesError> {
+        let root_path = self.managed.super_project_root()?;
+        let projects = self.projects.list().map_err(map_registry)?;
+        let recorded = || projects.iter().filter(|project| is_super_project(project));
+        if recorded().all(PersistedProjectRecord::is_archived)
+            && let Some(archived) =
+                recorded().max_by(|left, right| left.archived_at.cmp(&right.archived_at))
+            && let Some(restored) = self
+                .projects
+                .update(&archived.project_id, &|project| PersistedProjectRecord {
+                    root_path: root_path.clone(),
+                    updated_at: timestamp.to_owned(),
+                    archived_at: None,
+                    ..project.clone()
+                })
+                .map_err(map_registry)?
+        {
+            return Ok(restored);
+        }
+        self.projects
+            .get_or_create_active_by_root(&ActiveProjectInput {
+                root_path,
+                kind: PersistedProjectKind::NonGit,
+                display_name: PROJECT_NAME.to_owned(),
+                project_key: Some(SUPER_WORKSPACE_PROJECT_KEY.to_owned()),
+                timestamp: timestamp.to_owned(),
+            })
+            .map_err(map_registry)
+    }
+
+    /// Archive the Project of the super workspaces when it owns no active Workspace, so that a
+    /// host without super workspaces does not list it.
+    ///
+    /// Holding this service orders the check with [`Self::create_super`] and
+    /// [`Self::reopen_super`], which store a Workspace under that Project. A registry failure is
+    /// logged only: the archive that led here is complete, and the next one or the next start
+    /// repeats the check.
+    pub fn archive_empty_super_project(&self, timestamp: &str) {
+        let archived = (|| {
+            let projects = self.projects.list()?;
+            let mut active = projects
+                .iter()
+                .filter(|project| is_super_project(project) && !project.is_archived())
+                .peekable();
+            if active.peek().is_none() {
+                return Ok(());
+            }
+            let workspaces = self.workspaces.list()?;
+            for project in active {
+                let in_use = workspaces.iter().any(|workspace| {
+                    workspace.project_id == project.project_id && !workspace.is_archived()
+                });
+                if !in_use {
+                    self.projects.archive(&project.project_id, timestamp)?;
+                }
+            }
+            Ok::<_, RegistryError>(())
+        })();
+        if let Err(error) = archived {
+            tracing::warn!(%error, "could not archive the empty super workspace project");
+        }
+    }
+
+    /// Make an archived super workspace active again, for a directory that outlived its archive
+    /// because another Workspace inside it was still open.
+    ///
+    /// # Errors
+    /// Returns an unknown Workspace, one that is not a super workspace, and registry failures.
+    pub(crate) fn reopen_super(
+        &self,
+        workspace_id: &str,
+        timestamp: &str,
+    ) -> Result<CreatedWorkspace, WorktreesError> {
+        let recorded = self
+            .workspaces
+            .get(workspace_id)
+            .map_err(map_registry)?
+            .ok_or_else(|| WorktreesError::UnknownWorkspace(workspace_id.to_owned()))?;
+        if recorded.super_workspace.is_none() {
+            return Err(invalid(NOT_A_SUPER_WORKSPACE));
+        }
+        let project = self.active_super_project(timestamp)?;
+        let reopened = self
+            .workspaces
+            .update(workspace_id, &|workspace| PersistedWorkspaceRecord {
+                project_id: project.project_id.clone(),
+                archived_at: None,
+                ..workspace.clone()
+            })
+            .map_err(map_registry)
+            .and_then(|workspace| {
+                workspace.ok_or_else(|| WorktreesError::UnknownWorkspace(workspace_id.to_owned()))
+            });
+        match reopened {
+            Ok(workspace) => Ok(CreatedWorkspace { workspace, project }),
+            Err(error) => {
+                self.archive_empty_super_project(timestamp);
+                Err(error)
+            }
+        }
+    }
+}
+
+/// Record of the member checkout `created` for project `project_id` at directory `name`.
+pub(super) fn member_record(
+    project_id: String,
+    name: String,
+    created: CreatedManagedWorktree,
+) -> SuperWorkspaceMember {
+    SuperWorkspaceMember {
+        project_id,
+        name,
+        worktree_root: created.worktree_path,
+        cwd: created.workspace_cwd,
+        main_repo_root: created.repo_root,
+        branch: created.branch_name,
+        base_branch: created.base_branch.or(created.comparison_base_ref),
     }
 }
 
@@ -305,9 +429,10 @@ fn directory_name(slug: &str) -> String {
 }
 
 /// Directory name of the repository at `repo_root` inside the super workspace: the name of
-/// its directory, with a number when an earlier member took it. Names that differ only in
-/// case count as taken, because the default macOS and Windows file systems fold them.
-fn member_name(repo_root: &str, taken: &[MemberSource]) -> String {
+/// its directory, with a number when it is among the names `taken` by earlier members. Names
+/// that differ only in case count as taken, because the default macOS and Windows file
+/// systems fold them.
+pub(super) fn member_name(repo_root: &str, taken: &[&str]) -> String {
     let name = basename(repo_root);
     let base = if name.trim().is_empty()
         || matches!(name.as_str(), "." | "..")
@@ -318,9 +443,8 @@ fn member_name(repo_root: &str, taken: &[MemberSource]) -> String {
         name
     };
     let free = |candidate: &str| {
-        !taken
-            .iter()
-            .any(|source| source.name.to_lowercase() == candidate.to_lowercase())
+        let candidate = candidate.to_lowercase();
+        !taken.iter().any(|name| name.to_lowercase() == candidate)
     };
     if free(&base) {
         return base;
@@ -335,6 +459,9 @@ fn member_name(repo_root: &str, taken: &[MemberSource]) -> String {
     }
 }
 
-fn invalid(message: &str) -> WorktreesError {
+/// Business rejection of a request that only a super workspace can serve.
+pub(super) const NOT_A_SUPER_WORKSPACE: &str = "This workspace is not a super workspace";
+
+pub(super) fn invalid(message: &str) -> WorktreesError {
     WorktreeError::Invalid(message.to_owned()).into()
 }

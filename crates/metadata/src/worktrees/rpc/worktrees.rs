@@ -1,10 +1,15 @@
 //! Worktree request validation and response projection.
 
 /// Client methods implemented by this component; consumed by capability discovery.
+///
+/// A member of a super workspace is a checkout of another project, so only a whole-Host share
+/// reaches the `workspace.member` methods.
 pub const METHODS: &[MethodSpec] = &[
     MethodSpec::request("workspace.worktree.list.request").read(GuestTarget::WorktreePaths),
     MethodSpec::request("workspace.worktree.create.request").write(GuestTarget::WorktreeCreate),
     MethodSpec::request("workspace.worktree.archive.request").write(GuestTarget::WorktreeArchive),
+    MethodSpec::request("workspace.member.add.request").write(GuestTarget::Node),
+    MethodSpec::request("workspace.member.remove.request").write(GuestTarget::Node),
 ];
 
 use model::methods::{GuestTarget, Method, MethodSpec, split};
@@ -14,9 +19,10 @@ use serde_json::Value;
 use crate::support::error::ErrorCode;
 use crate::support::time::now_timestamp;
 use crate::worktrees::protocol::worktrees::{
-    CheckoutError, CheckoutErrorCode, WorktreeArchiveRequest, WorktreeArchiveResult,
-    WorktreeArchiveScope, WorktreeCreateAction, WorktreeCreateRequest, WorktreeCreateResult,
-    WorktreeListEntry, WorktreeListRequest, WorktreeListResult,
+    CheckoutError, CheckoutErrorCode, WorkspaceMemberRequest, WorkspaceMemberResult,
+    WorktreeArchiveRequest, WorktreeArchiveResult, WorktreeArchiveScope, WorktreeCreateAction,
+    WorktreeCreateRequest, WorktreeCreateResult, WorktreeListEntry, WorktreeListRequest,
+    WorktreeListResult,
 };
 use crate::worktrees::service::worktrees::{
     ArchiveScope, ArchiveWorktree, CreateAction, CreateWorktree, WorktreeFailureKind, Worktrees,
@@ -194,6 +200,38 @@ pub fn archive_input(request: WorktreeArchiveRequest) -> ArchiveWorktree {
             WorktreeArchiveScope::Worktree => ArchiveScope::Worktree,
         },
     }
+}
+
+/// Decode a request to add a project to a super workspace or remove one from it.
+/// # Errors
+/// Returns `InvalidMessage` for parameters that do not name a Workspace and a Project.
+pub fn member_request(params: Value) -> Result<WorkspaceMemberRequest, ErrorCode> {
+    Ok(decode(params)?)
+}
+
+/// Encode the reply to a member change: the updated workspace descriptor, or why the members
+/// did not change.
+///
+/// The host composes these requests, because a member's setup and teardown run between calls
+/// to the worktree service.
+/// # Errors
+/// Returns `RegistryIo` when the reply cannot be encoded.
+pub fn member_reply(outcome: Result<Value, WorktreesError>) -> Result<Value, ErrorCode> {
+    encode(
+        match outcome {
+            Ok(workspace) => WorkspaceMemberResult {
+                workspace: Some(workspace),
+                error: None,
+                error_code: None,
+            },
+            Err(error) => WorkspaceMemberResult {
+                workspace: None,
+                error_code: Some(error.code()),
+                error: Some(error.to_string()),
+            },
+        },
+        ErrorCode::RegistryIo,
+    )
 }
 
 /// Project a categorized worktree failure into its public, safe checkout error.

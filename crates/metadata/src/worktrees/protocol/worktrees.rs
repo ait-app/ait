@@ -200,6 +200,29 @@ pub(crate) struct WorktreeCreateResult {
     pub(crate) setup_skipped_reason: Option<String>,
 }
 
+/// Add a project to a super workspace, or remove one from it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceMemberRequest {
+    /// Super workspace to change.
+    pub workspace_id: String,
+    /// Project to add, or whose member to remove.
+    pub project_id: String,
+}
+
+/// Outcome of a member change.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WorkspaceMemberResult {
+    /// Updated workspace descriptor; null after a failure.
+    pub(crate) workspace: Option<Value>,
+    /// Inline error text.
+    pub(crate) error: Option<String>,
+    /// Stable error category, present with `error`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) error_code: Option<&'static str>,
+}
+
 fn optional_positive_u64<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<u64>, D::Error> {

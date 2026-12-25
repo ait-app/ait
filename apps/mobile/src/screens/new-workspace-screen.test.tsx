@@ -1915,6 +1915,26 @@ describe("NewWorkspaceScreen super workspace", () => {
     expect(h.updatePreferences).not.toHaveBeenCalledWith({ isolation: "super-workspace" });
   });
 
+  it("still adds a super workspace after the group left the project list", () => {
+    h.preferences.current = { isolation: "local" };
+    const route = {
+      projectId: "super",
+      sourceDirectory: "/work/super",
+      displayName: "Super Workspaces",
+    };
+    const view = renderScreen(route);
+    h.projects = [project("p1", "Alpha"), project("p2", "Beta")];
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <NewWorkspaceScreen serverId="local" draftId="draft-1" {...route} />
+      </QueryClientProvider>,
+    );
+    expect(
+      within(view.getByTestId("workspace-create-isolation-trigger")).getByText("Super workspace"),
+    ).toBeTruthy();
+    expect(within(projectTrigger(view)).getByText("Alpha")).toBeTruthy();
+  });
+
   it("starts a forked Agent at the root of the super workspace", async () => {
     h.preferences.current = { isolation: "super-workspace" };
     useWorkspaceDraftSubmissionStore.getState().setDraftSetup({

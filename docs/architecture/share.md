@@ -120,6 +120,9 @@ API 负责解析路径、完整标识和创建者标签，将资源事实交给 
 - Project 访客不能创建 super workspace，也不能归档位于其他 Project 的 super workspace 目录之内的 Workspace：
   两者都越过所分享的 Project。访客不能改写的项目配置文件包括这台 Host 上每个 super workspace 成员 checkout
   的 `ait.json`，不论访客经由哪个 Workspace 到达它（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
+- 只有所有者，以及以 `operate` 或 `collaborator` 角色分享整台 Host 的访客可以给 super workspace 加入或移除
+  成员：成员是另一个 Project 的 checkout。整台 Host 分享的其他角色，以及 Project、Workspace 和 Agent 分享的
+  访客得到 `forbidden`（[ADR-1236](../decisions/workspace/adr-1236-super-workspace-members.md)）。
 - Workspace 和 Project 的访客不能订阅整台 Host 的事件，也不能使用[目录同步](directory.md)的游标；
   客户端对这类连接改用按范围的读取。
 - 旧版 `operate` 整台 Host 的访客可以调用绝大多数方法，但分享、发布、推送等账号所有者的操作仍被排除，Bot 和定时任务只读。
