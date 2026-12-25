@@ -7,7 +7,7 @@
 //! never publishes never receives one.
 
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use model::hub::{CallError, Center, LinkState};
 use model::share::{Audience, Outcome, PUBLISH_METHOD, Published, Rejected, ShareBook};
@@ -15,7 +15,8 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{COALESCE, MAX_BACKOFF, RETRY};
+use super::COALESCE;
+use super::backoff::{self, Backoff};
 
 /// The local share list settled on one logical link. A legacy center receives its group entries.
 #[derive(Debug, PartialEq)]
@@ -79,19 +80,12 @@ pub(super) async fn run(
     let mut changes = book.changes();
     let mut status = center.share_status();
     let mut publisher = Publisher::default();
-    let mut backoff = RETRY;
+    let mut backoff = Backoff::new();
     loop {
         // Release the watch borrow before awaiting the call.
         let current = state.borrow_and_update().clone();
         let attempt = publish(center.as_ref(), book.as_ref(), &current, &mut publisher).await;
-        let pause = if attempt == Attempt::Retry {
-            let pause = backoff;
-            backoff = (backoff * 2).min(MAX_BACKOFF);
-            pause
-        } else {
-            backoff = RETRY;
-            Duration::MAX
-        };
+        let pause = backoff.after(attempt == Attempt::Retry);
         tokio::select! {
             () = cancel.cancelled() => return,
             link = state.changed() => if link.is_err() { return },
@@ -110,7 +104,7 @@ pub(super) async fn run(
                     book.apply(outcome);
                 }
             }
-            () = tokio::time::sleep(pause), if pause != Duration::MAX => {}
+            () = backoff::pause(pause) => {}
         }
     }
 }

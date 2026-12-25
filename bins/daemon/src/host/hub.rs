@@ -1,6 +1,7 @@
 //! Host publication application: bounded ingress, durable retry and directory projection.
 
 mod automation;
+mod backoff;
 mod events;
 mod markers;
 mod outbox;
@@ -367,20 +368,19 @@ impl Application {
     async fn deliver(&self) {
         let mut state = self.center.state();
         let mut delay = Duration::ZERO;
-        let mut backoff = RETRY;
+        let mut backoff = backoff::Backoff::new();
         loop {
             let current = state.borrow().clone();
             if current.online && delay.is_zero() {
                 match self.attempt(current).await {
                     Ok(true) => {
-                        backoff = RETRY;
+                        backoff.reset();
                         continue;
                     }
                     Ok(false) => {}
                     Err(error) => {
                         tracing::warn!(%error, "Host publication delivery will retry");
-                        delay = backoff;
-                        backoff = backoff.saturating_mul(2).min(MAX_BACKOFF);
+                        delay = backoff.fail();
                     }
                 }
             }
