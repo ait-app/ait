@@ -27,9 +27,11 @@ log({'args': args, 'hasEnvironment': os.environ.get('AGY_TEST_ENV') == 'test-onl
 if args == ['--version']:
     print('1.3.0')
     sys.exit(0)
+USAGE = ['usage', '--output-format', 'json']
 if scenario == 'signed-out':
-    # Native model listing fails silently; print/stream startup would launch OAuth.
-    if args != ['models']:
+    # Model listing and the usage subcommand fail silently; print/stream startup would
+    # launch OAuth.
+    if args not in (['models'], USAGE):
         log({'loginAttempt': True})
     sys.stderr.write('authentication required\n')
     sys.exit(1)
@@ -52,7 +54,7 @@ if args == ['models']:
     print('plain-test\tPlain Test')
     sys.exit(0)
 
-if args == ['--print', '/usage', '--output-format', 'json']:
+if args == USAGE:
     if scenario == 'quota-auth-error':
         sys.stderr.write('authentication required; token=fixture-secret\n')
         sys.exit(1)

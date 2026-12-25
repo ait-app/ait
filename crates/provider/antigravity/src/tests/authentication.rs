@@ -1,5 +1,7 @@
 use super::*;
 
+const USAGE: [&str; 3] = ["usage", "--output-format", "json"];
+
 fn sign_out(directory: &TempDir, client: &mut AntigravityClient) {
     client.environment = AgentEnvironment::try_from(BTreeMap::from([
         ("AGY_FIXTURE_SCENARIO".to_owned(), "signed-out".to_owned()),
@@ -27,7 +29,7 @@ async fn repeated_usage_refreshes_stop_before_interactive_authentication() {
 
     let calls = logs(&directory);
     assert_eq!(calls.len(), 3);
-    assert!(calls.iter().all(|call| call["args"] == json!(["models"])));
+    assert!(calls.iter().all(|call| call["args"] == json!(USAGE)));
 }
 
 #[tokio::test]
@@ -69,11 +71,6 @@ async fn native_login_recovery_allows_a_later_usage_refresh() {
 
     assert_eq!(report["status"], "available");
     let calls = logs(&directory);
-    assert_eq!(calls.len(), 3);
-    assert_eq!(calls[0]["args"], json!(["models"]));
-    assert_eq!(calls[1]["args"], json!(["models"]));
-    assert_eq!(
-        calls[2]["args"],
-        json!(["--print", "/usage", "--output-format", "json"])
-    );
+    assert_eq!(calls.len(), 2);
+    assert!(calls.iter().all(|call| call["args"] == json!(USAGE)));
 }

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Ait no longer opens a Google sign-in page in your browser while it refreshes Antigravity
+  quota in the background. This happened when the Antigravity CLI (agy) could not renew its
+  login in time, for example during a network interruption, and repeated on every retry. Ait
+  now reads the quota with a command that never asks you to sign in, so the usage card shows
+  the last known quota until the login works again. Quota needs agy 1.5.22 or newer. Update
+  the Host daemon to use it.
+
 - You can now change which projects a super workspace holds. The workspace's **Settings** tab
   lists them under **Projects**. **Add project** creates a worktree of another Git project in the
   workspace folder, on the workspace's branch, and runs that project's `worktree.setup`. Removing

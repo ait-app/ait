@@ -8,7 +8,7 @@ import sys
 args = sys.argv[1:]
 scenario = os.environ.get('AGY_ACP_SCENARIO', '')
 if args == ['--version']:
-    print(os.environ.get('AGY_ACP_VERSION', '1.5.18'))
+    print(os.environ.get('AGY_ACP_VERSION', '1.5.22'))
     sys.exit(0)
 if args == ['acp', '--help']:
     if scenario == 'no-acp':
@@ -132,7 +132,7 @@ for line in sys.stdin:
                 session_caps = {'resume': {}, 'close': {}, 'list': {}, 'load': {}}
                 load_session = True
             reply(request, {'protocolVersion': 1,
-                'agentInfo': {'name': 'Antigravity ACP Server', 'version': os.environ.get('AGY_ACP_VERSION', '1.5.18')},
+                'agentInfo': {'name': 'Antigravity ACP Server', 'version': os.environ.get('AGY_ACP_VERSION', '1.5.22')},
                 'agentCapabilities': {
                 'loadSession': load_session,
                 'promptCapabilities': {'image': scenario != 'missing-capability'},
