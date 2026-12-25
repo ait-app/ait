@@ -8,6 +8,7 @@ mod execution;
 mod file_changes;
 mod live;
 mod mcp;
+mod project_mcp;
 mod questionnaire;
 mod quota;
 mod steer;

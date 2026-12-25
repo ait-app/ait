@@ -7,7 +7,8 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::file_changes::FileCalls;
-use super::{MiniMaxClient, PROVIDER, catalog, config, questions, quota};
+use super::project_mcp::Approvals;
+use super::{MiniMaxClient, PROVIDER, catalog, config, project_mcp, questions, quota};
 use provider_core::ports::account_usage::{PreparedUsage, UsageIdentity};
 use provider_core::ports::agent_session::{
     AgentSession, AgentSessionError, AgentSessionSpec, AgentTurnEvent,
@@ -36,6 +37,8 @@ pub(super) struct Session {
     pub(super) options: Value,
     capabilities: Value,
     supports_steer: bool,
+    /// Approval of the workspace's MCP servers, listed ahead of a prompt.
+    project_mcp: Approvals,
     active: Option<(String, String)>,
     stream: Stream,
     /// File-tool calls of the active prompt, for typed change rows.
@@ -57,6 +60,8 @@ const ADMISSION_WINDOW: Duration = Duration::from_secs(1);
 /// Native refusal of a prompt while another Turn of the session is still running.
 const BUSY_REFUSAL: &str = "Session already has an active Turn";
 const STEER: &str = "mcode/session/steer";
+/// Longest wait for the native command list, which follows the session response at once.
+const COMMANDS_WINDOW: Duration = Duration::from_secs(1);
 
 /// Create or resume a native ACP writer; rejects foreign handles and unsupported settings.
 /// Uses `client` launch settings and `spec`; `handle` selects native resume when present.
@@ -107,6 +112,7 @@ pub(super) async fn open(
         supports_steer: initialize_meta["minimax-code/extensions"]["methods"]
             .as_array()
             .is_some_and(|methods| methods.iter().any(|method| method == STEER)),
+        project_mcp: Approvals::new(&initialize_meta),
         active: None,
         stream: Stream::new(client.images.clone()),
         files: FileCalls::default(),
@@ -240,6 +246,7 @@ impl Session {
         let (rpc_id, first) = if std::mem::take(&mut self.cancelled) {
             self.admit(&params).await?
         } else {
+            self.list_mcp().await?;
             (self.transport.begin("session/prompt", params).await?, None)
         };
         self.stream.begin(turn.clone());
@@ -261,6 +268,50 @@ impl Session {
             self.consume(&message)?;
         }
         Ok(turn)
+    }
+
+    /// Ask the agent which workspace MCP servers await approval, once per `.mcp.json` state.
+    ///
+    /// The command is queued ahead of the prompt that follows and [`Self::consume`] takes its
+    /// answer. Awaiting it here could exceed the control deadline and close the session: the
+    /// agent first lets background work of the previous Turn end, for up to ten minutes.
+    ///
+    /// # Errors
+    ///
+    /// Returns transport failures and invalid session state updates.
+    async fn list_mcp(&mut self) -> Result<(), AgentSessionError> {
+        let Some(stamp) = self.project_mcp.unlisted(&self.spec.cwd).await else {
+            return Ok(());
+        };
+        let deadline = tokio::time::Instant::now() + COMMANDS_WINDOW;
+        while self.project_mcp.offered().is_none() {
+            match tokio::time::timeout_at(deadline, self.transport.receive()).await {
+                Ok(message) => self.consume(&message?)?,
+                Err(_) => self.project_mcp.stop_waiting(),
+            }
+        }
+        // An unknown command would start inference, so only an advertised one is sent.
+        if self.project_mcp.offered() == Some(true) {
+            let params = project_mcp::prompt(&self.id);
+            let id = self.transport.begin("session/prompt", params).await?;
+            self.project_mcp.submitted(id, stamp);
+        }
+        Ok(())
+    }
+
+    /// Report what the listing answered by `message` says about the active turn's servers.
+    /// Returns false when `message` answers another request.
+    fn settle_mcp(&mut self, message: &Value) -> bool {
+        let Some(listing) = self.project_mcp.settle(message) else {
+            return false;
+        };
+        if let Some((turn, _)) = &self.active
+            && let Some(item) = listing.notice()
+        {
+            let key = format!("native:{turn}:mcp-approval");
+            self.stream.events.push_back(timeline(turn, key, item));
+        }
+        true
     }
 
     /// A failed exchange leaves admission uncertain. Close the writer before any later input.
@@ -410,6 +461,9 @@ impl Session {
                     return Err(AgentSessionError::Failed);
                 }
                 let update = &message["params"]["update"];
+                if self.project_mcp.observe(update) {
+                    return Ok(());
+                }
                 if update["sessionUpdate"] == "config_option_update" {
                     self.options = config::state(update, Some(&self.options))?;
                     self.stream
@@ -456,6 +510,9 @@ impl Session {
                     .push_back(AgentTurnEvent::PermissionRequested(request));
             }
             None => {
+                if self.settle_mcp(message) {
+                    return Ok(());
+                }
                 let (turn, id) = self.active.as_ref().ok_or(AgentSessionError::Failed)?;
                 if message["id"] != *id {
                     return Err(AgentSessionError::Failed);
@@ -521,6 +578,11 @@ fn user_message(
     if let Some(id) = client_id {
         item["clientMessageId"] = json!(id);
     }
+    timeline(turn, key, item)
+}
+
+/// Timeline event that adds `item` to `turn` now.
+fn timeline(turn: &str, key: String, item: Value) -> AgentTurnEvent {
     AgentTurnEvent::Timeline(provider_core::protocol::timeline::NativeItem {
         key,
         turn_id: Some(turn.to_owned()),
@@ -711,7 +773,8 @@ impl AgentSession for Session {
         }
         self.cancel_prompt().await?;
         let result = tokio::time::timeout(self.transport.control_deadline(), async {
-            while self.active.is_some() {
+            // The agent answers a queued listing as cancelled too; a later prompt must not see it.
+            while self.active.is_some() || self.project_mcp.awaiting() {
                 let message = self.transport.receive().await?;
                 self.consume(&message)?;
                 // Requests raced with the cancellation must not block the agent's settlement.

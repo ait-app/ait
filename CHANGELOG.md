@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **MiniMax Code** agents now warn you when an MCP server from the workspace's `.mcp.json` is
+  waiting for approval. MiniMax Code 0.9.0 and newer do not connect these servers until you
+  approve them on the Host, and ask again for each new worktree and after each change, but gave
+  no sign of it in Ait: the agent simply lacked the tools. Review the file, run
+  `mcode mcp approve <name>` in the workspace directory, then send another message. MCP servers
+  you configure in Ait need no approval. An agent in a sandboxed or read-only workspace cannot
+  approve servers itself. Update the Host daemon to use it.
+
 - Ait no longer opens a Google sign-in page in your browser while it refreshes Antigravity
   quota in the background. This happened when the Antigravity CLI (agy) could not renew its
   login in time, for example during a network interruption, and repeated on every retry. Ait

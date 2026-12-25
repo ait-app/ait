@@ -13,7 +13,7 @@ mcode --version
 mcode login
 ```
 
-当前验证版本为 **0.8.2**（2026-12-05 本机安装版本）。如果 npm 阻止安装脚本，
+当前验证版本为 **0.9.2**（2026-12-25）。如果 npm 阻止安装脚本，
 MiniMax Code 的 SQLite 组件需要显式允许；支持 `--allow-scripts` 的 npm 可执行：
 
 ```sh
@@ -40,8 +40,10 @@ Default/Low/Medium/High/Xhigh/Max 等级、没有开关。
 
 - 未设置开关时，AIT 优先保持当前变体。所选变体被原生拒绝时依次尝试该模型的其他变体，
   开关要求的变体被拒绝时也一样，会话不会因此失败。
-- 思考强度只在推理变体上生效：开关关闭时忽略已保存的等级，开关打开时该变体不提供的等级
-  会被拒绝。
+- 思考强度只在推理变体上生效：开关关闭，或当前变体不提供已保存的等级时，忽略该等级并保持
+  原生等级，会话照常打开。
+- 0.9.2 起，直连 MiniMax API Key 的模型不再提供 `Default`，只列出具体等级；此前保存的
+  `default` 按上一条处理，不需要手动修改。
 - 运行中的会话修改开关后下一轮生效，开关先显示已保存的值。
 - 此前保存的思考选项 `off`、`thinking`、`thinking:<等级>` 仍按原含义选择变体和等级，
   显式设置开关时以开关为准。旧会话保存的完整原生模型值仍按原值应用，运行时信息只报告
@@ -69,6 +71,31 @@ export AIT_SERVER_MINIMAX_CODE_BIN=/absolute/path/to/mcode
 
 该变量只填写可执行文件路径；会话启动时 adapter 会追加 `acp`，不经过 shell。
 宿主继承原生环境；不要把凭据写入仓库或作为启动参数提交。
+
+Ait 不传 0.9.0 新增的 `mcode acp --config`：会话使用当前 profile 的 `config.yaml`，与终端中的
+`mcode`、额度查询和标题生成一致。需要另一份配置时用 `MINIMAX_PROFILE` 或 `MINIMAX_DATA_DIR` 切换 profile。
+
+## 工作区 `.mcp.json` 的审批
+
+`mcode` 0.9.0 起，工作区 `.mcp.json` 中的每个 MCP 服务器都要先在本机审批才会连接。审批按 profile、
+工作区真实路径和该服务器的配置摘要保存，因此新建的 worktree 要重新审批，修改配置后也要重新审批。
+未审批的服务器不会阻塞回合，但 ACP 不发任何通知，Agent 只是缺少这些工具。
+
+Ait 在发送消息时检查审批状态，有服务器等待审批就在对话中显示警告；`.mcp.json` 不变时只提示一次。
+审阅 `.mcp.json` 后，在该 Host 的工作区目录执行：
+
+```sh
+mcode mcp list
+mcode mcp approve <name>
+```
+
+审批后不用重启会话，下一条消息即可使用这些服务器。撤销用 `mcode mcp revoke <name>`。
+
+- Ait 不代为审批：`.mcp.json` 来自仓库，批准即允许它在本机启动进程。沙箱化或只读 Workspace 中的 Agent
+  不能写入审批记录，需要由你在该 Host 的终端中执行上述命令。
+- 在 Ait 中配置的 MCP servers 和自动注入的 `ait` 属于会话配置，不需要审批。
+- 已审批但仍不可用时，在该目录启动 `mcode`，输入 `/mcp` 查看状态。工作区服务器不能使用明文的
+  远程 HTTP 地址，也不能重定向到内网。
 
 ## 订阅用量
 
