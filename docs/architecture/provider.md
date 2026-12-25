@@ -223,7 +223,7 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   只读回放完成，旧版 CLI 缺失对应能力时按握手结果自动降级；`supports_history_replay` 保持 `false`。
   配置变更在轮次边界恢复并整体确认最终模型、思考等级及模式后生效，后续选项不得重置已确认值；
   ACP 每轮用量只提交一个账本 segment，累计展示保存于可选 `metadata.acpUsage`，与上下文占用独立；
-  结构化摘要（headless `--json-schema`）、账号额度（`--print /usage`）与未接入能力保持原边界
+  结构化摘要（headless `--json-schema`）、账号额度（`agy usage`）与未接入能力保持原边界
   （[ADR-312](../decisions/providers/adr-312-antigravity-acp-migration.md)）。
   BTW 使用独立辅助 ACP 进程的原生 SIDE_QUESTION，不恢复主 conversation；按原生模型目录
   精确确认冻结模型与思考强度，禁用工具与 MCP。取消只回收辅助进程组，问答保存在既有侧话题存储。

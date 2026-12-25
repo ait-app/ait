@@ -30,6 +30,10 @@ paths:
 这是 adapter 内部可用性与提示策略的调整，现行行为见 [Provider 规格](../../architecture/provider.md)
 与 [操作说明](../../operations/antigravity.md)；下文记录最初的版本门槛决策。
 
+修订说明（2026-12-25）：“保留辅助命令边界”中的账号额度查询现改用只读子命令 `agy usage --output-format json`
+（agy 1.5.22 起提供，输出相同）。`agy --print /usage` 在静默刷新登录失败或超时时会打开浏览器登录，
+后台刷新不再使用它；额度查询仍是独立的只读辅助命令，边界不变。见[操作说明](../../operations/antigravity.md#账号额度)。
+
 ## 背景
 
 Google 官方 AGY CLI 提供 `agy acp` 作为第三方客户端协议。继续在 adapter 内并行维护

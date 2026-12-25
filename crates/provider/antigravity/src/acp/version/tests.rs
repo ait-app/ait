@@ -40,3 +40,19 @@ fn completion_fix_does_not_claim_child_approval_support() {
     assert!(guidance.contains("new session"));
     assert!(guidance.contains("approval"));
 }
+
+#[test]
+fn only_a_parsed_older_release_predates_a_feature() {
+    for (version, older) in [
+        ("1.5.21", true),
+        ("1.3.0", true),
+        ("1.5.22", false),
+        ("1.6.2", false),
+        ("2.0.0", false),
+        ("1.5.21-beta", false),
+        ("unknown", false),
+    ] {
+        let status = classify(version.as_bytes());
+        assert_eq!(status.predates((1, 5, 22)), older, "{version}");
+    }
+}
