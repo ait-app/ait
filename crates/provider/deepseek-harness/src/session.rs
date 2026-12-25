@@ -41,7 +41,7 @@ pub(super) async fn open(
     if handle.is_some_and(|handle| !acp_session::resumable(handle, PROVIDER, &spec.cwd)) {
         return Err(AgentSessionError::Rejected);
     }
-    let mut transport = transport::spawn(client, &spec.cwd, spec.workspace_id.as_deref())?;
+    let mut transport = transport::spawn(client, &spec.cwd, spec.workspace_id.as_deref()).await?;
     let acp_session::Opened {
         capabilities,
         result,

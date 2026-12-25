@@ -2,10 +2,7 @@ use std::fs::{File, FileTimes};
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use super::super::{
-    resolve,
-    tests::{bundle, file},
-};
+use super::super::tests::{bundle, file, resolve};
 use super::*;
 use provider_core::ports::agent_session::AgentClient;
 
@@ -43,6 +40,7 @@ async fn cached_installation_runs_without_a_path_cli() {
     assert!(client.is_available().await.unwrap());
     let output = client
         .command()
+        .await
         .unwrap()
         .arg("--version")
         .output()

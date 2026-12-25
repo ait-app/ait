@@ -1,6 +1,7 @@
 //! Resolve CLI installations and desktop-bundled runtimes without opening the desktop UI.
 mod npm;
 mod npm_config;
+pub(super) mod search;
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -11,6 +12,13 @@ use tokio::process::Command;
 use super::{DeepSeekHarnessClient, PROVIDER};
 use provider_core::ports::agent_session::AgentSessionError;
 use provider_native::configuration::executable;
+
+/// File name of the DSH CLI in a PATH directory.
+const CLI: &str = if cfg!(windows) { "dsh.exe" } else { "dsh" };
+/// DSH's documented terminal command inside its desktop application, shipped since 0.2.0.
+const DESKTOP_CLI: &str = "runtime/cli/bin/dsh";
+/// The CLI module of desktop packages whose application files are not in an ASAR archive.
+const UNPACKED_CLI: &str = "app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js";
 
 type ReadCommand = dyn Fn(&str) -> Option<Vec<String>> + Send + Sync;
 
@@ -44,10 +52,35 @@ impl Launch {
     }
 }
 
-#[derive(Debug, Clone)]
+/// A CLI module inside a desktop application, run by the application's own runtime.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Desktop {
     pub(super) entrypoint: PathBuf,
     electron: bool,
+}
+
+/// One DSH installation: a CLI to execute, or a desktop runtime with the CLI module it runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Installation {
+    program: PathBuf,
+    desktop: Option<Desktop>,
+}
+
+impl Installation {
+    fn cli(program: PathBuf) -> Self {
+        Self {
+            program,
+            desktop: None,
+        }
+    }
+
+    fn runnable(&self) -> bool {
+        runnable(&self.program, self.desktop.as_ref())
+    }
+}
+
+fn runnable(program: &Path, desktop: Option<&Desktop>) -> bool {
+    executable(program) && desktop.is_none_or(|desktop| desktop.entrypoint.is_file())
 }
 
 impl DeepSeekHarnessClient {
@@ -63,71 +96,50 @@ impl DeepSeekHarnessClient {
         self
     }
 
-    // A Host and its later credential probes, or both passes of a summary, use one command
-    // even if the setting changes between them.
-    pub(super) fn pinned(&self) -> Result<Cow<'_, Self>, AgentSessionError> {
-        let Launch::Live(read) = &self.launch else {
+    /// Settle what this launch runs: the configured command, or the installation found now.
+    ///
+    /// A Host and its later credential probes, or both passes of a summary, share the returned
+    /// client, so they run one DSH even if the setting or the installation changes between them.
+    /// When nothing is installed the client keeps its default program, which fails to start.
+    pub(super) async fn pinned(&self) -> Result<Cow<'_, Self>, AgentSessionError> {
+        if self.search.is_none() && !matches!(self.launch, Launch::Live(_)) {
             return Ok(Cow::Borrowed(self));
-        };
+        }
+        let words = self.launch.words()?;
         let mut client = self.clone();
-        client.launch = Launch::Fixed(read(PROVIDER).ok_or(AgentSessionError::Failed)?.into());
+        client.search = None;
+        if words.is_empty()
+            && let Some(search) = &self.search
+            && let Some(found) = search.installation().await
+        {
+            client.program = found.program;
+            client.desktop = found.desktop;
+        }
+        client.launch = Launch::Fixed(words.into());
         Ok(Cow::Owned(client))
     }
 
-    /// Prefer the installed CLI, then a desktop bundle, then an existing npx installation.
-    /// Returns an unavailable `dsh` launcher when no installation can be resolved.
+    /// Prefer the installed CLI, then a desktop application, then an existing npx installation.
+    /// Nothing is searched here: each launch looks again, so installing, upgrading or moving
+    /// DSH takes effect without restarting the daemon.
     #[must_use]
     pub fn installed() -> Self {
-        let mut paths: Vec<_> = std::env::var_os("PATH")
-            .as_deref()
-            .map(std::env::split_paths)
-            .into_iter()
-            .flatten()
-            .filter(|path| path.is_absolute())
-            .collect();
-        if let Some(program) = path_cli(&paths) {
-            return Self::new(program);
-        }
-        let npm = npm_config::read(&paths);
-        if let Some(configuration) = &npm {
-            paths.push(configuration.prefix.join("bin"));
-        }
-        let mut bundles = Vec::new();
-        for path in &paths {
-            if let Ok(program) = path.join("deepseek-harness").canonicalize()
-                && let Some(parent) = program.parent()
-            {
-                bundles.push(parent.to_path_buf());
-            }
-        }
-        if cfg!(target_os = "linux") {
-            bundles
-                .extend(["/opt/dsh-desktop-linux-bin", "/opt/deepseek-harness"].map(PathBuf::from));
-        }
-        if cfg!(target_os = "macos") {
-            applications(Path::new("/Applications"), &mut bundles);
-            if let Some(home) = std::env::var_os("HOME") {
-                applications(&PathBuf::from(home).join("Applications"), &mut bundles);
-            }
-        }
-        resolve(
-            &paths,
-            &bundles,
-            npm.as_ref()
-                .map(|configuration| configuration.cache.as_path()),
-        )
+        let mut client = Self::new("dsh".into());
+        client.search = Some(Arc::new(search::Search::host()));
+        client
     }
 
-    pub(super) fn command(&self) -> Result<Command, AgentSessionError> {
-        let words = self.launch.words()?;
+    pub(super) async fn command(&self) -> Result<Command, AgentSessionError> {
+        let client = self.pinned().await?;
+        let words = client.launch.words()?;
         if let Some((program, args)) = words.split_first() {
             let mut command = Command::new(program);
-            command.args(args).envs(self.environment.entries());
+            command.args(args).envs(client.environment.entries());
             return Ok(command);
         }
-        let mut command = Command::new(&self.program);
-        command.envs(self.environment.entries());
-        if let Some(desktop) = &self.desktop {
+        let mut command = Command::new(&client.program);
+        command.envs(client.environment.entries());
+        if let Some(desktop) = &client.desktop {
             command.arg(&desktop.entrypoint);
             if desktop.electron {
                 command.env("ELECTRON_RUN_AS_NODE", "1");
@@ -135,51 +147,70 @@ impl DeepSeekHarnessClient {
         }
         Ok(command)
     }
-}
 
-fn resolve(
-    paths: &[PathBuf],
-    bundles: &[PathBuf],
-    npm_cache: Option<&Path>,
-) -> DeepSeekHarnessClient {
-    if let Some(program) = path_cli(paths) {
-        return DeepSeekHarnessClient::new(program);
-    }
-    bundles
-        .iter()
-        .find_map(|bundle| desktop(bundle))
-        .or_else(|| {
-            npm_cache
-                .and_then(npm::cached_cli)
-                .map(DeepSeekHarnessClient::new)
+    /// What to type in a terminal to run the same DSH, without a custom command's private
+    /// arguments.
+    pub(super) fn program(&self) -> Result<String, AgentSessionError> {
+        if let Some(program) = self.launch.words()?.first() {
+            return Ok(program.clone());
+        }
+        let program = self.program.display();
+        Ok(match &self.desktop {
+            Some(desktop) => format!(
+                "{}\"{program}\" \"{}\"",
+                if desktop.electron {
+                    "ELECTRON_RUN_AS_NODE=1 "
+                } else {
+                    ""
+                },
+                desktop.entrypoint.display()
+            ),
+            None => program.to_string(),
         })
-        .unwrap_or_else(|| DeepSeekHarnessClient::new("dsh".into()))
+    }
+
+    /// Whether a client returned by [`Self::pinned`] names files that exist and can run.
+    pub(super) fn runnable(&self) -> Result<bool, AgentSessionError> {
+        Ok(match self.launch.words()?.first() {
+            Some(program) => executable(program.as_ref()),
+            None => runnable(&self.program, self.desktop.as_ref()),
+        })
+    }
 }
 
 fn path_cli(paths: &[PathBuf]) -> Option<PathBuf> {
-    let name = if cfg!(windows) { "dsh.exe" } else { "dsh" };
     paths
         .iter()
-        .map(|path| path.join(name))
+        .map(|path| path.join(CLI))
         .find(|path| executable(path))
 }
 
-fn applications(directory: &Path, bundles: &mut Vec<PathBuf>) {
-    if let Ok(entries) = directory.read_dir() {
-        bundles.extend(
-            entries
-                .take(256)
-                .filter_map(Result::ok)
-                .map(|entry| entry.path())
-                .filter(|path| path.extension().is_some_and(|extension| extension == "app"))
-                .map(|path| path.join("Contents")),
-        );
+fn resources(bundle: &Path) -> PathBuf {
+    bundle.join(if bundle.ends_with("Contents") {
+        "Resources"
+    } else {
+        "resources"
+    })
+}
+
+/// Resolve the CLI of the desktop application in `bundle`, or `None` for anything else.
+fn desktop(bundle: &Path) -> Option<Installation> {
+    let command = || {
+        let program = resources(bundle).join(DESKTOP_CLI);
+        executable(&program).then(|| Installation::cli(program))
+    };
+    if bundle.ends_with("Contents") {
+        command().or_else(|| unpacked(bundle))
+    } else {
+        // Unofficial Linux packages of DSH before 0.3 can carry a command that only runs on
+        // macOS, next to an unpacked CLI that works. Official packages are never unpacked.
+        unpacked(bundle).or_else(command)
     }
 }
 
-fn desktop(bundle: &Path) -> Option<DeepSeekHarnessClient> {
-    let mac = bundle.file_name().is_some_and(|name| name == "Contents");
-    let resources = bundle.join(if mac { "Resources" } else { "resources" });
+/// Resolve the CLI module and runtime of a desktop package without an ASAR archive.
+fn unpacked(bundle: &Path) -> Option<Installation> {
+    let resources = resources(bundle);
     let package = resources.join("app/package.json");
     // Inspect only the known DSH desktop package, never an arbitrary Electron application.
     if package.metadata().ok()?.len() > 64 * 1024 {
@@ -189,14 +220,14 @@ fn desktop(bundle: &Path) -> Option<DeepSeekHarnessClient> {
     if identity["name"] != "@deepseek-ai/dsh-desktop" {
         return None;
     }
-    let entrypoint = resources.join("app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js");
+    let entrypoint = resources.join(UNPACKED_CLI);
     if !entrypoint.is_file() {
         return None;
     }
     let node = resources.join("runtime/primary-runtime/dependencies/node/bin/node");
     let (program, electron) = if executable(&node) {
         (node, false)
-    } else if mac {
+    } else if bundle.ends_with("Contents") {
         // Packaged macOS apps have one main executable; do not guess among several binaries.
         let mut executables = bundle
             .join("MacOS")
@@ -214,13 +245,14 @@ fn desktop(bundle: &Path) -> Option<DeepSeekHarnessClient> {
     } else {
         return None;
     };
-    let mut client = DeepSeekHarnessClient::new(program);
-    client.desktop = Some(Desktop {
-        entrypoint,
-        electron,
-    });
-    Some(client)
+    Some(Installation {
+        program,
+        desktop: Some(Desktop {
+            entrypoint,
+            electron,
+        }),
+    })
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

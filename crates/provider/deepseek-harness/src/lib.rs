@@ -1,6 +1,7 @@
 //! `DeepSeek` Harness native interactive Host, with explicit legacy ACP compatibility.
 
 mod config;
+mod diagnosis;
 mod file_tools;
 mod launcher;
 mod metadata;
@@ -29,6 +30,8 @@ pub struct DeepSeekHarnessClient {
     program: PathBuf,
     desktop: Option<launcher::Desktop>,
     launch: launcher::Launch,
+    /// Looks for an installation before each launch; `None` runs `program` as given.
+    search: Option<std::sync::Arc<launcher::search::Search>>,
     interactive: bool,
     native_profile: std::ffi::OsString,
     deadline: Duration,
@@ -45,6 +48,7 @@ impl DeepSeekHarnessClient {
             program,
             desktop: None,
             launch: launcher::Launch::Default,
+            search: None,
             interactive: true,
             native_profile: "web".into(),
             deadline: Duration::from_secs(30),
@@ -300,24 +304,20 @@ impl AgentClient for DeepSeekHarnessClient {
     }
 
     async fn is_available(&self) -> Result<bool, AgentSessionError> {
-        if let Some(program) = self.launch.words()?.first() {
-            return Ok(provider_native::configuration::executable(program.as_ref()));
-        }
-        Ok(provider_native::configuration::executable(&self.program)
-            && self
-                .desktop
-                .as_ref()
-                .is_none_or(|desktop| desktop.entrypoint.is_file()))
+        self.pinned().await?.runnable()
     }
 
     async fn diagnostic(&self) -> Result<String, AgentSessionError> {
         if !self.is_available().await? {
-            return Ok("DeepSeek Harness executable is unavailable".to_owned());
+            return self.unavailable().await;
         }
         let cwd = std::env::current_dir().map_err(|_| AgentSessionError::Failed)?;
-        let details = self
+        let Ok(details) = self
             .discover(cwd.to_str().ok_or(AgentSessionError::Failed)?)
-            .await?;
+            .await
+        else {
+            return self.undiscovered().await;
+        };
         Ok(format!(
             "DeepSeek Harness {} ready; {} models",
             if self.interactive {
@@ -327,6 +327,16 @@ impl AgentClient for DeepSeekHarnessClient {
             },
             details.models.len()
         ))
+    }
+
+    fn refresh_discovery_cache(&self, _cwd: &str) {
+        if let Some(search) = &self.search {
+            search.refresh();
+        }
+    }
+
+    async fn discovery_failure(&self) -> Option<String> {
+        self.undiscovered().await.ok()
     }
 
     async fn discover(&self, cwd: &str) -> Result<Details, AgentSessionError> {

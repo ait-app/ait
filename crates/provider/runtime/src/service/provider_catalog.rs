@@ -284,7 +284,10 @@ async fn discover(client: &dyn AgentClient, cwd: &str) -> Entry {
             Ok(details) => ("ready", None, details),
             Err(_) => (
                 "error",
-                Some("Provider discovery failed".to_owned()),
+                Some(guidance(
+                    client.discovery_failure().await,
+                    "Provider discovery failed",
+                )),
                 Details::default(),
             ),
         }
@@ -297,18 +300,10 @@ async fn discover(client: &dyn AgentClient, cwd: &str) -> Entry {
     } else {
         (
             "unavailable",
-            Some(
-                client
-                    .diagnostic()
-                    .await
-                    .ok()
-                    .filter(|message| {
-                        !message.trim().is_empty()
-                            && message.len() <= 4096
-                            && !message.contains('\0')
-                    })
-                    .unwrap_or_else(|| "Provider executable is unavailable".to_owned()),
-            ),
+            Some(guidance(
+                client.diagnostic().await.ok(),
+                "Provider executable is unavailable",
+            )),
             Details::default(),
         )
     };
@@ -334,6 +329,15 @@ async fn discover(client: &dyn AgentClient, cwd: &str) -> Entry {
         loading: None,
         refresh_again: false,
     }
+}
+
+/// An adapter's own guidance when it is displayable, else the host's `generic` message.
+fn guidance(message: Option<String>, generic: &str) -> String {
+    message
+        .filter(|message| {
+            !message.trim().is_empty() && message.len() <= 4096 && !message.contains('\0')
+        })
+        .unwrap_or_else(|| generic.to_owned())
 }
 
 /// Add an adapter's label, description and default mode to its discovered catalog entry.

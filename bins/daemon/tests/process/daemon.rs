@@ -157,6 +157,14 @@ async fn wait_for_exit(process: &mut Process) {
     }
 }
 
+/// The error for the absent DSH that [`start_with_path`] configures under `root`.
+fn missing_dsh(root: &Path) -> String {
+    format!(
+        "DeepSeek Harness executable is unavailable: {} (AIT_SERVER_DEEPSEEK_HARNESS_BIN)",
+        root.join("dsh").display()
+    )
+}
+
 #[tokio::test]
 async fn daemon_status_config_diagnostics_and_update_match_canonical_contract() {
     let fixture = super::native::NativeFixture::new();
@@ -194,7 +202,7 @@ async fn daemon_status_config_diagnostics_and_update_match_canonical_contract() 
                 "error":"Claude Code executable: unavailable" },
             { "provider":"codex", "available":true, "error":null },
             { "provider":"deepseek-harness", "available":false,
-                "error":"DeepSeek Harness executable is unavailable" },
+                "error":missing_dsh(root.path()) },
             { "provider":"minimax-code", "available":false,
                 "error":"MiniMax Code executable is unavailable; install @minimax-ai/code or set AIT_SERVER_MINIMAX_CODE_BIN." },
             { "provider":"omp", "available":false,

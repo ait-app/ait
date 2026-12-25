@@ -911,6 +911,13 @@ pub trait AgentClient: Debug + Send + Sync {
         Err(AgentSessionError::Unavailable)
     }
 
+    /// Explain why [`Self::discover`] just failed, for example an unsupported native release.
+    /// The host shows this guidance to its clients, so it must hold no credentials or native
+    /// output; keep it within 4096 bytes. `None` leaves the host's generic message.
+    async fn discovery_failure(&self) -> Option<String> {
+        None
+    }
+
     /// Read the newest display window of `handle` in `cwd`, or continue with its private
     /// `older` cursor. The read must not resume a writer or submit input.
     /// # Errors

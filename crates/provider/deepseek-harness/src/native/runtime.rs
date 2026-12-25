@@ -54,7 +54,7 @@ impl Runtime {
         overlay: Option<super::mcp::Overlay>,
     ) -> Result<Self, AgentSessionError> {
         let diagnostics = provider_native::diagnostics::Diagnostics::new("deepseek-harness");
-        let mut command = client.command()?;
+        let mut command = client.command().await?;
         command.arg("--profile").arg(&client.native_profile);
         if let Some(overlay) = &overlay {
             command.args(overlay.arguments());

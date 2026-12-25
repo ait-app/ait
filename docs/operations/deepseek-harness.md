@@ -27,12 +27,26 @@ Ait 会追加相应的 profile、端口和会话参数，无需填写 `web` 或 
 按 npm 返回的 prefix 查找全局 CLI；不猜测用户的安装目录。
 找不到 CLI 时，Ait 自动检查 DSH 桌面安装包：
 Linux 会解析 PATH 中 `deepseek-harness` 的真实位置，并检查 `/opt/dsh-desktop-linux-bin`
-和 `/opt/deepseek-harness`；macOS 检查 `/Applications` 与 `~/Applications` 下的 DSH 应用。
-仅识别包身份为 `@deepseek-ai/dsh-desktop` 且包含 CLI 入口的安装包。
-Linux 使用包内 Node；macOS 没有独立 Node 时以 `ELECTRON_RUN_AS_NODE=1` 启动包内运行时。
+和 `/opt/deepseek-harness`；macOS 检查 `/Applications` 与 `~/Applications` 下的 DSH 应用，
+仍找不到时用 Spotlight 按 bundle id `com.deepseek.dsh` 查找装在其他位置的应用。
+
+桌面包内有两种入口：
+
+- `runtime/cli/bin/dsh`（位于应用的 `Resources` 或 `resources` 目录）：DSH 0.2.0 起公开的命令行入口，Ait 直接执行它，不依赖包内其他路径。
+- `app/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js`：应用文件未打包成 `app.asar` 的安装包，仅在包身份为
+  `@deepseek-ai/dsh-desktop` 时使用。Linux 用包内 Node 运行；macOS 没有独立 Node 时以
+  `ELECTRON_RUN_AS_NODE=1` 启动包内运行时。
+
+macOS 优先使用前者。Linux 上两者都有时使用后者，因为一些非官方旧包附带的命令行入口只能在 macOS 运行。
 没有 PATH CLI 或完整桌面包时，Unix 主机继续检查已有的 npx 安装缓存。
 这些入口用于模型发现、会话导入/恢复、ACP 和辅助生成，不会打开 DSH 桌面窗口。
-缺失或不完整的安装包仍报告不可用；安装或升级 DSH 后需要重启 Ait daemon 重新发现。
+
+每次启动 DSH 前，Ait 都会确认上次找到的程序仍可执行，失效时重新查找；PATH 中新安装的 `dsh` 会立即优先使用。
+刷新提供方时按上述顺序重新查找全部位置。
+安装、升级或移动 DSH 后刷新提供方即可，不需要重启 Ait daemon；已运行的会话继续使用启动时的程序。
+PATH 和 npm 目录配置的修改仍需重启 daemon。
+
+找不到可用的 DSH 时，提供方的错误信息会列出查找过的每个位置及其问题，包括桌面应用的版本和各入口是否存在。
 
 独立启动 daemon 时，可以指定 CLI 路径覆盖自动发现（不要指向桌面 GUI 可执行文件）：
 
@@ -57,7 +71,7 @@ npm 自己处理用户配置、全局配置、userconfig/globalconfig 覆盖和�
 有多个有效缓存时选择包目录最近修改的一项；需要固定版本时可使用本文的显式 CLI 路径覆盖。
 配置查询最多等待三秒，只读取 prefix 和 cache 两个路径，不读取完整配置输出；失败时不猜测目录。
 自动查找时，Ait 直接启动缓存中的 CLI，不执行 npx、不下载依赖，也不连接外部命令已启动的 Web Host。
-首次 npx 下载完成后重启 Ait daemon，即可重新发现；原生 Host 不必保持运行。
+首次 npx 下载完成后刷新提供方即可发现；原生 Host 不必保持运行。
 
 也可以在运行 Ait daemon 的主机和用户下使用 npm 全局安装 CLI：
 
@@ -80,7 +94,7 @@ prefix 查找 CLI，支持任意自定义安装目录。全局模式的查询忽
 若终端能找到 `dsh`，Ait 仍显示不可用，确认启动 daemon 的同一环境中 `node` 可执行。
 nvm/fnm 等工具配置的 Node 路径需要由启动 Ait 的环境继承。桌面端会读取登录 shell 环境；
 先使用 `SHELL`，再查询用户的登录 shell，Linux 最后回退为 bash，macOS 最后回退为 zsh。
-独立运行的 daemon 继承启动它的终端或服务环境。安装或修改环境后，重启 Ait daemon。
+独立运行的 daemon 继承启动它的终端或服务环境。修改环境后，重启 Ait daemon。
 
 若命令可见但模型列表加载失败，在终端运行本文开头的 Web Host 命令，确认原生 Host
 能启动；`dsh --version` 成功不能证明插件和原生依赖已安装完整。保留 npm 安装时关于
@@ -160,7 +174,10 @@ ACP 没有权限模式、question 和外部会话导入。默认不会因原生 
 
 ## 模型发现
 
-Provider 模型菜单直接读取原生 Host 的 `models/catalog`（Host 对该方法返回 404 时，改用旧版的 `session/modelCatalog`），不会为读取目录创建原生会话、选择模型或发送输入。情景模式、默认模式和权限选项也来自只读原生目录，创建/恢复时仍由原生状态校验选择。目录读取不再依赖默认会话能否成功初始化。CLI 启动、原生目录或认证错误仍可能使 Provider 显示错误，应结合展开后的错误文字和 DSH 版本诊断。
+Provider 模型菜单直接读取原生 Host 的 `models/catalog`（Host 对该方法返回 404 时，改用旧版的 `session/modelCatalog`），不会为读取目录创建原生会话、选择模型或发送输入。情景模式、默认模式和权限选项也来自只读原生目录，创建/恢复时仍由原生状态校验选择。目录读取不再依赖默认会话能否成功初始化。CLI 启动、原生目录或认证错误仍可能使 Provider 显示错误。
+
+读取失败时，错误信息给出 `dsh --version` 报告的版本、程序路径和下一步操作，并说明该版本是否在 Ait 支持的范围内（目前为 0.2 至 0.4）。DSH 的原生 Host 不提供可协商的协议版本，因此范围外的版本仍会尝试连接，不会仅因版本号被拒绝。
+仓库的 [DeepSeek Harness smoke](../../.github/workflows/deepseek-harness-smoke.yml) 工作流每天用 npm 的 `latest`、`next` 和 `alpha` 版本检查启动、连接和模型列表。
 
 ## DeepSeek 账号余额
 
