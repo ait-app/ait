@@ -3,7 +3,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
-use super::{ErrorCode, Timeline, io};
+use super::{ErrorCode, Timeline, cached, io};
 use provider_core::protocol::prompt::{AgentPrompt, MAX_PROMPT_BYTES};
 
 const MAX_QUEUED_INPUTS: u64 = 32;
@@ -409,12 +409,11 @@ impl Timeline {
         exclude_prefix: &str,
     ) -> Result<Vec<QueuedInputSummary>, ErrorCode> {
         let database = self.database.lock().map_err(io)?;
-        let mut query = database
-            .prepare(
-                "SELECT message,prompt,created_at FROM input_receipts \
-                 WHERE state='queued' AND is_creation=0 AND agent=? ORDER BY seq LIMIT 1024",
-            )
-            .map_err(io)?;
+        let mut query = cached(
+            &database,
+            "SELECT message,prompt,created_at FROM input_receipts \
+             WHERE state='queued' AND is_creation=0 AND agent=? ORDER BY seq LIMIT 1024",
+        )?;
         let rows = query
             .query_map([agent], |row| {
                 Ok((
@@ -581,7 +580,11 @@ impl Timeline {
     /// Returns storage or persisted prompt decoding errors.
     pub(crate) fn queued_for_agent(&self, agent: &str) -> Result<Option<QueuedInput>, ErrorCode> {
         let database = self.database.lock().map_err(io)?;
-        let row = database.query_row("SELECT message,prompt,is_creation FROM input_receipts WHERE state='queued' AND agent=? ORDER BY seq LIMIT 1", [agent], |row| {
+        let row = cached(
+            &database,
+            "SELECT message,prompt,is_creation FROM input_receipts WHERE state='queued' AND agent=? ORDER BY seq LIMIT 1",
+        )?
+        .query_row([agent], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, bool>(2)?))
         }).optional().map_err(io)?;
         row.map(|(message, prompt, creation)| {
@@ -597,15 +600,13 @@ impl Timeline {
 
     /// Whether unsubmitted work remains for this Agent.
     pub(crate) fn has_queued_input(&self, agent: &str) -> Result<bool, ErrorCode> {
-        self.database
-            .lock()
-            .map_err(io)?
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM input_receipts WHERE agent=? AND state='queued')",
-                [agent],
-                |row| row.get(0),
-            )
-            .map_err(io)
+        let database = self.database.lock().map_err(io)?;
+        cached(
+            &database,
+            "SELECT EXISTS(SELECT 1 FROM input_receipts WHERE agent=? AND state='queued')",
+        )?
+        .query_row([agent], |row| row.get(0))
+        .map_err(io)
     }
 
     /// Whether queued work or a foreground write awaiting native admission still owns completion.
@@ -613,16 +614,14 @@ impl Timeline {
     /// # Errors
     /// Returns storage failures when the receipt state cannot be read.
     pub(crate) fn has_pending_admission(&self, agent: &str) -> Result<bool, ErrorCode> {
-        self.database
-            .lock()
-            .map_err(io)?
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM input_receipts WHERE agent=?
+        let database = self.database.lock().map_err(io)?;
+        cached(
+            &database,
+            "SELECT EXISTS(SELECT 1 FROM input_receipts WHERE agent=?
              AND prompt IS NOT NULL AND state IN ('queued','claimed'))",
-                [agent],
-                |row| row.get(0),
-            )
-            .map_err(io)
+        )?
+        .query_row([agent], |row| row.get(0))
+        .map_err(io)
     }
 
     /// Commit the no-replay fence before writing to a native provider.

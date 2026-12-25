@@ -43,6 +43,7 @@ test-support = ["dep:persistence"]
 workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 # The Codex app-server fake that drives the execution and manager suites.
 provider-codex = { workspace = true, features = ["test-support"] }
 persistence.workspace = true
@@ -51,3 +52,9 @@ base64.workspace = true
 # Virtual clock checks for provider-specific cold-start deadlines.
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true
+
+# Storage cost of streaming a reply into the Timeline; see benches/timeline_stream.rs.
+[[bench]]
+name = "timeline_stream"
+harness = false
+required-features = ["test-support"]

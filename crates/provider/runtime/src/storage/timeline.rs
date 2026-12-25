@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 
 use model::ErrorCode;
 use model::events::EventHub;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{CachedStatement, Connection, OptionalExtension, params};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -156,6 +156,7 @@ impl Timeline {
         pagination::migrate(&database)?;
         inbox::migrate(&database)?;
         database.execute_batch("CREATE INDEX IF NOT EXISTS provider_subagents_host ON provider_subagents(host_agent); PRAGMA user_version=10; COMMIT;").map_err(io)?;
+        super::reuse_statements(&database).map_err(io)?;
         Ok(Self {
             database: Arc::new(Mutex::new(database)),
             events: EventHub::default(),
@@ -301,7 +302,7 @@ impl Timeline {
             // The prefix was already matched against stored rows, including their receipts.
             let appended = append_rows(&transaction, agent, provider, &entries[native.len()..])?;
             transaction.commit().map_err(io)?;
-            self.publish(&database, agent, provider, &old_epoch, &appended.entries)?;
+            self.publish(&database, agent, &old_epoch, &appended.rows)?;
             return Ok(old_epoch);
         }
         let entries = progress::retain_timestamps(&transaction, agent, &previous, entries)?;
@@ -431,7 +432,7 @@ impl Timeline {
         let epoch = epoch(&transaction, agent)?;
         let appended = append_rows(&transaction, agent, provider, entries)?;
         transaction.commit().map_err(io)?;
-        self.publish(&database, agent, provider, &epoch, &appended.entries)?;
+        self.publish(&database, agent, &epoch, &appended.rows)?;
         Ok((epoch, appended.positions))
     }
 
@@ -439,13 +440,17 @@ impl Timeline {
         &self,
         database: &Connection,
         agent: &str,
-        provider: &str,
         epoch: &str,
-        entries: &[(u64, NativeItem)],
+        rows: &[Row],
     ) -> Result<(), ErrorCode> {
         // The caller retains the database lock so concurrent commits cannot reorder events.
         let binding = subagents::binding(database, agent)?;
-        for (seq, entry) in entries {
+        for Row {
+            seq,
+            provider,
+            entry,
+        } in rows
+        {
             let projected = crate::timeline_projection::ait_input(&entry.item);
             let item = projected.as_ref().unwrap_or(&entry.item);
             if let Some((parent, child)) = agent
@@ -553,7 +558,7 @@ fn select_rows(
     bindings: impl rusqlite::Params,
     sql: &str,
 ) -> Result<Vec<Row>, ErrorCode> {
-    let mut query = database.prepare(sql).map_err(io)?;
+    let mut query = cached(database, sql)?;
     let rows = query
         .query_map(bindings, |row| {
             Ok((
@@ -578,7 +583,8 @@ fn select_rows(
 
 struct Appended {
     positions: Vec<u64>,
-    entries: Vec<(u64, NativeItem)>,
+    /// Newly stored rows as displayed; replayed identities are absent.
+    rows: Vec<Row>,
 }
 
 fn append_rows(
@@ -614,18 +620,19 @@ fn insert_rows(
 ) -> Result<Appended, ErrorCode> {
     projection::ensure(transaction, agent)?;
     let mut positions = Vec::with_capacity(entries.len());
-    let mut appended = Vec::new();
+    let mut rows = Vec::new();
     for entry in entries {
         let projected = attributed_entry(transaction, agent, entry)?;
         let entry = projected.as_ref();
-        let existing: Option<(u64, String)> = transaction
-            .query_row(
-                "SELECT seq,entry FROM entries WHERE agent=? AND identity=?",
-                params![agent, entry.key],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()
-            .map_err(io)?;
+        let existing: Option<(u64, String)> = cached(
+            transaction,
+            "SELECT seq,entry FROM entries WHERE agent=? AND identity=?",
+        )?
+        .query_row(params![agent, entry.key], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .optional()
+        .map_err(io)?;
         if let Some((seq, previous)) = existing {
             let previous: NativeItem = serde_json::from_str(&previous).map_err(io)?;
             if previous.item != entry.item || previous.turn_id != entry.turn_id {
@@ -647,29 +654,22 @@ fn insert_rows(
             return Err(ErrorCode::ResourceExhausted);
         }
         let projected = progress::completion(transaction, agent, entry)?;
-        transaction
-            .execute(
-                "INSERT INTO entries(agent,seq,identity,provider,entry) VALUES(?,?,?,?,?)",
-                params![agent, next, entry.key, provider, bytes],
-            )
-            .map_err(io)?;
-        projection::append(
+        cached(
             transaction,
-            agent,
-            &Row {
-                seq: next,
-                provider: provider.to_owned(),
-                entry: projected.clone(),
-            },
-        )?;
+            "INSERT INTO entries(agent,seq,identity,provider,entry) VALUES(?,?,?,?,?)",
+        )?
+        .execute(params![agent, next, entry.key, provider, bytes])
+        .map_err(io)?;
+        rows.push(Row {
+            seq: next,
+            provider: provider.to_owned(),
+            entry: projected,
+        });
         positions.push(next);
-        appended.push((next, projected));
         next = next.checked_add(1).ok_or(ErrorCode::ResourceExhausted)?;
     }
-    Ok(Appended {
-        positions,
-        entries: appended,
-    })
+    projection::append(transaction, agent, &rows)?;
+    Ok(Appended { positions, rows })
 }
 
 /// Keep a copy of `agent`'s current completed and incremental rows under `epoch`.
@@ -702,12 +702,8 @@ fn renew(database: &Connection, agent: &str) -> Result<String, ErrorCode> {
 }
 
 fn epoch(database: &Connection, agent: &str) -> Result<String, ErrorCode> {
-    if let Some(epoch) = database
-        .query_row(
-            "SELECT epoch FROM timelines WHERE agent=?",
-            [agent],
-            |row| row.get(0),
-        )
+    if let Some(epoch) = cached(database, "SELECT epoch FROM timelines WHERE agent=?")?
+        .query_row([agent], |row| row.get(0))
         .optional()
         .map_err(io)?
     {
@@ -721,6 +717,13 @@ fn epoch(database: &Connection, agent: &str) -> Result<String, ErrorCode> {
         )
         .map_err(io)?;
     Ok(epoch)
+}
+
+/// Prepare `sql`, reusing the statement the connection compiled for an earlier call.
+/// # Errors
+/// Returns storage errors when the statement cannot be compiled.
+fn cached<'a>(database: &'a Connection, sql: &str) -> Result<CachedStatement<'a>, ErrorCode> {
+    database.prepare_cached(sql).map_err(io)
 }
 
 fn io<T>(_: T) -> ErrorCode {

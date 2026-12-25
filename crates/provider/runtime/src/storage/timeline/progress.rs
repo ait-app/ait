@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use model::ErrorCode;
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::{MAX_ENTRY_BYTES, NativeItem, Row, Timeline, epoch, io};
+use super::{MAX_ENTRY_BYTES, NativeItem, Row, Timeline, cached, epoch, io};
 
 impl Timeline {
     /// Persist and publish one retry-stable incremental item in the same cursor space as history.
@@ -42,14 +42,13 @@ impl Timeline {
         let transaction = database.transaction().map_err(io)?;
         let epoch = epoch(&transaction, agent)?;
         let identity = format!("progress:{observation}");
-        let existing: Option<String> = transaction
-            .query_row(
-                "SELECT entry FROM progress WHERE agent=? AND identity=?",
-                params![agent, identity],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(io)?;
+        let existing: Option<String> = cached(
+            &transaction,
+            "SELECT entry FROM progress WHERE agent=? AND identity=?",
+        )?
+        .query_row(params![agent, identity], |row| row.get(0))
+        .optional()
+        .map_err(io)?;
         if let Some(previous) = existing {
             return if previous == bytes {
                 Ok(())
@@ -57,46 +56,42 @@ impl Timeline {
                 Err(ErrorCode::IdempotencyConflict)
             };
         }
-        let completed: bool = transaction
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM entries WHERE agent=? AND identity=?)",
-                params![agent, entry.key],
-                |row| row.get(0),
-            )
-            .map_err(io)?;
+        let completed: bool = cached(
+            &transaction,
+            "SELECT EXISTS(SELECT 1 FROM entries WHERE agent=? AND identity=?)",
+        )?
+        .query_row(params![agent, entry.key], |row| row.get(0))
+        .map_err(io)?;
         if completed {
             return Err(ErrorCode::IdempotencyConflict);
         }
-        super::projection::ensure(&transaction, agent)?;
-        let seq = next(&transaction, agent)?;
-        transaction.execute(
-            "INSERT INTO progress(agent,seq,identity,native_key,provider,entry) VALUES(?,?,?,?,?,?)",
-            params![agent,seq,identity,entry.key,provider,bytes],
-        ).map_err(io)?;
-        super::projection::append(
+        let row = Row {
+            seq: next(&transaction, agent)?,
+            provider: provider.to_owned(),
+            entry: entry.clone(),
+        };
+        // The display index catches up when it is read or a completed row is appended; updating
+        // it here would rewrite the accumulated text for every delta.
+        cached(
             &transaction,
-            agent,
-            &Row {
-                seq,
-                provider: provider.to_owned(),
-                entry: entry.clone(),
-            },
-        )?;
+            "INSERT INTO progress(agent,seq,identity,native_key,provider,entry) VALUES(?,?,?,?,?,?)",
+        )?
+        .execute(params![agent, row.seq, identity, entry.key, provider, bytes])
+        .map_err(io)?;
         transaction.commit().map_err(io)?;
-        self.publish(&database, agent, provider, &epoch, &[(seq, entry.clone())])?;
+        self.publish(&database, agent, &epoch, &[row])?;
         Ok(())
     }
 }
 
 pub(super) fn next(database: &Connection, agent: &str) -> Result<u64, ErrorCode> {
-    let previous: u64 = database
-        .query_row(
-            "SELECT MAX(COALESCE((SELECT MAX(seq) FROM entries WHERE agent=?1),0),
-            COALESCE((SELECT MAX(seq) FROM progress WHERE agent=?1),0))",
-            [agent],
-            |row| row.get(0),
-        )
-        .map_err(io)?;
+    let previous: u64 = cached(
+        database,
+        "SELECT MAX(COALESCE((SELECT MAX(seq) FROM entries WHERE agent=?1),0),
+         COALESCE((SELECT MAX(seq) FROM progress WHERE agent=?1),0))",
+    )?
+    .query_row([agent], |row| row.get(0))
+    .map_err(io)?;
     if previous == 0
         && database
             .query_row(
@@ -123,9 +118,10 @@ pub(super) fn completion(
     if !entry.item["text"].is_string() {
         return Err(ErrorCode::InvalidMessage);
     }
-    let mut query = database
-        .prepare("SELECT entry FROM progress WHERE agent=? AND native_key=? ORDER BY seq")
-        .map_err(io)?;
+    let mut query = cached(
+        database,
+        "SELECT entry FROM progress WHERE agent=? AND native_key=? ORDER BY seq",
+    )?;
     let rows = query
         .query_map(params![agent, entry.key], |row| row.get::<_, String>(0))
         .map_err(io)?;

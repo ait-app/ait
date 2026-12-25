@@ -1,5 +1,11 @@
 # Ait changelog
 
+## Unreleased
+
+- The Host daemon does less work while agents reply. In a local test with eight agents streaming
+  at once, it wrote about half as much to disk and used about 30% less CPU. Update the Host
+  daemon to use it.
+
 ## 0.3.29 - 2026-12-26
 
 - New Claude Code agents now start at the effort Claude Code itself would use, such as medium on
