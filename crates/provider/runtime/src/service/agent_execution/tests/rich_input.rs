@@ -8,7 +8,7 @@ async fn initial_user_image_preview_survives_native_delivery_refresh_and_restart
     let (execution, _) = worker(&fixture);
     let created = execution
         .execute(
-            "agent.create.request",
+            Operation::Create,
             json!({
                 "config":{"provider":"codex","cwd":fixture.cwd},
                 "initialPrompt":"这是什么植物？", "clientMessageId":"mobile-input",
@@ -19,7 +19,7 @@ async fn initial_user_image_preview_survives_native_delivery_refresh_and_restart
         .unwrap();
     let id = created["agentId"].as_str().unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     let before = user_image_preview(&execution, id).await;
@@ -36,7 +36,7 @@ async fn initial_user_image_preview_survives_native_delivery_refresh_and_restart
     assert_eq!(input[0]["text"], "这是什么植物？");
     assert_eq!(input[1]["url"], "data:image/png;base64,aGVsbG8=");
     execution
-        .execute("agent.refresh.request", json!({"agentId":id}))
+        .execute(Operation::Refresh, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(user_image_preview(&execution, id).await, before);
@@ -49,7 +49,7 @@ async fn initial_user_image_preview_survives_native_delivery_refresh_and_restart
 
 async fn user_image_preview(execution: &AgentExecution, id: &str) -> Value {
     let page = execution
-        .execute("agent.timeline.get.request", json!({"agentId":id}))
+        .execute(Operation::Timeline, json!({"agentId":id}))
         .await
         .unwrap();
     let item = page["entries"]
@@ -72,10 +72,7 @@ async fn screenshot_message_reaches_native_provider_once_for_interrupt_and_steer
         let created = create(&execution, &fixture).await;
         let id = created["agentId"].as_str().unwrap();
         execution
-            .execute(
-                "agent.message.send.request",
-                json!({"agentId":id,"text":"hang"}),
-            )
+            .execute(Operation::Send, json!({"agentId":id,"text":"hang"}))
             .await
             .unwrap();
         let data = base64::engine::general_purpose::STANDARD.encode(vec![0; 3_886_681]);
@@ -84,13 +81,13 @@ async fn screenshot_message_reaches_native_provider_once_for_interrupt_and_steer
             "images":[{"data":data,"mimeType":"image/png"}]});
         for _ in 0..2 {
             let response = execution
-                .execute("agent.message.send.request", request.clone())
+                .execute(Operation::Send, request.clone())
                 .await
                 .unwrap();
             assert_eq!(response["accepted"], true);
         }
         execution
-            .execute("agent.finish.wait.request", json!({"agentId":id}))
+            .execute(Operation::Wait, json!({"agentId":id}))
             .await
             .unwrap();
         let requests = fixture.requests();
@@ -126,7 +123,7 @@ async fn creation_and_message_requests_deliver_rich_content_and_reject_bad_paylo
     assert!(
         execution
             .execute(
-                "agent.create.request",
+                Operation::Create,
                 json!({"config":config,"images":[{"data":"invalid","mimeType":"image/png"}]})
             )
             .await
@@ -139,7 +136,7 @@ async fn creation_and_message_requests_deliver_rich_content_and_reject_bad_paylo
     assert!(!fixture.cwd.join("native-requests.jsonl").exists());
     let created = execution
         .execute(
-            "agent.create.request",
+            Operation::Create,
             json!({"config":config,"images":images,"initialPrompt":"Inspect",
         "attachments":[{"type":"text","mimeType":"text/plain","text":"context"}]}),
         )
@@ -147,12 +144,12 @@ async fn creation_and_message_requests_deliver_rich_content_and_reject_bad_paylo
         .unwrap();
     let id = created["agentId"].as_str().unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     let response = execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"", "images":images,
         "messageId":"client-input-1","outputSchema":{"type":"object"}}),
         )
@@ -160,7 +157,7 @@ async fn creation_and_message_requests_deliver_rich_content_and_reject_bad_paylo
         .unwrap();
     assert_eq!(response["accepted"], true);
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     let requests = fixture.requests();

@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use crate::service::agent_execution::Operation;
 use model::methods::{Method, split};
 use model::outbound::QueueError;
 use model::{Context, ErrorCode, Runtime};
@@ -61,7 +62,7 @@ pub async fn retire_workspaces(
     let value = state
         .agent_execution
         .execute(
-            "internal.workspace.retire",
+            Operation::RetireWorkspaces,
             serde_json::json!(workspace_ids),
         )
         .await?;

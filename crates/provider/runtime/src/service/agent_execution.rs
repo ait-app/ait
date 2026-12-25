@@ -13,7 +13,8 @@ use tokio_util::sync::CancellationToken;
 
 pub mod attention;
 pub(crate) mod operation;
-use operation::{Access, Operation};
+use operation::Access;
+pub use operation::Operation;
 mod export;
 mod lane;
 mod routing;
@@ -316,8 +317,7 @@ impl AgentExecution {
     ///
     /// # Errors
     /// Returns safe validation, admission, provider or registry errors.
-    pub async fn execute(&self, method: &str, params: Value) -> Result<Value, ErrorCode> {
-        let operation = Operation::parse(method)?;
+    pub async fn execute(&self, operation: Operation, params: Value) -> Result<Value, ErrorCode> {
         if operation.access() == Access::Catalog {
             return self.catalog(operation, params).await;
         }

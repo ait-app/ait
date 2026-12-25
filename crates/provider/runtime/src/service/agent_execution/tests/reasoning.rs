@@ -16,12 +16,12 @@ async fn max_and_ultra_create_retry_and_apply_to_following_turns() {
             "initialPrompt":"hello"
         });
         let created = execution
-            .execute("agent.create.request", request.clone())
+            .execute(Operation::Create, request.clone())
             .await
             .unwrap();
         let id = created["agentId"].as_str().unwrap();
         let finished = execution
-            .execute("agent.finish.wait.request", json!({"agentId":id}))
+            .execute(Operation::Wait, json!({"agentId":id}))
             .await
             .unwrap();
         assert_eq!(finished["status"], "idle");
@@ -37,29 +37,23 @@ async fn max_and_ultra_create_retry_and_apply_to_following_turns() {
                 .as_deref(),
             Some(effort)
         );
-        let retried = execution
-            .execute("agent.create.request", request)
-            .await
-            .unwrap();
+        let retried = execution.execute(Operation::Create, request).await.unwrap();
         assert_eq!(retried["agentId"], created["agentId"]);
         let configured = execution
             .execute(
-                "agent.thinking.set.request",
+                Operation::Thinking,
                 json!({"agentId":id,"thinkingOptionId":next_effort}),
             )
             .await
             .unwrap();
         assert_eq!(configured["accepted"], true);
         let sent = execution
-            .execute(
-                "agent.message.send.request",
-                json!({"agentId":id,"text":"updated"}),
-            )
+            .execute(Operation::Send, json!({"agentId":id,"text":"updated"}))
             .await
             .unwrap();
         assert_eq!(sent["accepted"], true);
         let finished = execution
-            .execute("agent.finish.wait.request", json!({"agentId":id}))
+            .execute(Operation::Wait, json!({"agentId":id}))
             .await
             .unwrap();
         assert_eq!(finished["lastMessage"], "Echo: updated");

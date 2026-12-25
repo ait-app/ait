@@ -9,7 +9,7 @@ async fn caller_inherits_placement_and_parentage_without_using_the_stale_draft_c
     let parent = create(&execution, &fixture).await;
     let child = execution
         .execute(
-            "agent.create.request",
+            Operation::Create,
             json!({"callerAgentId":parent["agentId"],
         "config":{"provider":"codex","cwd":"/missing/stale/draft"},
         "labels":{"purpose":"review","paseo.parent-agent-id":"spoofed"}}),
@@ -41,7 +41,7 @@ async fn explicit_workspace_overrides_requested_cwd_and_preserves_caller_parenta
     let fixture = Fixture::new();
     let (execution, registry) = worker(&fixture);
     let parent = create(&execution, &fixture).await;
-    let child = execution.execute("agent.create.request", json!({"callerAgentId":parent["agentId"],
+    let child = execution.execute(Operation::Create, json!({"callerAgentId":parent["agentId"],
         "workspaceId":"wks_0123456789abcdef", "config":{"provider":"codex","cwd":"does-not-exist"}})).await.unwrap();
     let record = registry
         .get(child["agentId"].as_str().unwrap())
@@ -66,7 +66,7 @@ async fn missing_caller_is_rejected_before_any_native_session_is_created() {
     assert_eq!(
         execution
             .execute(
-                "agent.create.request",
+                Operation::Create,
                 json!({"callerAgentId":"missing",
         "config":{"provider":"codex","cwd":fixture.cwd}})
             )
@@ -88,7 +88,7 @@ async fn legacy_parent_label_is_accepted_on_create() {
     let parent = create(&execution, &fixture).await;
     let child = execution
         .execute(
-            "agent.create.request",
+            Operation::Create,
             json!({"config":{"provider":"codex","cwd":fixture.cwd},
                 "labels":{"paseo.parent-agent-id":parent["agentId"]}}),
         )
@@ -116,7 +116,7 @@ async fn legacy_parent_label_is_rewritten_on_update() {
     let id = agent["agentId"].as_str().unwrap();
     execution
         .execute(
-            "agent.update.request",
+            Operation::Update,
             json!({"agentId":id,"labels":{"paseo.parent-agent-id":"parent"}}),
         )
         .await
@@ -158,7 +158,7 @@ async fn a_super_workspace_agent_starts_in_the_new_directory_whatever_the_draft_
         .unwrap();
     let created = execution
         .execute(
-            "internal.workspace.agent.create",
+            Operation::WorkspaceCreate,
             json!({"agent":agent,"creation":ready,
                 "source":{"kind":"super_workspace","projectIds":["project-1"]}}),
         )

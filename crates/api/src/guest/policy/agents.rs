@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use super::super::Reach;
 use super::{ErrorCode, Rule, Session, conceal, object, present, reached, terminals};
 use crate::Shared;
+use provider::service::agent_execution::Operation;
 
 /// Agent creation options that could place an Agent outside an existing workspace.
 const PLACEMENT_DENIED: [&str; 3] = ["worktree", "worktreeName", "git"];
@@ -92,7 +93,7 @@ async fn lookup(
     let value = state
         .provider
         .agent_execution
-        .execute("agent.get.request", json!({"agentId": identifier}))
+        .execute(Operation::Get, json!({"agentId": identifier}))
         .await
         .map_err(|code| conceal(code.into()))?;
     let agent = &value["agent"];

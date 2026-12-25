@@ -2,6 +2,7 @@ use std::{sync::Arc, time::Duration};
 
 use anyhow::Context;
 use provider::service::agent_execution::AgentExecution;
+use provider::service::agent_execution::Operation;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use voice::{Error, ports::Agents, service::Speech};
@@ -46,7 +47,7 @@ impl Agents for NativeAgents {
     async fn resolve(&self, identifier: &str) -> Result<String, Error> {
         let result = self
             .0
-            .execute("agent.get.request", json!({"agentId":identifier}))
+            .execute(Operation::Get, json!({"agentId":identifier}))
             .await
             .map_err(|_| Error::Agent)?;
         let agent = &result["agent"];
@@ -84,7 +85,7 @@ impl Agents for NativeAgents {
             let _ = tokio::time::timeout(Duration::from_secs(4), async {
                 self.0
                     .execute(
-                        "internal.voice.cancel",
+                        Operation::VoiceCancel,
                         json!({"agentId":agent,"turnId":turn}),
                     )
                     .await
@@ -104,7 +105,7 @@ impl NativeAgents {
             let result = self
                 .0
                 .execute(
-                    "internal.voice.status",
+                    Operation::VoiceStatus,
                     json!({"agentId":agent,"turnId":turn}),
                 )
                 .await

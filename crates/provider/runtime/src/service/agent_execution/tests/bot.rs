@@ -195,7 +195,7 @@ async fn assert_public_operations_hide(
     record: &domain::agent_runtime::PersistedAgentRuntimeRecord,
 ) {
     let inspected = execution
-        .execute("agent.get.request", json!({"agentId":record.id}))
+        .execute(Operation::Get, json!({"agentId":record.id}))
         .await
         .unwrap();
     assert_eq!(inspected["agent"]["id"], record.id);
@@ -205,14 +205,14 @@ async fn assert_public_operations_hide(
         assert_eq!(inspected["agent"]["capabilities"][flag], false, "{flag}");
     }
     let by_prefix = execution
-        .execute("agent.get.request", json!({"agentId":&record.id[..12]}))
+        .execute(Operation::Get, json!({"agentId":&record.id[..12]}))
         .await
         .unwrap();
     assert!(by_prefix["agent"].is_null());
     assert_eq!(
         execution
             .execute(
-                "agent.message.send.request",
+                Operation::Send,
                 json!({"agentId":record.id,"messageId":"intrusion","text":"intrusion"})
             )
             .await,
@@ -220,13 +220,13 @@ async fn assert_public_operations_hide(
     );
     assert_eq!(
         execution
-            .execute("agent.cancel.request", json!({"agentId":record.id}))
+            .execute(Operation::Cancel, json!({"agentId":record.id}))
             .await,
         Err(ErrorCode::AgentNotFound)
     );
     let public_only = execution
         .execute(
-            "agent.get.request",
+            Operation::Get,
             json!({"agentId":record.id,"publicOnly":true}),
         )
         .await
@@ -234,31 +234,25 @@ async fn assert_public_operations_hide(
     assert!(public_only["agent"].is_null());
     assert_eq!(
         execution
-            .execute(
-                "agent.attention.clear.request",
-                json!({"agentId":[record.id]})
-            )
+            .execute(Operation::ClearAttention, json!({"agentId":[record.id]}))
             .await,
         Err(ErrorCode::AgentNotFound)
     );
     assert_eq!(
         execution
             .execute(
-                "agent.create.request",
+                Operation::Create,
                 json!({"callerAgentId":record.id,"config":{"provider":"codex","cwd":fixture.cwd}})
             )
             .await,
         Err(ErrorCode::AgentNotFound)
     );
-    let listed = execution
-        .execute("agent.list.request", json!({}))
-        .await
-        .unwrap();
+    let listed = execution.execute(Operation::List, json!({})).await.unwrap();
     assert!(!listed.to_string().contains(&record.id));
     assert_eq!(
         execution
             .execute(
-                "agent.create.request",
+                Operation::Create,
                 json!({"agentId":record.id,"config":{"provider":"codex","cwd":fixture.cwd}})
             )
             .await,
@@ -266,7 +260,7 @@ async fn assert_public_operations_hide(
     );
     assert_eq!(
         execution
-            .execute("agent.resume.request", json!({"handle":record.persistence}))
+            .execute(Operation::Resume, json!({"handle":record.persistence}))
             .await,
         Err(ErrorCode::AgentNotFound)
     );
@@ -330,7 +324,7 @@ async fn assert_execution_and_close(
     assert_eq!(
         execution
             .execute(
-                "agent.create.request",
+                Operation::Create,
                 json!({"agentId":id,"config":{"provider":"codex","cwd":fixture.cwd}})
             )
             .await,
@@ -339,7 +333,7 @@ async fn assert_execution_and_close(
     assert!(
         execution
             .execute(
-                "agent.resume.request",
+                Operation::Resume,
                 json!({"handle":registry.get(id).unwrap().unwrap().persistence})
             )
             .await

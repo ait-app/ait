@@ -17,10 +17,7 @@ async fn create_with(execution: &AgentExecution, fixture: &Fixture, extra: Value
     for (key, value) in extra.as_object().unwrap() {
         params[key] = value.clone();
     }
-    execution
-        .execute("agent.create.request", params)
-        .await
-        .unwrap()
+    execution.execute(Operation::Create, params).await.unwrap()
 }
 
 fn agent_id(value: &Value) -> String {
@@ -74,7 +71,7 @@ async fn send_registers_before_admission_and_releases_on_rejection() {
     let target = agent_id(&create(&execution, &fixture).await);
     let rejected = execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":target,"text":"","waiterAgentId":caller}),
         )
         .await
@@ -84,7 +81,7 @@ async fn send_registers_before_admission_and_releases_on_rejection() {
     assert!(registered(&registry, &target).is_empty());
     let accepted = execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":target,"text":"hang","waiterAgentId":caller}),
         )
         .await
@@ -94,7 +91,7 @@ async fn send_registers_before_admission_and_releases_on_rejection() {
     assert_eq!(registered(&registry, &target), [caller.as_str()]);
     let repeated = execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":target,"text":"","activeTurnBehavior":"steer",
                 "waiterAgentId":caller}),
         )
@@ -105,7 +102,7 @@ async fn send_registers_before_admission_and_releases_on_rejection() {
     assert_eq!(registered(&registry, &target), [caller.as_str()]);
     let steered = execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":target,"text":"","activeTurnBehavior":"steer",
                 "waiterAgentId":other}),
         )
@@ -116,7 +113,7 @@ async fn send_registers_before_admission_and_releases_on_rejection() {
     assert_eq!(registered(&registry, &target), [caller.as_str()]);
     let unknown = execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":target,"text":"more","activeTurnBehavior":"steer",
                 "waiterAgentId":"missing-agent"}),
         )
@@ -126,7 +123,7 @@ async fn send_registers_before_admission_and_releases_on_rejection() {
     assert_eq!(registered(&registry, &target), [caller.as_str()]);
     let plain = execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":target,"text":"again","activeTurnBehavior":"steer"}),
         )
         .await
@@ -145,7 +142,7 @@ async fn wait_registers_and_returns_at_once_while_the_target_runs() {
     for _ in 0..2 {
         let waited = execution
             .execute(
-                "agent.finish.wait.request",
+                Operation::Wait,
                 json!({"agentId":target,"waiterAgentId":caller,"timeoutMs":60_000}),
             )
             .await
@@ -168,7 +165,7 @@ async fn wait_registers_on_a_target_that_waits_for_approval() {
     let target = agent_id(&create(&execution, &fixture).await);
     execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":target,"text":"permit-command"}),
         )
         .await
@@ -176,7 +173,7 @@ async fn wait_registers_on_a_target_that_waits_for_approval() {
     let permission = controls::pending(&execution, &target).await;
     let plain = execution
         .execute(
-            "agent.finish.wait.request",
+            Operation::Wait,
             json!({"agentId":target,"timeoutMs":60_000}),
         )
         .await
@@ -185,7 +182,7 @@ async fn wait_registers_on_a_target_that_waits_for_approval() {
     assert!(plain.get("notifies").is_none());
     let waited = execution
         .execute(
-            "agent.finish.wait.request",
+            Operation::Wait,
             json!({"agentId":target,"waiterAgentId":caller}),
         )
         .await
@@ -235,7 +232,7 @@ fn fence(execution: &AgentExecution, target: &str) {
 async fn wait_as(execution: &AgentExecution, target: &str, caller: &str) -> Value {
     execution
         .execute(
-            "agent.finish.wait.request",
+            Operation::Wait,
             json!({"agentId":target,"waiterAgentId":caller,"timeoutMs":1}),
         )
         .await
@@ -247,7 +244,7 @@ async fn an_admission_fence_on_an_idle_target_keeps_the_waiter_blocking() {
     let fixture = Fixture::new();
     let (execution, registry, caller, target) = restarted_without_lanes(&fixture).await;
     let idle = execution
-        .execute("agent.finish.wait.request", json!({"agentId":target}))
+        .execute(Operation::Wait, json!({"agentId":target}))
         .await
         .unwrap();
     assert_eq!(idle["status"], "idle");
@@ -280,7 +277,7 @@ async fn release_waiter_removes_a_registration_once() {
     let target = agent_id(&create(&execution, &fixture).await);
     let sent = execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":target,"text":"hang","waiterAgentId":caller}),
         )
         .await
@@ -304,7 +301,7 @@ async fn wait_returns_the_snapshot_when_the_target_is_idle() {
     let target = agent_id(&create(&execution, &fixture).await);
     let waited = execution
         .execute(
-            "agent.finish.wait.request",
+            Operation::Wait,
             json!({"agentId":target,"waiterAgentId":caller}),
         )
         .await
@@ -315,7 +312,7 @@ async fn wait_returns_the_snapshot_when_the_target_is_idle() {
     assert!(registered(&registry, &target).is_empty());
     let missing = execution
         .execute(
-            "agent.finish.wait.request",
+            Operation::Wait,
             json!({"agentId":"does-not-exist","waiterAgentId":caller}),
         )
         .await
@@ -345,7 +342,7 @@ async fn scheduled_run_and_auto_archived_callers_keep_blocking() {
     for caller in [&scheduled, &archiving] {
         let waited = execution
             .execute(
-                "agent.finish.wait.request",
+                Operation::Wait,
                 json!({"agentId":target,"waiterAgentId":caller,"timeoutMs":1}),
             )
             .await
@@ -358,14 +355,14 @@ async fn scheduled_run_and_auto_archived_callers_keep_blocking() {
     let waiting = tokio::spawn(async move {
         waiter
             .execute(
-                "agent.finish.wait.request",
+                Operation::Wait,
                 json!({"agentId":watched,"waiterAgentId":caller}),
             )
             .await
     });
     execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":target,"text":"final answer","activeTurnBehavior":"steer"}),
         )
         .await
@@ -392,13 +389,13 @@ async fn an_armed_waiter_is_released_from_auto_archive_once_its_retirement_ran()
     assert!(auto_archiving(&execution, &armed));
     execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":armed,"text":"final answer","activeTurnBehavior":"steer"}),
         )
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":armed}))
+        .execute(Operation::Wait, json!({"agentId":armed}))
         .await
         .unwrap();
     assert!(registry.get(&armed).unwrap().unwrap().archived_at.is_some());
@@ -423,7 +420,7 @@ async fn wait_without_a_waiter_is_unchanged() {
     let (execution, _) = worker(&fixture);
     let target = agent_id(&create(&execution, &fixture).await);
     let waited = execution
-        .execute("agent.finish.wait.request", json!({"agentId":target}))
+        .execute(Operation::Wait, json!({"agentId":target}))
         .await
         .unwrap();
     let mut keys: Vec<_> = waited
@@ -445,7 +442,7 @@ async fn waiting_on_itself_is_invalid() {
     assert_eq!(
         execution
             .execute(
-                "agent.finish.wait.request",
+                Operation::Wait,
                 json!({"agentId":target,"waiterAgentId":target}),
             )
             .await,
@@ -562,7 +559,7 @@ async fn a_waiter_on_a_running_schedule_run_keeps_blocking() {
     let waited = wait_as(&execution, &target, &caller).await;
     let sent = execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":target,"text":"more","activeTurnBehavior":"steer",
                 "waiterAgentId":caller}),
         )
@@ -580,13 +577,13 @@ async fn a_waiter_on_a_running_schedule_run_keeps_blocking() {
 async fn finish_turn(execution: &AgentExecution, target: &str) {
     execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":target,"text":"final answer","activeTurnBehavior":"steer"}),
         )
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":target}))
+        .execute(Operation::Wait, json!({"agentId":target}))
         .await
         .unwrap();
 }
@@ -650,7 +647,7 @@ async fn a_terminal_read_keeps_the_registration_of_a_turn_in_progress() {
     // The caller prompts the target, then a read of it that saw it idle reports late.
     let sent = execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":target,"text":"hang","waiterAgentId":caller}),
         )
         .await
@@ -703,14 +700,14 @@ async fn a_replayed_input_whose_turn_ended_does_not_notify() {
     let input = json!({"agentId":target,"text":"hang","messageId":"first",
         "waiterAgentId":caller});
     let first = execution
-        .execute("agent.message.send.request", input.clone())
+        .execute(Operation::Send, input.clone())
         .await
         .unwrap();
     assert_eq!(first["notifies"], true);
     finish_turn(&execution, &target).await;
 
     let replayed = execution
-        .execute("agent.message.send.request", input.clone())
+        .execute(Operation::Send, input.clone())
         .await
         .unwrap();
     assert_eq!(replayed["accepted"], true);
@@ -718,10 +715,7 @@ async fn a_replayed_input_whose_turn_ended_does_not_notify() {
     // The first call's registration belongs to the turn it started.
     assert_eq!(registered(&registry, &target), [caller.as_str()]);
     assert_eq!(execution.release_waiter(&target, &caller).await, Ok(true));
-    let unregistered = execution
-        .execute("agent.message.send.request", input)
-        .await
-        .unwrap();
+    let unregistered = execution.execute(Operation::Send, input).await.unwrap();
 
     assert_eq!(unregistered["accepted"], true);
     assert_eq!(unregistered["notifies"], false, "{unregistered}");
@@ -788,16 +782,13 @@ async fn a_steer_that_runs_as_its_own_turn_keeps_the_waiter_registered_until_tha
     let caller = agent_id(&create(&execution, &fixture).await);
     let target = agent_id(&create(&execution, &fixture).await);
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":target,"text":"hang"}),
-        )
+        .execute(Operation::Send, json!({"agentId":target,"text":"hang"}))
         .await
         .unwrap();
     let mut attention = execution.0.events.subscribe_committed_attention();
     let steered = execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":target,"text":"follow up","activeTurnBehavior":"steer",
                 "waiterAgentId":caller}),
         )
@@ -807,7 +798,7 @@ async fn a_steer_that_runs_as_its_own_turn_keeps_the_waiter_registered_until_tha
     assert_eq!(steered["notifies"], true);
 
     let settled = execution
-        .execute("agent.finish.wait.request", json!({"agentId":target}))
+        .execute(Operation::Wait, json!({"agentId":target}))
         .await
         .unwrap();
 
@@ -840,12 +831,12 @@ async fn deleting_an_agent_announces_it_with_the_waiters_it_had() {
     let mut deleted = events.subscribe_agent_deleted();
 
     execution
-        .execute("agent.delete.request", json!({"agentId":"missing"}))
+        .execute(Operation::Delete, json!({"agentId":"missing"}))
         .await
         .unwrap_err();
     assert!(deleted.try_recv().is_err(), "a failed delete is not told");
     execution
-        .execute("agent.delete.request", json!({"agentId":child}))
+        .execute(Operation::Delete, json!({"agentId":child}))
         .await
         .unwrap();
 

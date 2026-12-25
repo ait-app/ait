@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use super::setting::{RemoveRequest, SetRequest, ShareError};
 use crate::Shared;
+use provider::service::agent_execution::Operation;
 
 /// Share methods owned by the API crate.
 pub(crate) const METHODS: &[MethodSpec] = &[
@@ -126,7 +127,7 @@ pub(crate) async fn agent_workspace(
     let response = state
         .provider
         .agent_execution
-        .execute("agent.get.request", serde_json::json!({"agentId":id}))
+        .execute(Operation::Get, serde_json::json!({"agentId":id}))
         .await
         .map_err(|_| ErrorCode::Forbidden)?;
     let agent = &response["agent"];

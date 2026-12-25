@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::notifications::{Notifier, schedule_notification};
+use provider::service::agent_execution::Operation;
 
 /// Upper bound for one completion wait; pending requests are re-checked after each wait.
 const FINISH_WAIT_MS: u64 = 1_000;
@@ -56,9 +57,12 @@ trait AgentRpc: Send + Sync + std::fmt::Debug {
         turn_id: Option<&str>,
     ) -> Result<(), provider::rpc::ErrorCode>;
 
-    /// Execute Agent RPC `method` with `params`.
-    async fn execute(&self, method: &str, params: Value)
-    -> Result<Value, provider::rpc::ErrorCode>;
+    /// Execute Agent `operation` with `params`.
+    async fn execute(
+        &self,
+        operation: Operation,
+        params: Value,
+    ) -> Result<Value, provider::rpc::ErrorCode>;
 }
 
 #[async_trait::async_trait]
@@ -82,10 +86,10 @@ impl AgentRpc for AgentExecution {
 
     async fn execute(
         &self,
-        method: &str,
+        operation: Operation,
         params: Value,
     ) -> Result<Value, provider::rpc::ErrorCode> {
-        Self::execute(self, method, params).await
+        Self::execute(self, operation, params).await
     }
 }
 
@@ -196,7 +200,7 @@ fn recover_interrupted(
 /// Archive a scheduled Agent; an Agent that no longer exists needs no cleanup.
 async fn archive_agent(execution: &dyn AgentRpc, id: &str) {
     match execution
-        .execute("agent.archive.request", json!({"agentId":id}))
+        .execute(Operation::Archive, json!({"agentId":id}))
         .await
     {
         Ok(_) | Err(provider::rpc::ErrorCode::AgentNotFound) => {}
@@ -223,10 +227,7 @@ async fn mark_run_ended(
     let ended = ended_at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     let labels = json!({ agent_labels::SCHEDULE_RUN_ENDED: ended });
     match execution
-        .execute(
-            "agent.update.request",
-            json!({"agentId":id,"labels":labels}),
-        )
+        .execute(Operation::Update, json!({"agentId":id,"labels":labels}))
         .await
     {
         Ok(updated) if updated["accepted"] == false => {
@@ -258,10 +259,7 @@ async fn settle(execution: &dyn AgentRpc, id: &str, limit: Duration) -> bool {
             remaining.clamp(1, FINISH_WAIT_MS)
         });
         let waited = execution
-            .execute(
-                "agent.finish.wait.request",
-                json!({"agentId":id,"timeoutMs":timeout}),
-            )
+            .execute(Operation::Wait, json!({"agentId":id,"timeoutMs":timeout}))
             .await;
         match waited.as_ref().map(|waited| waited["status"].as_str()) {
             // A timed-out wait already blocked for its whole interval.
@@ -306,7 +304,7 @@ impl Runner for AgentRunner {
             Target::Agent { agent_id } => {
                 let value = self
                     .execution
-                    .execute("agent.get.request", json!({"agentId":agent_id}))
+                    .execute(Operation::Get, json!({"agentId":agent_id}))
                     .await
                     .map_err(|_| Error::Invalid)?;
                 if !available_agent(&value)
@@ -525,7 +523,7 @@ impl AgentRunner {
         if let Some(conversation) = schedule.bot_conversation {
             labels[BOT_CONVERSATION_LABEL] = json!(conversation);
         }
-        let created=self.execution.execute("agent.create.request",json!({"config":config,"workspaceId":workspace.workspace_id,"idempotencyKey":occurrence.run_id,"labels":labels})).await.map_err(|_|"Scheduled agent creation failed")?;
+        let created=self.execution.execute(Operation::Create,json!({"config":config,"workspaceId":workspace.workspace_id,"idempotencyKey":occurrence.run_id,"labels":labels})).await.map_err(|_|"Scheduled agent creation failed")?;
         outcome.agent_id = created["agentId"].as_str().map(str::to_owned);
         if outcome.agent_id.is_none() {
             return Err("Scheduled agent creation failed");
@@ -565,7 +563,7 @@ impl AgentRunner {
                 }
                 let value = self
                     .execution
-                    .execute("agent.get.request", json!({"agentId":agent_id}))
+                    .execute(Operation::Get, json!({"agentId":agent_id}))
                     .await;
                 let value = match value {
                     Ok(value) => value,
@@ -636,7 +634,7 @@ impl AgentRunner {
         }
         let sent = self
             .execution
-            .execute("agent.message.send.request", request)
+            .execute(Operation::Send, request)
             .await
             .map_err(|_| "Scheduled agent send failed")?;
         if sent["accepted"] != true {
@@ -705,11 +703,11 @@ async fn finish_turn(
         let waited = tokio::select! {
             biased;
             () = cancel.cancelled() => {
-                let _ = execution.execute("agent.cancel.request", json!({"agentId":id})).await;
+                let _ = execution.execute(Operation::Cancel, json!({"agentId":id})).await;
                 return Err("Scheduled run canceled");
             }
             result = execution.execute(
-                "agent.finish.wait.request",
+                Operation::Wait,
                 json!({"agentId":id,"timeoutMs":FINISH_WAIT_MS}),
             ) => result.map_err(|_| "Scheduled agent wait failed")?,
         };
@@ -722,7 +720,7 @@ async fn finish_turn(
             }
             Pending::Approval => {
                 let _ = execution
-                    .execute("agent.cancel.request", json!({"agentId":id}))
+                    .execute(Operation::Cancel, json!({"agentId":id}))
                     .await;
                 let turn_id = waited["final"]["activeTurn"]["turnId"].as_str();
                 if let Err(error) = execution

@@ -28,7 +28,7 @@ async fn preset_creation_waits_until_initial_prompt_is_accepted_and_can_exit() {
         Box::new(fixture.client()),
         |manager| manager.with_presets(presets),
     );
-    let created = tokio::time::timeout(Duration::from_secs(10), execution.execute("agent.create.request", json!({
+    let created = tokio::time::timeout(Duration::from_secs(10), execution.execute(Operation::Create, json!({
         "config":{"provider":"codex","cwd":fixture.cwd},
         "modelPreset":{"name":"first","source":"ait","baseFeatureValues":{},"baseThinkingOptionId":null},
         "initialPrompt":"hello"
@@ -42,7 +42,7 @@ async fn preset_creation_waits_until_initial_prompt_is_accepted_and_can_exit() {
     );
     let id = created["agentId"].as_str().unwrap();
     let context = execution
-        .execute("agent.model_preset.context.request", json!({"agentId":id}))
+        .execute(Operation::ModelPresetContext, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(context["selectedModelPreset"]["name"], "first");
@@ -50,19 +50,19 @@ async fn preset_creation_waits_until_initial_prompt_is_accepted_and_can_exit() {
     assert_eq!(created["agent"]["hasSelectedModelPreset"], true);
     let changed = execution
         .execute(
-            "agent.model.set.request",
+            Operation::Model,
             json!({"agentId":id,"modelId":"plain-model"}),
         )
         .await
         .unwrap();
     assert_eq!(changed["accepted"], true);
     let context = execution
-        .execute("agent.model_preset.context.request", json!({"agentId":id}))
+        .execute(Operation::ModelPresetContext, json!({"agentId":id}))
         .await
         .unwrap();
     assert!(context["selectedModelPreset"].is_null());
     let snapshot = execution
-        .execute("agent.get.request", json!({"agentId":id}))
+        .execute(Operation::Get, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(snapshot["agent"]["hasSelectedModelPreset"], false);
@@ -95,7 +95,7 @@ async fn edited_selected_preset_changes_only_next_turn_and_same_model_exits() {
         Box::new(fixture.client()),
         |manager| manager.with_presets(presets),
     );
-    let created = execution.execute("agent.create.request", json!({
+    let created = execution.execute(Operation::Create, json!({
         "config":{"provider":"codex","cwd":fixture.cwd,"thinkingOptionId":"low"},
         "modelPreset":{"name":"team","source":"ait","baseFeatureValues":{},"baseThinkingOptionId":"low"},
         "initialPrompt":"hang"
@@ -121,40 +121,37 @@ async fn edited_selected_preset_changes_only_next_turn_and_same_model_exits() {
         "editing must not submit or change the running turn"
     );
     execution
-        .execute("agent.cancel.request", json!({"agentId":id}))
+        .execute(Operation::Cancel, json!({"agentId":id}))
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"second"}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":"second"}))
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(starts()[1]["params"]["model"], "updated-model");
     let result = execution
         .execute(
-            "agent.model.set.request",
+            Operation::Model,
             json!({"agentId":id,"modelId":"updated-model"}),
         )
         .await
         .unwrap();
     assert_eq!(result["accepted"], true);
     let context = execution
-        .execute("agent.model_preset.context.request", json!({"agentId":id}))
+        .execute(Operation::ModelPresetContext, json!({"agentId":id}))
         .await
         .unwrap();
     assert!(context["selectedModelPreset"].is_null());
     let snapshot = execution
-        .execute("agent.get.request", json!({"agentId":id}))
+        .execute(Operation::Get, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(snapshot["agent"]["thinkingOptionId"], "low");
@@ -267,7 +264,7 @@ async fn composite_workspace_creation_applies_selected_preset() {
             None,
         )
         .unwrap();
-    let created = execution.execute("internal.workspace.agent.create", json!({"agent":agent,"creation":ready,"source":{"kind":"directory","path":fixture.cwd}})).await.unwrap();
+    let created = execution.execute(Operation::WorkspaceCreate, json!({"agent":agent,"creation":ready,"source":{"kind":"directory","path":fixture.cwd}})).await.unwrap();
     assert_eq!(created["creation"]["phase"], "completed");
     assert_eq!(created["agent"]["hasSelectedModelPreset"], true);
     assert!(
@@ -314,7 +311,7 @@ async fn failed_composite_preset_keeps_workspace_and_other_agents() {
         let execution = execution.clone();
         let cwd = fixture.cwd.clone();
         tokio::spawn(async move {
-            execution.execute("internal.workspace.agent.create", json!({"agent":agent,"creation":ready,"source":{"kind":"directory","path":cwd}})).await
+            execution.execute(Operation::WorkspaceCreate, json!({"agent":agent,"creation":ready,"source":{"kind":"directory","path":cwd}})).await
         })
     };
     tokio::time::timeout(Duration::from_secs(5), service.wait_lookup_started())
@@ -377,7 +374,7 @@ async fn slow_preset_lookup_does_not_block_permission_resolution() {
     let id = created["agentId"].as_str().unwrap().to_owned();
     execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"permit-command"}),
         )
         .await
@@ -390,7 +387,7 @@ async fn slow_preset_lookup_does_not_block_permission_resolution() {
         tokio::spawn(async move {
             execution
                 .execute(
-                    "agent.model_preset.select.request",
+                    Operation::ModelPreset,
                     json!({"agentId":id,"name":"team","source":"ait"}),
                 )
                 .await
@@ -401,7 +398,7 @@ async fn slow_preset_lookup_does_not_block_permission_resolution() {
         let id = id.clone();
         tokio::spawn(async move {
             execution
-                .execute("agent.model_preset.context.request", json!({"agentId":id}))
+                .execute(Operation::ModelPresetContext, json!({"agentId":id}))
                 .await
         })
     };
@@ -416,7 +413,7 @@ async fn slow_preset_lookup_does_not_block_permission_resolution() {
     tokio::time::timeout(
         Duration::from_secs(2),
         execution.execute(
-            "agent.permission.resolve.request",
+            Operation::Permission,
             json!({"agentId":id,"requestId":permission["id"],"response":{"behavior":"allow"}}),
         ),
     )
@@ -454,7 +451,7 @@ async fn cancelling_voice_during_preset_refresh_does_not_send_or_block_later_sav
         Box::new(fixture.client()),
         |manager| manager.with_presets(service.clone()),
     );
-    let created = execution.execute("agent.create.request", json!({"config":{"provider":"codex","cwd":fixture.cwd},"modelPreset":{"name":"team","source":"ait"}})).await.unwrap();
+    let created = execution.execute(Operation::Create, json!({"config":{"provider":"codex","cwd":fixture.cwd},"modelPreset":{"name":"team","source":"ait"}})).await.unwrap();
     let id = created["agentId"].as_str().unwrap().to_owned();
     service.wait_lookup_started().await;
     let fence = service.fence().write_owned().await;
@@ -517,11 +514,11 @@ async fn retrying_initial_client_message_does_not_start_or_interrupt_a_second_tu
         Box::new(fixture.client()),
         |manager| manager.with_presets(presets),
     );
-    let created = execution.execute("agent.create.request", json!({"config":{"provider":"codex","cwd":fixture.cwd},"modelPreset":{"name":"team","source":"ait"},"initialPrompt":"hang","clientMessageId":"client-1"})).await.unwrap();
+    let created = execution.execute(Operation::Create, json!({"config":{"provider":"codex","cwd":fixture.cwd},"modelPreset":{"name":"team","source":"ait"},"initialPrompt":"hang","clientMessageId":"client-1"})).await.unwrap();
     let id = created["agentId"].as_str().unwrap();
     let retried = execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"hang","messageId":"client-1"}),
         )
         .await

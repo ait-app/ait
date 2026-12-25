@@ -38,10 +38,7 @@ async fn saved_export_during_active_turn_never_inputs_restores_or_interrupts_nat
     );
     observer.activate().unwrap();
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"hang"}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":"hang"}))
         .await
         .unwrap();
     // The request is accepted before the native turn reports its user message, which the
@@ -96,20 +93,17 @@ async fn saved_export_during_active_turn_never_inputs_restores_or_interrupts_nat
     );
     assert_eq!(
         execution
-            .execute(
-                "agent.finish.wait.request",
-                json!({"agentId":id,"timeoutMs":1})
-            )
+            .execute(Operation::Wait, json!({"agentId":id,"timeoutMs":1}))
             .await
             .unwrap()["status"],
         "timeout"
     );
     execution
-        .execute("agent.cancel.request", json!({"agentId":id}))
+        .execute(Operation::Cancel, json!({"agentId":id}))
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     execution.shutdown().await.unwrap();

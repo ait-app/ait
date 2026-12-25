@@ -15,7 +15,7 @@ async fn delegation_quota_preserves_caller_account_scope_and_explicit_unknowns()
     let directory = fixture.cwd.canonicalize().unwrap();
     let unknown = execution
         .execute(
-            "provider.usage.get.request",
+            Operation::UsageGet,
             json!({
                 "providerId":"codex","model":"unmapped","cwd":directory
             }),
@@ -30,7 +30,7 @@ async fn delegation_quota_preserves_caller_account_scope_and_explicit_unknowns()
     for (account, percent) in [("first@example.test", "17"), ("second@example.test", "83")] {
         let created = execution
             .execute(
-                "agent.create.request",
+                Operation::Create,
                 json!({
                     "idempotencyKey":account,"config":{"provider":"codex","cwd":directory},
                     "env":{"AIT_TEST_USAGE_ACCOUNT":account,"AIT_TEST_USAGE_PERCENT":percent}
@@ -42,7 +42,7 @@ async fn delegation_quota_preserves_caller_account_scope_and_explicit_unknowns()
         let params = json!({"providerId":"codex","model":"unmapped",
             "cwd":directory,"agentId":created["agentId"]});
         let report = execution
-            .execute("provider.usage.get.request", params.clone())
+            .execute(Operation::UsageGet, params.clone())
             .await
             .unwrap();
         assert_eq!(report["scope"], "live_agent");
@@ -56,7 +56,7 @@ async fn delegation_quota_preserves_caller_account_scope_and_explicit_unknowns()
         assert!(report.get("accountLabel").is_none());
         assert_eq!(
             execution
-                .execute("provider.usage.get.request", params)
+                .execute(Operation::UsageGet, params)
                 .await
                 .unwrap(),
             report
@@ -65,7 +65,7 @@ async fn delegation_quota_preserves_caller_account_scope_and_explicit_unknowns()
     assert_eq!(
         execution
             .execute(
-                "provider.usage.get.request",
+                Operation::UsageGet,
                 json!({
                     "providerId":"codex","agentId":agents[0],"cwd":fixture.root.path()
                 })
@@ -77,7 +77,7 @@ async fn delegation_quota_preserves_caller_account_scope_and_explicit_unknowns()
     let (restarted, _) = worker(&fixture);
     let stopped = restarted
         .execute(
-            "provider.usage.get.request",
+            Operation::UsageGet,
             json!({"providerId":"codex","agentId":agents[0]}),
         )
         .await
@@ -101,25 +101,20 @@ async fn delegation_quota_rejects_invalid_queries_and_unknown_targets() {
         json!({"providerId":"codex","agentId":42}),
     ] {
         assert_eq!(
-            execution
-                .execute("provider.usage.get.request", params)
-                .await,
+            execution.execute(Operation::UsageGet, params).await,
             Err(ErrorCode::InvalidMessage)
         );
     }
     assert_eq!(
         execution
-            .execute(
-                "provider.usage.get.request",
-                json!({"providerId":"unknown"})
-            )
+            .execute(Operation::UsageGet, json!({"providerId":"unknown"}))
             .await,
         Err(ErrorCode::UnsupportedCapability)
     );
     assert_eq!(
         execution
             .execute(
-                "provider.usage.get.request",
+                Operation::UsageGet,
                 json!({"providerId":"codex","agentId":"unknown"})
             )
             .await,
@@ -184,7 +179,7 @@ async fn quota_reads_use_the_live_agent_account_and_validate_the_rpc_shape() {
     .unwrap();
     let (execution, _) = worker(&fixture);
     let host = execution
-        .execute("provider.usage.list.request", json!({}))
+        .execute(Operation::Usage, json!({}))
         .await
         .unwrap();
     assert_eq!(host["providers"][0]["accountLabel"], "private@example.test");
@@ -192,7 +187,7 @@ async fn quota_reads_use_the_live_agent_account_and_validate_the_rpc_shape() {
     for (account, percent) in [("first@example.test", "17"), ("second@example.test", "83")] {
         let created = execution
             .execute(
-                "agent.create.request",
+                Operation::Create,
                 json!({
             "idempotencyKey":account,"config":{"provider":"codex","cwd":fixture.cwd},
             "env":{"AIT_TEST_USAGE_ACCOUNT":account,"AIT_TEST_USAGE_PERCENT":percent}}),
@@ -202,7 +197,7 @@ async fn quota_reads_use_the_live_agent_account_and_validate_the_rpc_shape() {
         agents.push(created["agentId"].as_str().unwrap().to_owned());
         let report = execution
             .execute(
-                "provider.usage.list.request",
+                Operation::Usage,
                 json!({"agentId":created["agentId"],"forceRefresh":true}),
             )
             .await
@@ -215,13 +210,13 @@ async fn quota_reads_use_the_live_agent_account_and_validate_the_rpc_shape() {
         assert_eq!(report["providers"].as_array().unwrap().len(), 1);
     }
     let host_again = execution
-        .execute("provider.usage.list.request", json!({}))
+        .execute(Operation::Usage, json!({}))
         .await
         .unwrap();
     assert_eq!(host_again["providers"], host["providers"]);
     let refreshed = execution
         .execute(
-            "provider.usage.list.request",
+            Operation::Usage,
             json!({"providerId":"codex","forceRefresh":true}),
         )
         .await
@@ -233,10 +228,7 @@ async fn quota_reads_use_the_live_agent_account_and_validate_the_rpc_shape() {
     );
     assert_eq!(
         execution
-            .execute(
-                "provider.usage.list.request",
-                json!({"providerId":"unknown"})
-            )
+            .execute(Operation::Usage, json!({"providerId":"unknown"}))
             .await,
         Err(ErrorCode::UnsupportedCapability)
     );
@@ -247,28 +239,26 @@ async fn quota_reads_use_the_live_agent_account_and_validate_the_rpc_shape() {
         json!({"providerId":""}),
     ] {
         assert_eq!(
-            execution
-                .execute("provider.usage.list.request", params)
-                .await,
+            execution.execute(Operation::Usage, params).await,
             Err(ErrorCode::InvalidMessage)
         );
     }
     assert_eq!(
         execution
-            .execute("provider.usage.list.request", json!({"agentId":"unknown"}))
+            .execute(Operation::Usage, json!({"agentId":"unknown"}))
             .await,
         Err(ErrorCode::AgentNotFound)
     );
     assert_eq!(
         execution
-            .execute("provider.usage.list.request", json!({"unknown":true}))
+            .execute(Operation::Usage, json!({"unknown":true}))
             .await,
         Err(ErrorCode::UnsupportedCapability)
     );
     execution.shutdown().await.unwrap();
     let (restarted, _) = worker(&fixture);
     let report = restarted
-        .execute("provider.usage.list.request", json!({"agentId":agents[0]}))
+        .execute(Operation::Usage, json!({"agentId":agents[0]}))
         .await
         .unwrap();
     assert_eq!(report["providers"], json!([]));
@@ -285,7 +275,7 @@ async fn missing_provider_binary_is_omitted_from_host_usage_rpc() {
         Box::new(client),
     );
     let response = execution
-        .execute("provider.usage.list.request", json!({}))
+        .execute(Operation::Usage, json!({}))
         .await
         .unwrap();
     assert_eq!(response["providers"], json!([]));
@@ -412,7 +402,7 @@ async fn ledger_queries_need_a_bounded_range_and_distinct_known_groups() {
     ] {
         assert_eq!(
             execution
-                .execute("provider.usage.ledger.request", params.clone())
+                .execute(Operation::UsageLedger, params.clone())
                 .await,
             Err(ErrorCode::InvalidMessage),
             "{params}"
@@ -428,7 +418,7 @@ async fn ledger_summaries_are_unsupported_on_a_host_without_a_ledger() {
     assert_eq!(
         execution
             .execute(
-                "provider.usage.ledger.request",
+                Operation::UsageLedger,
                 json!({"from":0,"to":DAY_MS,"groupBy":["provider"]}),
             )
             .await,
@@ -526,13 +516,18 @@ async fn statistics_reads_authorized_agent_and_validates_scope() {
         json!({"agentId":id,"scope":"latest","extra":1}),
     ] {
         assert_eq!(
-            execution.execute(method, params).await,
+            execution
+                .execute(Operation::parse(method).unwrap(), params)
+                .await,
             Err(ErrorCode::UnsupportedCapability)
         );
     }
     assert_eq!(
         execution
-            .execute(method, json!({"agentId":"unknown"}))
+            .execute(
+                Operation::parse(method).unwrap(),
+                json!({"agentId":"unknown"})
+            )
             .await,
         Err(ErrorCode::AgentNotFound)
     );

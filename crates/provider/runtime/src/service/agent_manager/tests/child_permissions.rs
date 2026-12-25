@@ -1,4 +1,5 @@
 use super::*;
+use crate::service::agent_execution::Operation;
 use domain::agent_runtime::observation::{ObservationHealth, ObservedAgent, ObservedStatus};
 use provider_core::ports::controls::PermissionRequester;
 
@@ -545,7 +546,7 @@ async fn readonly_worker_forks_restore_child_approvals_and_reply_on_the_original
     );
     let created = execution
         .execute(
-            "agent.create.request",
+            Operation::Create,
             json!({"config":{
                 "provider":"codex","cwd":fixture.cwd,"title":"Approval owner"
             }}),
@@ -566,10 +567,7 @@ async fn readonly_worker_forks_restore_child_approvals_and_reply_on_the_original
         .insert("ait.agent.parent-id".into(), owner.to_owned());
     registry.upsert(&observed).unwrap();
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":owner,"text":"wait"}),
-        )
+        .execute(Operation::Send, json!({"agentId":owner,"text":"wait"}))
         .await
         .unwrap();
     request(
@@ -584,7 +582,7 @@ async fn readonly_worker_forks_restore_child_approvals_and_reply_on_the_original
     );
     let listed = execution
         .execute(
-            "agent.list.request",
+            Operation::List,
             json!({"page":{"limit":200},"includeObserved":true}),
         )
         .await
@@ -597,13 +595,13 @@ async fn readonly_worker_forks_restore_child_approvals_and_reply_on_the_original
         .unwrap();
     assert_eq!(child["agent"]["pendingPermissions"][0]["id"], "forked");
     let root_snapshot = execution
-        .execute("agent.get.request", json!({"agentId":owner}))
+        .execute(Operation::Get, json!({"agentId":owner}))
         .await
         .unwrap();
     assert_eq!(root_snapshot["agent"]["pendingPermissions"], json!([]));
     execution
         .execute(
-            "agent.permission.resolve.request",
+            Operation::Permission,
             json!({
                 "agentId":owner,"requestingAgentId":"child-1","requestId":"forked",
                 "response":{"behavior":"deny"}
@@ -612,7 +610,7 @@ async fn readonly_worker_forks_restore_child_approvals_and_reply_on_the_original
         .await
         .unwrap();
     let resolved = execution
-        .execute("agent.get.request", json!({"agentId":"child-1"}))
+        .execute(Operation::Get, json!({"agentId":"child-1"}))
         .await
         .unwrap();
     assert_eq!(resolved["agent"]["pendingPermissions"], json!([]));
@@ -633,7 +631,7 @@ async fn wait_child_permission(
     tokio::time::timeout(std::time::Duration::from_secs(3), async {
         loop {
             let value = execution
-                .execute("agent.get.request", json!({"agentId":"child-1"}))
+                .execute(Operation::Get, json!({"agentId":"child-1"}))
                 .await
                 .unwrap();
             if value["agent"]["pendingPermissions"][0]["id"] == "forked" {

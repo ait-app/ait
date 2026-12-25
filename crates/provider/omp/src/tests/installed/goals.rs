@@ -1,4 +1,5 @@
 use super::*;
+use provider::service::agent_execution::Operation;
 
 #[tokio::test]
 #[ignore = "requires AIT_TEST_OMP_BIN; exercises native Goal RPC with isolated loopback configuration"]
@@ -113,14 +114,14 @@ async fn installed_omp_initial_goal_continues_until_the_native_goal_tool_complet
         model::creation::Creations::default(),
         Box::new(fixture.client.clone()),
     );
-    let created = execution.execute("agent.create.request", json!({
+    let created = execution.execute(Operation::Create, json!({
         "config":{"provider":"omp","cwd":fixture.spec.cwd,"model":fixture.spec.config.model},
         "initialPrompt":"/goal Read evidence.txt, verify it on a second turn, then complete the goal.",
         "clientMessageId":"native-initial-goal"
     })).await.unwrap();
     let finished = execution
         .execute(
-            "agent.finish.wait.request",
+            Operation::Wait,
             json!({
                 "agentId":created["agentId"],"timeoutMs":20000
             }),

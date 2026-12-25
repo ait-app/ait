@@ -1,5 +1,6 @@
 use super::*;
 use crate::testing::Fixture;
+use provider::service::agent_execution::Operation;
 
 fn client(fixture: &Fixture) -> CodexClient {
     std::fs::write(
@@ -196,7 +197,7 @@ async fn worker_shutdown_reaps_host_query_process_before_retained_handle_is_drop
         Box::new(client.clone()),
     );
     let report = execution
-        .execute("provider.usage.list.request", json!({}))
+        .execute(Operation::Usage, json!({}))
         .await
         .unwrap();
     assert_eq!(report["providers"][0]["status"], "available");

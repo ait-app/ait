@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::agent_execution::AgentExecution;
+use crate::service::agent_execution::Operation;
 use provider_core::ports::bot_session::InstructionDelivery;
 use provider_core::protocol::prompt::PromptImage;
 
@@ -119,7 +120,7 @@ impl AgentExecution {
     /// Returns validation, owner mismatch, inactive workspace, storage or native execution errors.
     pub async fn bot(&self, owner: &AgentOwner, action: Action) -> Result<Value, model::ErrorCode> {
         let action = serde_json::to_value(action).map_err(|_| model::ErrorCode::InvalidMessage)?;
-        self.execute("internal.bot", json!({"owner":owner,"operation":action}))
+        self.execute(Operation::Bot, json!({"owner":owner,"operation":action}))
             .await
             .map_err(Into::into)
     }

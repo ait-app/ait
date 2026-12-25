@@ -115,7 +115,7 @@ async fn realtime_canonical_transcripts_promotions_and_final_stop_items_survive_
         1
     );
     execution
-        .execute("agent.refresh.request", json!({"agentId":id}))
+        .execute(Operation::Refresh, json!({"agentId":id}))
         .await
         .unwrap();
     let (_, rows) = timeline.read(id).unwrap();

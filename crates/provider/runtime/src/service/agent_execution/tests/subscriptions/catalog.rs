@@ -36,10 +36,7 @@ fn discover(execution: &AgentExecution, fixture: &Fixture) -> tokio::task::JoinH
     let cwd = fixture.cwd.clone();
     tokio::spawn(async move {
         execution
-            .execute(
-                "provider.models.list.request",
-                json!({"provider":"codex","cwd":cwd}),
-            )
+            .execute(Operation::Models, json!({"provider":"codex","cwd":cwd}))
             .await
             .unwrap()
     })
@@ -65,12 +62,12 @@ async fn blocked_discovery_keeps_metadata_timeline_and_subscriptions_responsive(
     let mut peer = Peer::new(&execution);
     let responsive = tokio::time::timeout(Duration::from_secs(2), async {
         let agent = execution
-            .execute("agent.get.request", json!({"agentId":id}))
+            .execute(Operation::Get, json!({"agentId":id}))
             .await
             .unwrap();
         assert_eq!(agent["agent"]["id"], id);
         let page = execution
-            .execute("agent.timeline.get.request", json!({"agentId":id}))
+            .execute(Operation::Timeline, json!({"agentId":id}))
             .await
             .unwrap();
         assert!(page["entries"].is_array());
@@ -101,13 +98,13 @@ async fn cancelled_discovery_caller_preserves_single_flight_cache_and_conditiona
     gate.release();
     assert!(waiting.await.unwrap()["models"].is_array());
     let snapshot = execution
-        .execute("provider.snapshot.get.request", json!({"cwd":fixture.cwd}))
+        .execute(Operation::Snapshot, json!({"cwd":fixture.cwd}))
         .await
         .unwrap();
     assert_eq!(snapshot["entries"][0]["status"], "ready");
     let unchanged = execution
         .execute(
-            "provider.snapshot.get.request",
+            Operation::Snapshot,
             json!({
                 "cwd":fixture.cwd,"ifNoneMatch":snapshot["snapshotHash"]
             }),
@@ -139,7 +136,7 @@ async fn discovery_queue_is_bounded_and_shutdown_drains_accepted_requests() {
     }
     assert_eq!(
         execution
-            .execute("provider.snapshot.get.request", json!({"cwd":fixture.cwd}))
+            .execute(Operation::Snapshot, json!({"cwd":fixture.cwd}))
             .await,
         Err(ErrorCode::CatalogBusy)
     );
@@ -148,7 +145,7 @@ async fn discovery_queue_is_bounded_and_shutdown_drains_accepted_requests() {
     execution.0.cancellation.cancelled().await;
     assert_eq!(
         execution
-            .execute("provider.snapshot.get.request", json!({"cwd":fixture.cwd}))
+            .execute(Operation::Snapshot, json!({"cwd":fixture.cwd}))
             .await,
         Err(ErrorCode::AgentIo)
     );
@@ -173,7 +170,7 @@ async fn failed_discovery_can_refresh_without_poisoning_the_execution_lane() {
     assert_eq!(failed["error"], "Provider discovery failed");
     assert_eq!(
         execution
-            .execute("agent.get.request", json!({"agentId":created["agentId"]}))
+            .execute(Operation::Get, json!({"agentId":created["agentId"]}))
             .await
             .unwrap()["agent"]["id"],
         created["agentId"]
@@ -193,10 +190,7 @@ async fn failed_discovery_can_refresh_without_poisoning_the_execution_lane() {
         .unwrap();
     events.activate().unwrap();
     let refreshed = execution
-        .execute(
-            "provider.snapshot.refresh.request",
-            json!({"cwd":fixture.cwd}),
-        )
+        .execute(Operation::RefreshSnapshot, json!({"cwd":fixture.cwd}))
         .await
         .unwrap();
     assert_eq!(refreshed["acknowledged"], true);
