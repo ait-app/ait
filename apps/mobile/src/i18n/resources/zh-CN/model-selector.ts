@@ -21,6 +21,9 @@ export const modelSelector = {
   showShownModels: "只显示已勾选的模型",
   retry: "重试",
   retrying: "正在重试...",
+  noProviders: "这台主机上没有可用的 Agent",
+  noProvidersHint:
+    "请在这台主机上安装 Claude Code、Codex 等 Agent CLI，然后在“设置 → 提供方”中点击刷新。",
   noMatches: "没有匹配的模型",
   noMatchesForQuery: "没有与“{{query}}”匹配的模型",
   searchAllPlaceholder: "搜索所有模型...",

@@ -21,6 +21,9 @@ export const modelSelector = {
   showShownModels: "عرض النماذج المحددة فقط",
   retry: "أعد المحاولة",
   retrying: "جارٍ إعادة المحاولة...",
+  noProviders: "لا يتوفر أي Agent على هذا المضيف",
+  noProvidersHint:
+    "ثبّت على هذا المضيف واجهة سطر أوامر لـ Agent مثل Claude Code أو Codex، ثم افتح إعدادات ← مقدمي الخدمات واضغط تحديث.",
   noMatches: "لا توجد نماذج تطابق بحثك",
   noMatchesForQuery: 'لا توجد نماذج تطابق "{{query}}"',
   searchAllPlaceholder: "ابحث في كل النماذج...",

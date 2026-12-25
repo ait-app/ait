@@ -71,6 +71,7 @@ afterEach(() => {
 
 const state: ModelBrowserState = {
   serverId: "host",
+  isLoading: false,
   providers: [
     {
       id: "omp",

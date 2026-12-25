@@ -21,6 +21,9 @@ export const modelSelector = {
   showShownModels: "선택한 모델만 보기",
   retry: "다시 시도",
   retrying: "다시 시도 중...",
+  noProviders: "이 호스트에서 사용할 수 있는 Agent가 없습니다",
+  noProvidersHint:
+    "이 호스트에 Claude Code나 Codex 같은 Agent CLI를 설치한 뒤 설정 → 프로바이더에서 새로고침을 누르세요.",
   noMatches: "검색과 일치하는 모델이 없습니다",
   noMatchesForQuery: '"{{query}}"과(와) 일치하는 모델이 없습니다',
   searchAllPlaceholder: "모든 모델 검색...",
