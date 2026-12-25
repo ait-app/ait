@@ -30,6 +30,13 @@ export const agentControls = {
     modelIdDetail: "모델 ID: {{id}}",
     roleModelDetail: "{{role}}: {{model}}",
   },
+  cloud: {
+    label: "클라우드 환경",
+    auto: "GitHub 자동 감지",
+    enter: "환경 ID 입력…",
+    title: "클라우드 환경 ID",
+    invalid: "저장된 환경의 올바른 ID를 입력하세요.",
+  },
   features: {
     withValue: "{{label}}: {{status}}",
     searchPlaceholder: "기능 검색...",

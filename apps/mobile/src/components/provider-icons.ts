@@ -1,4 +1,4 @@
-import { Bot, PackagePlus } from "lucide-react-native";
+import { Bot, Cloud, PackagePlus } from "lucide-react-native";
 import { createElement, type ComponentType } from "react";
 import { SvgXml } from "react-native-svg";
 import { AitLogo } from "@/components/icons/ait-logo";
@@ -25,6 +25,7 @@ const BUILTIN_PROVIDER_ICONS: Record<string, ProviderIconComponent> = {
   antigravity: createSvgIcon("antigravity", ACP_PROVIDER_ICON_SVGS.agy),
   claude: ClaudeIcon as unknown as ProviderIconComponent,
   codex: CodexIcon as unknown as ProviderIconComponent,
+  "codex-cloud": Cloud,
   copilot: CopilotIcon as unknown as ProviderIconComponent,
   kiro: PackagePlus,
   minimax: MiniMaxIcon as unknown as ProviderIconComponent,

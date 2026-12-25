@@ -143,6 +143,12 @@ fn catalog_presentation_keeps_the_legacy_labels_descriptions_and_default_modes()
                     r#"Fixed("auto")"#.to_owned(),
                 ),
                 (
+                    "codex-cloud",
+                    "CodexCloud",
+                    "Run tasks in Codex Cloud with GitHub or a saved environment",
+                    "Omitted".to_owned(),
+                ),
+                (
                     "deepseek-harness",
                     "DeepSeek Harness",
                     dsh_description,
@@ -190,6 +196,7 @@ fn session_decisions_keep_the_legacy_provider_behavior() {
             ("antigravity", false, false, "default"),
             ("claude", false, false, "default"),
             ("codex", true, false, "read-only"),
+            ("codex-cloud", false, false, "read-only"),
             ("deepseek-harness", false, false, "read-only"),
             ("minimax-code", false, false, "read-only"),
             ("omp", false, false, "read-only"),

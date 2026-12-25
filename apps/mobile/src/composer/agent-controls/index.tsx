@@ -14,6 +14,7 @@ import { router } from "expo-router";
 import { View, Text, Keyboard, useWindowDimensions, type LayoutChangeEvent } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useShallow } from "zustand/shallow";
+import { AdaptiveRenameModal } from "@/components/rename-modal";
 import { AgentFeaturesControl } from "./features-menu";
 import {
   getAgentFeatureIcon,
@@ -135,6 +136,7 @@ interface ControlledAgentControlsProps {
 }
 
 export interface DraftAgentControlsProps {
+  cloudEnvironmentEditor?: { initialValue: string; close: () => void };
   providerDefinitions: AgentProviderDefinition[];
   selectedProvider: AgentProvider | null;
   modeOptions: AgentMode[];
@@ -1712,6 +1714,7 @@ export const AgentControls = memo(function AgentControls({
 });
 
 export function DraftAgentControls({
+  cloudEnvironmentEditor,
   providerDefinitions,
   selectedProvider,
   modeOptions,
@@ -1814,6 +1817,28 @@ export function DraftAgentControls({
 
   return (
     <>
+      {cloudEnvironmentEditor && selectedProvider === "codex-cloud" && (
+        <AdaptiveRenameModal
+          visible
+          title={t("agentControls.cloud.title")}
+          submitLabel={t("common.actions.save")}
+          initialValue={cloudEnvironmentEditor.initialValue}
+          testID="cloud-environment"
+          maxLength={256}
+          onClose={cloudEnvironmentEditor.close}
+          onSubmit={(input) => {
+            const id = input.trim();
+            if (
+              !/^[a-z0-9_.][a-z0-9_.-]{0,255}$/i.test(id) ||
+              id === "auto" ||
+              id === "__enter__"
+            ) {
+              throw new Error(t("agentControls.cloud.invalid"));
+            }
+            onSetFeature?.("environmentId", id);
+          }}
+        />
+      )}
       <ControlledAgentControls
         provider={selectedProvider ?? ""}
         modelSelectorProviders={modelSelectorProviders}

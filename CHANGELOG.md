@@ -13,6 +13,10 @@
   while a super workspace exists, and it is gone from **Settings → Host → Projects**. It used to
   stay in both places after the last super workspace was archived.
 
+- Choose **CodexCloud** for a new Agent to run tasks on Codex Cloud using the current GitHub
+  repository or a saved environment ID. In a super workspace, Ait asks Cloud to prepare all
+  registered repositories before submitting your first task. Local changes are not uploaded.
+
 - Scrolling to the top of a long conversation now loads one page of earlier messages and keeps
   your place. When the loaded part began in the middle of a group of tool calls, the desktop and
   web apps used to jump to the top of each new page and keep loading until the whole

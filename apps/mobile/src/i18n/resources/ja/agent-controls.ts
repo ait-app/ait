@@ -30,6 +30,13 @@ export const agentControls = {
     modelIdDetail: "モデル ID: {{id}}",
     roleModelDetail: "{{role}}: {{model}}",
   },
+  cloud: {
+    label: "クラウド環境",
+    auto: "GitHub を自動検出",
+    enter: "環境 ID を入力…",
+    title: "クラウド環境 ID",
+    invalid: "保存済みの環境の有効な ID を入力してください。",
+  },
   features: {
     withValue: "{{label}}: {{status}}",
     searchPlaceholder: "機能を検索...",

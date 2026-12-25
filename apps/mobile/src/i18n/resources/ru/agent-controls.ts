@@ -30,6 +30,13 @@ export const agentControls = {
     modelIdDetail: "ID модели: {{id}}",
     roleModelDetail: "{{role}}: {{model}}",
   },
+  cloud: {
+    label: "Облачная среда",
+    auto: "GitHub (автоматически)",
+    enter: "Ввести ID среды…",
+    title: "ID облачной среды",
+    invalid: "Введите корректный ID сохранённой среды.",
+  },
   features: {
     withValue: "{{label}}: {{status}}",
     searchPlaceholder: "Поиск функций...",

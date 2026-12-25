@@ -30,6 +30,13 @@ export const agentControls = {
     modelIdDetail: "ID du modèle : {{id}}",
     roleModelDetail: "{{role}} : {{model}}",
   },
+  cloud: {
+    label: "Environnement cloud",
+    auto: "GitHub (automatique)",
+    enter: "Saisir un ID d’environnement…",
+    title: "ID de l’environnement cloud",
+    invalid: "Saisissez un ID d’environnement enregistré valide.",
+  },
   features: {
     withValue: "{{label}}: {{status}}",
     searchPlaceholder: "Rechercher des fonctions...",

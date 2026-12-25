@@ -145,7 +145,7 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 
 ## 边界与装配
 
-- provider 家族的 13 个 crate 都在 `crates/provider/<目录>`，包名等于 `crates/` 之下的路径以连字符连接
+- provider 家族的 crate 都在 `crates/provider/<目录>`，包名等于 `crates/` 之下的路径以连字符连接
   （`crates/provider/codex` 即 `provider-codex`）；唯一的例外是运行时，包名保持 `provider`，目录为
   `crates/provider/runtime`。`crates/provider` 本身不是 package：根 `Cargo.toml` 用 `exclude`
   把它从 `crates/*` 中排除并逐个列出成员，新增 provider crate 时在 `members` 与 `[workspace.dependencies]`
@@ -160,17 +160,19 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 - 内置 adapter 列表只在 `crates/provider/builtin`。装配从空容器
   `provider::Providers::empty` 开始，
   用 `Providers::with` 依次追加 `provider-ait` 的 `AitClient`、`provider-opencode` 的 `OpenCodeClient`、`provider-codex` 的 `CodexClient`、
+  `provider-codex-cloud` 的 `CodexCloudClient`、
   `provider-claude` 的 `ClaudeClient`、`provider-deepseek-harness` 的 `DeepSeekHarnessClient`、`provider-antigravity` 的 `AntigravityClient`、`provider-minimax` 的 `MiniMaxClient`、`provider-omp` 的 `OmpClient` 与 `provider-pi` 的 `PiClient`，共享同一图片目录（`AitClient` 和 `OpenCodeClient` 不接收该目录）；
   注册顺序只决定故障证据中 Harness 段的顺序。daemon 在 `compose_providers` 中通过 `providers_with_launch_commands`
-  传入当前主机的命令读取函数，故障证据仍通过 `provider_builtin::providers` 取得默认程序和环境变量。
+  传入当前主机的命令读取函数和按 Workspace ID 查询 super workspace 成员目录的函数。
+  故障证据仍通过 `provider_builtin::providers` 取得默认程序和环境变量。
   `Providers` 是运行时的 adapter 容器，
-  负责注册与摘要生成器装配。`provider-builtin` 的生产依赖只有 `provider`、`provider-ait`、`provider-antigravity`、`provider-claude`、`provider-codex`、`provider-deepseek-harness`、`provider-minimax`、`provider-omp`、`provider-opencode` 与 `provider-pi`。
+  负责注册与摘要生成器装配。`provider-builtin` 的生产依赖只有 `provider`、`provider-ait`、`provider-antigravity`、`provider-claude`、`provider-codex`、`provider-codex-cloud`、`provider-deepseek-harness`、`provider-minimax`、`provider-omp`、`provider-opencode` 与 `provider-pi`。
   可执行文件默认值与 `AIT_SERVER_*_BIN` 覆盖随 adapter 列表维护（OMP 的经 `provider_omp::installed_program`）。
   运行时不按 provider id 分支，只读取 adapter 在 `AgentClient` 上按行为声明的决定（默认值即非特殊 adapter 的行为）：
   `harness_evidence` 给出故障证据的程序覆盖变量、默认程序、日志目录覆盖变量与 `NativeLogs`
   （OpenCode、Codex、Claude、DeepSeek Harness、Antigravity、Pi 声明），`Providers::harness_evidence` 按注册顺序组成
   收集器，daemon 启动诊断收集器时调用；`catalog_presentation` 给出 Catalog 条目的 `label`、`description` 与
-  `defaultModeId` 来源（DeepSeek Harness 取发现的默认模式，Antigravity 固定 `default`，OMP 固定 `full`，MiniMax Code 不设）；
+  `defaultModeId` 来源（DeepSeek Harness 取发现的默认模式，Antigravity 固定 `default`，OMP 固定 `full`，CodexCloud 与 MiniMax Code 不设）；
   `continues_interrupted_turns`（Codex）决定重启后是否排入继续指令；`live_subagents_are_complete`（OpenCode）
   允许活动会话已报告子会话时跳过原生子会话发现；`imported_session_mode`（Claude 与 Antigravity 为 `default`，默认 `read-only`）
   是导入会话缺少模式时记录的模式。`provider-builtin` 的 `runtime_provider_ids` 测试从注册的 adapter 取得 id，
@@ -257,6 +259,9 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   这是运行时唯一的 adapter dev 依赖
   （[ADR-032](../decisions/providers/adr-032-daemon-native-provider-execution.md)、
   [ADR-270](../decisions/providers/adr-270-provider-crate-family.md)）。
+- [CodexCloud](providers/README.md#codexcloud) 的 adapter 在 `crates/provider/codex-cloud`，生产依赖为
+  `provider-core`、`provider-native` 与 `domain`。它复用 Codex 可执行文件，通过 `exec --cloud` 启动线程。
+  只有该 adapter 读取 Host 提供的成员目录，用于在首轮任务前核对云端仓库。CLI 替身及会话恢复测试也在该 crate。
 - DeepSeek Harness 的 adapter 在 `crates/provider/deepseek-harness`，生产依赖为 `provider-core`、`provider-native`
   与 `domain`（`model`、`persistence` 与带 `test-support` 的 `provider` 仅测试使用），只公开
   `DeepSeekHarnessClient`；`provider` 与 daemon 都不依赖它。`provider-builtin` 用 `Providers::with` 追加它：

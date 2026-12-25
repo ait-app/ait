@@ -3,6 +3,7 @@ export const BUILTIN_PROVIDER_ICON_NAMES = [
   "antigravity",
   "claude",
   "codex",
+  "codex-cloud",
   "copilot",
   "kiro",
   "minimax",

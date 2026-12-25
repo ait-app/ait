@@ -30,6 +30,13 @@ export const agentControls = {
     modelIdDetail: "模型 ID：{{id}}",
     roleModelDetail: "{{role}}：{{model}}",
   },
+  cloud: {
+    label: "云端环境",
+    auto: "自动识别 GitHub 仓库",
+    enter: "指定云端环境…",
+    title: "云端环境 ID",
+    invalid: "请输入有效的已保存环境 ID。",
+  },
   features: {
     withValue: "{{label}}：{{status}}",
     searchPlaceholder: "搜索功能...",

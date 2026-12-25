@@ -15,6 +15,29 @@ const READ_CAPABILITIES: &[&str] = &[
     "daemon.config.set.request",
 ];
 
+/// Check that the text report lists the same providers and availability as daemon status.
+fn assert_provider_diagnostics(report: &str, status: &Value) {
+    let providers = status["result"]["providers"].as_array().unwrap();
+    let available = providers
+        .iter()
+        .filter(|item| item["available"] == true)
+        .count();
+    assert!(report.contains(&format!("Total: {}\n", providers.len())));
+    assert!(report.contains(&format!("Available: {available}\n")));
+    for provider in providers {
+        let id = provider["provider"].as_str().unwrap();
+        let state = if provider["available"].as_bool().unwrap() {
+            "available"
+        } else {
+            "unavailable"
+        };
+        assert!(
+            report.contains(&format!("{id}: {state}\n")),
+            "{id}: {state}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn missing_provider_is_reported_and_editors_return_migration_responses() {
     let root = tempfile::tempdir().unwrap();
@@ -37,7 +60,7 @@ async fn missing_provider_is_reported_and_editors_return_migration_responses() {
     .await;
     let status = request(&mut socket, "daemon.get_status.request", json!({})).await;
     let providers = status["result"]["providers"].as_array().unwrap();
-    assert_eq!(providers.len(), 9);
+    assert_eq!(providers.len(), 10);
     assert!(
         providers
             .iter()
@@ -45,10 +68,7 @@ async fn missing_provider_is_reported_and_editors_return_migration_responses() {
     );
     let diagnostic = request(&mut socket, "diagnostics.request", json!({})).await;
     let report = diagnostic["result"]["diagnostic"].as_str().unwrap();
-    assert!(report.contains("Total: 9"));
-    assert!(report.contains("Available: 0"));
-    assert!(report.contains("codex: unavailable"));
-    assert!(report.contains("pi: unavailable"));
+    assert_provider_diagnostics(report, &status);
     assert!(report.contains("Ait incident evidence v1"));
     assert!(report.contains("Harness: opencode"));
     assert!(report.contains("Harness: pi"));
@@ -201,6 +221,8 @@ async fn daemon_status_config_diagnostics_and_update_match_canonical_contract() 
             { "provider":"claude", "available":false,
                 "error":"Claude Code executable: unavailable" },
             { "provider":"codex", "available":true, "error":null },
+            { "provider":"codex-cloud", "available":false,
+                "error":"Install Codex CLI with 'exec --cloud' support and sign in with ChatGPT." },
             { "provider":"deepseek-harness", "available":false,
                 "error":missing_dsh(root.path()) },
             { "provider":"minimax-code", "available":false,
@@ -256,8 +278,7 @@ async fn daemon_status_config_diagnostics_and_update_match_canonical_contract() 
     assert!(diagnostic.contains("Paseo diagnostics"));
     assert!(diagnostic.contains("daemon.get_status.request"));
     assert!(!diagnostic.contains(TOKEN));
-    assert!(diagnostic.contains("Total: 9"));
-    assert!(diagnostic.contains("codex: available"));
+    assert_provider_diagnostics(diagnostic, &status);
 
     let update = request(&mut socket, "daemon.update.request", json!({})).await;
     assert_eq!(update["result"]["success"], false);

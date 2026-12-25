@@ -821,10 +821,25 @@ fn compose_providers(
 ) -> ProviderSetup {
     let config_store = FileDaemonConfigStore::with_defaults(data_dir.join("config.json"));
     let commands = config_store.clone();
-    let mut providers =
-        provider_builtin::providers_with_launch_commands(data_dir, move |provider| {
-            commands.provider_launch_command(provider).ok()
-        });
+    let workspaces = registry.clone();
+    let mut providers = provider_builtin::providers_with_launch_commands(
+        data_dir,
+        move |provider| commands.provider_launch_command(provider).ok(),
+        move |id| {
+            let workspace = workspaces.get(id).ok()??;
+            match workspace.super_workspace {
+                None => Some(Vec::new()),
+                Some(group) if group.members.is_empty() => None,
+                Some(group) => Some(
+                    group
+                        .members
+                        .into_iter()
+                        .map(|member| member.worktree_root.into())
+                        .collect(),
+                ),
+            }
+        },
+    );
     if let Some(ledger) = usage_ledger {
         providers = providers.with_usage_ledger(ledger.clone());
     }
