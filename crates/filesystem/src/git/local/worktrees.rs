@@ -392,10 +392,17 @@ impl ManagedWorktrees for LocalManagedWorktrees {
     ) -> Result<CreatedManagedWorktree, WorktreeError> {
         validate_slug(&input.slug)?;
         validate_member_name(&slot.name)?;
-        let WorktreeCreateMode::BranchOff { branch_name, .. } = &input.mode else {
-            return Err(WorktreeError::Invalid(
-                "A super workspace member starts on a new branch".to_owned(),
-            ));
+        let (branch_name, new_branch) = match &input.mode {
+            WorktreeCreateMode::BranchOff { branch_name, .. } => (branch_name, true),
+            WorktreeCreateMode::Continue { branch_name } => (branch_name, false),
+            WorktreeCreateMode::ChangeRequest(_)
+            | WorktreeCreateMode::Checkout { .. }
+            | WorktreeCreateMode::Restore { .. } => {
+                return Err(WorktreeError::Invalid(
+                    "A super workspace member starts a new branch or continues a local one"
+                        .to_owned(),
+                ));
+            }
         };
         let target = self.super_directory(&slot.directory)?.join(&slot.name);
         if target.symlink_metadata().is_ok() {
@@ -408,11 +415,22 @@ impl ManagedWorktrees for LocalManagedWorktrees {
         let repo_root = path_text(&repository.repo_root)?;
         let taken =
             || WorktreeError::Invalid(format!("Branch name {branch_name} is taken in {repo_root}"));
-        if branch_name_taken(&repository.repo_root, branch_name) {
+        let command = self.subcommand()?;
+        let prune = || {
+            let _ = git(
+                Path::new(&repo_root),
+                &[command.as_str(), "prune"],
+                READ_TIMEOUT,
+                &[0],
+            );
+        };
+        if !new_branch {
+            // A checkout deleted by hand must not keep its branch in use.
+            prune();
+        } else if branch_name_taken(&repository.repo_root, branch_name) {
             return Err(taken());
         }
-        let command = self.subcommand()?;
-        // The branch did not exist, so whatever a failure leaves of it was made here. Git
+        // A new branch did not exist, so whatever a failure leaves of it was made here. Git
         // keeps a branch that is checked out, so the checkout goes first.
         let forget = |path: String, branch: &str| {
             let owned = OwnedWorktree {
@@ -420,13 +438,10 @@ impl ManagedWorktrees for LocalManagedWorktrees {
                 repo_root: Some(repo_root.clone()),
             };
             let _ = self.remove_worktree(&owned, command.as_str());
-            let _ = git(
-                Path::new(&repo_root),
-                &[command.as_str(), "prune"],
-                READ_TIMEOUT,
-                &[0],
-            );
-            let _ = self.discard_branch(&repo_root, branch);
+            prune();
+            if new_branch {
+                let _ = self.discard_branch(&repo_root, branch);
+            }
         };
         let created = match self.create_at(input, repository, &target, command.as_str()) {
             Ok(created) => created,
@@ -443,6 +458,33 @@ impl ManagedWorktrees for LocalManagedWorktrees {
         // another name.
         forget(created.worktree_path, &created.branch_name);
         Err(taken())
+    }
+
+    fn remove_member(
+        &self,
+        slot: &SuperWorkspaceSlot,
+        repo_root: &str,
+    ) -> Result<(), WorktreeError> {
+        validate_member_name(&slot.name)?;
+        let target = self.super_directory(&slot.directory)?.join(&slot.name);
+        // Ownership follows links, so one in the member's place could name another checkout.
+        if target
+            .symlink_metadata()
+            .is_ok_and(|metadata| metadata.file_type().is_symlink())
+        {
+            return Err(WorktreeError::NotAllowed);
+        }
+        self.remove_worktree(
+            &OwnedWorktree {
+                path: path_text(&target)?,
+                repo_root: Some(repo_root.to_owned()),
+            },
+            self.subcommand()?.as_str(),
+        )
+    }
+
+    fn has_local_branch(&self, repo_root: &str, branch: &str) -> bool {
+        local_branch_exists(Path::new(repo_root), branch)
     }
 
     fn discard_branch(&self, repo_root: &str, branch: &str) -> Result<(), WorktreeError> {
@@ -792,32 +834,54 @@ fn create_plan(
                 arguments: vec![branch_name.clone()],
             })
         }
+        WorktreeCreateMode::Continue { branch_name } => {
+            validate_branch(repo_root, branch_name)?;
+            if !local_branch_exists(repo_root, branch_name) {
+                return Err(WorktreeError::UnknownBranch(branch_name.clone()));
+            }
+            let base = default_branch(repo_root).ok();
+            unused_branch_plan(repo_root, branch_name, base.as_deref(), subcommand)
+        }
         WorktreeCreateMode::Restore {
             branch_name,
             base_ref,
         } => {
             validate_branch(repo_root, branch_name)?;
             ensure_local_branch(repo_root, branch_name)?;
-            if branch_checked_out(repo_root, branch_name, subcommand)? {
-                return Err(WorktreeError::BranchAlreadyCheckedOut(branch_name.clone()));
-            }
-            let comparison_base_ref = base_ref
-                .as_deref()
-                .and_then(|base_ref| resolve_base(repo_root, base_ref).ok());
-            Ok(CreatePlan {
-                branch_name: branch_name.clone(),
-                // A workspace that checked out an existing branch saved that branch as its
-                // comparison base; it has no base of its own to record.
-                base_branch: comparison_base_ref
-                    .as_deref()
-                    .and_then(checkout_base::branch_of_ref)
-                    .filter(|base| base != branch_name)
-                    .map(str::to_owned),
-                comparison_base_ref,
-                arguments: vec![branch_name.clone()],
-            })
+            unused_branch_plan(repo_root, branch_name, base_ref.as_deref(), subcommand)
         }
     }
+}
+
+/// Plan the checkout of the local branch `branch_name` under its own name, comparing with
+/// `base_ref` when that still resolves.
+///
+/// # Errors
+/// Returns `BranchAlreadyCheckedOut` when another checkout has the branch, and Git failures.
+fn unused_branch_plan(
+    repo_root: &Path,
+    branch_name: &str,
+    base_ref: Option<&str>,
+    subcommand: &str,
+) -> Result<CreatePlan, WorktreeError> {
+    if branch_checked_out(repo_root, branch_name, subcommand)? {
+        return Err(WorktreeError::BranchAlreadyCheckedOut(
+            branch_name.to_owned(),
+        ));
+    }
+    let comparison_base_ref = base_ref.and_then(|base_ref| resolve_base(repo_root, base_ref).ok());
+    Ok(CreatePlan {
+        branch_name: branch_name.to_owned(),
+        // A workspace that checked out an existing branch saved that branch as its
+        // comparison base; it has no base of its own to record.
+        base_branch: comparison_base_ref
+            .as_deref()
+            .and_then(checkout_base::branch_of_ref)
+            .filter(|base| *base != branch_name)
+            .map(str::to_owned),
+        comparison_base_ref,
+        arguments: vec![branch_name.to_owned()],
+    })
 }
 
 fn map_recovery_error(error: WorktreeError) -> WorkspaceRecoveryRuntimeError {
@@ -1032,7 +1096,9 @@ fn branch_checked_out(
 fn copies_local_files(mode: &WorktreeCreateMode) -> bool {
     match mode {
         WorktreeCreateMode::ChangeRequest(target) => target.untrusted_repository.is_none(),
-        WorktreeCreateMode::BranchOff { .. } | WorktreeCreateMode::Checkout { .. } => true,
+        WorktreeCreateMode::BranchOff { .. }
+        | WorktreeCreateMode::Checkout { .. }
+        | WorktreeCreateMode::Continue { .. } => true,
         WorktreeCreateMode::Restore { .. } => false,
     }
 }

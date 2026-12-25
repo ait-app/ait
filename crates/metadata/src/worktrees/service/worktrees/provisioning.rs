@@ -142,28 +142,28 @@ impl WorktreeProvisioning for WorkspaceWorktrees {
             project: created.project,
         })
     }
+
+    fn reopen_super(
+        &self,
+        workspace_id: &str,
+        timestamp: &str,
+    ) -> Result<CreatedWorktreeWorkspace, WorktreeCreationError> {
+        let reopened = self
+            .worktrees
+            .lock()
+            .map_err(|_| failure(&WorktreesError::Registry))?
+            .reopen_super(workspace_id, timestamp)
+            .map_err(|error| failure(&error))?;
+        Ok(CreatedWorktreeWorkspace {
+            workspace: reopened.workspace,
+            project: reopened.project,
+        })
+    }
 }
 
 fn failure(error: &WorktreesError) -> WorktreeCreationError {
-    let code = match error {
-        WorktreesError::Worktree(error) => match error {
-            WorktreeError::NotGitRepository => "not_git_repository",
-            WorktreeError::NotAllowed => "not_allowed",
-            WorktreeError::BranchAlreadyCheckedOut(_) => "branch_already_checked_out",
-            WorktreeError::MissingCheckoutTarget => "missing_checkout_target",
-            WorktreeError::UnknownBranch(_) => "unknown_branch",
-            WorktreeError::ForgeUnavailable => "unsupported_capability",
-            WorktreeError::Invalid(_) => "invalid_request",
-            WorktreeError::Io(_) => "unknown",
-        },
-        WorktreesError::Registry => "registry_io",
-        WorktreesError::UnknownProject(_) => "unknown_project",
-        WorktreesError::ArchivedProject(_) => "archived_project",
-        WorktreesError::ProjectMismatch { .. } => "project_mismatch",
-        WorktreesError::Rollback { cause, .. } => failure(cause).code,
-    };
     WorktreeCreationError {
-        code,
+        code: error.code(),
         message: error.to_string(),
     }
 }

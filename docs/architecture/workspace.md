@@ -8,7 +8,8 @@
 
 Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout、一个 linked worktree，或一个普通目录。
 super workspace 是其中一种普通目录：daemon 在托管根目录下新建它，并在里面为选中的每个 Project 各建一个
-worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
+worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），之后可以逐个加入或移除成员
+（[ADR-1236](../decisions/workspace/adr-1236-super-workspace-members.md)）。
 它是 [Agent](agent.md)、[终端](terminal.md)、[定时任务](schedule.md)、[Bot](bot.md) 和记事本的归属单位，
 也是侧边栏里的一行。
 
@@ -56,6 +57,7 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
   未沙箱化和历史记录两个字段都没有。
 - 成员：`superWorkspace.members` 只出现在 super workspace 上，每个成员记下所属 Project、目录名和它自己的
   checkout 事实。此时记录本身的 `kind` 是 `directory`，`worktreeRoot`、`branch` 等字段为空。
+  这份列表就是 super workspace 的配置，没有第二份清单：setup、teardown、归档清理和访客保护都从它推导。
 - 时间：`createdAt`、`updatedAt`、`archivedAt`；`autoArchivedChangeRequestUrl` 记录已经触发过自动归档的变更请求。
 
 线路投影 `WorkspaceDescriptorPayload` 在此之上增加：
@@ -164,6 +166,14 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
   运行并使用该成员的变量；super workspace 目录自身的 `ait.json` 不执行。某个成员的配置读不出来时两个
   阶段都只跳过那个成员，结束后报告这个配置错误；运行时一个成员在第一条失败的命令处停止，其余成员继续，
   报告第一处失败（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
+- super workspace 的成员用 `workspace.member.add.request` 和 `workspace.member.remove.request` 修改，
+  各带 `workspaceId` 与 `projectId`，一次一个成员，Host 以 feature `workspace-super-members-v1` 声明。
+  加入沿用创建时对 Project 的检查和目录命名，分支仍取 super workspace 目录的名字：仓库里没有这个分支时
+  从默认基准新建，已经有时检出它（被别处检出则拒绝），所以移除过的成员可以原样加回来；之后只为新成员
+  启动 setup。移除先执行该成员的 teardown，再删除 checkout 并从仓库注销，最后改记录；分支保留，
+  未提交的改动随 checkout 删除。最后一个成员、目录之内还有另一个未归档 Workspace 的成员不能移除；
+  这个 Workspace 的 setup 还在运行或另一个成员变更还没结束时，两个请求都拒绝。失败的加入移除这次建出的
+  checkout，只删除这次新建的分支（[ADR-1236](../decisions/workspace/adr-1236-super-workspace-members.md)）。
 - `workspace.get.request` 按准确 ID 读取单个 Workspace，返回 `ready`、`archived` 或 `missing`；
   不创建、不恢复，也不枚举完整目录（[ADR-126](../decisions/workspace/adr-126-workspace-target-read.md)）。
 - 打开 Workspace 的目录读取（`project.list`、同步模式 `workspace.list` 的冷读取与续读、`workspace.get`）
@@ -178,8 +188,9 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
   daemon 启动时清空上次未删完的 `.trash/`；无法改名（跨卷、Windows 上文件被占用）时退回原地同步删除。
 - super workspace 按整个目录清理：`cwd` 在这个目录之内的任何 Workspace 归档时，只有目录内已没有未归档的
   Workspace 才移除目录并注销每个成员，此时每个成员的 teardown 都会执行，成员分支保留。
-  `workspace.worktree.archive.request` 以 `scope: worktree` 指向目录之内的路径时拒绝；目录移除后，其中的
-  Workspace 都不能恢复（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
+  `workspace.worktree.archive.request` 以 `scope: worktree` 指向目录之内的路径时拒绝，单个成员只能用
+  `workspace.member.remove.request` 移除；目录移除后，其中的 Workspace 都不能恢复
+  （[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
 
 ## Git 操作与重置
 

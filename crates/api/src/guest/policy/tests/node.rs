@@ -131,3 +131,57 @@ async fn node_method_directions_and_authority_are_checked() {
     ));
     assert!(!accepts(&node.session, "unknown", InboundKind::Request));
 }
+
+#[tokio::test]
+async fn only_writing_whole_host_guests_change_the_projects_of_a_super_workspace() {
+    use model::share::{
+        AccessLevel, AgentControl, AgentVisibility, CustomAccess, GitAccess, ShareRole,
+    };
+
+    for method in [
+        "workspace.member.add.request",
+        "workspace.member.remove.request",
+    ] {
+        for kind in [ResourceKind::Workspace, ResourceKind::Project] {
+            let guest = Guest::with(kind).await;
+            // Not even in the workspace and with the project the share is for.
+            let params = json!({
+                "workspaceId": guest.fixture.shared,
+                "projectId": guest.fixture.project,
+            });
+            assert_eq!(
+                guest.refused(method, params).await,
+                ErrorCode::Forbidden,
+                "{method}"
+            );
+        }
+        let mut guest = Guest::with(ResourceKind::Node).await;
+        let params = json!({"workspaceId": "wks_super", "projectId": "prj_app"});
+        for role in [ShareRole::Operate, ShareRole::Collaborator] {
+            guest.session.visitor.permission = role;
+            assert_eq!(
+                guest.forwarded(method, params.clone()).await,
+                params,
+                "{method} {role:?}"
+            );
+        }
+        let custom = ShareRole::Custom(CustomAccess {
+            files: AccessLevel::Edit,
+            download: true,
+            agents: AgentVisibility::All,
+            control: AgentControl::Own,
+            create: true,
+            approve: true,
+            terminal: AccessLevel::Edit,
+            git: GitAccess::Push,
+        });
+        for role in [ShareRole::Viewer, ShareRole::Submitter, custom] {
+            guest.session.visitor.permission = role;
+            assert_eq!(
+                guest.refused(method, params.clone()).await,
+                ErrorCode::Forbidden,
+                "{method} {role:?}"
+            );
+        }
+    }
+}

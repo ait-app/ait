@@ -113,6 +113,7 @@ import {
 } from "@/projects/host-projects";
 import { useProjectIcons } from "@/projects/icons";
 import { isSuperWorkspaceProject } from "@/projects/workspace-structure";
+import { SUPER_WORKSPACE_PROJECT_KEY } from "@ait/protocol/super-workspace";
 import { ICON_SIZE } from "@/styles/theme";
 import type { ComposerAttachment, UserComposerAttachment } from "@/attachments/types";
 import { useDraftWorkspaceAttachmentScopeKey } from "@/attachments/workspace-attachments-store";
@@ -1427,16 +1428,28 @@ function useNewWorkspaceInitialContext({
       }),
     [projectId, routeDisplayName, serverId, sourceDirectoryProp],
   );
+  const hydratedRouteProject = useMemo(
+    () =>
+      routePlacement
+        ? resolveHostProjectCandidate({ candidate: routePlacement, projects, serverId })
+        : null,
+    [projects, routePlacement, serverId],
+  );
+  // The group of super workspaces leaves the project list with its last workspace, which can be
+  // archived while this screen is open. The route still asks for a super workspace then.
+  const [superRouteViewKey, setSuperRouteViewKey] = useState<string | null>(null);
+  const routeViewKey = routePlacement?.viewKey ?? null;
+  const routeNamesSuperProject =
+    hydratedRouteProject !== null && isSuperWorkspaceProject(hydratedRouteProject);
+  useEffect(() => {
+    if (routeNamesSuperProject) setSuperRouteViewKey(routeViewKey);
+  }, [routeNamesSuperProject, routeViewKey]);
   const routeProject = useMemo(() => {
-    if (!routePlacement) return null;
-    return (
-      resolveHostProjectCandidate({
-        candidate: routePlacement,
-        projects,
-        serverId,
-      }) ?? routePlacement
-    );
-  }, [projects, routePlacement, serverId]);
+    if (hydratedRouteProject || !routePlacement) return hydratedRouteProject;
+    return superRouteViewKey === routePlacement.viewKey
+      ? { ...routePlacement, projectKey: SUPER_WORKSPACE_PROJECT_KEY }
+      : routePlacement;
+  }, [hydratedRouteProject, routePlacement, superRouteViewKey]);
   const lastWorkspaceSelection = useLastWorkspaceSelection();
   const lastWorkspaceServerId = useMemo(
     () =>

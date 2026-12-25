@@ -141,6 +141,12 @@ pub enum WorktreeCreateMode {
         /// Existing branch name.
         branch_name: String,
     },
+    /// Check out an existing local branch to go on working on it, compared with the repository
+    /// default. The branch must not be checked out elsewhere.
+    Continue {
+        /// Existing local branch name.
+        branch_name: String,
+    },
     /// Restore an archived worktree using its exact saved branch.
     Restore {
         /// Existing local branch; it must not be checked out elsewhere.

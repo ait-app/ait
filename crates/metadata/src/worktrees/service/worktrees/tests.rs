@@ -293,6 +293,8 @@ pub(in crate::worktrees::service) struct Workspaces {
     fail_upsert: Arc<Mutex<bool>>,
     /// Store the record, then report that a mutation listener failed.
     fail_observer: Arc<Mutex<bool>>,
+    /// Archive the record right before an update reaches it, as another caller would.
+    archive_first: Arc<Mutex<bool>>,
 }
 
 impl WorkspaceRegistry for Workspaces {
@@ -347,6 +349,9 @@ impl WorkspaceRegistry for Workspaces {
         id: &str,
         update: &dyn Fn(&PersistedWorkspaceRecord) -> PersistedWorkspaceRecord,
     ) -> Result<Option<PersistedWorkspaceRecord>, RegistryError> {
+        if *self.fail_upsert.lock().expect("fail flag") {
+            return Err(RegistryError::Io);
+        }
         let mut records = self.records.lock().expect("workspaces");
         let Some(record) = records
             .iter_mut()
@@ -354,7 +359,13 @@ impl WorkspaceRegistry for Workspaces {
         else {
             return Ok(None);
         };
+        if *self.archive_first.lock().expect("archive flag") {
+            record.archived_at = Some("meanwhile".to_owned());
+        }
         *record = update(record);
+        if *self.fail_observer.lock().expect("observer flag") {
+            return Err(RegistryError::Observer);
+        }
         Ok(Some(record.clone()))
     }
 
@@ -422,6 +433,10 @@ struct ManagedState {
     /// Member directory name whose creation fails.
     fail_member: Option<String>,
     removed_super: Vec<OwnedSuperWorkspace>,
+    /// Repository and name of the branches `has_local_branch` finds.
+    local_branches: Vec<(String, String)>,
+    /// Members removed from super workspace directories with their repositories, in order.
+    removed_members: Vec<(SuperWorkspaceSlot, String)>,
 }
 
 impl Default for Managed {
@@ -445,6 +460,8 @@ impl Default for Managed {
                 members: Vec::new(),
                 fail_member: None,
                 removed_super: Vec::new(),
+                local_branches: Vec::new(),
+                removed_members: Vec::new(),
                 create_result: CreatedManagedWorktree {
                     repo_root: "/repo".to_owned(),
                     source_cwd: "/repo/app".to_owned(),
@@ -562,8 +579,12 @@ impl ManagedWorktrees for Managed {
             return Err(WorktreeError::Io("member denied".to_owned()));
         }
         state.members.push((input.clone(), slot.clone()));
-        let WorktreeCreateMode::BranchOff { branch_name, .. } = &input.mode else {
-            return Err(WorktreeError::Invalid("members branch off".to_owned()));
+        let (WorktreeCreateMode::BranchOff { branch_name, .. }
+        | WorktreeCreateMode::Continue { branch_name }) = &input.mode
+        else {
+            return Err(WorktreeError::Invalid(
+                "members branch off or continue".to_owned(),
+            ));
         };
         let worktree_path = format!("{}/{}", slot.directory, slot.name);
         let relative = Path::new(&input.cwd)
@@ -585,6 +606,30 @@ impl ManagedWorktrees for Managed {
             base_branch: None,
             remote_url: None,
         })
+    }
+
+    fn remove_member(
+        &self,
+        slot: &SuperWorkspaceSlot,
+        repo_root: &str,
+    ) -> Result<(), WorktreeError> {
+        let mut state = self.state.lock().expect("managed");
+        if state.fail_remove {
+            return Err(WorktreeError::Io("cleanup denied".into()));
+        }
+        state
+            .removed_members
+            .push((slot.clone(), repo_root.to_owned()));
+        Ok(())
+    }
+
+    fn has_local_branch(&self, repo_root: &str, branch: &str) -> bool {
+        self.state
+            .lock()
+            .expect("managed")
+            .local_branches
+            .iter()
+            .any(|(root, name)| root == repo_root && name == branch)
     }
 
     fn remove_super_directory(&self, owned: &OwnedSuperWorkspace) -> Result<(), WorktreeError> {

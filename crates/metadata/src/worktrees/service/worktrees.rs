@@ -23,6 +23,7 @@ use crate::worktrees::ports::WorktreeArchiveCleanup;
 
 use super_workspace::{EnclosingSuperWorkspace, enclosing_super_workspace, is_super_project};
 
+pub mod members;
 pub mod provisioning;
 mod super_workspace;
 
@@ -160,6 +161,9 @@ pub enum WorktreesError {
     /// Registry persistence or validation failed.
     #[error("project or workspace registry operation failed")]
     Registry,
+    /// The selected Workspace does not exist or is archived.
+    #[error("Unknown workspace: {0}")]
+    UnknownWorkspace(String),
     /// An explicitly selected project does not exist.
     #[error("Unknown project: {0}")]
     UnknownProject(String),
@@ -222,9 +226,33 @@ impl WorktreesError {
             },
             Self::Rollback { cause, .. } => cause.kind(),
             Self::Registry
+            | Self::UnknownWorkspace(_)
             | Self::UnknownProject(_)
             | Self::ArchivedProject(_)
             | Self::ProjectMismatch { .. } => WorktreeFailureKind::Other,
+        }
+    }
+
+    /// Return the stable wire error category; a failed rollback reports its cause.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Worktree(error) => match error {
+                WorktreeError::NotGitRepository => "not_git_repository",
+                WorktreeError::NotAllowed => "not_allowed",
+                WorktreeError::BranchAlreadyCheckedOut(_) => "branch_already_checked_out",
+                WorktreeError::MissingCheckoutTarget => "missing_checkout_target",
+                WorktreeError::UnknownBranch(_) => "unknown_branch",
+                WorktreeError::ForgeUnavailable => "unsupported_capability",
+                WorktreeError::Invalid(_) => "invalid_request",
+                WorktreeError::Io(_) => "unknown",
+            },
+            Self::Registry => "registry_io",
+            Self::UnknownWorkspace(_) => "unknown_workspace",
+            Self::UnknownProject(_) => "unknown_project",
+            Self::ArchivedProject(_) => "archived_project",
+            Self::ProjectMismatch { .. } => "project_mismatch",
+            Self::Rollback { cause, .. } => cause.code(),
         }
     }
 }
@@ -238,6 +266,7 @@ pub struct Worktrees {
     server_id: String,
     names: Option<std::sync::Arc<dyn WorkspaceNaming>>,
     archive_cleanup: Option<Box<dyn WorktreeArchiveCleanup>>,
+    member_edits: members::ActiveEdits,
 }
 
 impl Worktrees {
@@ -256,6 +285,7 @@ impl Worktrees {
             server_id,
             names: None,
             archive_cleanup: None,
+            member_edits: members::ActiveEdits::default(),
         }
     }
 
@@ -407,6 +437,9 @@ impl Worktrees {
 
     /// Mark selected Workspaces archived while retaining the checkout for live resource cleanup.
     ///
+    /// Every archive passes here, also one that another service already recorded, so this is
+    /// where the super workspace Project goes once it owns no active Workspace.
+    ///
     /// # Errors
     /// Returns selection, ownership, or registry failures; completed registry writes are retained.
     pub fn begin_archive(
@@ -479,6 +512,7 @@ impl Worktrees {
                 .map_err(map_registry)?;
             archived.push(workspace.workspace_id);
         }
+        self.archive_empty_super_project(timestamp);
         Ok(PendingArchive {
             workspace_ids,
             archived: ArchivedWorktree {

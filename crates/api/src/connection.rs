@@ -27,6 +27,7 @@ mod timeline_export;
 pub(crate) mod validation;
 mod workspace_archive;
 mod workspace_creation;
+mod workspace_members;
 
 const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);

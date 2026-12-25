@@ -164,7 +164,11 @@ fn the_super_project_is_removed_only_once_its_workspaces_are_archived() {
 
 /// Provisioning that returns the recorded super workspace for any non-empty selection.
 #[derive(Debug, Default)]
-struct SuperProvisioning(Mutex<Vec<SuperWorkspaceCreation>>);
+struct SuperProvisioning {
+    created: Mutex<Vec<SuperWorkspaceCreation>>,
+    /// Workspaces asked of `reopen_super`, in order.
+    reopened: Mutex<Vec<String>>,
+}
 
 impl model::workspace::worktrees::WorktreeProvisioning for SuperProvisioning {
     fn prepare_directory(
@@ -195,7 +199,7 @@ impl model::workspace::worktrees::WorktreeProvisioning for SuperProvisioning {
         input: &SuperWorkspaceCreation,
         _timestamp: &str,
     ) -> Result<CreatedWorktreeWorkspace, WorktreeCreationError> {
-        self.0.lock().unwrap().push(input.clone());
+        self.created.lock().unwrap().push(input.clone());
         if input.project_ids.is_empty() {
             return Err(WorktreeCreationError {
                 code: "invalid_request",
@@ -210,6 +214,39 @@ impl model::workspace::worktrees::WorktreeProvisioning for SuperProvisioning {
             project: super_project(),
         })
     }
+
+    fn reopen_super(
+        &self,
+        workspace_id: &str,
+        _timestamp: &str,
+    ) -> Result<CreatedWorktreeWorkspace, WorktreeCreationError> {
+        self.reopened.lock().unwrap().push(workspace_id.to_owned());
+        Ok(CreatedWorktreeWorkspace {
+            workspace: super_workspace(),
+            project: super_project(),
+        })
+    }
+}
+
+#[test]
+fn an_archived_super_workspace_reopens_through_the_service_that_owns_its_project() {
+    let provisioning = Arc::new(SuperProvisioning::default());
+    let directory = directory_with_super_workspace().with_worktrees(provisioning.clone());
+    // An open one needs nothing.
+    assert_eq!(
+        directory.open_workspace(DIRECTORY, "later").unwrap(),
+        super_workspace()
+    );
+    assert!(provisioning.reopened.lock().unwrap().is_empty());
+
+    directory
+        .archive_workspace("wks_super", "archived")
+        .unwrap();
+    assert_eq!(
+        directory.open_workspace(DIRECTORY, "restored").unwrap(),
+        super_workspace()
+    );
+    assert_eq!(*provisioning.reopened.lock().unwrap(), ["wks_super"]);
 }
 
 #[test]
@@ -249,7 +286,7 @@ fn a_super_workspace_source_is_provisioned_and_described_with_its_members() {
             "branch": "brave-otter",
         }]})
     );
-    let inputs = provisioning.0.lock().unwrap();
+    let inputs = provisioning.created.lock().unwrap();
     assert_eq!(
         inputs.as_slice(),
         [SuperWorkspaceCreation {

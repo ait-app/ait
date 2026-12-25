@@ -40,6 +40,16 @@ export const workspace = {
     nodeGuestHint: "Todos os espaços, agentes e terminais. Bots e agendamentos somente leitura.",
     terminal: "Terminais independentes",
     terminalHint: "Usuário do host, fora do isolamento do agente",
+    projects: {
+      title: "Projetos",
+      remove: "Remover {{project}}",
+      removeTitle: "Remover {{project}} deste espaço de trabalho?",
+      removeMessage:
+        "A pasta “{{directory}}” será removida do disco, junto com as alterações sem commit.\n\nA branch {{branch}} permanece no repositório do projeto.",
+      full: "Um superespaço de trabalho pode conter até {{limit}} projetos.",
+      updateHost: "Atualize o host para adicionar ou remover projetos.",
+      failed: "Não foi possível alterar os projetos deste espaço de trabalho",
+    },
   },
   computerUse: {
     label: "Controle da área de trabalho",

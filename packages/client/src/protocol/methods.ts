@@ -149,6 +149,19 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     channel: 4,
     response: "workspace.storage.scan.response",
   },
+  // Separate from the workspace connection for the same reason.
+  "workspace.member.add.request": {
+    method: "workspace.member.add.request",
+    kind: "request",
+    channel: 4,
+    response: "workspace.member.add.response",
+  },
+  "workspace.member.remove.request": {
+    method: "workspace.member.remove.request",
+    kind: "request",
+    channel: 4,
+    response: "workspace.member.remove.response",
+  },
   "daemon.get_status.request": {
     method: "daemon.get_status.request",
     kind: "request",

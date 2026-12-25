@@ -214,6 +214,8 @@ async fn workspace_management_rules_obey_share_scope() {
         ("workspace.label.list.request", Rule::HostOperator),
         ("workspace.recovery.inspect.request", Rule::HostOperator),
         ("workspace.setup.run.request", Rule::HostOperator),
+        ("workspace.member.add.request", Rule::Node),
+        ("workspace.member.remove.request", Rule::Node),
         ("workspace.storage.get.request", Rule::HostOperator),
         ("workspace.storage.scan.request", Rule::HostOperator),
     ] {
@@ -222,7 +224,7 @@ async fn workspace_management_rules_obey_share_scope() {
         assert!(advertises(&node.session, method), "{method}");
         assert_eq!(
             advertises(&project.session, method),
-            rule != Rule::HostOperator,
+            !matches!(rule, Rule::HostOperator | Rule::Node),
             "{method}"
         );
     }

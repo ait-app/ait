@@ -891,12 +891,15 @@ fn compose_worktrees(
 ) -> Worktrees {
     adopt_saved_bases(&managed, workspaces);
     purge_removed_worktrees(managed.clone());
-    Worktrees::new(
+    let worktrees = Worktrees::new(
         Box::new(projects.clone()),
         Box::new(workspaces.clone()),
         Box::new(managed),
         server_id.to_owned(),
-    )
+    );
+    // Left active by a daemon that did not archive it with its last super workspace.
+    worktrees.archive_empty_super_project(&Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true));
+    worktrees
 }
 
 /// Delete, on a background thread, archived checkouts an earlier run did not finish deleting.

@@ -44,6 +44,7 @@ import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sec
 import { useHostFeatureMap } from "@/runtime/host-features";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useProjectIcons } from "@/projects/icons";
+import { isSuperWorkspaceProject } from "@/projects/workspace-structure";
 import {
   buildNewWorkspaceRoute,
   buildProjectSettingsRoute,
@@ -246,6 +247,7 @@ function ProjectRowTrailingActions({
   worktreeTarget,
   settingsTarget,
   projectPath,
+  hasMenu,
   actionsVisible,
   displayTriggerId,
   isProjectActive,
@@ -259,6 +261,7 @@ function ProjectRowTrailingActions({
   worktreeTarget: SidebarProjectHostTarget | null;
   settingsTarget: { serverId: string; projectId: string } | null;
   projectPath: string;
+  hasMenu: boolean;
   actionsVisible: boolean;
   displayTriggerId: string;
   isProjectActive: boolean;
@@ -279,19 +282,21 @@ function ProjectRowTrailingActions({
         />
       ) : null}
       <SidebarDisplayPreferencesTrigger triggerId={displayTriggerId} visible={actionsVisible} />
-      <View
-        style={!actionsVisible && styles.projectKebabButtonHidden}
-        pointerEvents={actionsVisible ? "auto" : "none"}
-      >
-        <ProjectKebabMenu
-          projectViewKey={projectViewKey}
-          settingsTarget={settingsTarget}
-          projectPath={projectPath}
-          onShare={onShare}
-          onRemoveProject={onRemoveProject}
-          removeProjectStatus={removeProjectStatus}
-        />
-      </View>
+      {hasMenu ? (
+        <View
+          style={!actionsVisible && styles.projectKebabButtonHidden}
+          pointerEvents={actionsVisible ? "auto" : "none"}
+        >
+          <ProjectKebabMenu
+            projectViewKey={projectViewKey}
+            settingsTarget={settingsTarget}
+            projectPath={projectPath}
+            onShare={onShare}
+            onRemoveProject={onRemoveProject}
+            removeProjectStatus={removeProjectStatus}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -612,8 +617,10 @@ function ProjectHeaderRow({
   onRemoveProject,
   removeProjectStatus,
 }: ProjectHeaderRowProps) {
-  const isPinned = useSidebarProjectPinStore((state) =>
-    state.pinnedProjectKeys.includes(project.viewKey),
+  // The group of super workspaces is not a project: nothing to pin, set up, share or remove.
+  const hasMenu = !isSuperWorkspaceProject(project);
+  const isPinned = useSidebarProjectPinStore(
+    (state) => hasMenu && state.pinnedProjectKeys.includes(project.viewKey),
   );
   const {
     isPressed,
@@ -701,6 +708,7 @@ function ProjectHeaderRow({
         worktreeTarget={worktreeTarget}
         settingsTarget={settingsTarget}
         projectPath={projectPath}
+        hasMenu={hasMenu}
         actionsVisible={actionsVisible}
         displayTriggerId={displayTriggerId}
         isProjectActive={isProjectActive}
@@ -717,6 +725,7 @@ function ProjectHeaderRow({
       <ContextMenu open={contextMenuOpen} onOpenChange={setContextMenuOpen}>
         <View {...hoverHandlers}>
           <ContextMenuTrigger
+            enabled={hasMenu}
             enabledOnMobile={false}
             accessibilityRole="button"
             style={projectRowStyle}
@@ -730,21 +739,23 @@ function ProjectHeaderRow({
             {rowChildren}
           </ContextMenuTrigger>
         </View>
-        <ContextMenuContent
-          align="start"
-          width={220}
-          testID={`sidebar-project-context-menu-${project.viewKey}`}
-        >
-          <ProjectMenuItems
-            surface="context"
-            projectViewKey={project.viewKey}
-            settingsTarget={settingsTarget}
-            projectPath={projectPath}
-            onShare={settingsTarget ? handleShare : undefined}
-            onRemoveProject={onRemoveProject}
-            removeProjectStatus={removeProjectStatus}
-          />
-        </ContextMenuContent>
+        {hasMenu ? (
+          <ContextMenuContent
+            align="start"
+            width={220}
+            testID={`sidebar-project-context-menu-${project.viewKey}`}
+          >
+            <ProjectMenuItems
+              surface="context"
+              projectViewKey={project.viewKey}
+              settingsTarget={settingsTarget}
+              projectPath={projectPath}
+              onShare={settingsTarget ? handleShare : undefined}
+              onRemoveProject={onRemoveProject}
+              removeProjectStatus={removeProjectStatus}
+            />
+          </ContextMenuContent>
+        ) : null}
       </ContextMenu>
       <ShareManagerSheet
         visible={shareTarget !== null}

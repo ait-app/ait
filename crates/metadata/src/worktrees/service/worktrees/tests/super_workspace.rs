@@ -6,6 +6,9 @@ use model::workspace::worktrees::WorktreeProvisioning;
 use super::*;
 use crate::worktrees::service::worktrees::provisioning::WorkspaceWorktrees;
 
+mod members;
+mod project;
+
 const DIRECTORY: &str = "/managed/brave-otter";
 
 /// Projects in three repositories, one outside Git and one archived.

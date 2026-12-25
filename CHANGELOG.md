@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- You can now change which projects a super workspace holds. The workspace's **Settings** tab
+  lists them under **Projects**. **Add project** creates a worktree of another Git project in the
+  workspace folder, on the workspace's branch, and runs that project's `worktree.setup`. Removing
+  a project runs its `worktree.teardown` and deletes its worktree folder, including uncommitted
+  changes; the branch stays in the repository, and adding the project again continues on it.
+  Update the Host daemon to add or remove projects.
+
+- **Super Workspaces** is no longer listed as one of your projects. It appears in the sidebar only
+  while a super workspace exists, and it is gone from **Settings → Host → Projects**. It used to
+  stay in both places after the last super workspace was archived.
+
 - Scrolling to the top of a long conversation now loads one page of earlier messages and keeps
   your place. When the loaded part began in the middle of a group of tool calls, the desktop and
   web apps used to jump to the top of each new page and keep loading until the whole

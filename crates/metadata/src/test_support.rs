@@ -172,6 +172,14 @@ impl ManagedWorktrees for Offline {
         Err(unavailable())
     }
 
+    fn remove_member(&self, _: &SuperWorkspaceSlot, _: &str) -> Result<(), WorktreeError> {
+        Err(unavailable())
+    }
+
+    fn has_local_branch(&self, _: &str, _: &str) -> bool {
+        false
+    }
+
     fn remove_super_directory(&self, _: &OwnedSuperWorkspace) -> Result<(), WorktreeError> {
         Err(unavailable())
     }
