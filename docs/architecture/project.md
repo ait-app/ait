@@ -74,4 +74,4 @@ Project 很少单独出现在线路上，更多是被别的结构携带：
   daemon 把它的记录归档，客户端收到的是 `project.update` 的 `remove`；下一次创建 super workspace 时恢复
   同一条记录，`projectId` 不变。daemon 启动时对已经为空的合成 Project 做同样的处理。客户端不把它当作
   项目：它只是 super workspace 的分组，排在其他 Project 之前，不出现在项目设置里，名下没有 Workspace 时
-  不显示（[ADR-1235](../decisions/workspace/adr-1235-super-workspace-members.md)）。
+  不显示（[ADR-1236](../decisions/workspace/adr-1236-super-workspace-members.md)）。

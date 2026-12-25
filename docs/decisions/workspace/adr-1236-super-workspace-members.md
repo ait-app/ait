@@ -1,5 +1,5 @@
 ---
-id: ADR-1235
+id: ADR-1236
 status: accepted
 date: 2026-12-25
 amends:
@@ -16,7 +16,7 @@ paths:
   - apps/mobile/src/screens/workspace
 ---
 
-# ADR-1235：super workspace 的成员可以增删，合成 Project 只在有 Workspace 时存在
+# ADR-1236：super workspace 的成员可以增删，合成 Project 只在有 Workspace 时存在
 
 - 关系：修订 [ADR-1160](adr-1160-super-workspace.md)。第 3 条“成员不会接着已有分支继续”只对创建成立，
   向已有 super workspace 加入成员时改为检出同名分支；第 4 条的合成 Project 不再长期登记；第 12 条

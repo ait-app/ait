@@ -9,7 +9,7 @@
 Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout、一个 linked worktree，或一个普通目录。
 super workspace 是其中一种普通目录：daemon 在托管根目录下新建它，并在里面为选中的每个 Project 各建一个
 worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），之后可以逐个加入或移除成员
-（[ADR-1235](../decisions/workspace/adr-1235-super-workspace-members.md)）。
+（[ADR-1236](../decisions/workspace/adr-1236-super-workspace-members.md)）。
 它是 [Agent](agent.md)、[终端](terminal.md)、[定时任务](schedule.md)、[Bot](bot.md) 和记事本的归属单位，
 也是侧边栏里的一行。
 
@@ -173,7 +173,7 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
   启动 setup。移除先执行该成员的 teardown，再删除 checkout 并从仓库注销，最后改记录；分支保留，
   未提交的改动随 checkout 删除。最后一个成员、目录之内还有另一个未归档 Workspace 的成员不能移除；
   这个 Workspace 的 setup 还在运行或另一个成员变更还没结束时，两个请求都拒绝。失败的加入移除这次建出的
-  checkout，只删除这次新建的分支（[ADR-1235](../decisions/workspace/adr-1235-super-workspace-members.md)）。
+  checkout，只删除这次新建的分支（[ADR-1236](../decisions/workspace/adr-1236-super-workspace-members.md)）。
 - `workspace.get.request` 按准确 ID 读取单个 Workspace，返回 `ready`、`archived` 或 `missing`；
   不创建、不恢复，也不枚举完整目录（[ADR-126](../decisions/workspace/adr-126-workspace-target-read.md)）。
 - 打开 Workspace 的目录读取（`project.list`、同步模式 `workspace.list` 的冷读取与续读、`workspace.get`）

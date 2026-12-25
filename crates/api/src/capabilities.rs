@@ -56,7 +56,7 @@ const FEATURES: &[&str] = &[
     // selected project (ADR-1160).
     "workspace-super-v1",
     // `workspace.member.add` and `workspace.member.remove` edit the projects of a super
-    // workspace (ADR-1235).
+    // workspace (ADR-1236).
     "workspace-super-members-v1",
 ];
 
