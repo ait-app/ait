@@ -93,6 +93,61 @@ describe("reading anchor", () => {
     ).toBe(2600);
   });
 
+  describe("when the row being read leaves the timeline", () => {
+    // The reader is at the top of the loaded history, on a tool-call run. An older page
+    // adds the run's earlier calls, and the run's row takes the id of its new first call.
+    const loaded = [
+      { id: "run-from-call-20", top: 48, height: 40 },
+      { id: "answer", top: 88, height: 900 },
+      { id: "prompt", top: 988, height: 60 },
+    ];
+    const prepended = [
+      { id: "older-answer", top: 48, height: 1000 },
+      { id: "run-from-call-1", top: 1048, height: 40 },
+      { id: "answer", top: 1088, height: 900 },
+      { id: "prompt", top: 1988, height: 60 },
+    ];
+
+    it("holds the reader by the row below it", () => {
+      let timeline = loaded;
+      const anchor = createReadingAnchor((id) => timeline.some((row) => row.id === id));
+      anchor.reconcile(0, loaded);
+      anchor.scroll(0);
+      expect(anchor.getRowId()).toBe("run-from-call-20");
+
+      timeline = prepended;
+      expect(anchor.getRowId()).toBe("answer");
+      expect(anchor.project(0, { id: "answer", top: 1088 })).toBe(1000);
+      expect(anchor.reconcile(0, prepended)).toBe(1000);
+      expect(anchor.getRowId()).toBe("answer");
+    });
+
+    it("waits for the row below it to mount", () => {
+      let timeline = loaded;
+      const anchor = createReadingAnchor((id) => timeline.some((row) => row.id === id));
+      anchor.reconcile(0, loaded);
+
+      timeline = prepended;
+      expect(anchor.reconcile(0, [prepended[0]!])).toBe(0);
+      expect(anchor.reconcile(0, prepended)).toBe(1000);
+    });
+
+    it("adopts the row at the reading line once every row it held has left", () => {
+      let timeline = loaded;
+      const anchor = createReadingAnchor((id) => timeline.some((row) => row.id === id));
+      anchor.reconcile(0, loaded);
+
+      const replaced = [
+        { id: "other-prompt", top: 48, height: 60 },
+        { id: "other-answer", top: 108, height: 900 },
+      ];
+      timeline = replaced;
+      expect(anchor.getRowId()).toBeNull();
+      expect(anchor.reconcile(0, replaced)).toBe(0);
+      expect(anchor.getRowId()).toBe("other-prompt");
+    });
+  });
+
   it("projects a prepend range without consuming the correction before layout commits", () => {
     const anchor = createReadingAnchor();
     anchor.reconcile(600, rows);

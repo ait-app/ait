@@ -13,6 +13,11 @@
   while a super workspace exists, and it is gone from **Settings → Host → Projects**. It used to
   stay in both places after the last super workspace was archived.
 
+- Scrolling to the top of a long conversation now loads one page of earlier messages and keeps
+  your place. When the loaded part began in the middle of a group of tool calls, the desktop and
+  web apps used to jump to the top of each new page and keep loading until the whole
+  conversation was loaded.
+
 - DeepSeek Harness is found again when only its current desktop app is installed: Ait now starts
   the `dsh` command that the app provides. Installing, updating or moving DeepSeek Harness takes
   effect when you refresh the provider, without restarting the Host daemon. When it cannot be
