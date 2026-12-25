@@ -192,6 +192,12 @@ npm run dev:mobile
 ## Provider 与扩展能力
 
 - Codex 使用本机 `codex app-server`；`AIT_SERVER_CODEX_BIN` 覆盖程序路径。
+- [CodexCloud](../architecture/providers/README.md#codexcloud) 使用同一个可执行文件。用 Host 账号通过
+  ChatGPT 登录 Codex，确认 `codex exec --help` 列出 `--cloud` 和 `--env`。新建 Agent 时选择
+  **CodexCloud**，在“云端环境”中自动识别 GitHub 仓库，或填入账号可访问的已保存环境 ID。
+  SDK 调用在 `featureValues.environmentId` 填写 ID，省略或传 `auto` 时自动识别。
+  super workspace 会额外使用一轮核对所有成员，请确保云端有权读取每个仓库。提交前先推送需要的代码，
+  云端修改不会自动写回本地。
 - [Claude Code](claude-code.md)使用本机认证与原生会话；`AIT_SERVER_CLAUDE_BIN` 覆盖路径。
 - [DeepSeek Harness](deepseek-harness.md)默认使用原生 Web Host；设置 `AIT_SERVER_DEEPSEEK_HARNESS_TRANSPORT=acp` 时改用 stdio ACP。
 - OpenCode 使用官方 `opencode acp`；`AIT_SERVER_OPENCODE_BIN` 覆盖程序路径，见

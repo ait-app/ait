@@ -15,11 +15,12 @@ mod runtime_provider_ids;
 mod summary;
 
 /// Every built-in provider identity, sorted; registration order only orders incident evidence.
-const BUILT_IN: [&str; 9] = [
+const BUILT_IN: [&str; 10] = [
     "ait-agent",
     "antigravity",
     "claude",
     "codex",
+    "codex-cloud",
     "deepseek-harness",
     "minimax-code",
     "omp",
@@ -100,6 +101,7 @@ fn unset_launcher_variables_select_the_default_programs() {
     for (provider, program) in [
         ("claude", "claude"),
         ("codex", "codex"),
+        ("codex-cloud", "codex"),
         ("minimax-code", "mcode"),
         ("omp", "omp"),
         ("opencode", "opencode"),
@@ -144,7 +146,7 @@ async fn explicit_missing_executables_do_not_fall_back_to_installed_programs() {
 #[test]
 fn only_the_unpinned_harness_advertises_the_launch_command() {
     let root = tempfile::tempdir().unwrap();
-    let providers = providers_with_launch_commands(root.path(), |_| Some(Vec::new()));
+    let providers = providers_with_launch_commands(root.path(), |_| Some(Vec::new()), |_| None);
     let configurable = std::env::var_os("AIT_SERVER_DEEPSEEK_HARNESS_BIN").is_none();
     for client in clients(&providers) {
         assert_eq!(
@@ -162,6 +164,7 @@ fn only_the_unpinned_harness_advertises_the_launch_command() {
         root.path(),
         |name| (name == "AIT_SERVER_DEEPSEEK_HARNESS_BIN").then(|| "custom-dsh".into()),
         || panic!("an explicit binary must take precedence"),
+        |_| None,
     );
     assert!(
         clients(&pinned)

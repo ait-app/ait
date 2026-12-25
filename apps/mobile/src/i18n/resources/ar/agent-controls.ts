@@ -30,6 +30,13 @@ export const agentControls = {
     modelIdDetail: "معرّف النموذج: {{id}}",
     roleModelDetail: "{{role}}: {{model}}",
   },
+  cloud: {
+    label: "بيئة السحابة",
+    auto: "GitHub (تلقائي)",
+    enter: "أدخل معرّف البيئة…",
+    title: "معرّف بيئة السحابة",
+    invalid: "أدخل معرّفًا صالحًا لبيئة محفوظة.",
+  },
   features: {
     withValue: "{{label}}: {{status}}",
     searchPlaceholder: "البحث في الميزات...",

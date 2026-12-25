@@ -33,6 +33,11 @@ const h = vi.hoisted(() => ({
   routerPush: null as unknown as (route: unknown) => void,
 }));
 
+vi.mock("@/components/rename-modal", () => ({
+  AdaptiveRenameModal: (props: { onSubmit: (id: string) => void }) => (
+    <button data-testid="save-environment" onClick={() => props.onSubmit("  env_42  ")} />
+  ),
+}));
 vi.mock("@/agent-profiles", () => ({
   useAgentProfilePicker: (input: unknown) => {
     h.profilesInput = input;
@@ -1089,6 +1094,16 @@ function draftProps(
 }
 
 describe("DraftAgentControls", () => {
+  it("submits the saved environment ID from the CodexCloud draft", () => {
+    const props = draftProps({
+      selectedProvider: "codex-cloud",
+      cloudEnvironmentEditor: { initialValue: "", close: vi.fn() },
+    });
+    render(<DraftAgentControls {...props} />);
+    fireEvent.click(screen.getByTestId("save-environment"));
+    expect(props.onSetFeature).toHaveBeenCalledWith("environmentId", "env_42");
+  });
+
   it("lets a draft switch provider along with the model and offers every provider's profiles", () => {
     const props = draftProps({ modelSelectorServerId: SERVER });
     render(<DraftAgentControls {...props} />);

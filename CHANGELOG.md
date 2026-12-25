@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Choose **CodexCloud** for a new Agent to run tasks on Codex Cloud using the current GitHub
+  repository or a saved environment ID. In a super workspace, Ait asks Cloud to prepare all
+  registered repositories before submitting your first task. Local changes are not uploaded.
+
 - DeepSeek Harness is found again when only its current desktop app is installed: Ait now starts
   the `dsh` command that the app provides. Installing, updating or moving DeepSeek Harness takes
   effect when you refresh the provider, without restarting the Host daemon. When it cannot be

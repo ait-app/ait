@@ -155,6 +155,22 @@
   `commandExecution` 带正数 `exitCode` 时，错误文本为 `Command exited with code <n>`；没有启动的命令
   （`-1`）和其他原生工具仍用通用文本（`provider-native` 的 `tool_detail`）。
 
+## CodexCloud
+
+- `codex-cloud` 复用 Host 的 Codex CLI 和 ChatGPT 登录。每轮通过标准输入提交提示词，按行读取
+  `codex exec --cloud --json` 的回复。首次收到 `thread.started` 后，原生线程 UUID 取代草稿的本地标识。
+  后续进程只按这个 UUID 续聊，沿用创建时的环境和模型。Timeline 保存本机收到的消息，CLI 不提供历史回放。
+  一条完整的助手消息可能只是进度说明，成功还需要本轮完成事件和进程正常退出。
+- 普通 Workspace 自动模式要求当前目录所属仓库有 GitHub.com 的 `origin`。指定已保存环境时，
+  本地目录可以没有 Git 仓库。云端使用自己的 checkout，不同步本地分支、未推送提交或工作树修改。
+- super workspace 的成员由 Host 按 Workspace ID 读取登记记录，忽略未登记目录。两种模式都先解析
+  所有成员的 GitHub 来源，只发送去除凭据后的仓库名。自动模式从首个成员启动，指定环境模式使用所选环境。
+  CLI 只能选一个环境，适配器在同一线程中先用独立一轮要求云端核对并补齐所有仓库，保留已有修改。
+  只有回复涵盖全部仓库且每项都有完整的 HEAD 提交号，才发送用户输入和图片。这是云端助手的报告，
+  Host 无法独立检查其工作树，也不会修改已发布环境的配置。准备未完成的线程恢复后仍须通过检查。
+- 审批和补充输入需要在 Codex 交互客户端处理。断线可能发生在云端接受任务之后，适配器不自动重投。
+  停止时先请求 CLI 中断当前轮次；退出或断线本身不能证明远端已停止。
+
 ## Oh My Pi
 
 - Oh My Pi 每个会话由一个 `omp --mode rpc-ui` 进程经原生 JSONL RPC 驱动，不经过 ACP；整轮在

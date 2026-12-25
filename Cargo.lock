@@ -3300,6 +3300,7 @@ dependencies = [
  "provider-antigravity",
  "provider-claude",
  "provider-codex",
+ "provider-codex-cloud",
  "provider-deepseek-harness",
  "provider-minimax",
  "provider-omp",
@@ -3365,6 +3366,25 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "webrtc",
+]
+
+[[package]]
+name = "provider-codex-cloud"
+version = "0.3.28"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "domain",
+ "nix 0.31.3",
+ "persistence",
+ "provider",
+ "provider-core",
+ "provider-native",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
+ "uuid",
 ]
 
 [[package]]

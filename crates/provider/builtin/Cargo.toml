@@ -12,6 +12,7 @@ provider-ait.workspace = true
 provider-antigravity.workspace = true
 provider-claude.workspace = true
 provider-codex.workspace = true
+provider-codex-cloud.workspace = true
 provider-deepseek-harness.workspace = true
 provider-minimax.workspace = true
 provider-omp.workspace = true

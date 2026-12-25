@@ -30,6 +30,13 @@ export const agentControls = {
     modelIdDetail: "ID do modelo: {{id}}",
     roleModelDetail: "{{role}}: {{model}}",
   },
+  cloud: {
+    label: "Ambiente na nuvem",
+    auto: "GitHub (automático)",
+    enter: "Inserir ID do ambiente…",
+    title: "ID do ambiente na nuvem",
+    invalid: "Insira um ID válido de um ambiente salvo.",
+  },
   features: {
     withValue: "{{label}}: {{status}}",
     searchPlaceholder: "Buscar recursos...",

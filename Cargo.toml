@@ -11,6 +11,7 @@ members = [
   "crates/provider/builtin",
   "crates/provider/claude",
   "crates/provider/codex",
+  "crates/provider/codex-cloud",
   "crates/provider/core",
   "crates/provider/deepseek-harness",
   "crates/provider/minimax",
@@ -48,6 +49,7 @@ provider-antigravity = { path = "crates/provider/antigravity" }
 provider-builtin = { path = "crates/provider/builtin" }
 provider-claude = { path = "crates/provider/claude" }
 provider-codex = { path = "crates/provider/codex" }
+provider-codex-cloud = { path = "crates/provider/codex-cloud" }
 provider-core = { path = "crates/provider/core" }
 provider-deepseek-harness = { path = "crates/provider/deepseek-harness" }
 provider-minimax = { path = "crates/provider/minimax" }

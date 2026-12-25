@@ -93,6 +93,7 @@ fn dev_only_dependencies(name: &str) -> &'static [&'static str] {
         "provider-builtin" => &["domain", "model", "persistence"],
         "provider-codex" => &["persistence", "provider"],
         "provider-ait"
+        | "provider-codex-cloud"
         | "provider-pi"
         | "provider-opencode"
         | "provider-deepseek-harness"
@@ -173,6 +174,7 @@ fn allowed_dependencies(name: &str) -> Option<&'static [&'static str]> {
         "provider-native" => &["domain", "provider-core"],
         "provider-ait"
         | "provider-codex"
+        | "provider-codex-cloud"
         | "provider-pi"
         | "provider-opencode"
         | "provider-deepseek-harness"
@@ -200,6 +202,7 @@ fn allowed_dependencies(name: &str) -> Option<&'static [&'static str]> {
             "persistence",
             "provider",
             "provider-codex",
+            "provider-codex-cloud",
             "provider-ait",
             "provider-pi",
             "provider-opencode",
