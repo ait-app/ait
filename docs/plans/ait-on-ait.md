@@ -27,11 +27,12 @@
    [种子脚本](../../scripts/seed-worktree-target.mjs)自己遍历 `git worktree list`，比较工具链、卷和新旧，还要清除工作区 crate 的 fingerprint，
    否则 Cargo 可能把其他分支的产物当作最新。应在配置中声明缓存目录，由 daemon 选择来源并克隆；
    “来源兼容”的判定（工具链、卷、新旧）和失效规则依赖构建工具，需先决定 daemon 承担多少。
-3. **配置来自来源检出而非分支。** 分支没有 `ait.json` 时，创建 Worktree 会把来源检出的配置复制为未跟踪文件，
-   其引用的脚本可能不存在；该行为现已写入[操作文档](../operations/workspace-automation.md#新-worktree-中的配置来源)，
-   但尚未决定是否改变：停止复制、仅复制未提交的本地配置，或在列表中标明配置来源。
-4. **移动端停止脚本无效。** 脚本的 `terminalId` 只是逻辑标识，[移动端](../../apps/mobile/src/screens/workspace/scripts/use-workspace-script-actions.ts)用 `killTerminal(terminalId)` 停止脚本，
-   对脚本进程无效。应改用 `workspace.script.stop.request`，或决定让脚本运行在真实终端中。
+3. **配置来源可能与分支不一致。** 分支缺少 `ait.json` 时，新 Worktree 会[从来源检出复制配置](../operations/workspace-automation.md#新-worktree-中的配置来源)，
+   形成未跟踪文件，其中引用的脚本可能不存在。仍需决定是否停止复制、仅复制未提交的本地配置，或在列表中标明来源。
+   [Super Workspace](../architecture/workspace.md#登记与生命周期) 的 setup 与 teardown 分别读取各成员检出中的配置，核对来源时应逐个成员检查。
+4. **移动端无法通过终端接口停止或重启脚本。** [移动端](../../apps/mobile/src/screens/workspace/scripts/use-workspace-script-actions.ts)将脚本的逻辑标识 `terminalId` 传给 `killTerminal`，无法停止脚本进程。
+   [菜单测试](../../apps/mobile/src/screens/workspace/scripts/workspace-scripts-menu-pages.test.tsx)模拟了脚本已停止的状态。重启还要等 daemon 实际报告停止，才能再次启动。
+   应改用 `workspace.script.stop.request`，或决定让脚本运行在真实终端中。验收时确认原进程组已退出，重启只启动一次。
 
 已关闭：脚本输出捕获与读取、运行记录与等待、脚本参数（[ADR-229](../decisions/workspace/adr-229-workspace-script-runs.md)），
 归档时运行 `teardown`（[ADR-230](../decisions/workspace/adr-230-worktree-teardown.md)），

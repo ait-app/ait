@@ -29,8 +29,9 @@
 
 - [ ] **定时任务的运行记录不会裁剪，文档可能超过存储上限后无法再写。**
       `crates/schedule/src/engine.rs` 只限制单个任务的运行数量（4096），不裁剪历史；一次运行最多
-      保留 64 KiB 输出。文档超过 `crates/persistence/src/storage/schedule.rs` 的 16 MiB 上限后，
-      `save` 返回 `Error::Conflict`，该任务的运行停在 `Running`，删除与修改也被拒绝。
+      保留 64 KiB 输出。所有任务共用一份[存储文档](../../crates/persistence/src/storage/schedule.rs)，结算写入超过 16 MiB 时返回 `Error::Conflict`。
+      [结算重试](../../crates/schedule/src/service/tests/durability.rs)能处理暂时的写入失败，但不会缩减历史。持续超限时运行停在 `Running`，
+      删除与更改执行目标受阻。暂停或修改提示词仍可在写入未超限时保存。
       建议：保存冲突时丢弃最旧的已结算运行（含输出）后重试一次。
 
 - [ ] **一条损坏的定时任务记录会让 daemon 无法启动。**
@@ -71,6 +72,7 @@
       `crates/provider/runtime/src/storage/timeline/inbox.rs` 的 `queued_agents` 用
       `ORDER BY agent LIMIT 1024`。[后台扫描](../../crates/provider/runtime/src/service/agent_execution/routing.rs)每次从头读取。
       如果前 1024 个 Agent 持续有排队输入，排在后面且没有活跃 lane 的 Agent 可能一直得不到唤醒。
+      [会话启动重试](../decisions/providers/adr-1207-queued-input-start-retry-status.md)只处理已经尝试启动的输入，无法覆盖未被扫描到的 Agent。
       建议：对身份查询分页，或去掉该上限（它不读取提示正文）。
 
 - [ ] **DSH 的 `cancel_turn` 在回合真正结束前就返回。**
@@ -95,8 +97,8 @@
 ## 2026-11-03 daemon 审查
 
 - [ ] **等待循环没有整体超时。**
-      `host/voice.rs` 与 `host/schedule.rs` 的等待仍可无限期进行，依赖取消令牌结束。定时运行可能
-      合理地持续很久，加入上限前需要先确定产品语义。
+      [语音](../../bins/daemon/src/host/voice.rs)与[定时任务](../../bins/daemon/src/host/schedule.rs)仍可能无限期等待轮次结束。
+      界面的“立即运行”已改为启动后应答。[任务本身与 MCP 的 `schedule_run`](../architecture/schedule.md#不变量与生命周期)仍可能一直等待用户回答。
       2026-11-04：保留已有取消令牌机制；还需明确语音与定时任务各自的上限、超时是否取消
       Agent 回合，以及用户可配置方式，不能以任意固定时限中断合法的长任务。
 
