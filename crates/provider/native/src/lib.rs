@@ -25,6 +25,9 @@ pub mod prompt_blocks;
 #[cfg(all(unix, any(test, feature = "test-support")))]
 pub mod replay;
 pub mod sandbox;
+/// Loopback model and conversation for adapter tests against an installed native CLI.
+#[cfg(any(test, feature = "test-support"))]
+pub mod scripted_model;
 pub mod session_preview;
 pub mod side_runner;
 pub mod summary_model;

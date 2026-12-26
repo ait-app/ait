@@ -3,6 +3,7 @@ use provider_core::ports::agent_session::AgentTurnEvent;
 
 mod environment;
 mod exit;
+mod installed_conversation;
 mod parity;
 mod suggestions;
 mod worker;
@@ -179,7 +180,14 @@ async fn steering_drains_prior_result_and_preserves_the_active_turn_and_input_id
 }
 
 async fn next(session: &mut dyn AgentSession) -> Result<AgentTurnEvent, AgentSessionError> {
-    tokio::time::timeout(Duration::from_secs(3), async {
+    next_within(session, Duration::from_secs(3)).await
+}
+
+async fn next_within(
+    session: &mut dyn AgentSession,
+    limit: Duration,
+) -> Result<AgentTurnEvent, AgentSessionError> {
+    tokio::time::timeout(limit, async {
         loop {
             if let Some(event) = session.poll_turn()? {
                 return Ok(event);

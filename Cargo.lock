@@ -3455,6 +3455,7 @@ dependencies = [
 name = "provider-native"
 version = "0.3.29"
 dependencies = [
+ "axum",
  "base64 0.22.1",
  "chrono",
  "domain",
