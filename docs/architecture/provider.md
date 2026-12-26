@@ -337,7 +337,8 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   （[ADR-278](../decisions/providers/adr-278-shared-btw-sessions.md)、[操作说明](../operations/btw.md)）。
 - BTW 使用独立的 `side:{agentId}` 执行 lane；等待辅助探测或接受确认不阻塞主 writer 的轮询、取消
   与下一条输入。归档和删除以稳定 Agent 身份同时覆盖两条 lane。侧执行和探测共享单独的 8 个许可，
-  闲置 60 秒后回收 runner，持久历史仍可读取；辅助初始化有独立的 30 秒预算，发送问题前失败
+  闲置 60 秒后回收 runner，持久历史仍可读取；[创建辅助 runner](../../crates/provider/runtime/src/service/agent_manager/side_flow.rs)
+  有独立的 30 秒预算，不占用发送后的确认时间。发送问题前失败
   返回已拒绝收据，可由用户重新提交。发送后的接受确认超过 10 秒时保留未确认收据并核对事实，
   不重发问题。临时启动环境仅在内存中按 Agent 共享，不写入侧话题或收据。
 

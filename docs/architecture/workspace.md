@@ -396,7 +396,9 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
   [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)）。
 - 沙箱化进程还禁止读取 daemon 数据目录，包括 `local-api.token`、Bot 与 Hub 凭据和 Timeline 数据库；
   `worktrees`、`uploads`、`agents/provider-images` 与 `notepads` 四个用户内容子树保持可读，隐藏树内的可写目录也
-  自动可读。daemon 把数据目录注入 `AgentManager`，macOS 追加 `file-read*` 拒绝与例外放行，Linux 用
+  自动可读。daemon 把数据目录注入 `AgentManager`。
+  [读取限制](../../crates/domain/src/workspace/sandbox.rs)在进程启动时生效，升级后须由新 daemon 重新启动已有 Agent。
+  macOS 追加 `file-read*` 拒绝与例外放行，Linux 用
   `--tmpfs` 或 `--ro-bind /dev/null` 遮盖其余条目，隐藏区域中的符号链接使启动失败
   （[ADR-1143](../decisions/workspace/adr-1143-sandbox-daemon-state-read-boundary.md)）。
 - `domain::workspace::sandbox::WritePolicy::worktree` 允许写 worktree、私有与公共 Git 目录，并保持
