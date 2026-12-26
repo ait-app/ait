@@ -22,6 +22,14 @@ paths:
   活跃轮次中的纯文本插话（`steer_input` / `steer_turn`）经同一受管 AGY 进程的本地 harness
   `SendUserCascadeMessage` 提交给主会话。
 
+修订说明（2026-12-26）：实测 AGY 1.6.4 的 `SendUserCascadeMessage` 在省略 `cascadeConfig`
+时不会沿用 ACP 会话配置，会回退为默认权限策略并丢失 `--dangerously-skip-permissions`、
+`--sandbox=false`、会话级 HTTP MCP 与工作区路径。`harness::bridge::Bridge` 现按轮次记录基线并锁存
+本轮首个 ACP 执行的 `cascadeConfig`，仅在已捕获有效配置时携带它调用 `SendUserCascadeMessage`
+（未就绪时返回 `Busy` 退回排队，绝不裸发）；子代理 `guide` 同样携带目标子代理自身的 `cascadeConfig`。
+见 [harness.rs](../../../crates/provider/antigravity/src/harness.rs) 与
+[bridge.rs](../../../crates/provider/antigravity/src/harness/bridge.rs)。
+
 ## 背景
 
 实测 AGY 1.5.30 表明：在 `session/prompt` 运行中再发送第二个 `session/prompt` 虽然能插话，

@@ -170,6 +170,35 @@ fn sanitize_detail(text: &str, max_chars: usize) -> String {
         .collect()
 }
 
+/// Opaque native `CascadeConfig` captured from the owned process's own trajectory.
+///
+/// Kept in memory only so `SendUserCascadeMessage` preserves the session's ACP permissions,
+/// sandbox overrides, MCP servers, workspace URI and model selection. Debug formatting is
+/// redacted because `cascadeConfig` may include session HTTP MCP authorization headers.
+#[derive(Clone)]
+pub(super) struct CascadeConfig(Arc<Value>);
+
+impl std::fmt::Debug for CascadeConfig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("CascadeConfig(<redacted>)")
+    }
+}
+
+impl CascadeConfig {
+    /// Admit a non-empty native `cascadeConfig` object without inspecting or mutating its fields.
+    pub(super) fn from_value(value: &Value) -> Option<Self> {
+        value
+            .as_object()
+            .filter(|object| !object.is_empty())
+            .map(|_| Self(Arc::new(value.clone())))
+    }
+
+    /// Borrow the retained native JSON object for `SendUserCascadeMessage`.
+    pub(super) fn as_value(&self) -> &Value {
+        &self.0
+    }
+}
+
 /// The endpoint is private and carries no account credentials or persisted network locator.
 #[derive(Clone, Debug)]
 pub(super) struct Client {
@@ -255,6 +284,7 @@ impl Client {
         &self,
         message: &str,
         client_message_id: Option<&str>,
+        cascade_config: &CascadeConfig,
     ) -> Result<(), AgentSessionError> {
         if message.trim().is_empty() || message.len() > 64 * 1024 {
             return Err(AgentSessionError::Rejected);
@@ -268,6 +298,7 @@ impl Client {
                 "cascadeId": self.root,
                 "items": [{"text": message}],
                 "clientMessageId": request_id,
+                "cascadeConfig": cascade_config.as_value(),
             }),
         )
         .await?;
@@ -275,15 +306,24 @@ impl Client {
     }
 
     /// Ask the owning harness to deliver guidance once; transport errors are never retried.
-    async fn guide(&self, id: &str, message: &str) -> Result<(), AgentSessionError> {
+    async fn guide(
+        &self,
+        id: &str,
+        message: &str,
+        cascade_config: &CascadeConfig,
+    ) -> Result<(), AgentSessionError> {
         self.verify(id).await?;
         if id == self.root || message.is_empty() || message.len() > 64 * 1024 {
             return Err(AgentSessionError::Rejected);
         }
         self.request(
             "SendUserCascadeMessage",
-            json!({"cascadeId":id,
-            "items":[{"text":message}],"clientMessageId":uuid::Uuid::new_v4().to_string()}),
+            json!({
+                "cascadeId": id,
+                "items": [{"text": message}],
+                "clientMessageId": uuid::Uuid::new_v4().to_string(),
+                "cascadeConfig": cascade_config.as_value(),
+            }),
         )
         .await?;
         Ok(())
