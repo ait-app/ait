@@ -30,6 +30,7 @@ pub(super) async fn replay(
     cwd: &str,
     images: provider_native::images::ImageStore,
     timeout: std::time::Duration,
+    watch: Option<&mut Watch<'_>>,
 ) -> Result<(Value, Stream, String), AgentSessionError> {
     let attachment = Attachment {
         id,
@@ -37,7 +38,48 @@ pub(super) async fn replay(
         servers: &[],
         scope: Scope::Full,
     };
-    attach(transport, &attachment, images, timeout).await
+    attach(transport, &attachment, images, timeout, watch).await
+}
+
+/// Bounded `config_option_update` frames for one session seen while replaying on a connection.
+#[derive(Debug)]
+pub(super) struct Watch<'a> {
+    session: &'a str,
+    updates: Vec<Value>,
+    bytes: usize,
+}
+
+const MAX_WATCHED_UPDATES: usize = 8;
+const MAX_WATCHED_UPDATE_BYTES: usize = 4 * 1024 * 1024;
+
+impl<'a> Watch<'a> {
+    pub(super) fn new(session: &'a str) -> Self {
+        Self {
+            session,
+            updates: Vec::new(),
+            bytes: 0,
+        }
+    }
+
+    pub(super) fn updates(&self) -> &[Value] {
+        &self.updates
+    }
+
+    fn capture(&mut self, message: &Value) {
+        if message["method"] != "session/update"
+            || message["params"]["sessionId"] != self.session
+            || message["params"]["update"]["sessionUpdate"] != "config_option_update"
+            || self.updates.len() >= MAX_WATCHED_UPDATES
+        {
+            return;
+        }
+        let size = serde_json::to_vec(message).map_or(usize::MAX, |bytes| bytes.len());
+        if self.bytes.saturating_add(size) > MAX_WATCHED_UPDATE_BYTES {
+            return;
+        }
+        self.bytes += size;
+        self.updates.push(message.clone());
+    }
 }
 
 /// One native session load: identity, requested directory and the session's MCP servers.
@@ -59,9 +101,18 @@ pub(super) async fn attach(
     attachment: &Attachment<'_>,
     images: provider_native::images::ImageStore,
     timeout: std::time::Duration,
+    mut watch: Option<&mut Watch<'_>>,
 ) -> Result<(Value, Stream, String), AgentSessionError> {
     let previous = transport.diagnostics.failure();
-    match load(transport, attachment, images.clone(), timeout).await {
+    match load(
+        transport,
+        attachment,
+        images.clone(),
+        timeout,
+        watch.as_deref_mut(),
+    )
+    .await
+    {
         Err(AgentSessionError::Rejected) => {
             let Some(location) = locate(transport, attachment.id)
                 .await?
@@ -73,7 +124,7 @@ pub(super) async fn attach(
                 cwd: &location,
                 ..*attachment
             };
-            let (options, stream) = load(transport, &moved, images, timeout).await?;
+            let (options, stream) = load(transport, &moved, images, timeout, watch).await?;
             transport.diagnostics.restore(previous);
             Ok((options, stream, location))
         }
@@ -105,6 +156,7 @@ async fn load(
     attachment: &Attachment<'_>,
     images: provider_native::images::ImageStore,
     timeout: std::time::Duration,
+    mut watch: Option<&mut Watch<'_>>,
 ) -> Result<(Value, Stream), AgentSessionError> {
     let Attachment {
         id,
@@ -118,7 +170,12 @@ async fn load(
     let result = transport
         .load_session(
             json!({"sessionId":id,"cwd":cwd,"mcpServers":servers}),
-            |message| replay.consume(id, message),
+            |message| {
+                if let Some(watch) = &mut watch {
+                    watch.capture(message);
+                }
+                replay.consume(id, message)
+            },
         )
         .await;
     transport.set_control_deadline(ordinary_timeout);
@@ -165,6 +222,7 @@ pub(super) async fn page(
         &attachment,
         client.images.clone(),
         client.startup_timeout,
+        None,
     )
     .await;
     // The read-only observation endpoint belongs to the ACP process.
@@ -330,6 +388,7 @@ pub(super) async fn inspect(
             cwd,
             client.images.clone(),
             client.startup_timeout,
+            None,
         )
         .await?;
         let descriptors = list(

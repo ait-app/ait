@@ -224,7 +224,8 @@ pub(super) async fn open(
             )
         };
     if !history_only
-        && let Err(error) = config::apply(&mut transport, &id, &mut options, &spec.config).await
+        && let Err(error) =
+            config::apply_on_open(&mut transport, &id, &mut options, &spec.config).await
     {
         if binding.is_none() && capabilities["sessionCapabilities"]["delete"].is_object() {
             // A rejected initial selection must not leave an empty native session behind.
@@ -340,11 +341,13 @@ async fn reload(
         servers,
         scope: history::Scope::Writer,
     };
+    let mut watch = history::Watch::new(&handle.session_id);
     let (options, stream, location) = history::attach(
         transport,
         &attachment,
         client.images.clone(),
         client.startup_timeout,
+        Some(&mut watch),
     )
     .await?;
     let descriptors = stream.links.descriptors(&handle.session_id, &location)?;
@@ -352,7 +355,13 @@ async fn reload(
     // must not prevent the user's own session from opening.
     let children = match tokio::time::timeout(
         client.startup_timeout,
-        super::subagents::history::restore(transport, client, &handle.session_id, descriptors),
+        super::subagents::history::restore(
+            transport,
+            client,
+            &handle.session_id,
+            descriptors,
+            Some(&mut watch),
+        ),
     )
     .await
     {
@@ -366,6 +375,12 @@ async fn reload(
             Vec::new()
         }
     };
+    // Child replay on this connection can consume the parent's asynchronous configuration
+    // refresh, so apply every captured parent update before selecting configuration.
+    let mut options = options;
+    for update in watch.updates() {
+        config::captured_update(&mut options, &handle.session_id, update)?;
+    }
     Ok((options, history::identities(&stream), location, children))
 }
 
@@ -531,6 +546,7 @@ impl Session {
                     &attachment,
                     self.client.images.clone(),
                     self.client.startup_timeout,
+                    None,
                 )
                 .await?
                 .0
@@ -1014,6 +1030,7 @@ impl Execution {
             },
             self.client.images.clone(),
             self.client.deadline,
+            None,
         )
         .await;
         let closed = transport.close().await;
@@ -1061,6 +1078,7 @@ impl Execution {
                 &attachment,
                 self.client.images.clone(),
                 self.client.deadline,
+                None,
             )
             .await?
         };

@@ -53,13 +53,20 @@ pub(crate) async fn discover(
                 &session.cwd,
                 client.images.clone(),
                 client.deadline,
+                None,
             )
             .await?;
             let links = stream
                 .links
                 .descriptors(&session.provider_handle_id, &location)?;
-            for mut child in
-                restore(&mut transport, client, &session.provider_handle_id, links).await?
+            for mut child in restore(
+                &mut transport,
+                client,
+                &session.provider_handle_id,
+                links,
+                None,
+            )
+            .await?
             {
                 inspected.insert(child.id.clone());
                 // A historical task cannot supersede a newer completion observed by the host.
@@ -91,6 +98,7 @@ pub(crate) async fn restore(
     client: &OpenCodeClient,
     root: &str,
     children: Vec<NativeSubagent>,
+    mut watch: Option<&mut history::Watch<'_>>,
 ) -> Result<Vec<NativeSubagent>, AgentSessionError> {
     let mut pending = VecDeque::from(children);
     let mut seen = BTreeMap::from([(root.to_owned(), String::new())]);
@@ -112,6 +120,7 @@ pub(crate) async fn restore(
             &child.cwd,
             client.images.clone(),
             client.deadline,
+            watch.as_deref_mut(),
         )
         .await?;
         let model = config::stored(&options).model;
@@ -160,6 +169,7 @@ pub(crate) async fn verify(
         cwd,
         client.images.clone(),
         client.startup_timeout,
+        None,
     )
     .await?;
     stream
