@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Long Antigravity conversations (whose full trajectory exceeds 16 MiB) no longer lose mid-turn
+  steering, subagent controls, or live orchestration updates after reconnecting. Ait now skips
+  oversized initial stream snapshot frames in constant memory instead of dropping the harness
+  stream, and reads execution metadata through AGY's paginated
+  `GetCascadeTrajectoryExecutorMetadatas` RPC (falling back to `GetCascadeTrajectory` on older
+  AGY builds). Update the Host daemon to use it.
+
 - Antigravity agents in Full Access (and other non-default modes) no longer fall back to asking
   for tool approval or drop session HTTP MCP servers after you send a mid-turn follow-up message.
   Ait now forwards the active turn's ACP `cascadeConfig` when steering through the local harness
