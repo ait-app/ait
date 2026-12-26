@@ -753,8 +753,9 @@ DSH 以安装包 `@deepseek-ai/dsh-tool-todo` 的 `todo/write` 日志契约为�
 
 ## 测试归属
 
-- Provider 协议、发现、执行、权限、原生历史、恢复与回退的测试归所属 adapter 的 crate
-  （运行时为 `crates/provider/runtime`，Antigravity 为 `crates/provider/antigravity`，Claude Code 为 `crates/provider/claude`，Codex 为 `crates/provider/codex`，DeepSeek Harness 为 `crates/provider/deepseek-harness`，MiniMax Code 为 `crates/provider/minimax`，Oh My Pi 为 `crates/provider/omp`，OpenCode 为 `crates/provider/opencode`，Pi 为 `crates/provider/pi`；共享工具的测试归 `crates/provider/native`），放在所属模块的测试子文件；daemon 只测宿主生命周期、传输和跨能力组合，断言的能力边界决定归属
+- 按断言的行为确定测试归属。协议、发现、执行、权限、原生历史、恢复与回退测试放在
+  [所属 adapter](../../crates/provider/) 的模块旁。共享工具归 `crates/provider/native`，运行时归
+  `crates/provider/runtime`。daemon 只测宿主生命周期、传输和跨能力组合
   （[ADR-179](../decisions/providers/adr-179-provider-owned-tests.md)、
   [ADR-249](../decisions/providers/adr-249-omp-adapter-crate.md)、
   [ADR-270](../decisions/providers/adr-270-provider-crate-family.md)）。
