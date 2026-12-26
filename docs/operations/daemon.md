@@ -103,6 +103,11 @@ SIGINT、SIGTERM 和关闭 RPC 会停止接纳新连接、释放订阅、回收�
 `main.log` 记录 `restart to update never began quitting`，更新留待下次安装；
 新版本接管的若是旧版本启动的 daemon，会每 30 秒确认一次没有 `running`／`initializing` 的 Agent、也没有活动状态为 `working` 的终端，
 确认空闲后才在同一地址与 token 上换用新二进制，查询失败按忙碌处理，见 [ADR-341](../decisions/clients/adr-341-desktop-daemon-survives-app-updates.md)。
+
+从 0.3.24 或更早版本升级时，先确认主机已换用 0.3.25 或更高版本的 daemon，再重启已有的沙箱 Agent。
+只有新 daemon 启动的进程才受[数据目录读取限制](../decisions/workspace/adr-1143-sandbox-daemon-state-read-boundary.md)保护。
+仅重启桌面应用可能仍在使用原进程。
+
 日志使用 `daemon ready listen=...` 表示监听就绪；客户端仍需通过认证握手确认服务可用。
 桌面就绪探测超时或断线不会关闭仍存活的 daemon；重试启动会连接同一进程，显式停止或重启仍有效。
 跨桌面会话接管失败时保留交接记录供重试，不启动竞争进程，见 [ADR-207](../decisions/clients/adr-207-desktop-daemon-readiness-ownership.md)。
