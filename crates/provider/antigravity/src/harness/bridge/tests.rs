@@ -11,6 +11,7 @@ async fn child_subscription_loads_existing_trajectory_before_queued_stream_updat
     let stream = client.subscribe(CHILD).await.unwrap();
     let (events, _) = mpsc::channel(1);
     let (updates, mut incoming) = mpsc::channel(4);
+    let (baseline_tx, _baseline_rx) = watch::channel(Some(true));
     let mut actor = Actor {
         client,
         cwd: "/workspace".into(),
@@ -29,9 +30,11 @@ async fn child_subscription_loads_existing_trajectory_before_queued_stream_updat
         orchestration: orchestration::Observation::default(),
         children: children::Projection::default(),
         history_source: None,
+        resumed: false,
+        baseline_tx,
     };
     actor.listen(CHILD.into(), stream);
-    let (first, second) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+    let (first, second) = tokio::time::timeout(Duration::from_secs(3), async {
         (
             incoming.recv().await.unwrap(),
             incoming.recv().await.unwrap(),
@@ -209,6 +212,7 @@ async fn disconnected_child_calls_are_not_attributed_to_the_child() {
         calls: BTreeMap::from([(CHILD.into(), BTreeSet::from(["call".into()]))]),
         ..State::default()
     }));
+    let (_baseline_tx, baseline) = watch::channel(Some(true));
     let bridge = Bridge {
         client: Client {
             http: reqwest::Client::builder().no_proxy().build().unwrap(),
@@ -217,9 +221,11 @@ async fn disconnected_child_calls_are_not_attributed_to_the_child() {
             _log: Arc::new(tempfile::NamedTempFile::new().unwrap()),
         },
         state,
+        baseline,
         controls,
         events: receiver,
         task: tokio::spawn(async {}),
+        control_task: tokio::spawn(async {}),
     };
 
     assert_eq!(
@@ -240,11 +246,12 @@ async fn root_stream_error_disables_bridge_and_marks_orchestration_unknown() {
         "/workspace".into(),
         runtime("gemini-pro-orchestrator-neon"),
         None,
+        false,
     )
     .await
     .unwrap();
     assert!(bridge.connected());
-    let first = tokio::time::timeout(std::time::Duration::from_secs(5), bridge.events.recv())
+    let first = tokio::time::timeout(Duration::from_secs(5), bridge.events.recv())
         .await
         .unwrap()
         .unwrap();
@@ -258,7 +265,7 @@ async fn root_stream_error_disables_bridge_and_marks_orchestration_unknown() {
     assert!(bridge.connected());
 
     release.send(()).unwrap();
-    let second = tokio::time::timeout(std::time::Duration::from_secs(5), bridge.events.recv())
+    let second = tokio::time::timeout(Duration::from_secs(5), bridge.events.recv())
         .await
         .unwrap()
         .unwrap();
@@ -355,5 +362,547 @@ fn runtime(model: &str) -> StoredAgentRuntimeInfo {
         thinking_option_id: None,
         mode_id: None,
         extra: None,
+    }
+}
+
+async fn read_http_json(socket: &mut tokio::net::TcpStream) -> (String, Value) {
+    let mut headers = Vec::new();
+    while !headers.ends_with(b"\r\n\r\n") {
+        headers.push(socket.read_u8().await.unwrap());
+    }
+    let headers = String::from_utf8(headers).unwrap();
+    let method = headers
+        .lines()
+        .next()
+        .unwrap()
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .to_owned();
+    let length: usize = headers
+        .lines()
+        .find_map(|line| {
+            line.to_ascii_lowercase()
+                .strip_prefix("content-length:")
+                .map(|value| value.trim().parse().unwrap())
+        })
+        .unwrap();
+    let mut body = vec![0; length];
+    socket.read_exact(&mut body).await.unwrap();
+    let payload = if body.is_empty() {
+        Value::Null
+    } else if headers
+        .to_ascii_lowercase()
+        .contains("application/connect+json")
+        && body.len() >= 5
+    {
+        serde_json::from_slice(&body[5..]).unwrap()
+    } else {
+        serde_json::from_slice(&body).unwrap()
+    };
+    (method, payload)
+}
+
+async fn write_http_json(socket: &mut tokio::net::TcpStream, status: &str, body: &Value) {
+    let bytes = serde_json::to_vec(body).unwrap();
+    socket
+        .write_all(
+            format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                bytes.len()
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    socket.write_all(&bytes).await.unwrap();
+}
+
+async fn write_connect_chunk(socket: &mut tokio::net::TcpStream, payload: &Value) {
+    let frame = connect_frame(payload);
+    socket
+        .write_all(format!("{:x}\r\n", frame.len()).as_bytes())
+        .await
+        .unwrap();
+    socket.write_all(&frame).await.unwrap();
+    socket.write_all(b"\r\n").await.unwrap();
+    socket.flush().await.unwrap();
+}
+
+fn test_client(origin: String) -> Client {
+    Client {
+        http: reqwest::Client::builder().no_proxy().build().unwrap(),
+        origin,
+        root: ROOT.into(),
+        _log: Arc::new(tempfile::NamedTempFile::new().unwrap()),
+    }
+}
+
+async fn spawn_connect_stream(
+    mut socket: tokio::net::TcpStream,
+    mut rx: mpsc::Receiver<Value>,
+) -> tokio::task::JoinHandle<()> {
+    socket
+        .write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Type: application/connect+json\r\nTransfer-Encoding: chunked\r\n\r\n",
+        )
+        .await
+        .unwrap();
+    tokio::spawn(async move {
+        while let Some(frame) = rx.recv().await {
+            write_connect_chunk(&mut socket, &frame).await;
+        }
+    })
+}
+
+fn root_step_update(
+    execution_id: &str,
+    step_index: u64,
+    model: &str,
+    cascade_config: Option<&Value>,
+) -> Value {
+    let mut update = json!({
+        "conversationId": ROOT,
+        "trajectoryId": ROOT,
+        "mainTrajectoryUpdate": {
+            "stepsUpdate": {
+                "indices": [step_index],
+                "steps": [{"metadata": {"executionId": execution_id, "generatorModel": model}}]
+            }
+        }
+    });
+    if let Some(config) = cascade_config {
+        update["executorMetadata"] = json!({
+            "executionId": execution_id,
+            "cascadeConfig": config
+        });
+    }
+    json!({"update": update})
+}
+
+async fn next_bridge_event(bridge: &mut Bridge) -> AgentTurnEvent {
+    tokio::time::timeout(Duration::from_secs(5), bridge.events.recv())
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+fn register_child(bridge: &Bridge, id: &str, config: Option<&Value>) {
+    let child = children::descriptor(
+        id,
+        children::Parent {
+            id: ROOT,
+            root: ROOT,
+            cwd: "/workspace",
+        },
+        "child",
+        &json!({"metadata": {
+            "parentConversationId": ROOT,
+            "rootConversationId": ROOT,
+            "createdAt": "2026-12-01T00:00:00Z"
+        }}),
+    )
+    .unwrap();
+    let mut state = bridge.state.lock().unwrap();
+    state.children.insert(id.into(), child);
+    if let Some(config) = config {
+        state
+            .child_configs
+            .insert(id.into(), CascadeConfig::from_value(config).unwrap());
+    }
+}
+
+#[tokio::test]
+async fn steer_root_forwards_first_turn_cascade_config_and_ignores_worker_override() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let (stream_tx, mut stream_rx) = mpsc::channel::<Value>(4);
+    let (steer_tx, steer_rx) = tokio::sync::oneshot::channel::<Value>();
+    let server = tokio::spawn(async move {
+        let mut steer_tx = Some(steer_tx);
+        let mut stream_task = None;
+        for _ in 0..3 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let (path, payload) = read_http_json(&mut socket).await;
+            if path.ends_with("/StreamAgentStateUpdates") {
+                let rx = std::mem::replace(&mut stream_rx, mpsc::channel(1).1);
+                stream_task = Some(spawn_connect_stream(socket, rx).await);
+            } else if path.ends_with("/GetCascadeTrajectory") {
+                write_http_json(
+                    &mut socket,
+                    "200 OK",
+                    &json!({"trajectory": {"cascadeId": ROOT, "executorMetadatas": []}}),
+                )
+                .await;
+            } else if path.ends_with("/SendUserCascadeMessage") {
+                if let Some(tx) = steer_tx.take() {
+                    let _ = tx.send(payload);
+                }
+                write_http_json(&mut socket, "200 OK", &json!({})).await;
+            } else {
+                panic!("unexpected harness call: {path}");
+            }
+        }
+        stream_task
+    });
+
+    let mut bridge = Bridge::open(
+        test_client(origin),
+        "/workspace".into(),
+        runtime("gemini-pro-orchestrator-neon"),
+        None,
+        false,
+    )
+    .await
+    .unwrap();
+    bridge.begin_turn().await;
+
+    let full_access = json!({
+        "dynamicWorkspaceUris": ["file:///workspace"],
+        "executorConfig": {"commandAssessorConfig": {"mode": "jetski_mode_turbo"}},
+        "plannerConfig": {
+            "planModel": "MODEL_PLACEHOLDER_M537",
+            "planExecuteConfig": {"executionModel": "MODEL_PLACEHOLDER_M669"},
+            "toolConfig": {"permissionConfig": {"effectivePermissionPreset": 3}},
+            "customizationDiscoveryConfig": {"mcp": {"servers": [{"name": "ait"}]}}
+        }
+    });
+    let worker_override = json!({
+        "plannerConfig": {
+            "planModel": "MODEL_PLACEHOLDER_M669",
+            "planExecuteConfig": {"executionModel": "MODEL_PLACEHOLDER_M669"}
+        }
+    });
+
+    // Deliver the ACP turn's initial execution followed by an Orchestrator worker segment.
+    stream_tx
+        .send(root_step_update(
+            "exec-turn-1",
+            0,
+            "MODEL_PLACEHOLDER_M537",
+            Some(&full_access),
+        ))
+        .await
+        .unwrap();
+    let _ = next_bridge_event(&mut bridge).await;
+    stream_tx
+        .send(root_step_update(
+            "exec-worker-2",
+            1,
+            "MODEL_PLACEHOLDER_M669",
+            Some(&worker_override),
+        ))
+        .await
+        .unwrap();
+    let _ = next_bridge_event(&mut bridge).await;
+
+    bridge
+        .steer_root("keep running full access", Some("msg-1"))
+        .await
+        .unwrap();
+    let sent = tokio::time::timeout(Duration::from_secs(5), steer_rx)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(sent["cascadeId"], ROOT);
+    assert_eq!(sent["clientMessageId"], "msg-1");
+    assert_eq!(sent["cascadeConfig"], full_access);
+
+    drop(stream_tx);
+    drop(bridge);
+    if let Some(task) = server.await.unwrap() {
+        let _ = task.await;
+    }
+}
+
+#[tokio::test]
+async fn resumed_session_ignores_historical_cascade_config_and_fails_closed_until_new_execution() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let (stream_tx, mut stream_rx) = mpsc::channel::<Value>(2);
+    let (steer_tx, steer_rx) = tokio::sync::oneshot::channel::<Value>();
+    let old_default = json!({"executorConfig": {"mode": "jetski_mode_default"}});
+    let new_full_access = json!({
+        "dynamicWorkspaceUris": ["file:///workspace"],
+        "executorConfig": {"mode": "jetski_mode_turbo"}
+    });
+    let (old_clone, new_clone) = (old_default.clone(), new_full_access.clone());
+
+    let server = tokio::spawn(async move {
+        let mut steer_tx = Some(steer_tx);
+        let mut trajectory_calls = 0usize;
+        let mut send_calls = 0usize;
+        let mut stream_task = None;
+        for _ in 0..5 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let (path, payload) = read_http_json(&mut socket).await;
+            if path.ends_with("/StreamAgentStateUpdates") {
+                let rx = std::mem::replace(&mut stream_rx, mpsc::channel(1).1);
+                stream_task = Some(spawn_connect_stream(socket, rx).await);
+            } else if path.ends_with("/GetCascadeTrajectory") {
+                trajectory_calls += 1;
+                let executors = if trajectory_calls <= 2 {
+                    json!([{"executionId": "exec-old", "cascadeConfig": old_clone}])
+                } else {
+                    json!([
+                        {"executionId": "exec-old", "cascadeConfig": old_clone},
+                        {"executionId": "exec-new", "cascadeConfig": new_clone}
+                    ])
+                };
+                write_http_json(
+                    &mut socket,
+                    "200 OK",
+                    &json!({"trajectory": {"cascadeId": ROOT, "executorMetadatas": executors}}),
+                )
+                .await;
+            } else if path.ends_with("/SendUserCascadeMessage") {
+                send_calls += 1;
+                if let Some(tx) = steer_tx.take() {
+                    let _ = tx.send(payload);
+                }
+                write_http_json(&mut socket, "200 OK", &json!({})).await;
+            } else {
+                panic!("unexpected harness call: {path}");
+            }
+        }
+        (send_calls, stream_task)
+    });
+
+    let bridge = Bridge::open(
+        test_client(origin),
+        "/workspace".into(),
+        runtime("gemini-4-neon"),
+        None,
+        true,
+    )
+    .await
+    .unwrap();
+    bridge.begin_turn().await;
+
+    assert_eq!(
+        bridge.steer_root("too early", Some("msg-early")).await,
+        Err(AgentSessionError::Busy)
+    );
+    assert!(bridge.connected());
+
+    bridge
+        .steer_root("now ready", Some("msg-ready"))
+        .await
+        .unwrap();
+    let sent = tokio::time::timeout(Duration::from_secs(5), steer_rx)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(sent["clientMessageId"], "msg-ready");
+    assert_eq!(sent["cascadeConfig"], new_full_access);
+    assert_ne!(sent["cascadeConfig"], old_default);
+
+    drop(stream_tx);
+    drop(bridge);
+    let (send_calls, stream_task) = server.await.unwrap();
+    assert_eq!(send_calls, 1);
+    if let Some(task) = stream_task {
+        let _ = task.await;
+    }
+}
+
+#[tokio::test]
+async fn steer_root_defers_as_busy_when_trajectory_fallback_errors_without_failing_bridge() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let (stream_tx, mut stream_rx) = mpsc::channel::<Value>(1);
+
+    let server = tokio::spawn(async move {
+        let mut stream_task = None;
+        let mut trajectory_calls = 0usize;
+        for _ in 0..3 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let (path, _) = read_http_json(&mut socket).await;
+            if path.ends_with("/StreamAgentStateUpdates") {
+                let rx = std::mem::replace(&mut stream_rx, mpsc::channel(1).1);
+                stream_task = Some(spawn_connect_stream(socket, rx).await);
+            } else if path.ends_with("/GetCascadeTrajectory") {
+                trajectory_calls += 1;
+                if trajectory_calls == 1 {
+                    write_http_json(
+                        &mut socket,
+                        "200 OK",
+                        &json!({"trajectory": {"cascadeId": ROOT, "executorMetadatas": []}}),
+                    )
+                    .await;
+                } else {
+                    write_http_json(&mut socket, "500 Internal Server Error", &json!({})).await;
+                }
+            } else {
+                panic!("SendUserCascadeMessage must not be sent without cascadeConfig: {path}");
+            }
+        }
+        stream_task
+    });
+
+    let bridge = Bridge::open(
+        test_client(origin),
+        "/workspace".into(),
+        runtime("gemini-4-neon"),
+        None,
+        false,
+    )
+    .await
+    .unwrap();
+    bridge.begin_turn().await;
+
+    assert_eq!(
+        bridge.steer_root("fallback error", Some("msg-err")).await,
+        Err(AgentSessionError::Busy)
+    );
+    assert!(bridge.connected());
+
+    drop(stream_tx);
+    drop(bridge);
+    if let Some(task) = server.await.unwrap() {
+        let _ = task.await;
+    }
+}
+
+async fn run_child_guide_server(
+    listener: tokio::net::TcpListener,
+    mut stream_rx: mpsc::Receiver<Value>,
+    child_config: Value,
+    guide_started_tx: tokio::sync::oneshot::Sender<Value>,
+    release_guide_rx: tokio::sync::oneshot::Receiver<()>,
+) -> (
+    Option<tokio::task::JoinHandle<()>>,
+    Option<tokio::task::JoinHandle<()>>,
+) {
+    let mut guide_started_tx = Some(guide_started_tx);
+    let mut release_guide_rx = Some(release_guide_rx);
+    let mut stream_task = None;
+    let mut guide_task = None;
+    for _ in 0..6 {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let (path, payload) = read_http_json(&mut socket).await;
+        if path.ends_with("/StreamAgentStateUpdates") {
+            let rx = std::mem::replace(&mut stream_rx, mpsc::channel(1).1);
+            stream_task = Some(spawn_connect_stream(socket, rx).await);
+        } else if path.ends_with("/GetConversationMetadata") {
+            write_http_json(
+                &mut socket,
+                "200 OK",
+                &json!({"metadata": {"rootConversationId": ROOT}}),
+            )
+            .await;
+        } else if path.ends_with("/GetCascadeTrajectory") {
+            let target = payload["cascadeId"].as_str().unwrap_or_default();
+            let executors = if target == CHILD {
+                json!([{"executionId": "child-exec-1", "cascadeConfig": child_config}])
+            } else {
+                json!([])
+            };
+            write_http_json(
+                &mut socket,
+                "200 OK",
+                &json!({"trajectory": {"cascadeId": target, "executorMetadatas": executors}}),
+            )
+            .await;
+        } else if path.ends_with("/SendUserCascadeMessage") {
+            assert_eq!(payload["cascadeId"], CHILD);
+            if let Some(tx) = guide_started_tx.take() {
+                let _ = tx.send(payload);
+            }
+            let release = release_guide_rx.take().unwrap();
+            guide_task = Some(tokio::spawn(async move {
+                let _ = release.await;
+                write_http_json(&mut socket, "200 OK", &json!({})).await;
+            }));
+        } else {
+            panic!("unexpected harness call: {path}");
+        }
+    }
+    (stream_task, guide_task)
+}
+
+#[tokio::test]
+async fn child_guide_forwards_child_config_rejects_when_missing_and_does_not_block_observations() {
+    let child_missing = "00000000-0000-4000-8000-000000000003";
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let (stream_tx, stream_rx) = mpsc::channel::<Value>(4);
+    let (guide_started_tx, guide_started_rx) = tokio::sync::oneshot::channel::<Value>();
+    let (release_guide_tx, release_guide_rx) = tokio::sync::oneshot::channel::<()>();
+    let child_config = json!({
+        "plannerConfig": {
+            "planModel": "MODEL_CHILD_ONLY",
+            "toolConfig": {"permissionConfig": {"effectivePermissionPreset": 1}}
+        }
+    });
+    let server = tokio::spawn(run_child_guide_server(
+        listener,
+        stream_rx,
+        child_config.clone(),
+        guide_started_tx,
+        release_guide_rx,
+    ));
+
+    let mut bridge = Bridge::open(
+        test_client(origin),
+        "/workspace".into(),
+        runtime("gemini-pro-orchestrator-neon"),
+        None,
+        false,
+    )
+    .await
+    .unwrap();
+    register_child(&bridge, CHILD, Some(&child_config));
+    register_child(&bridge, child_missing, None);
+
+    // Start a slow child guide; verify root observations continue refreshing while it is in flight.
+    let accepted = bridge.control(CHILD, Some("keep scoped")).unwrap();
+    let sent = tokio::time::timeout(Duration::from_secs(5), guide_started_rx)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(sent["cascadeConfig"], child_config);
+
+    stream_tx
+        .send(root_step_update(
+            "root-exec-1",
+            0,
+            "MODEL_PLACEHOLDER_M537",
+            None,
+        ))
+        .await
+        .unwrap();
+    assert!(matches!(
+        next_bridge_event(&mut bridge).await,
+        AgentTurnEvent::RuntimeInfo(_)
+    ));
+
+    // Now let the first guide complete and verify a child without cascadeConfig is rejected.
+    let rejected = bridge.control(child_missing, Some("must reject")).unwrap();
+    release_guide_tx.send(()).unwrap();
+
+    assert_eq!(
+        next_bridge_event(&mut bridge).await,
+        AgentTurnEvent::ChildControl {
+            token: accepted.token,
+            outcome: ChildControlOutcome::Guide(Ok(ChildGuideOutcome::Accepted)),
+        }
+    );
+    assert_eq!(
+        next_bridge_event(&mut bridge).await,
+        AgentTurnEvent::ChildControl {
+            token: rejected.token,
+            outcome: ChildControlOutcome::Guide(Err(ChildControlFailure::Rejected)),
+        }
+    );
+
+    drop(stream_tx);
+    drop(bridge);
+    let (stream_task, guide_task) = server.await.unwrap();
+    if let Some(task) = guide_task {
+        let _ = task.await;
+    }
+    if let Some(task) = stream_task {
+        let _ = task.await;
     }
 }

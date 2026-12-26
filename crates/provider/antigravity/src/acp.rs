@@ -229,7 +229,7 @@ async fn open_with_selection(
         harness: None,
         account: account.filter(|identity| Some(identity) == observed_account.as_ref()),
     };
-    session.connect_harness(harness).await;
+    session.connect_harness(harness, handle.is_some()).await;
     Ok(session)
 }
 
@@ -251,7 +251,7 @@ fn validate_handle(handle: &AgentPersistenceHandle, cwd: &str) -> Result<(), Age
 }
 
 impl Session {
-    async fn connect_harness(&mut self, prepared: Option<super::harness::Prepared>) {
+    async fn connect_harness(&mut self, prepared: Option<super::harness::Prepared>, resumed: bool) {
         let Some(prepared) = prepared else {
             tracing::warn!(
                 "Antigravity harness log is missing; private harness features are unavailable"
@@ -272,6 +272,7 @@ impl Session {
             self.spec.cwd.clone(),
             self.runtime(),
             history_source,
+            resumed,
         )
         .await
         .inspect_err(|error| tracing::warn!(reason = %error, "Antigravity harness stream failed"))
@@ -401,7 +402,15 @@ impl Session {
             self.reconnect(config).await?;
         }
         self.diagnostics.clear();
-        let mut transport = self.transport.take().ok_or(AgentSessionError::Failed)?;
+        if let Some(harness) = &self.harness {
+            harness.begin_turn().await;
+        }
+        let mut transport = self.transport.take().ok_or_else(|| {
+            if let Some(harness) = &self.harness {
+                harness.end_turn();
+            }
+            AgentSessionError::Failed
+        })?;
         // Ownership stays here until admission is written exactly once. A failed write drops it.
         let rpc = transport
             .begin(
@@ -410,6 +419,9 @@ impl Session {
             )
             .await
             .inspect_err(|_| {
+                if let Some(harness) = &self.harness {
+                    harness.end_turn();
+                }
                 if self.diagnostics.failure().is_none() {
                     self.diagnostics
                         .observe(Diagnostic::new(Category::Closed, "acp"), "session/prompt");
@@ -446,6 +458,9 @@ impl Session {
                 self.running.take();
                 self.events.clear();
                 self.active = None;
+                if let Some(harness) = &self.harness {
+                    harness.end_turn();
+                }
                 self.diagnostics.observe(
                     Diagnostic::new(Category::Protocol, "usage"),
                     "session/prompt",
@@ -468,6 +483,9 @@ impl Session {
         }
         if turn::terminal(&event) {
             self.active = None;
+            if let Some(harness) = &self.harness {
+                harness.end_turn();
+            }
         }
         event
     }
@@ -756,6 +774,9 @@ impl AgentSession for Session {
         })
         .await;
         self.active = None;
+        if let Some(harness) = &self.harness {
+            harness.end_turn();
+        }
         match result {
             Ok(None) | Err(_) => {
                 self.running.take();

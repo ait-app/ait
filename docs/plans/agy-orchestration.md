@@ -3,15 +3,16 @@
 [0.3.3 发布记录](../../CHANGELOG.md#033---2026-12-01)已列出原生子代理、
 Orchestrator 阶段、额度查询和 [`/btw`](../operations/btw.md#provider-接入)。
 活动子项权限变更、迟到交接的显示顺序、并发身份隔离与重启、升级回退和 AGY 多端 UI 验收仍待完成或验证。
-运行中的 Switchyard 会话不在测试或重启范围内。实现边界见
-[ADR-331](../decisions/providers/adr-331-agy-owned-harness-observation.md)。
+运行中的 Switchyard 会话不在测试或重启范围内。
 
 ## 必需能力
 
 - AGY 支持 Ait 的 `/btw` 旁支问答；使用经过实测的原生 side-question 能力与既有生命周期，
   不另起 writer 并发接管主 conversation，取消旁支不得取消主任务。
-- ACP 主通道负责输入、图片、MCP、审批及轮次结算；同一 owned AGY harness 的本地控制通道补齐
-  原生子会话观测、引导和停止。只读 SQLite／protobuf 可补恢复信息，不另起 writer 接管同一会话。
+- ACP 主通道负责轮次首条输入、图片、MCP、审批及轮次结算。主会话的[轮中纯文本插话](../decisions/providers/adr-1174-agy-harness-root-steering.md)
+  与原生子会话观测、引导和停止使用[同进程扩展](../decisions/providers/adr-331-agy-owned-harness-observation.md)。
+  扩展默认开启，连接或观测失败时按[运行期规则](../decisions/providers/adr-1165-agy-harness-runtime-gating.md)降级。
+  只读 SQLite／protobuf 可补恢复信息，不另起 writer 接管同一会话。
 - AGY 实际调用 Ait provider 查询、创建、读取、活动、等待、引导和取消工具；会话 caller、Workspace、
   权限独立，覆盖恢复与 daemon 重启。原生子项继承根 MCP 身份时，保留真实授权 owner，不能凭标题或
   时间接近改挂 Ait 子树。
@@ -46,8 +47,12 @@ Orchestrator 阶段、额度查询和 [`/btw`](../operations/btw.md#provider-接
 
 - AGY 已验收合成数据的组件预览，见[后续修复验证](#后续修复验证2026-12-02)。
   完整应用的 Web、iOS／Android 和读屏验收仍缺记录。
-- 晚到交接目前仍可能按到达顺序出现在 ACP 新阶段文本之后；按原生顺序插入及滚动稳定性尚未完成，
-  不以去重测试替代这项能力。
+- [原生交接用例](../../crates/provider/antigravity/src/harness/orchestration/handoffs/tests.rs)覆盖元数据迟到时多次交接的排序和去重。
+  迟到的交接仍可能显示在 ACP 新阶段正文之后。按原生顺序插入交接并保持阅读位置的工作尚未完成。
+- [AGY 1.6.2 实测](https://github.com/ait-app/ait/pull/1205)已覆盖主会话轮中插话、`/btw` 和子项发现与历史读取。
+  在这个版本上仍需分别验证子项引导与停止、Orchestrator 阶段切换。
+- [先审批后提问](../operations/antigravity.md#提问)已在 AGY 1.6.4 配合本地模拟模型时验证。提问到达时撤回同一步骤未答审批仅有
+  [合成帧用例](../../crates/provider/antigravity/src/acp/tests/questions.rs)，仍缺真实子代理提问和迟到答复的验收记录。
 - [AGY 离线用例](../../crates/provider/antigravity/src/tests/mcp.rs)已覆盖模拟重启后重新绑定
   [会话令牌](../decisions/daemon/adr-1080-per-agent-mcp-tokens.md)。仍需在真实 daemon 重启前后核对各 Workspace
   并发委托时的调用者、权限和工具可用性，尤其是原生子项继承根身份的情况。升级回退仍待验收。
@@ -56,7 +61,8 @@ Orchestrator 阶段、额度查询和 [`/btw`](../operations/btw.md#provider-接
 - 本机 1.5.16 对指定 child 的 permissionPreset 更新明确返回
   `failed_precondition: conversation-scoped permissions are not enabled`。未找到正式启用入口；创建时
   define_subagent 的工具能力限制可用，但不能据此宣称活动子项审批模式可修改。
-- 原生 /usage 目前提供共享池百分比，没有绝对 token 总量或精确 model ID 关联；不能把模型目录条目
+- [账号额度](../operations/antigravity.md#账号额度)改用 `agy usage`，已知低于 1.5.22 的版本跳过查询。
+  原生响应提供共享池百分比，没有绝对 token 总量或精确 model ID 关联；不能把模型目录条目
   当作额度充足的证明。第三方模型额度耗尽不会使 Gemini 额度同步归零。
 
 ## 已取得的隔离证据（2026-12-01）

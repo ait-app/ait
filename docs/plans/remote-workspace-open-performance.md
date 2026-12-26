@@ -17,6 +17,8 @@
   已登记的 Codex、Claude Code、Oh My Pi、DeepSeek Harness 原生 Host 和 OpenCode 会话可在历史加载期间接收输入。
   打开时校验最近窗口，向前翻到缓存起点才补读更早的记录。无缓存时首屏仍需等待原生读取，见
   [缓存读取测试](../../crates/provider/runtime/src/service/agent_execution/tests/concurrency/cached_timeline.rs)。
+- [Web 分页用例](../../apps/mobile/src/agent-stream/strategy-web.browser.test.tsx)覆盖补页后顶部工具行合并、原阅读行标识变化的场景。
+  若新增内容仍未使视口离开历史起点，客户端可能继续请求下一页。采样时应记录一次上翻实际触发的请求数，原生端单独核对。
 - daemon 启动时预热 home 目录的模型列表，新目录先复用已知条目，再后台刷新。
   重启后优先使用同一目录的落盘记录，见 [ADR-339](../decisions/providers/adr-339-provider-catalog-without-cold-waits.md)
   与 [ADR-343](../decisions/providers/adr-343-persisted-provider-catalog.md)。
@@ -40,7 +42,8 @@
 
 ## 测量与验收
 
-使用 release/profile build，开发模式单列；未采集真实远端数据时不宣称完成实网验收。
+使用 release/profile build，开发模式单列。[离线 Chromium 测量](https://github.com/ait-app/ait/pull/1203)记录了首次打开和切回工作区的交互延迟（INP）。
+每个场景每版只有 2–8 个样本，报告的是中位数，无法据此判断远程内容何时可读或是否达到下列 p95 目标。
 
 | 维度   | 核心场景                                                |
 | ------ | ------------------------------------------------------- |
