@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.3.30 - 2026-12-27
 
 - Long Antigravity conversations (whose full trajectory exceeds 16 MiB) no longer lose mid-turn
   steering, subagent controls, or live orchestration updates after reconnecting. Ait now skips
