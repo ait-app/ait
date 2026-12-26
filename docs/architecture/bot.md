@@ -205,7 +205,8 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
   （[ADR-271](../decisions/bot/adr-271-bot-notification-inbox-and-wake-turns.md)）。
 - 目标对话为仍属于当前 Bot、Channel 启用未删除、非 Webhook、当前 generation 无 `uncertain` 的来源对话，否则为内置 `owner` 对话（按需创建）。
   同一目标的待唤醒通知静默 3 秒或最早一条等满 30 秒后合并为一个唤醒轮次（至多 16 条），目标有执行中或排队轮次时等待；
-  全局积压满时留在收件箱重试。每个对话每小时至多 12 个唤醒轮次，超出记为 `skipped/over_budget`。
+  全局积压满时留在收件箱重试。[每个对话在滚动一小时内](../../crates/bot/src/state/notifications.rs)至多启动 12 个唤醒轮次。
+  预算耗尽时，该目标本次待处理的全部通知都记为 `skipped/over_budget`，不受单轮 16 条的限制。
   解析出的目标（含 `owner`）当前 generation 有 `uncertain` 轮次时，到期条目记为 `skipped/blocked`，不再占用收件箱
   （[ADR-271](../decisions/bot/adr-271-bot-notification-inbox-and-wake-turns.md) 第 5 节）。
 - Bot 会话经作用域 MCP 用 `agent_wait`、`agent_get` 或 `agent_activity_read` 读到 Agent 已不在执行时，`crates/api` 以

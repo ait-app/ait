@@ -18,8 +18,9 @@
   由各组件以 `model::methods::MethodSpec` 声明，API 汇总并拒绝重复声明，不存在中心方法目录
   （[ADR-111](../decisions/daemon/adr-111-domain-values-and-server-protocol.md)、
   [ADR-095](../decisions/daemon/adr-095-component-method-declarations.md)）。
-- 每条物理连接的首条消息必须是 `hello`，当前限时 10 秒；否则 daemon 发送无 `request_id` 的
-  `invalid_message` 后关闭。协议主版本须为 1，缺少任一 `required_capabilities` 时拒绝握手；
+- 每条物理连接须在 10 秒内以文本消息发送 `hello`。超时或首条消息无效时，
+  [daemon](../../crates/api/src/connection.rs) 尝试发送无 `request_id` 的 `invalid_message` 后关闭连接。
+  写入失败或服务取消时，客户端可能只观察到断开。协议主版本须为 1，缺少任一 `required_capabilities` 时拒绝握手；
   成功后返回 `server_info`，包含新的 `connection_id` 与本连接协商结果
   （[daemon 手册](../operations/daemon.md#websocket-与能力)）。
 - `info.capabilities` 是全部组件声明的方法加 `connection.single.v1`，`implemented_capabilities`
