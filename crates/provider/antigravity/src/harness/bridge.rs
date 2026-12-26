@@ -39,10 +39,18 @@ struct State {
     connected: bool,
     calls: BTreeMap<String, BTreeSet<String>>,
     root_seen_executions: BTreeSet<String>,
+    root_executor_offset: usize,
     root_baseline_ready: bool,
     root_turn_seq: u64,
     root_turn: Option<ActiveTurn>,
     child_configs: BTreeMap<String, CascadeConfig>,
+}
+
+#[derive(Debug)]
+enum StreamMessage {
+    Update(Value),
+    Skipped { size: usize },
+    Failed(AgentSessionError),
 }
 
 #[derive(Debug)]
@@ -235,7 +243,7 @@ impl Bridge {
     }
 
     async fn resolve_root_turn_config(&self) -> Result<CascadeConfig, AgentSessionError> {
-        let (turn_id, baseline) = {
+        let (turn_id, baseline, offset) = {
             let state = self.state.lock().expect("harness state lock poisoned");
             let Some(turn) = &state.root_turn else {
                 return Err(AgentSessionError::Busy);
@@ -249,10 +257,14 @@ impl Bridge {
                 );
                 return Err(AgentSessionError::Busy);
             }
-            (turn.id, turn.baseline.clone())
+            (turn.id, turn.baseline.clone(), state.root_executor_offset)
         };
-        let snapshot = match self.client.trajectory(&self.client.root).await {
-            Ok(snapshot) => snapshot,
+        let (executors, from_paged_rpc) = match self
+            .client
+            .executor_metadatas(&self.client.root, offset)
+            .await
+        {
+            Ok(result) => result,
             Err(error) => {
                 tracing::warn!(
                     reason = %error,
@@ -261,11 +273,17 @@ impl Bridge {
                 return Err(AgentSessionError::Busy);
             }
         };
-        let observed = extract_executor_configs(&snapshot);
+        let next_offset = from_paged_rpc.then_some(offset.saturating_add(executors.len()));
+        let observed = extract_executor_configs_from_slice(&executors);
         let found = {
             let mut state = self.state.lock().expect("harness state lock poisoned");
-            for (execution_id, _) in &observed {
-                record_seen_execution(&mut state.root_seen_executions, execution_id);
+            if let Some(next_offset) = next_offset {
+                state.root_executor_offset = state.root_executor_offset.max(next_offset);
+            }
+            for executor in &executors {
+                if let Some(execution_id) = valid_execution_id(executor) {
+                    record_seen_execution(&mut state.root_seen_executions, execution_id);
+                }
             }
             let selected = observed
                 .into_iter()
@@ -325,7 +343,7 @@ struct Actor {
     runtime: StoredAgentRuntimeInfo,
     state: Arc<Mutex<State>>,
     events: mpsc::Sender<AgentTurnEvent>,
-    updates: mpsc::Sender<(String, Result<Value, AgentSessionError>)>,
+    updates: mpsc::Sender<(String, StreamMessage)>,
     streams: JoinSet<()>,
     orchestration: orchestration::Observation,
     children: children::Projection,
@@ -343,42 +361,65 @@ impl Actor {
         let snapshot = (id != self.client.root).then(|| self.client.clone());
         self.streams.spawn(async move {
             if let Some(client) = snapshot {
-                let snapshot = client.trajectory(&id).await;
-                let failed = snapshot.is_err();
-                if updates.send((id.clone(), snapshot)).await.is_err() || failed {
+                let message = match client.trajectory(&id).await {
+                    Ok(snapshot) => StreamMessage::Update(snapshot),
+                    Err(error) => StreamMessage::Failed(error),
+                };
+                let failed = matches!(message, StreamMessage::Failed(_));
+                if updates.send((id.clone(), message)).await.is_err() || failed {
                     return;
                 }
             }
             loop {
-                let update = stream.next().await;
-                let failed = update.is_err();
-                if updates.send((id.clone(), update)).await.is_err() || failed {
+                let message = match stream.next().await {
+                    Ok(super::stream::Frame::Value(update)) => StreamMessage::Update(update),
+                    Ok(super::stream::Frame::Skipped { size }) => StreamMessage::Skipped { size },
+                    Err(error) => StreamMessage::Failed(error),
+                };
+                let failed = matches!(message, StreamMessage::Failed(_));
+                if updates.send((id.clone(), message)).await.is_err() || failed {
                     break;
                 }
             }
         });
     }
 
-    async fn run(
-        mut self,
-        mut incoming: mpsc::Receiver<(String, Result<Value, AgentSessionError>)>,
-    ) {
+    async fn run(mut self, mut incoming: mpsc::Receiver<(String, StreamMessage)>) {
         // Loading a snapshot after subscribing closes the discovery/recovery race.
-        // Run SQLite history loading concurrently with the initial trajectory fetch so resumed
-        // sessions publish their pre-turn execution baseline without waiting on disk I/O.
+        // Run SQLite history loading concurrently with the initial fetch so resumed sessions
+        // publish their pre-turn execution baseline via the lightweight executor-metadata RPC
+        // without waiting on disk I/O or failing when full trajectories exceed `MAX_BODY`.
         let root = self.client.root.clone();
         let state = self.state.clone();
         let baseline_tx = self.baseline_tx.clone();
         let resumed = self.resumed;
         let fetch_initial = async {
-            let result = self.client.trajectory(&root).await;
             if resumed {
-                if let Ok(snapshot) = &result {
-                    record_baseline_snapshot(&state, snapshot);
+                match self.client.try_executor_metadatas(&root, 0).await {
+                    Ok(Some(executors)) => {
+                        record_baseline_executors(&state, &executors, true);
+                        let _ = baseline_tx.send(Some(true));
+                        return self.client.trajectory(&root).await;
+                    }
+                    Ok(None) => {
+                        let result = self.client.trajectory(&root).await;
+                        if let Ok(snapshot) = &result {
+                            record_baseline_snapshot(&state, snapshot);
+                        }
+                        let _ = baseline_tx.send(Some(result.is_ok()));
+                        return result;
+                    }
+                    Err(error) => {
+                        tracing::warn!(
+                            reason = %error,
+                            "Antigravity harness initial executor metadata snapshot failed"
+                        );
+                        let _ = baseline_tx.send(Some(false));
+                        return Err(error);
+                    }
                 }
-                let _ = baseline_tx.send(Some(result.is_ok()));
             }
-            result
+            self.client.trajectory(&root).await
         };
         let (restored, initial_snapshot) = tokio::join!(self.load_history(), fetch_initial);
         self.apply_history(restored).await;
@@ -397,8 +438,19 @@ impl Actor {
         loop {
             tokio::select! {
                 update = incoming.recv() => match update {
-                    Some((id, Ok(update))) => self.observe(&id, &update).await,
-                    Some((id, Err(error))) => {
+                    Some((id, StreamMessage::Update(update))) => self.observe(&id, &update).await,
+                    Some((id, StreamMessage::Skipped { size })) => {
+                        tracing::warn!(
+                            conversation_id = %id,
+                            size,
+                            is_root = (id == self.client.root),
+                            "Skipped oversized Antigravity harness stream frame; keeping stream connected"
+                        );
+                        if id == self.client.root {
+                            self.sync_root_executors().await;
+                        }
+                    }
+                    Some((id, StreamMessage::Failed(error))) => {
                         tracing::warn!(
                             conversation_id = %id,
                             reason = %error,
@@ -410,6 +462,39 @@ impl Actor {
                     None => break,
                 },
                 Some(_) = self.streams.join_next(), if !self.streams.is_empty() => {},
+            }
+        }
+    }
+
+    async fn sync_root_executors(&self) {
+        let offset = self
+            .state
+            .lock()
+            .expect("harness state lock poisoned")
+            .root_executor_offset;
+        let Ok((executors, from_paged_rpc)) = self
+            .client
+            .executor_metadatas(&self.client.root, offset)
+            .await
+        else {
+            return;
+        };
+        let next_offset = from_paged_rpc.then_some(offset.saturating_add(executors.len()));
+        let mut state = self.state.lock().expect("harness state lock poisoned");
+        if let Some(next_offset) = next_offset {
+            state.root_executor_offset = state.root_executor_offset.max(next_offset);
+        }
+        for executor in &executors {
+            if let Some(execution_id) = valid_execution_id(executor) {
+                record_seen_execution(&mut state.root_seen_executions, execution_id);
+                if let Some(turn) = &mut state.root_turn
+                    && turn.baseline_ready
+                    && turn.config.is_none()
+                    && !turn.baseline.contains(execution_id)
+                    && let Some(config) = CascadeConfig::from_value(&executor["cascadeConfig"])
+                {
+                    turn.config = Some(config);
+                }
             }
         }
     }
@@ -608,15 +693,21 @@ async fn resolve_child_config(
     {
         return Ok(config);
     }
-    let snapshot = client.trajectory(child_id).await.map_err(|error| {
-        tracing::warn!(
-            conversation_id = %child_id,
-            reason = %error,
-            "Antigravity child guidance rejected: failed to read child cascadeConfig"
-        );
-        AgentSessionError::Rejected
-    })?;
-    let Some((_, config)) = extract_executor_configs(&snapshot).into_iter().next() else {
+    let (executors, _) = client
+        .executor_metadatas(child_id, 0)
+        .await
+        .map_err(|error| {
+            tracing::warn!(
+                conversation_id = %child_id,
+                reason = %error,
+                "Antigravity child guidance rejected: failed to read child cascadeConfig"
+            );
+            AgentSessionError::Rejected
+        })?;
+    let Some((_, config)) = extract_executor_configs_from_slice(&executors)
+        .into_iter()
+        .next()
+    else {
         tracing::warn!(
             conversation_id = %child_id,
             "Antigravity child guidance rejected: child cascadeConfig not yet available"
@@ -632,29 +723,25 @@ async fn resolve_child_config(
     Ok(config)
 }
 
-fn record_baseline_snapshot(state: &Arc<Mutex<State>>, snapshot: &Value) {
-    let observed = extract_execution_ids(snapshot);
+fn record_baseline_executors(state: &Arc<Mutex<State>>, executors: &[Value], advance_offset: bool) {
     let mut state = state.lock().expect("harness state lock poisoned");
-    for execution_id in observed {
-        record_seen_execution(&mut state.root_seen_executions, &execution_id);
+    if advance_offset {
+        state.root_executor_offset = state.root_executor_offset.max(executors.len());
+    }
+    for executor in executors {
+        if let Some(execution_id) = valid_execution_id(executor) {
+            record_seen_execution(&mut state.root_seen_executions, execution_id);
+        }
     }
     state.root_baseline_ready = true;
 }
 
-fn extract_execution_ids(value: &Value) -> Vec<String> {
-    let mut ids = Vec::new();
-    let Some(executors) = value
+fn record_baseline_snapshot(state: &Arc<Mutex<State>>, snapshot: &Value) {
+    let executors = snapshot
         .get("trajectory")
         .and_then(|trajectory| trajectory["executorMetadatas"].as_array())
-    else {
-        return ids;
-    };
-    for executor in executors {
-        if let Some(execution_id) = valid_execution_id(executor) {
-            ids.push(execution_id.to_owned());
-        }
-    }
-    ids
+        .map_or(&[][..], Vec::as_slice);
+    record_baseline_executors(state, executors, false);
 }
 
 fn valid_execution_id(executor: &Value) -> Option<&str> {
@@ -701,6 +788,14 @@ fn record_seen_execution(seen: &mut BTreeSet<String>, execution_id: &str) {
     if seen.len() < MAX_SEEN_EXECUTIONS {
         seen.insert(execution_id.to_owned());
     }
+}
+
+fn extract_executor_configs_from_slice(executors: &[Value]) -> Vec<(String, CascadeConfig)> {
+    let mut entries = Vec::new();
+    for executor in executors {
+        push_executor_config(&mut entries, executor);
+    }
+    entries
 }
 
 fn extract_executor_configs(value: &Value) -> Vec<(String, CascadeConfig)> {

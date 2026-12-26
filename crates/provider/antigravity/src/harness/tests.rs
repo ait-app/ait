@@ -78,9 +78,33 @@ async fn stream_handles_fragmentation_and_multiple_frames_without_replay() {
     let mut bytes = frame(&json!({"update":{"status":"running"}}));
     bytes.extend(frame(&json!({"update":{"fullyIdle":true}})));
     let mut stream = stream::Events::new(response(bytes).await).unwrap();
-    assert_eq!(stream.next().await.unwrap()["update"]["status"], "running");
-    assert_eq!(stream.next().await.unwrap()["update"]["fullyIdle"], true);
+    let stream::Frame::Value(first) = stream.next().await.unwrap() else {
+        panic!("expected first parsed frame");
+    };
+    let stream::Frame::Value(second) = stream.next().await.unwrap() else {
+        panic!("expected second parsed frame");
+    };
+    assert_eq!(first["update"]["status"], "running");
+    assert_eq!(second["update"]["fullyIdle"], true);
     assert!(stream.next().await.is_err());
+}
+
+#[tokio::test]
+async fn stream_skips_oversized_frame_and_continues_reading_incremental_updates() {
+    let oversized = frame(&json!({"update":{"padding":"x".repeat(128)}}));
+    let expected_size = oversized.len() - 5;
+    let mut bytes = oversized;
+    bytes.extend(frame(&json!({"update":{"status":"live"}})));
+    let mut stream = stream::Events::new(response(bytes).await).unwrap();
+    let first = stream.next_bounded(64, 512).await.unwrap();
+    assert!(matches!(
+        first,
+        stream::Frame::Skipped { size } if size == expected_size
+    ));
+    let stream::Frame::Value(second) = stream.next_bounded(64, 512).await.unwrap() else {
+        panic!("expected incremental frame after skipped snapshot");
+    };
+    assert_eq!(second["update"]["status"], "live");
 }
 
 #[tokio::test]
@@ -89,6 +113,7 @@ async fn stream_rejects_truncation_end_frames_and_oversized_envelopes() {
         vec![0, 0, 0, 0, 3, b'{'],
         vec![2, 0, 0, 0, 2, b'{', b'}'],
         vec![0, 1, 0, 0, 1],
+        vec![0, 0x10, 0, 0, 1],
     ] {
         let mut stream = stream::Events::new(response(bytes).await).unwrap();
         assert!(stream.next().await.is_err());
@@ -363,5 +388,103 @@ fn connect_error_detail_extracts_status_code_and_message_without_control_chars()
             b"not-json"
         ),
         "GetConversationMetadata HTTP 404"
+    );
+}
+
+#[tokio::test]
+async fn executor_metadatas_uses_paged_rpc_and_falls_back_only_when_unimplemented() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move {
+        let mut requests = Vec::new();
+        let replies = [
+            (
+                "200 OK",
+                json!({"executorMetadata":[{"executionId":"exec-2","cascadeConfig":{"mode":1}}]})
+                    .to_string(),
+            ),
+            ("200 OK", "{}".to_owned()),
+            ("404 Not Found", "404 page not found".to_owned()),
+            (
+                "200 OK",
+                json!({"trajectory":{"executorMetadatas":[
+                    {"executionId":"exec-0"},
+                    {"executionId":"exec-1"}
+                ]}})
+                .to_string(),
+            ),
+            ("500 Internal Server Error", "{}".to_owned()),
+        ];
+        for (status, body) in replies {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buffer = Vec::new();
+            while !buffer.windows(4).any(|window| window == b"\r\n\r\n") {
+                buffer.push(stream.read_u8().await.unwrap());
+            }
+            let head = String::from_utf8_lossy(&buffer).into_owned();
+            let content_len = head
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse::<usize>().ok())?
+                })
+                .unwrap_or(0);
+            let mut req_body = vec![0; content_len];
+            stream.read_exact(&mut req_body).await.unwrap();
+            requests.push((head, serde_json::from_slice::<Value>(&req_body).unwrap()));
+            let reply = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(reply.as_bytes()).await.unwrap();
+        }
+        requests
+    });
+
+    let client = Client {
+        http: HttpClient::builder().no_proxy().build().unwrap(),
+        origin: format!("http://127.0.0.1:{port}"),
+        root: ROOT.to_owned(),
+        _log: Arc::new(NamedTempFile::new().unwrap()),
+    };
+
+    let (paged, from_paged) = client.executor_metadatas(ROOT, 2).await.unwrap();
+    assert!(from_paged);
+    assert_eq!(paged.len(), 1);
+    assert_eq!(paged[0]["executionId"], "exec-2");
+
+    let (empty, from_paged) = client.executor_metadatas(ROOT, 0).await.unwrap();
+    assert!(from_paged);
+    assert_eq!(empty, Vec::<Value>::new());
+
+    let (fallback, from_paged) = client.executor_metadatas(ROOT, 1).await.unwrap();
+    assert!(!from_paged);
+    assert_eq!(fallback.len(), 1);
+    assert_eq!(fallback[0]["executionId"], "exec-1");
+
+    assert_eq!(
+        client.executor_metadatas(ROOT, 0).await,
+        Err(AgentSessionError::Failed)
+    );
+
+    let requests = server.await.unwrap();
+    assert!(
+        requests[0]
+            .0
+            .contains("GetCascadeTrajectoryExecutorMetadatas")
+    );
+    assert_eq!(requests[0].1["executorMetadataOffset"], 2);
+    assert!(requests[1].1.get("executorMetadataOffset").is_none());
+    assert!(
+        requests[2]
+            .0
+            .contains("GetCascadeTrajectoryExecutorMetadatas")
+    );
+    assert!(requests[3].0.contains("GetCascadeTrajectory"));
+    assert!(
+        requests[4]
+            .0
+            .contains("GetCascadeTrajectoryExecutorMetadatas")
     );
 }

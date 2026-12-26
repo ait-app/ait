@@ -133,6 +133,7 @@ impl Prepared {
 #[derive(Debug)]
 struct BindFailure {
     error: AgentSessionError,
+    status: Option<reqwest::StatusCode>,
     detail: String,
 }
 
@@ -140,6 +141,19 @@ impl BindFailure {
     fn new(error: AgentSessionError, detail: impl Into<String>) -> Self {
         Self {
             error,
+            status: None,
+            detail: detail.into(),
+        }
+    }
+
+    fn with_status(
+        error: AgentSessionError,
+        status: reqwest::StatusCode,
+        detail: impl Into<String>,
+    ) -> Self {
+        Self {
+            error,
+            status: Some(status),
             detail: detail.into(),
         }
     }
@@ -237,15 +251,14 @@ impl Client {
             } else {
                 AgentSessionError::Rejected
             };
-            let bytes = bounded(response).await.unwrap_or_default();
-            return Err(BindFailure::new(
+            let bytes = bounded(response, method).await.unwrap_or_default();
+            return Err(BindFailure::with_status(
                 error,
+                status,
                 connect_error_detail(method, status, &bytes),
             ));
         }
-        let bytes = bounded(response).await.map_err(|error| {
-            BindFailure::new(error, format!("{method} failed to read response"))
-        })?;
+        let bytes = bounded(response, method).await?;
         serde_json::from_slice(&bytes).map_err(|_| {
             BindFailure::new(
                 AgentSessionError::Failed,
@@ -264,8 +277,79 @@ impl Client {
     /// Read a verified descendant's native trajectory and lifecycle snapshot.
     async fn trajectory(&self, id: &str) -> Result<Value, AgentSessionError> {
         self.verify(id).await?;
-        self.request("GetCascadeTrajectory", json!({"cascadeId":id}))
+        self.request_detailed("GetCascadeTrajectory", json!({"cascadeId":id}))
             .await
+            .map_err(|failure| {
+                tracing::debug!(
+                    conversation_id = %id,
+                    detail = %failure.detail,
+                    "Antigravity GetCascadeTrajectory failed"
+                );
+                failure.error
+            })
+    }
+
+    /// Read `executorMetadata` entries via the lightweight paginated RPC when supported.
+    ///
+    /// Returns `Ok(None)` when the native server reports the RPC as unimplemented (HTTP 404/501)
+    /// so callers can fall back to `GetCascadeTrajectory` on older AGY builds.
+    async fn try_executor_metadatas(
+        &self,
+        id: &str,
+        offset: usize,
+    ) -> Result<Option<Vec<Value>>, AgentSessionError> {
+        self.verify(id).await?;
+        let mut body = json!({"cascadeId": id});
+        if let Some(offset) = u32::try_from(offset).ok().filter(|&offset| offset > 0) {
+            body["executorMetadataOffset"] = json!(offset);
+        }
+        match self
+            .request_detailed("GetCascadeTrajectoryExecutorMetadatas", body)
+            .await
+        {
+            Ok(response) => match response.get("executorMetadata") {
+                None | Some(Value::Null) => Ok(Some(Vec::new())),
+                Some(Value::Array(items)) => Ok(Some(items.clone())),
+                Some(_) => Err(AgentSessionError::Failed),
+            },
+            Err(failure)
+                if matches!(
+                    failure.status,
+                    Some(reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::NOT_IMPLEMENTED)
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(failure) => {
+                tracing::debug!(
+                    conversation_id = %id,
+                    detail = %failure.detail,
+                    "Antigravity GetCascadeTrajectoryExecutorMetadatas failed"
+                );
+                Err(failure.error)
+            }
+        }
+    }
+
+    /// Read `executorMetadata` entries, falling back to `GetCascadeTrajectory` only when
+    /// the lightweight RPC is unavailable on an older AGY build.
+    ///
+    /// The boolean reports whether the result came from the paginated RPC (so the caller can
+    /// advance its `executorMetadataOffset`).
+    async fn executor_metadatas(
+        &self,
+        id: &str,
+        offset: usize,
+    ) -> Result<(Vec<Value>, bool), AgentSessionError> {
+        if let Some(items) = self.try_executor_metadatas(id, offset).await? {
+            return Ok((items, true));
+        }
+        let snapshot = self.trajectory(id).await?;
+        let items = snapshot
+            .get("trajectory")
+            .and_then(|trajectory| trajectory["executorMetadatas"].as_array())
+            .map_or_default(|items| items.iter().skip(offset).cloned().collect());
+        Ok((items, false))
     }
 
     async fn verify(&self, id: &str) -> Result<(), AgentSessionError> {
@@ -382,15 +466,19 @@ fn http_port(log: &str) -> Option<u16> {
     })
 }
 
-async fn bounded(mut response: Response) -> Result<Vec<u8>, AgentSessionError> {
+async fn bounded(mut response: Response, method: &str) -> Result<Vec<u8>, BindFailure> {
     let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_| AgentSessionError::Failed)?
-    {
+    while let Some(chunk) = response.chunk().await.map_err(|_| {
+        BindFailure::new(
+            AgentSessionError::Failed,
+            format!("{method} failed to read response"),
+        )
+    })? {
         if bytes.len().saturating_add(chunk.len()) > MAX_BODY {
-            return Err(AgentSessionError::Failed);
+            return Err(BindFailure::new(
+                AgentSessionError::Failed,
+                format!("{method} response exceeded {MAX_BODY} bytes"),
+            ));
         }
         bytes.extend_from_slice(&chunk);
     }
