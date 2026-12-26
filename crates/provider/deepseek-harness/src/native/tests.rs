@@ -7,6 +7,7 @@ use provider_core::ports::{
 use std::collections::BTreeMap;
 
 mod agent_mcp;
+mod autonomous;
 mod fixture;
 mod imports;
 mod installed_history;

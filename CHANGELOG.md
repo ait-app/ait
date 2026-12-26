@@ -1,5 +1,15 @@
 # Ait changelog
 
+## Unreleased
+
+- **DeepSeek Harness** agents no longer mix up replies after a background subagent finishes.
+  DeepSeek Harness then starts a turn of its own to handle the result, and a message you sent
+  during that turn was marked finished or failed with that turn's outcome, which also shifted
+  every later reply by one. That follow-up turn now appears in the conversation as it runs, and
+  its approval requests reach you. If it fails or you stop it while your message is still
+  waiting, your message is withdrawn and marked failed or cancelled; send it again to run it.
+  Update the Host daemon to use it.
+
 ## 0.3.30 - 2026-12-27
 
 - Long Antigravity conversations (whose full trajectory exceeds 16 MiB) no longer lose mid-turn

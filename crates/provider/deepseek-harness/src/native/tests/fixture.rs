@@ -23,6 +23,8 @@ use tokio::{sync::broadcast, task::JoinHandle};
 struct Host {
     cwd: String,
     requests: Arc<Mutex<Vec<Value>>>,
+    /// Signalled after each recorded request.
+    received: Arc<tokio::sync::Notify>,
     frames: broadcast::Sender<Value>,
     records: Arc<Mutex<Vec<Value>>>,
     sessions: Arc<Mutex<Value>>,
@@ -53,6 +55,7 @@ impl Fixture {
                 json!({"presets":[{"id":"team/review.v2","name":"Team review","isDefault":true},{"id":"broken","broken":"missing plugin","isDefault":false}]}),
             )),
             requests: Arc::default(),
+            received: Arc::default(),
             records: Arc::new(Mutex::new(vec![
                 json!({"type":"event","event":{"seq":0,"type":"permission/preset","time":1_700_000_000_000_i64,"data":{"preset":"workspace-write"}}}),
             ])),
@@ -168,6 +171,20 @@ impl Fixture {
     pub(super) fn send(&self, frame: Value) {
         self.host.frames.send(frame).unwrap();
     }
+    /// Wait until the Host has received a request for `method`.
+    pub(super) async fn requested(&self, method: &str) {
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let received = self.host.received.notified();
+                if !self.requests(method).is_empty() {
+                    return;
+                }
+                received.await;
+            }
+        })
+        .await
+        .expect("native request should arrive");
+    }
     pub(super) fn requests(&self, method: &str) -> Vec<Value> {
         self.host
             .requests
@@ -236,6 +253,7 @@ async fn rpc(State(host): State<Host>, headers: HeaderMap, Json(request): Json<V
         return StatusCode::UNAUTHORIZED.into_response();
     }
     host.requests.lock().unwrap().push(request.clone());
+    host.received.notify_waiters();
     let failure = host.failure.lock().unwrap().clone();
     if let Some((method, scenario)) = failure
         && request["method"] == method

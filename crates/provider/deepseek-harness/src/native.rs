@@ -4,6 +4,7 @@ mod content;
 pub(super) mod discovery;
 pub(super) mod history;
 mod http;
+mod input;
 mod interactions;
 mod mcp;
 pub(super) mod native_sessions;
