@@ -6,6 +6,7 @@ pub mod usage_ledger;
 use std::path::Path;
 use std::time::Duration;
 
+use rusqlite::config::DbConfig;
 use rusqlite::{Connection, OpenFlags};
 
 /// Safe failures of a versioned SQLite store, with no database diagnostics.
@@ -97,7 +98,25 @@ fn open(
             "PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA trusted_schema=OFF;",
         )
         .map_err(|error| sql(&error))?;
+    reuse_statements(&connection).map_err(|error| sql(&error))?;
     Ok(connection)
+}
+
+/// Let `prepare_cached` on `connection` keep and reuse its compiled statements.
+///
+/// The bundled SQLite otherwise compiles a cached statement again whenever a value that its
+/// planner looked at is bound anew, which includes the Agent in every "latest row of" query.
+/// The stability guarantee plans without bound values; no query here needs them for a good plan.
+///
+/// # Errors
+/// Returns an error when SQLite rejects the setting.
+fn reuse_statements(connection: &Connection) -> rusqlite::Result<()> {
+    /// Covers the statements run for every streamed item and session poll.
+    const CAPACITY: usize = 64;
+    connection.set_prepared_statement_cache_capacity(CAPACITY);
+    connection
+        .set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG, true)
+        .map(drop)
 }
 
 fn sql(error: &rusqlite::Error) -> StoreError {

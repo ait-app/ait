@@ -425,3 +425,60 @@ fn version_five_builds_once_and_failed_appends_leave_the_index_unchanged() {
         before
     );
 }
+
+/// The stored display groups of the fixture Agent, by first position.
+fn groups(timeline: &Timeline) -> Vec<(u64, u64)> {
+    let database = timeline.database.lock().unwrap();
+    let mut query = database
+        .prepare("SELECT seq_start,seq_end FROM display_entries ORDER BY seq_start")
+        .unwrap();
+    query
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+#[test]
+fn streamed_deltas_are_projected_when_read_or_completed() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("timeline.sqlite");
+    let mut timeline = Timeline::open(&path).unwrap();
+    timeline
+        .append(
+            "agent",
+            "codex",
+            &[item(1, json!({"type":"user_message","text":"question"}))],
+        )
+        .unwrap();
+    let reply = |text: &str| item(2, json!({"type":"assistant_message","text":text}));
+    let stream = |timeline: &Timeline, name: &str| {
+        for index in 0..3 {
+            timeline
+                .progress("agent", "codex", &format!("{name}:{index}"), &reply("ab"))
+                .unwrap();
+        }
+    };
+    stream(&timeline, "unread");
+    assert_eq!(groups(&timeline), [(1, 1)]);
+    // A read projects the whole run into one group, and a later one continues it.
+    compare(&timeline);
+    assert_eq!(groups(&timeline), [(1, 1), (2, 4)]);
+    stream(&timeline, "reopened");
+    drop(timeline);
+    timeline = Timeline::open(&path).unwrap();
+    compare(&timeline);
+    assert_eq!(groups(&timeline), [(1, 1), (2, 7)]);
+    // Rows of another item that interrupt an unread run keep their place.
+    stream(&timeline, "interrupted");
+    let tool = json!({"type":"tool_call","callId":"call","status":"running"});
+    timeline
+        .progress("agent", "codex", "tool", &item(3, tool))
+        .unwrap();
+    stream(&timeline, "completed");
+    timeline
+        .append("agent", "codex", &[reply(&format!("{}!", "ab".repeat(12)))])
+        .unwrap();
+    assert_eq!(groups(&timeline), [(1, 1), (2, 10), (11, 11), (12, 15)]);
+    compare(&timeline);
+}

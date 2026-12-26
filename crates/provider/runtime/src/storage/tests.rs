@@ -40,3 +40,28 @@ fn refuses_symlink_databases_and_sidecars() {
     }
     assert_eq!(std::fs::read_to_string(target).unwrap(), "preserve");
 }
+
+#[test]
+fn cached_statements_are_not_compiled_again_for_new_values() {
+    let directory = tempfile::tempdir().unwrap();
+    let connection = open(
+        &directory.path().join("store.sqlite3"),
+        1,
+        "CREATE TABLE fixture(agent TEXT, seq INTEGER, PRIMARY KEY(agent,seq));
+         INSERT INTO fixture VALUES('first',1),('second',2);",
+        1,
+    )
+    .unwrap();
+    let latest = "SELECT seq FROM fixture WHERE agent=? AND seq<? ORDER BY seq DESC LIMIT 1";
+    for (agent, seq) in [("first", 1), ("second", 2), ("first", 1)] {
+        let mut statement = connection.prepare_cached(latest).unwrap();
+        let found: i64 = statement
+            .query_row(rusqlite::params![agent, 9], |row| row.get(0))
+            .unwrap();
+        assert_eq!(found, seq);
+        assert_eq!(
+            statement.get_status(rusqlite::StatementStatus::RePrepare),
+            0
+        );
+    }
+}

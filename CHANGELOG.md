@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The Host daemon does less work while agents reply. In a local test with eight agents streaming
+  at once, it wrote about half as much to disk and used about 30% less CPU. Update the Host
+  daemon to use it.
+
 - Antigravity agents in Full Access (and other non-default modes) no longer fall back to asking
   for tool approval or drop session HTTP MCP servers after you send a mid-turn follow-up message.
   Ait now forwards the active turn's ACP `cascadeConfig` when steering through the local harness

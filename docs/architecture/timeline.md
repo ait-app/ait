@@ -48,7 +48,8 @@ Timeline 不是权威历史。权威历史在原生 Provider 手里，Timeline �
   增量条目（流式文本和进行中的工具快照），`retired_entries` 保存被替换掉的旧一代。
 - **展示投影**（`display_*`）：由源行算出的、客户端实际读取的条目。投影把同一轮中同一个 `callId` 的工具生命周期
   合并成一条，把相邻的同一条助手消息或推理片段合并成一条；一条助手消息流出途中记下的通知或 plugin 条目不把它拆开。
-  因此一条展示条目对应一段或几段 seq 区间，而不是一个 seq。
+  因此一条展示条目对应一段或几段 seq 区间，而不是一个 seq。流式增量只写 `progress`，投影在下一次分页读取或
+  下一条完成条目写入时补上（[ADR-1249](../decisions/providers/adr-1249-deferred-stream-projection.md)）。
 - **输入收据**（`input_receipts`）：每条输入的幂等记录和排队状态，见下节。
 - **原生子 Agent 描述**（`provider_subagents`）：从父 Agent 的对话里观测到的原生子执行。
 
