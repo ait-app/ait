@@ -30,6 +30,7 @@
 - [Provider TODO](architecture/provider.md#原生-todo)：原生任务完整快照、支持范围与输入区 TODO 胶囊。
 - [后续提示词建议](architecture/provider.md#后续提示词建议)：Provider 预测的下一条提示词、启用条件与输入框中的采纳方式。
 - [OpenCode 子会话终态核对](architecture/providers/README.md#opencode)：已验证的原生子项通过只读持久记录纠正遗漏的完成通知。
+- [Workspace 自动化](operations/workspace-automation.md)涵盖 ait.json、Worktree 初始化与清理、脚本启停。
 - [Workspace 定时任务](operations/schedules.md)、[Workspace Bot](operations/bots.md)、
   [GitHub Bot PR Review](operations/github-bot-review.md)。
 - [主机资源监控](architecture/connection.md#主机资源监控)：状态栏读数、历史与采样生命周期。
@@ -63,5 +64,6 @@
 ## 后续工作与历史
 
 - [未完成计划](plans/README.md)涵盖 AGY 编排、Bot 后续工作、用 Ait 开发 Ait、远程打开性能、客户端登录续期和审查遗留事项。
+- [0.4.0 兼容性清理计划](plans/compatibility-0.4.md)列出迁移路径和发布前验收项。
 - [历史验证报告](archive/reports/README.md)：2026-11-10 前按能力分类的验证证据；新的验证证据写在 PR 描述中。
 - [归档索引](archive/README.md)：已完成或被取代的方案、早期 Paseo 移植和 0.0.x 发布记录。

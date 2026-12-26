@@ -232,6 +232,10 @@
 
 ## 0.3.25 - 2026-12-22
 
+- Agents in a sandboxed Workspace can no longer read the Host's daemon data directory:
+  `local-api.token`, Bot and Hub credentials and timeline databases are hidden. Managed
+  worktrees, uploaded files, provider images and notepads stay readable. Restart running
+  Agents after upgrading the Host daemon.
 - Hover over or click the context indicator in a chat or on the desktop status bar to see
   token usage and cache reads and writes for the current session, plus generation speed
   and response times for the current or last turn. On mobile, tap the context ring.
@@ -269,10 +273,6 @@
 
 ## 0.3.24 - 2026-12-20
 
-- Agents in a sandboxed Workspace can no longer read the Host's daemon data directory:
-  `local-api.token`, Bot and Hub credentials and timeline databases are hidden. Managed
-  worktrees, uploaded files, provider images and notepads stay readable. Restart running
-  Agents after upgrading the Host daemon.
 - **Oh My Pi** turns that stop producing output now fail after ten minutes instead of
   staying running forever. Extension requests Ait cannot show are cancelled so they no
   longer leave the turn waiting.
