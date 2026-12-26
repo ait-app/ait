@@ -373,6 +373,70 @@ fn members_are_added_and_unregistered_with_the_host_worktree_subcommand() {
     assert_eq!(registered(&fixture.repository).len(), 1);
 }
 
+#[cfg(unix)]
+#[test]
+fn layerfs_super_workspace_removes_members_individually_and_stops_on_failure() {
+    use persistence::storage::daemon_config::FileDaemonConfigStore;
+    use serde_json::json;
+
+    let fixture = Fixture::new();
+    let config = Arc::new(FileDaemonConfigStore::with_defaults(
+        fixture.root.path().join("config.json"),
+    ));
+    let adapter = fixture.adapter().with_daemon_config(config.clone());
+    // Simulate `git layerfs` via a repo-local alias that logs calls and can refuse `remove`.
+    let fail_flag = fixture.root.path().join("refuse-remove");
+    run(
+        &fixture.repository,
+        &[
+            "config",
+            "alias.layerfs",
+            &format!(
+                r#"!f() {{ printf '%s\n' "$1" >>.git/calls; if [ "$1" = "remove" ] && [ -e "{}" ]; then echo "busy" >&2; exit 1; fi; git worktree "$@"; }}; f"#,
+                fail_flag.display()
+            ),
+        ],
+    );
+    config
+        .patch(&json!({"gitWorktreeSubcommand":"layerfs"}))
+        .unwrap();
+    let directory = adapter.create_super_directory("brave-otter", &[]).unwrap();
+    let created = adapter
+        .create_member(
+            &member_input(&fixture.repository),
+            &slot(&directory, "repository"),
+        )
+        .unwrap();
+    let member_path = PathBuf::from(&created.worktree_path);
+    std::fs::write(member_path.join("precious.txt"), "keep\n").unwrap();
+    // Force in-place member removal so `remove` runs (as on a live mount).
+    std::fs::write(fixture.managed_root.join(".trash"), "").unwrap();
+    std::fs::write(&fail_flag, "").unwrap();
+
+    let owned = OwnedSuperWorkspace {
+        directory: directory.clone(),
+        repo_roots: vec![created.repo_root.clone()],
+    };
+    let error = adapter.remove_super_directory(&owned).unwrap_err();
+    assert!(matches!(error, WorktreeError::Io(_)), "{error:?}");
+    assert_eq!(
+        std::fs::read_to_string(member_path.join("precious.txt")).unwrap(),
+        "keep\n"
+    );
+
+    // Once the member is no longer busy, removal succeeds cleanly via `remove` + `prune`.
+    std::fs::remove_file(&fail_flag).unwrap();
+    adapter.remove_super_directory(&owned).unwrap();
+    assert!(!Path::new(&directory).exists());
+    let calls = std::fs::read_to_string(fixture.repository.join(".git/calls")).unwrap();
+    let lines = calls.lines().collect::<Vec<_>>();
+    assert!(
+        lines.contains(&"remove"),
+        "expected per-member remove: {lines:?}"
+    );
+    assert_eq!(registered(&fixture.repository).len(), 1);
+}
+
 /// Commit one file on the branch checked out at `checkout`.
 fn commit(checkout: &Path, file: &str) {
     std::fs::write(checkout.join(file), "work\n").expect("write work");

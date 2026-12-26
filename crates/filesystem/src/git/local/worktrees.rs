@@ -148,6 +148,41 @@ impl LocalManagedWorktrees {
         removal::purge(&self.root);
     }
 
+    /// Remount managed worktrees on daemon startup when the configured worktree subcommand
+    /// requires explicit remounting after a host restart (currently `layerfs`).
+    pub fn remount_worktrees(&self) {
+        let Ok(command) = self.subcommand() else {
+            return;
+        };
+        if command.as_str() != "layerfs" {
+            return;
+        }
+        let cwd = self.root.parent().unwrap_or(Path::new("/"));
+        if let Err(error) = git(cwd, &["layerfs", "mount", "--all"], WRITE_TIMEOUT, &[0]) {
+            tracing::warn!(%error, "could not remount layerfs worktrees at startup");
+        }
+    }
+
+    /// Periodically commit idle, oversized `layerfs` worktree overlays so `LayerFS` deduplicates
+    /// incremental build output into its Store and shrinks overlays online.
+    pub fn sync_worktrees(&self) {
+        let Ok(command) = self.subcommand() else {
+            return;
+        };
+        if command.as_str() != "layerfs" {
+            return;
+        }
+        let cwd = self.root.parent().unwrap_or(Path::new("/"));
+        if let Err(error) = git(
+            cwd,
+            &["layerfs", "sync", "--all", "--min-mb", "64", "--idle", "15"],
+            WRITE_TIMEOUT,
+            &[0],
+        ) {
+            tracing::warn!(%error, "could not sync layerfs worktrees");
+        }
+    }
+
     /// Managed worktree root containing `path`: `<root>/<repository-hash>/<slug>`.
     fn owned_root(&self, path: &str) -> Result<PathBuf, WorktreeError> {
         let base = normalized_absolute(&self.root)?;
@@ -520,6 +555,15 @@ impl ManagedWorktrees for LocalManagedWorktrees {
         let directory = self.super_directory(&owned.directory)?;
         // Once the directory is gone, each member's `.git` pointer no longer leads back.
         let command = self.subcommand()?;
+        if command.as_str() == "layerfs" || removal::contains_mount(&directory) {
+            self.remove_super_members(&directory, &owned.repo_roots, command.as_str())?;
+            if removal::contains_mount(&directory) {
+                return Err(WorktreeError::Io(format!(
+                    "Refused to remove super workspace with active mount: {}",
+                    directory.display()
+                )));
+            }
+        }
         let unregister = || {
             for repo_root in &owned.repo_roots {
                 let _ = git(
@@ -535,6 +579,12 @@ impl ManagedWorktrees for LocalManagedWorktrees {
             removal::delete_in_background(trashed);
             return Ok(());
         }
+        if removal::contains_mount(&directory) {
+            return Err(WorktreeError::Io(format!(
+                "Refused to remove super workspace with active mount: {}",
+                directory.display()
+            )));
+        }
         match std::fs::remove_dir_all(&directory) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -546,6 +596,62 @@ impl ManagedWorktrees for LocalManagedWorktrees {
 }
 
 impl LocalManagedWorktrees {
+    /// Remove every member worktree inside a super workspace directory individually via the
+    /// configured subcommand before the parent directory is removed.
+    fn remove_super_members(
+        &self,
+        directory: &Path,
+        repo_roots: &[String],
+        subcommand: &str,
+    ) -> Result<(), WorktreeError> {
+        let mut members: Vec<(PathBuf, Option<String>)> = Vec::new();
+        for repo_root in repo_roots {
+            let Ok(output) = git(
+                Path::new(repo_root),
+                &[subcommand, "list", "--porcelain"],
+                READ_TIMEOUT,
+                &[0],
+            ) else {
+                continue;
+            };
+            for entry in parse_worktree_list(&output.stdout) {
+                let candidate = PathBuf::from(&entry.path);
+                let normalized = normalized_absolute(&candidate).unwrap_or(candidate);
+                if normalized != directory
+                    && normalized.starts_with(directory)
+                    && !members.iter().any(|(existing, _)| existing == &normalized)
+                {
+                    members.push((normalized, Some(repo_root.clone())));
+                }
+            }
+        }
+        if let Ok(entries) = std::fs::read_dir(directory) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path
+                    .symlink_metadata()
+                    .is_ok_and(|meta| meta.file_type().is_symlink() || !meta.is_dir())
+                {
+                    continue;
+                }
+                let normalized = normalized_absolute(&path).unwrap_or(path);
+                if !members.iter().any(|(existing, _)| existing == &normalized) {
+                    members.push((normalized, None));
+                }
+            }
+        }
+        for (member_path, repo_root) in members {
+            let text = path_text(&member_path)?;
+            self.remove_worktree(
+                &OwnedWorktree {
+                    path: text,
+                    repo_root,
+                },
+                subcommand,
+            )?;
+        }
+        Ok(())
+    }
     fn create_worktree(
         &self,
         input: &ManagedWorktreeCreate,
@@ -581,12 +687,23 @@ impl LocalManagedWorktrees {
             return Ok(());
         }
         if let Some(repo_root) = &repo_root {
-            let _ = git(
+            let removed = git(
                 repo_root,
                 &[subcommand, "remove", &owned.path, "--force"],
                 WRITE_TIMEOUT,
                 &[0],
             );
+            if let Err(error) = removed
+                && (removal::contains_mount(&path) || (subcommand != "worktree" && path.exists()))
+            {
+                return Err(error);
+            }
+        }
+        if removal::contains_mount(&path) {
+            return Err(WorktreeError::Io(format!(
+                "Refused to remove worktree directory with active mount: {}",
+                path.display()
+            )));
         }
         match std::fs::remove_dir_all(&path) {
             Ok(()) => {}
