@@ -213,7 +213,12 @@ async fn every_request_carries_the_token_given_to_the_owned_process() {
     });
 
     let client = prepared.bind(ROOT).await.unwrap();
-    client.steer_root("adjust plan", None).await.unwrap();
+    let config = CascadeConfig::from_value(&json!({"plannerConfig":{"planModel":"MODEL_TEST"}}))
+        .expect("non-empty cascadeConfig object");
+    client
+        .steer_root("adjust plan", None, &config)
+        .await
+        .unwrap();
     client.subscribe(ROOT).await.unwrap();
 
     server.await.unwrap();
@@ -294,16 +299,23 @@ async fn steer_root_posts_once_with_client_message_id_and_validates_text() {
         root: ROOT.to_owned(),
         _log: Arc::new(NamedTempFile::new().unwrap()),
     };
+    let config = CascadeConfig::from_value(&json!({
+        "dynamicWorkspaceUris": ["file:///workspace"],
+        "plannerConfig": {"toolConfig": {"permissionConfig": {"effectivePermissionPreset": 3}}}
+    }))
+    .expect("non-empty cascadeConfig object");
     assert_eq!(
-        client.steer_root("   ", Some("msg-0")).await,
+        client.steer_root("   ", Some("msg-0"), &config).await,
         Err(AgentSessionError::Rejected)
     );
     client
-        .steer_root("adjust plan", Some("msg-1"))
+        .steer_root("adjust plan", Some("msg-1"), &config)
         .await
         .unwrap();
     assert_eq!(
-        client.steer_root("retry later", Some("msg-2")).await,
+        client
+            .steer_root("retry later", Some("msg-2"), &config)
+            .await,
         Err(AgentSessionError::Failed)
     );
 
@@ -313,7 +325,24 @@ async fn steer_root_posts_once_with_client_message_id_and_validates_text() {
     assert_eq!(requests[0].1["cascadeId"], ROOT);
     assert_eq!(requests[0].1["clientMessageId"], "msg-1");
     assert_eq!(requests[0].1["items"], json!([{"text": "adjust plan"}]));
+    assert_eq!(requests[0].1["cascadeConfig"], *config.as_value());
     assert_eq!(requests[1].1["clientMessageId"], "msg-2");
+    assert_eq!(requests[1].1["cascadeConfig"], *config.as_value());
+}
+
+#[test]
+fn cascade_config_rejects_empty_values_and_redacts_debug_output() {
+    assert!(CascadeConfig::from_value(&Value::Null).is_none());
+    assert!(CascadeConfig::from_value(&json!({})).is_none());
+    assert!(CascadeConfig::from_value(&json!([])).is_none());
+    let secret = "Bearer super-secret-mcp-token";
+    let config = CascadeConfig::from_value(&json!({
+        "plannerConfig": {"authorization": secret}
+    }))
+    .expect("non-empty object");
+    let rendered = format!("{config:?}");
+    assert!(!rendered.contains(secret));
+    assert!(rendered.contains("redacted"));
 }
 
 #[test]

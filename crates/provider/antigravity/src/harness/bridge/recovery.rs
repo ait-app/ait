@@ -6,17 +6,20 @@ use super::Actor;
 use crate::harness::history;
 
 impl Actor {
-    /// A historical read never restores control capability or declares a live phase.
-    pub(super) async fn restore_history(&mut self) {
-        let Some((program, home)) = self.history_source.clone() else {
-            return;
-        };
+    /// Load historical metadata off the async reactor so startup fetches can run concurrently.
+    pub(super) async fn load_history(&self) -> Option<history::Snapshot> {
+        let (program, home) = self.history_source.clone()?;
         let root = self.client.root.clone();
         let restored = tokio::task::spawn_blocking(move || {
             history::Reader::open(&program, &home, &root, &[])?.read(&root)
         })
         .await;
-        let Ok(Ok(snapshot)) = restored else {
+        restored.ok()?.ok()
+    }
+
+    /// Apply a loaded historical snapshot into the live execution mapper as unknown state.
+    pub(super) async fn apply_history(&mut self, snapshot: Option<history::Snapshot>) {
+        let Some(snapshot) = snapshot else {
             return;
         };
         // One mapper owns both historical and live event keys. Publishing both independent
@@ -30,5 +33,11 @@ impl Actor {
         for entry in self.orchestration.handoffs() {
             let _ = self.events.send(AgentTurnEvent::Timeline(entry)).await;
         }
+    }
+
+    /// A historical read never restores control capability or declares a live phase.
+    pub(super) async fn restore_history(&mut self) {
+        let snapshot = self.load_history().await;
+        self.apply_history(snapshot).await;
     }
 }
