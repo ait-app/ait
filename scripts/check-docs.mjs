@@ -55,6 +55,63 @@ export function checkDocumentationLayout({ navigation, reports }) {
   return problems;
 }
 
+function headingIds(markdown) {
+  const ids = new Set();
+  for (const [, title] of markdown.matchAll(/^ {0,3}#{1,6}[ \t]+(.+)$/gm)) {
+    const base = title
+      .trim()
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{M}\p{N}_ -]/gu, "")
+      .replaceAll(" ", "-");
+    let id = base;
+    for (let suffix = 1; ids.has(id); suffix++) id = base + "-" + suffix;
+    ids.add(id);
+  }
+  return ids;
+}
+
+// Paths relative to docs/. Archived examples and historical decisions have their own context.
+export function checkCurrentGuides(guides, scripts) {
+  const problems = [];
+  const links = new Map();
+  const headings = new Map();
+  for (const [file, source] of guides) {
+    const markdown = source.replace(/^(?:`{3,}|~{3,})[^\n]*\n[\s\S]*?^(?:`{3,}|~{3,})\s*$/gm, "\n");
+    headings.set(file, headingIds(markdown));
+    const outgoing = [];
+    for (const [, target] of markdown
+      .replace(/`[^`\n]+`/g, "")
+      .matchAll(/\[[^\]]*\]\(([^\s)]+)\)/g)) {
+      if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(target)) continue;
+      const [pathname, fragment] = target.split("#");
+      const dest = pathname
+        ? path.posix.join(path.posix.dirname(file), decodeURIComponent(pathname))
+        : file;
+      if (guides.has(dest)) outgoing.push({ dest, fragment });
+    }
+    links.set(file, outgoing);
+    for (const [, name, args] of source.matchAll(/(?:^|`)npm run ([\w:.-]+)([^`\n]*)/gm)) {
+      if (!/(?:^|\s)(?:-w|--workspace)(?:=|\s|$)/.test(args) && !Object.hasOwn(scripts, name)) {
+        problems.push(file + ": unknown root npm script " + name);
+      }
+    }
+  }
+  const reachable = new Set(["README.md"]);
+  for (const file of reachable) {
+    for (const { dest, fragment } of links.get(file) ?? []) {
+      reachable.add(dest);
+      if (fragment && !headings.get(dest).has(decodeURIComponent(fragment))) {
+        problems.push(file + ": missing heading " + dest + "#" + fragment);
+      }
+    }
+  }
+  for (const file of guides.keys()) {
+    if (!reachable.has(file)) problems.push(file + ": unreachable from docs/README.md");
+  }
+  return problems;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const files = [
     path.join(repository, "README.md"),
@@ -67,7 +124,18 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   // The index sections are regenerated on main after a merge, so until then they may still link
   // an ADR that the change renamed or removed.
   const index = path.join(repository, DECISIONS_DIRECTORY, "README.md");
+  const guides = new Map();
+  for (const file of files) {
+    const name = path.relative(path.join(repository, "docs"), file).split(path.sep).join("/");
+    if (name === "README.md" || /^(architecture|operations|plans|policy)\//.test(name)) {
+      guides.set(name, readFileSync(file, "utf8"));
+    }
+  }
   const problems = [
+    ...checkCurrentGuides(
+      guides,
+      JSON.parse(readFileSync(path.join(repository, "package.json"), "utf8")).scripts,
+    ),
     ...checkDocumentationLinks(files, (file) => {
       const text = readFileSync(file, "utf8");
       return file === index ? indexIntroduction(text) : text;
