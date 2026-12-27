@@ -2080,7 +2080,7 @@ export class DaemonClient {
   sendHeartbeat(params: {
     deviceType: "web" | "mobile";
     focusedAgentId: string | null;
-    focusedTerminalId?: string | null;
+    focusedTerminalId: string | null;
     lastActivityAt: string;
     appVisible: boolean;
     appVisibilityChangedAt?: string;
@@ -2089,7 +2089,7 @@ export class DaemonClient {
       type: "session.heartbeat",
       deviceType: params.deviceType,
       focusedAgentId: params.focusedAgentId,
-      focusedTerminalId: params.focusedTerminalId ?? null,
+      focusedTerminalId: params.focusedTerminalId,
       lastActivityAt: params.lastActivityAt,
       appVisible: params.appVisible,
       appVisibilityChangedAt: params.appVisibilityChangedAt,
@@ -5822,9 +5822,6 @@ export class DaemonClient {
 
   async getDaemonStatus(options?: DaemonStatusOptions): Promise<DaemonStatusPayload> {
     if (!this.lastServerInfoMessage) throw new DaemonConnectionError("Transport not connected");
-    if (this.lastServerInfoMessage?.features?.daemonStatusRpc !== true) {
-      throw new Error("Update the host to read daemon status.");
-    }
     return this.sendCorrelatedSessionRequest({
       requestId: options?.requestId,
       message: {
@@ -5832,12 +5829,6 @@ export class DaemonClient {
       },
       responseType: "daemon.get_status.response",
       timeout: options?.timeout,
-    });
-  }
-
-  async getOnlineServiceStatus() {
-    return this.sendNamespacedCorrelatedSessionRequest<"relay.status.response">({
-      message: { type: "relay.status.request" },
     });
   }
 
@@ -6433,7 +6424,6 @@ export class DaemonClient {
     name?: string,
     requestId?: string,
     options?: {
-      agentId?: string;
       command?: string;
       args?: string[];
       workspaceId?: string;
@@ -6442,14 +6432,10 @@ export class DaemonClient {
   ): Promise<CreateTerminalPayload> {
     const resolvedRequestId = this.createRequestId(requestId);
     const message = SessionInboundMessageSchema.parse({
+      ...options,
       type: "terminal.create.request",
       cwd,
       name,
-      agentId: options?.agentId,
-      command: options?.command,
-      args: options?.args,
-      ...(options?.workspaceId !== undefined ? { workspaceId: options.workspaceId } : {}),
-      ...(options?.size !== undefined ? { size: options.size } : {}),
       requestId: resolvedRequestId,
     });
     return this.sendCorrelatedRequest({

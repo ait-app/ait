@@ -13,7 +13,7 @@ function gitStatus(overrides: Partial<CheckoutStatusPayload> = {}): CheckoutStat
     error: null,
     requestId: "status",
     isGit: true,
-    isPaseoOwnedWorktree: true,
+    isManagedWorktree: true,
     repoRoot: "/repo",
     mainRepoRoot: "/main",
     currentBranch: "feature",

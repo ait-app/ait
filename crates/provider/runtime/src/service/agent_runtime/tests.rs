@@ -646,7 +646,7 @@ fn workspace(id: &str, project_id: &str) -> PersistedWorkspaceRecord {
         branch: Some("main".to_owned()),
         worktree_root: Some("/repo".to_owned()),
         base_branch: None,
-        is_paseo_owned_worktree: false,
+        is_managed_worktree: false,
         main_repo_root: None,
         created_at: "2026-09-20T00:00:00.000Z".to_owned(),
         updated_at: "2026-09-20T00:00:00.000Z".to_owned(),

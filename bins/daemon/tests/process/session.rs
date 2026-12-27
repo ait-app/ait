@@ -17,7 +17,7 @@ async fn heartbeat(socket: &mut Socket, focused: Option<&str>) {
     socket
         .send(Message::Text(
             json!({"type":"event","method":"session.heartbeat","params":{
-                "deviceType":"web","focusedAgentId":focused,"appVisible":true,
+                "deviceType":"web","focusedAgentId":focused,"focusedTerminalId":null,"appVisible":true,
                 "lastActivityAt":chrono::Utc::now().to_rfc3339(),
             }})
             .to_string()
@@ -174,7 +174,7 @@ async fn event_subscriptions_enforce_budgets_validate_heartbeats_and_publish_con
         "unsupported_capability"
     );
     observer.send(Message::Text(json!({"type":"event","method":"session.heartbeat","params":{
-        "deviceType":"web","focusedAgentId":null,"appVisible":true,"lastActivityAt":"invalid",
+        "deviceType":"web","focusedAgentId":null,"focusedTerminalId":null,"appVisible":true,"lastActivityAt":"invalid",
     }}).to_string().into())).await.unwrap();
     assert_eq!(receive(&mut observer).await["code"], "invalid_message");
     assert_eq!(

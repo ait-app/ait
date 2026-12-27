@@ -30,6 +30,8 @@ paths:
 
 # ADR-338：等待者登记与 Agent 状态通知
 
+- 修订说明（2026-12-27）：0.4.0 旧标签只在客户端 RPC 输入和快照上做兼容，读取存储不再改名。见[Agent 标签](../../architecture/agent.md#标签)。
+
 - 修订说明（2026-12-17）：第 3 节的阻塞等待上限已调至 10 分钟，默认仍为 30 秒，通知规则不变。见 [MCP 手册](../../operations/mcp.md#等待与通知)。
 - 状态说明：接受，已实现。设计与实施计划已[归档](../../archive/plans/agent-wait-notifications.md)；
   行为现状见 [Provider 规格](../../architecture/provider.md#等待者与通知)与 [MCP 手册](../../operations/mcp.md#等待与通知)。

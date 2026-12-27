@@ -245,7 +245,7 @@ const StoredProjectCheckoutSchema = z.union([
     currentBranch: z.null(),
     remoteUrl: z.null(),
     worktreeRoot: z.null(),
-    isPaseoOwnedWorktree: z.literal(false),
+    isManagedWorktree: z.literal(false),
     mainRepoRoot: z.null(),
   }),
   z.strictObject({
@@ -254,7 +254,7 @@ const StoredProjectCheckoutSchema = z.union([
     currentBranch: z.string().nullable(),
     remoteUrl: z.string().nullable(),
     worktreeRoot: z.string(),
-    isPaseoOwnedWorktree: z.literal(false),
+    isManagedWorktree: z.literal(false),
     mainRepoRoot: z.string().nullable(),
   }),
   z.strictObject({
@@ -263,7 +263,7 @@ const StoredProjectCheckoutSchema = z.union([
     currentBranch: z.string().nullable(),
     remoteUrl: z.string().nullable(),
     worktreeRoot: z.string(),
-    isPaseoOwnedWorktree: z.literal(true),
+    isManagedWorktree: z.literal(true),
     mainRepoRoot: z.string(),
   }),
 ]);
@@ -340,7 +340,7 @@ const WorkspaceGitRuntimeSchema = z
   .strictObject({
     currentBranch: z.string().nullable().optional(),
     remoteUrl: z.string().nullable().optional(),
-    isPaseoOwnedWorktree: z.boolean().optional(),
+    isManagedWorktree: z.boolean().optional(),
     isDirty: z.boolean().nullable().optional(),
     aheadBehind: z.strictObject({ ahead: z.number(), behind: z.number() }).nullable().optional(),
     aheadOfOrigin: z.number().nullable().optional(),
@@ -349,9 +349,8 @@ const WorkspaceGitRuntimeSchema = z
   .nullable()
   .optional();
 
-// Older rows dropped both isolation flags. Refetch them and their cursor so a
-// restricted workspace cannot appear unrestricted after a cache restore.
-const WORKSPACE_PROJECTION_VERSION = 3;
+// Version 4 refreshes pre-0.4 checkout ownership and the matching directory cursor together.
+const WORKSPACE_PROJECTION_VERSION = 4;
 const StoredWorkspaceSchema = z.strictObject({
   projectionVersion: z.literal(WORKSPACE_PROJECTION_VERSION),
   id: z.string(),
@@ -363,8 +362,8 @@ const StoredWorkspaceSchema = z.strictObject({
   workspaceDirectory: z.string(),
   worktreeSlug: z.string().optional(),
   initialBranch: z.string().optional(),
-  projectKind: z.enum(["git", "non_git", "directory"]),
-  workspaceKind: z.enum(["directory", "local_checkout", "checkout", "worktree"]),
+  projectKind: z.enum(["git", "non_git"]),
+  workspaceKind: z.enum(["directory", "local_checkout", "worktree"]),
   sandbox: WorkspaceSandboxSchema.optional(),
   readOnly: z.boolean().optional(),
   superWorkspace: SuperWorkspaceSchema.optional(),
@@ -394,7 +393,7 @@ const StoredProjectSchema = z.strictObject({
   projectCustomIconRevision: z.string().nullable(),
   projectIconRevision: z.string().optional(),
   projectRootPath: z.string(),
-  projectKind: z.enum(["git", "non_git", "directory"]),
+  projectKind: z.enum(["git", "non_git"]),
 });
 
 // Older projections may have appended a fetched snapshot to display-only cached text.

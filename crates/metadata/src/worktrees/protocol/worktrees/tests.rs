@@ -30,13 +30,7 @@ fn attachment_normalization_keeps_supported_shapes_and_filters_invalid_neighbors
     let request: WorktreeCreateRequest =
         serde_json::from_value(json!({"cwd":"/repo","firstAgentContext":{"attachments":mixed}}))
             .unwrap();
-    assert_eq!(
-        request
-            .normalized_first_agent_context()
-            .unwrap()
-            .attachments,
-        valid
-    );
+    assert_eq!(request.first_agent_context.unwrap().attachments, valid);
     assert!(
         serde_json::from_value::<WorktreeCreateRequest>(
             json!({"cwd":"/repo","githubPrNumber":9_007_199_254_740_992_u64})
@@ -83,7 +77,9 @@ fn archive_omission_defaults_to_workspace_and_ignores_delete_flag() {
     }))
     .expect("parse archive request");
     assert_eq!(request.scope, WorktreeArchiveScope::Workspace);
-    assert!(request.delete_worktree_from_disk);
+    let current: WorktreeArchiveRequest =
+        serde_json::from_value(json!({"worktreePath": "/repo/app"})).unwrap();
+    assert_eq!(request, current);
 }
 
 #[test]
@@ -98,7 +94,7 @@ fn archive_accepts_worktree_scope_and_strips_unknown_fields() {
 }
 
 #[test]
-fn create_normalizes_legacy_prompt_context() {
+fn retired_top_level_fields_do_not_create_a_first_agent_context() {
     let request: WorktreeCreateRequest = serde_json::from_value(json!({
         "cwd": "/repo",
         "nameContext": "Fix it",
@@ -107,11 +103,7 @@ fn create_normalizes_legacy_prompt_context() {
     }))
     .expect("parse create request");
     assert_eq!(request.action, Some(WorktreeCreateAction::BranchOff));
-    let context = request
-        .normalized_first_agent_context()
-        .expect("legacy context");
-    assert_eq!(context.prompt.as_deref(), Some("Fix it"));
-    assert_eq!(context.attachments.len(), 1);
+    assert!(request.first_agent_context.is_none());
 }
 
 #[test]
@@ -126,9 +118,7 @@ fn explicit_context_wins_over_legacy_fields() {
     }))
     .expect("parse create request");
     assert_eq!(request.action, Some(WorktreeCreateAction::Checkout));
-    let context = request
-        .normalized_first_agent_context()
-        .expect("current context");
+    let context = request.first_agent_context.expect("current context");
     assert_eq!(context.prompt.as_deref(), Some("current"));
     assert!(context.attachments.is_empty());
 }
@@ -150,13 +140,6 @@ fn change_request_numbers_must_be_positive() {
 fn malformed_attachment_collections_normalize_to_empty_arrays() {
     let request: WorktreeCreateRequest = serde_json::from_value(json!({
         "cwd":"/repo",
-        "attachments":{"not":"an array"}
-    }))
-    .expect("Paseo attachment normalization");
-    assert_eq!(request.attachments, Some(Vec::new()));
-
-    let request: WorktreeCreateRequest = serde_json::from_value(json!({
-        "cwd":"/repo",
         "firstAgentContext":{"attachments":"invalid"}
     }))
     .expect("nested attachment normalization");
@@ -167,15 +150,15 @@ fn malformed_attachment_collections_normalize_to_empty_arrays() {
 }
 
 #[test]
-fn invalid_array_items_are_filtered_like_paseo() {
+fn invalid_items_are_filtered_from_the_first_agent_attachments() {
     let request: WorktreeCreateRequest = serde_json::from_value(json!({
         "cwd":"/repo",
-        "attachments":[
+        "firstAgentContext":{"attachments":[
             {"type":"text","mimeType":"text/plain","text":"kept"},
             {"type":"text","mimeType":"text/html","text":"dropped"},
             {"type":"unknown"}
-        ]
+        ]}
     }))
     .expect("attachment normalization");
-    assert_eq!(request.attachments.expect("present").len(), 1);
+    assert_eq!(request.first_agent_context.unwrap().attachments.len(), 1);
 }

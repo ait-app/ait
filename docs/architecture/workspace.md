@@ -42,13 +42,17 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
 
 ### 关键字段
 
+项目的 `kind` 为 `git` 或 `non_git`。Workspace 描述必须给出 `workspaceDirectory`，
+不能用项目根目录补齐。checkout 摘要显式给出 `worktreeRoot` 和 `mainRepoRoot`，无对应根时为 `null`。
+
 持久记录 `PersistedWorkspaceRecord`：
 
 - 归属与位置：`projectId`、`cwd`、`kind`。`kind` 为 `local_checkout`、`worktree` 或 `directory`。
   `cwd` 是用户选中的目录，可能是仓库的子目录。
 - checkout 事实：`worktreeRoot`（checkout 的准确根，目录被删后仍保留）、`mainRepoRoot`（linked worktree
-  对应的主仓库）、`branch`、`baseBranch`、`isPaseoOwnedWorktree`（worktree 是否由本 daemon 创建和管理；
-  字段名保留 Paseo 拼写以兼容已有文件）。
+  对应的主仓库）、`branch`、`baseBranch`、`isManagedWorktree`（worktree 是否由本 daemon 创建和管理）。
+  0.4.0 起只写新键。为保留管理归属，读旧登记文件和接收 0.3.x Host 消息时仍识别 `isPaseoOwnedWorktree`，
+  移除条件见[0.5.0 清理计划](../plans/compatibility-0.5.md)。
 - 命名：`displayName` 是创建时推导出的持久名字，`title` 是显式覆盖，空字符串仍算覆盖。
   `autoName` 表示这个 Workspace 还有资格按首条提示词自动命名，手动改标题后清除。
 - 整理：`pinnedAt`、`labels`。`labels` 区分“字段缺省”和“空数组”，null 不合法。
@@ -92,7 +96,7 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
 
 ### 容易混淆的名称
 
-- **`kind: worktree` 与 `isPaseoOwnedWorktree`**：前者只说这个目录是一个 linked worktree；后者才说它由本 daemon
+- **`kind: worktree` 与 `isManagedWorktree`**：前者只说这个目录是一个 linked worktree；后者才说它由本 daemon
   创建和管理。用户自己建好再登记进来的 worktree 是前者而不是后者，归档时不会被清理。
 - **`cwd` 与 `worktreeRoot`**：用户选中的目录和 checkout 的根。选中的是仓库子目录时两者不同。
 - **super workspace 与 `kind`**：super workspace 没有自己的 `kind`，判断依据是记录或描述符上有没有
@@ -180,6 +184,8 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
   有本地线路预算：`crates/metadata/src/directory/service/directory/tests/wire_budgets.rs` 用 200 个带 Git
   与 PR 事实的 Workspace 测量编码后的结果字节与返回行数，读法和提高上限的方式见
   [Provider 规格](provider.md#时间线与历史投影)。同步模式忽略 `page.limit`，冷读取随目录规模增长。
+- `workspace.worktree.create.request` 的首轮提示和附件只从 `firstAgentContext` 读取。
+  归档时由 `scope`、托管归属和存活引用决定能否清理目录。旧的 `deleteWorktreeFromDisk` 不影响决策。
 - 归档托管 worktree 时先把 Workspace 记录标记为已归档，再由宿主实现的 `WorktreeArchiveCleanup` 关闭
   相关资源；清理失败保留 checkout，仍有未归档 Workspace 引用时也不删除 checkout
   （[ADR-130](../decisions/workspace/adr-130-workspace-methods-owned-by-metadata.md)）。
@@ -432,7 +438,8 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
 
 - 文件为 `<data-dir>/notepads/<Workspace ID>/notepad.md`（ID 中小写字母、数字、`_`、`-` 以外的字节写作 `%XX`），经
   `model::workspace::notepad::NotepadStore` 注入，由 `persistence` 的 `FileNotepadStore` 实现。它不进入 Git，不受重置和沙箱写入限制影响。
-  文件在第一次读取时创建；此时检出目录中若有非空的 `.ait-notebook.md`（更早的存放位置），以它的正文作为初始内容，不修改该文件。
+  缺失时第一次读取会创建空文件。0.4.0 不再访问检出目录中的 `.ait-notebook.md`。
+  要导入旧正文，请先在 0.3.30 中打开对应 Workspace 的记事本。
   Workspace 归档期间记事本保留但不可经 `workspace.notepad.*` 读写，恢复后内容仍在；Workspace 记录被移除时删除它的目录。
 - 文件的内容就是记事本的全部状态：`revision` 是由正文算出的不透明字符串，`updatedAt` 是文件的修改时间。
 - `workspace.notepad.get.request` 与 `workspace.notepad.write.request` 归 `metadata` 的 `notepad` 能力组，只接受未归档的 Workspace，

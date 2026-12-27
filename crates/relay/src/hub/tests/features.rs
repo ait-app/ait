@@ -42,11 +42,7 @@ async fn grants_from_centers_lacking_a_required_feature_fail_without_dialing() {
         declared(&["lease", "credit", "download"]),
     ] {
         let center = TcpListener::bind("127.0.0.1:0").await.expect("bind center");
-        let relay = crate::Connector::new(
-            "127.0.0.1:9".parse().expect("address"),
-            Uuid::new_v4().to_string(),
-            Uuid::new_v4().to_string(),
-        );
+        let relay = crate::Connector::new("127.0.0.1:9".parse().expect("address"));
         let hub = relay.hub().clone();
         // `bulk` is required only of a link that can open a bulk link.
         let tickets: Arc<dyn bulk::Tickets> = Arc::new(NoTickets);

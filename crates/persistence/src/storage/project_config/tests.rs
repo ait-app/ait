@@ -53,49 +53,26 @@ fn writes_atomically_and_rejects_stale_or_absent_revision_mismatches() {
 }
 
 #[test]
-fn reads_legacy_config_and_migrates_writes_without_overwriting_the_original() {
+fn only_ait_json_determines_the_document_and_its_revision() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path().to_str().unwrap();
-    let legacy = fixture.path().join(LEGACY_PROJECT_CONFIG_FILE_NAME);
-    std::fs::write(&legacy, "{\"legacy\":true}").unwrap();
+    std::fs::write(fixture.path().join("paseo.json"), "{}").unwrap();
     let store = LocalProjectConfigStore;
-    let document = store.read(root).unwrap();
-    assert_eq!(document.config, Some(json!({"legacy":true})));
+    assert_eq!(
+        store.config_path(fixture.path()).unwrap(),
+        fixture.path().join("ait.json")
+    );
+    assert_eq!(
+        store.read(root).unwrap(),
+        ProjectConfigDocument {
+            config: None,
+            revision: None
+        }
+    );
     assert!(matches!(
-        store
-            .write(root, &json!({"ait":true}), document.revision)
-            .unwrap(),
+        store.write(root, &json!({"current": true}), None).unwrap(),
         ProjectConfigWrite::Written { .. }
     ));
-    assert_eq!(store.read(root).unwrap().config, Some(json!({"ait":true})));
-    assert_eq!(
-        std::fs::read_to_string(&legacy).unwrap(),
-        "{\"legacy\":true}"
-    );
-    std::fs::write(fixture.path().join(PROJECT_CONFIG_FILE_NAME), "invalid").unwrap();
-    assert_eq!(store.read(root), Err(ProjectConfigStoreError::Invalid));
-}
-
-#[test]
-fn config_path_prefers_ait_and_falls_back_to_legacy_only_when_absent() {
-    let fixture = tempfile::tempdir().unwrap();
-    let store = LocalProjectConfigStore;
-    let legacy = fixture.path().join(LEGACY_PROJECT_CONFIG_FILE_NAME);
-    assert_eq!(store.config_path(fixture.path()).unwrap(), legacy);
-    std::fs::write(&legacy, "{}").unwrap();
-    assert_eq!(store.config_path(fixture.path()).unwrap(), legacy);
-    let preferred = fixture.path().join(PROJECT_CONFIG_FILE_NAME);
-    std::fs::write(&preferred, "invalid").unwrap();
-    assert_eq!(store.config_path(fixture.path()).unwrap(), preferred);
-}
-
-#[cfg(unix)]
-#[test]
-fn config_path_reports_uninspectable_roots_without_selecting_legacy() {
-    let fixture = tempfile::tempdir().unwrap();
-    let blocker = fixture.path().join("not-a-directory");
-    std::fs::write(&blocker, "file").unwrap();
-    assert!(LocalProjectConfigStore.config_path(&blocker).is_err());
 }
 
 #[test]
@@ -116,30 +93,28 @@ fn oversized_documents_are_rejected_without_parsing() {
 #[test]
 fn a_written_project_config_keeps_the_mode_of_the_file_it_replaces() {
     use std::os::unix::fs::PermissionsExt;
-    for file_name in [PROJECT_CONFIG_FILE_NAME, LEGACY_PROJECT_CONFIG_FILE_NAME] {
-        for expected_mode in [0o600, 0o640, 0o644] {
-            let fixture = tempfile::tempdir().unwrap();
-            let root = fixture.path().to_str().unwrap();
-            let store = LocalProjectConfigStore;
-            let original = fixture.path().join(file_name);
-            std::fs::write(&original, "{}").unwrap();
-            std::fs::set_permissions(&original, std::fs::Permissions::from_mode(expected_mode))
-                .unwrap();
-            let revision = store.read(root).unwrap().revision;
-            assert!(matches!(
-                store
-                    .write(root, &json!({"future":true}), revision)
-                    .unwrap(),
-                ProjectConfigWrite::Written { .. }
-            ));
-            let path = fixture.path().join(PROJECT_CONFIG_FILE_NAME);
-            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-            assert_eq!(mode, expected_mode, "migrating {file_name}");
-            assert_eq!(
-                store.read(root).unwrap().config,
-                Some(json!({"future":true}))
-            );
-        }
+    for expected_mode in [0o600, 0o640, 0o644] {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path().to_str().unwrap();
+        let store = LocalProjectConfigStore;
+        let original = fixture.path().join(PROJECT_CONFIG_FILE_NAME);
+        std::fs::write(&original, "{}").unwrap();
+        std::fs::set_permissions(&original, std::fs::Permissions::from_mode(expected_mode))
+            .unwrap();
+        let revision = store.read(root).unwrap().revision;
+        assert!(matches!(
+            store
+                .write(root, &json!({"future":true}), revision)
+                .unwrap(),
+            ProjectConfigWrite::Written { .. }
+        ));
+        let path = fixture.path().join(PROJECT_CONFIG_FILE_NAME);
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, expected_mode);
+        assert_eq!(
+            store.read(root).unwrap().config,
+            Some(json!({"future":true}))
+        );
     }
 }
 

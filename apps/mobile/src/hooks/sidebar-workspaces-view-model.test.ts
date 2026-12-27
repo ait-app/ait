@@ -84,7 +84,7 @@ describe("createSidebarWorkspaceEntry workspace directory label", () => {
     expect(entry.workspaceDirectory).toBe("/data/worktrees/holy-gorilla");
   });
 
-  it("uses the daemon-provided slug for a Paseo-owned worktree", () => {
+  it("uses the daemon-provided slug for a managed worktree", () => {
     const descriptor = workspaceWithForge(undefined, "https://github.com/acme/repo/pull/42");
     descriptor.workspaceDirectory = "/worktrees/feature/packages/app";
     descriptor.worktreeSlug = "feature";

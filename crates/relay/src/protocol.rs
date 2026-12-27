@@ -3,25 +3,8 @@
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
 use crate::Error;
-
-/// State of the retired Relay control connection, always offline. It keeps the
-/// shape of `relay.status.request` and `GET /api/relay/control` responses, which
-/// clients still read for the daemon's identity and management state; the Hub
-/// link reports its own state.
-#[derive(Clone, Debug, Default, Serialize)]
-pub struct Status {
-    /// Always `false`: no control connection is attempted.
-    pub connecting: bool,
-    /// Always `false`: no control connection exists.
-    pub online: bool,
-    /// Always `None`.
-    epoch: Option<Uuid>,
-    /// Always `None`.
-    error: Option<String>,
-}
 
 /// Only the envelope is inspected; the local daemon owns the business hello's fields.
 #[derive(Debug, Deserialize)]

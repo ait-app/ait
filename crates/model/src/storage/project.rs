@@ -11,13 +11,10 @@ use serde_json::Value;
 
 /// Blocking adapter for one project's `ait.json` file.
 pub trait ProjectConfigStore: Debug + Send + Sync {
-    /// Resolve the configuration file that reads beneath `root` would use.
-    ///
-    /// The preferred file wins even when it is invalid; the legacy name is returned only when
-    /// the preferred entry is absent. The returned path may not exist.
+    /// Locate the project configuration under `root`, even before the file exists.
     ///
     /// # Errors
-    /// Returns metadata errors without silently selecting another file.
+    /// Returns an I/O error when the adapter cannot resolve the path.
     fn config_path(&self, root: &Path) -> std::io::Result<PathBuf>;
 
     /// Read and parse `ait.json`; absence is a successful empty state.

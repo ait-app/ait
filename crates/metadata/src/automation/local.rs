@@ -54,7 +54,7 @@ impl LocalWorkspaceAutomation {
     fn read_config(
         &self,
         workspace: &WorkspacePlacement,
-    ) -> Result<PaseoConfig, WorkspaceAutomationError> {
+    ) -> Result<AutomationConfig, WorkspaceAutomationError> {
         read_config(self.inner.config_store.as_ref(), Path::new(&workspace.cwd))
     }
 
@@ -167,7 +167,7 @@ struct ScriptConfig {
 }
 
 #[derive(Debug, Default)]
-struct PaseoConfig {
+struct AutomationConfig {
     setup: Vec<String>,
     teardown: Vec<String>,
     scripts: BTreeMap<String, ScriptConfig>,
@@ -543,14 +543,14 @@ fn unknown_run(target: ScriptRunTarget<'_>) -> WorkspaceAutomationError {
 fn read_config(
     config_store: &dyn ProjectConfigStore,
     root: &Path,
-) -> Result<PaseoConfig, WorkspaceAutomationError> {
+) -> Result<AutomationConfig, WorkspaceAutomationError> {
     let path = config_store
         .config_path(root)
         .map_err(|error| config_error(root, &error))?;
     let metadata = match path.symlink_metadata() {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(PaseoConfig::default());
+            return Ok(AutomationConfig::default());
         }
         Err(error) => return Err(config_error(&path, &error)),
     };
@@ -578,7 +578,7 @@ fn read_config(
             path.display()
         ))
     })?;
-    Ok(PaseoConfig {
+    Ok(AutomationConfig {
         setup: parse_lifecycle(object.get("worktree"), "setup"),
         teardown: parse_lifecycle(object.get("worktree"), "teardown"),
         scripts: parse_scripts(object.get("scripts")),
@@ -809,6 +809,7 @@ fn shell_command(script: &str) -> Command {
 /// Workspace variables exported to setup, teardown and script commands.
 ///
 /// Each value is exported under its `AIT_` name and its legacy `PASEO_` name.
+// COMPAT(0.5.0): scripts moved to ait.json may still reference the old variables.
 const PLACEMENT_VARIABLES: [(&str, &str); 5] = [
     ("AIT_SOURCE_CHECKOUT_PATH", "PASEO_SOURCE_CHECKOUT_PATH"),
     ("AIT_ROOT_PATH", "PASEO_ROOT_PATH"),

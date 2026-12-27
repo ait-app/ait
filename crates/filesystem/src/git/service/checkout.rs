@@ -194,7 +194,7 @@ impl Checkout {
             // Clients normalize trailing separators in registered workspace paths.
             if Path::new(&workspace.cwd) != Path::new(cwd)
                 || workspace.is_archived()
-                || !workspace.is_paseo_owned_worktree
+                || !workspace.is_managed_worktree
                 || workspace.display_name != initial_branch
             {
                 return Err(invalid_reset_workspace(
@@ -209,7 +209,7 @@ impl Checkout {
                     let mut updated = workspace.clone();
                     if Path::new(&updated.cwd) == Path::new(cwd)
                         && !updated.is_archived()
-                        && updated.is_paseo_owned_worktree
+                        && updated.is_managed_worktree
                         && updated.display_name == initial_branch
                     {
                         updated.branch = Some(initial_branch.to_owned());

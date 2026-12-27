@@ -64,7 +64,7 @@ async fn completed_receipts_never_report_deleted_agents_or_recreate_them() {
     }
     client.close(None).await.unwrap();
     terminate(&mut process).await;
-    std::fs::write(state.join("agents/agents.json"), "[]").unwrap();
+    std::fs::write(state.join("agents/agents.json"), r#"{"agents":[]}"#).unwrap();
     let mut process = start_with_path(&state, &log, Some(&fixture.path));
     let address = ready(&mut process, &log).await;
     let mut client = connect(&address, &methods()).await;

@@ -310,7 +310,7 @@ async fn malformed_event_subscription_does_not_replace_a_valid_observer() {
 async fn heartbeat_has_no_acknowledgement_and_creates_no_event_demand() {
     let fixture = Fixture::start().await;
     let mut socket = event_socket(&fixture).await;
-    send(&mut socket, json!({"type":"event","method":"session.heartbeat","params":{"deviceType":"web","appVisible":true,"lastActivityAt":"2026-09-26T00:00:00Z","focusedAgentId":"agent"}})).await;
+    send(&mut socket, json!({"type":"event","method":"session.heartbeat","params":{"deviceType":"web","appVisible":true,"lastActivityAt":"2026-09-26T00:00:00Z","focusedAgentId":"agent","focusedTerminalId":null}})).await;
     assert_quiet_before_ping(&mut socket).await;
     publish(&fixture, 1);
     assert_quiet_before_ping(&mut socket).await;

@@ -1086,7 +1086,7 @@ describe("Rust v1 connection", () => {
       const connected = client.connect();
       h.ready();
       await connected;
-      const status = client.getOnlineServiceStatus();
+      const status = client.getPublicationStatus();
       const request = h.last(0);
       h.sockets[0].message({
         type: "response",
@@ -1096,7 +1096,7 @@ describe("Rust v1 connection", () => {
           serverId: "stable",
           instanceId: "instance",
           platform: "linux",
-          status: { online: true, connecting: false, epoch: null, error: null },
+          hub: { status: { online: true, connecting: false, rejected: null, error: null } },
           management: { mode: "managed", phase: "running", binding: null },
         },
       });
@@ -1154,7 +1154,6 @@ describe("Rust v1 connection", () => {
       hub: {
         status: { online: false, connecting: false, error: null, rejected: null },
       },
-      relay: { online: false, connecting: false, epoch: null, error: null },
     };
     try {
       const connected = client.connect();
@@ -2252,7 +2251,6 @@ describe("Rust admission retries", () => {
       expect(h.received[0]).toMatchObject({
         payload: {
           features: {
-            "terminal-restore-modes": true,
             "terminal-input-mode-replay": true,
             "terminal-size-ownership": true,
           },

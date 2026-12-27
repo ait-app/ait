@@ -6,6 +6,7 @@ import { DECISIONS_DIRECTORY, checkDecisions, indexIntroduction, readDecisions }
 const repository = fileURLToPath(new URL("../", import.meta.url));
 const excludedDirectories = new Set([
   "node_modules",
+  "Pods",
   "dist",
   "build",
   "release",

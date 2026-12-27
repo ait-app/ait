@@ -260,7 +260,7 @@ pub enum WorktreeError {
     #[error("Not in a git repository")]
     NotGitRepository,
     /// The target path is not inside the server-managed root.
-    #[error("Worktree is not a Paseo-owned worktree")]
+    #[error("Ait does not manage this worktree")]
     NotAllowed,
     /// Checkout action omitted both a branch and change-request source.
     #[error("action \"checkout\" requires refName or checkoutSource")]

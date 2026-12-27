@@ -99,7 +99,7 @@ function seedDeliveredWorkspace() {
     aheadOfOrigin: 0,
     behindOfOrigin: 0,
     hasRemote: true,
-    isPaseoOwnedWorktree: true,
+    isManagedWorktree: true,
     upstreamRef: "refs/remotes/origin/feature",
     branchStatus: {
       headSha: "abc123",

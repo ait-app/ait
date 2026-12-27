@@ -23,7 +23,7 @@ pub(super) fn apply(
     descriptor.git_runtime = snapshot.git.as_ref().map(|git| WorkspaceGitRuntimePayload {
         current_branch: git.current_branch.clone(),
         remote_url: git.remote_url.clone(),
-        is_paseo_owned_worktree: Some(git.is_managed_worktree),
+        is_managed_worktree: Some(git.is_managed_worktree),
         is_dirty: git.is_dirty,
         ahead_behind: git.ahead_behind.map(|(ahead, behind)| AheadBehind {
             ahead: ahead.into(),

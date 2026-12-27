@@ -226,7 +226,7 @@ fn update(
     mut request: AgentUpdateRequest,
 ) -> Result<Value, ErrorCode> {
     if let Some(labels) = &mut request.labels {
-        labels::migrate(labels);
+        labels::normalize_rpc_input(labels);
     }
     let agent_id = request.agent_id;
     let result = match directory.update(
@@ -371,7 +371,7 @@ fn query(
         return Err(ErrorCode::InvalidMessage);
     }
     let mut label_filter = filter.labels.unwrap_or_default();
-    labels::migrate(&mut label_filter);
+    labels::normalize_rpc_input(&mut label_filter);
     let (cursor, limit) = match page {
         Some(page) if (1..=200).contains(&page.limit) => (page.cursor, page.limit),
         Some(_) => return Err(ErrorCode::InvalidMessage),
@@ -546,7 +546,7 @@ fn project(placement: &AgentPlacement) -> ProjectPlacementPayload {
             current_branch: placement.current_branch.clone(),
             remote_url: None,
             worktree_root: placement.worktree_root.clone(),
-            is_paseo_owned_worktree: placement.is_paseo_owned_worktree,
+            is_managed_worktree: placement.is_managed_worktree,
             main_repo_root: placement.main_repo_root.clone(),
         },
     }

@@ -62,7 +62,7 @@ impl ExecutionState {
 
     pub(super) async fn import(&mut self, params: Value) -> Result<Value, ErrorCode> {
         let mut request: ImportRequest = decode(params)?;
-        labels::migrate(&mut request.labels);
+        labels::normalize_rpc_input(&mut request.labels);
         let handle = import_handle(&request)?;
         let cwd = canonical(&request.cwd)?;
         let lookup = self.manager.cwd_lookup(&handle.provider);

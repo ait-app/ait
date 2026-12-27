@@ -64,6 +64,6 @@
 ## 后续工作与历史
 
 - [未完成计划](plans/README.md)涵盖 AGY 编排、Bot 后续工作、用 Ait 开发 Ait、远程打开性能、客户端登录续期和审查遗留事项。
-- [0.4.0 兼容性清理计划](plans/compatibility-0.4.md)列出迁移路径和发布前验收项。
+- [0.5.0 兼容性清理计划](plans/compatibility-0.5.md)列出移除条件与回归检查。升级旧数据见 [0.4.0 迁移步骤](operations/daemon.md#从-03x-及更早版本升级到-040)。
 - [历史验证报告](archive/reports/README.md)：2026-11-10 前按能力分类的验证证据；新的验证证据写在 PR 描述中。
 - [归档索引](archive/README.md)：已完成或被取代的方案、早期 Paseo 移植和 0.0.x 发布记录。

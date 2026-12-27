@@ -1,9 +1,7 @@
 //! Tool metadata and schemas, filtered by installed RPC capabilities.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use domain::bot::permissions::{Holder, ToolAccess, tool_access};
 use serde::Deserialize;
@@ -13,46 +11,6 @@ use crate::Shared;
 
 use super::Scope;
 
-/// A retired name a tool still answers to in `tools/call`, with the argument names it used
-/// (ADR-295). Aliases are not listed by `tools/list`. Remove every alias, this type and the
-/// argument rewriting in 0.4.0 (docs/plans/README.md, compatibility cleanup).
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Alias {
-    /// The retired tool name.
-    pub(super) name: String,
-    /// Retired argument names mapped to the current ones.
-    #[serde(default)]
-    arguments: BTreeMap<String, String>,
-    /// Calls made under this name since the daemon started.
-    #[serde(skip)]
-    uses: AtomicU64,
-}
-
-impl Alias {
-    /// Rename retired top-level `arguments` to their current names; a current name already
-    /// present wins.
-    pub(super) fn rewrite(&self, arguments: &mut Value) {
-        let Some(arguments) = arguments.as_object_mut() else {
-            return;
-        };
-        for (retired, current) in &self.arguments {
-            if let Some(value) = arguments.remove(retired) {
-                arguments.entry(current.as_str()).or_insert(value);
-            }
-        }
-    }
-
-    /// Count one call under this name and log the count each time it doubles, so the log shows
-    /// whether a retired name is still in use without growing with every call.
-    pub(super) fn record(&self, tool: &str) {
-        let uses = self.uses.fetch_add(1, Ordering::Relaxed) + 1;
-        if uses.is_power_of_two() {
-            tracing::info!(alias = %self.name, tool, uses, "retired MCP tool name called");
-        }
-    }
-}
-
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 /// One embedded tool definition with its complete required capability set.
@@ -61,9 +19,6 @@ pub(super) struct Tool {
     pub(super) name: String,
     /// Short human-readable name for clients.
     title: String,
-    /// Retired names still accepted by `tools/call`.
-    #[serde(default)]
-    pub(super) aliases: Vec<Alias>,
     description: String,
     /// RPC/event methods which must all be installed before exposing this tool.
     pub(super) methods: Vec<String>,
@@ -179,7 +134,7 @@ impl Tool {
             }
             if self.name == "schedule_create"
                 && scope.is_some_and(|scope| scope.grant.permissions.agent_configs.is_some())
-                && let Some((create, _)) = resolve("agent_create")
+                && let Some(create) = resolve("agent_create")
             {
                 properties.insert(
                     "settings".to_owned(),
@@ -206,16 +161,9 @@ pub(super) fn all() -> &'static [Tool] {
     })
 }
 
-/// Find the tool called `name`, by its current name or a retired one; the alias is returned so
-/// the caller can rewrite retired arguments and record the use.
-pub(super) fn resolve(name: &str) -> Option<(&'static Tool, Option<&'static Alias>)> {
-    all().iter().find_map(|tool| {
-        if tool.name == name {
-            return Some((tool, None));
-        }
-        let alias = tool.aliases.iter().find(|alias| alias.name == name)?;
-        Some((tool, Some(alias)))
-    })
+/// Find the exact tool `name` in the catalog, without checking caller access.
+pub(super) fn resolve(name: &str) -> Option<&'static Tool> {
+    all().iter().find(|tool| tool.name == name)
 }
 
 /// Iterate installed tools visible to a caller: the host sees every tool except Bot-only and

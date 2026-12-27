@@ -309,14 +309,13 @@ async fn a_remote_call_is_forwarded_without_host_id_and_tagged_on_return() {
         "{timeout:?}"
     );
 
-    // A retired name is forwarded under its current name, and the Host id is a UUID in any case;
-    // without a caller header no caller is sent.
+    // The Host id is case-insensitive. Without a caller header no caller is sent.
     let upper = host.to_uppercase();
     let archived = scoped
         .call(
             TOKEN,
             None,
-            "kill_agent",
+            "agent_archive",
             json!({"agentId":"x","hostId":upper}),
         )
         .await;

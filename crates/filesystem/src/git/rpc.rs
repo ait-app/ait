@@ -454,7 +454,7 @@ pub(crate) fn protocol_status(
         behind_of_origin: status.behind_of_origin,
         has_remote: status.has_remote,
         remote_url: status.remote_url,
-        is_paseo_owned_worktree: status.is_managed_worktree,
+        is_managed_worktree: status.is_managed_worktree,
         error,
     }
 }

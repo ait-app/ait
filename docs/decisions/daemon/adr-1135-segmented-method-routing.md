@@ -20,6 +20,8 @@ paths:
 
 # ADR-1135：按方法名分段逐级路由请求
 
+- 修订说明（2026-12-27）：0.4.0 已移除 Relay 控制 RPC 及 `/api/relay/control`，机器授权和断开使用 `publication.*` 或 `/api/device/authorization`。见[授权与发布](../../architecture/connection.md#授权与发布)。
+
 - 后续修订：[ADR-1162](adr-1162-segmented-events-and-closed-operations.md) 让客户端事件同样按命名空间路由。
 - 背景：ADR-093 让每个入口依次尝试 `&mut Option<Context>`，各入口再用完整方法名列表或
   `METHODS` 成员判断是否处理。同一归属因此在声明、入口判断和执行分支里各写一遍，

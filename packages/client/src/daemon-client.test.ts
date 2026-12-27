@@ -1036,7 +1036,7 @@ test("dedupes in-flight checkout status requests per agentId", async () => {
         error: null,
         requestId: request.requestId,
         isGit: false,
-        isPaseoOwnedWorktree: false,
+        isManagedWorktree: false,
         repoRoot: null,
         currentBranch: null,
         isDirty: null,
@@ -2065,7 +2065,7 @@ test("honors explicit getDaemonStatus timeout below the session RPC default", as
   clients.push(client);
 
   const connectPromise = client.connect();
-  mock.triggerOpen({ features: { daemonStatusRpc: true } });
+  mock.triggerOpen();
   await connectPromise;
 
   const responsePromise = client.getDaemonStatus({
@@ -6152,6 +6152,41 @@ test("preserves legacy listCommands options overload", async () => {
     ownershipApplicable: false,
     ownershipComplete: false,
   });
+});
+
+test("createTerminal rejects removed ownership options before sending a command", async () => {
+  type Options = NonNullable<Parameters<DaemonClient["createTerminal"]>[3]>;
+  expectTypeOf<Extract<"agentId", keyof Options>>().toEqualTypeOf<never>();
+
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "clsk_unit_test",
+    logger: createMockLogger(),
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+  const connected = client.connect();
+  mock.triggerOpen();
+  await connected;
+
+  const options = { workspaceId: "ws-1", command: "echo", args: ["hello"] };
+  const legacy = { ...options, agentId: "agent-1" };
+  await expect(client.createTerminal("/repo", "shell", "old", legacy)).rejects.toThrow(/agentId/);
+  expect(mock.sent).toHaveLength(0);
+
+  const request = client.createTerminal("/repo", "shell", "new", options);
+  expect(parseSentFrame(mock.sent[0])).toEqual({
+    type: "terminal.create.request",
+    cwd: "/repo",
+    name: "shell",
+    requestId: "new",
+    ...options,
+  });
+  const payload = { terminal: null, error: "command unavailable", requestId: "new" };
+  mock.triggerMessage(wrapSessionMessage({ type: "terminal.create.response", payload }));
+  await expect(request).resolves.toEqual(payload);
 });
 
 test("emits output events for the active terminal stream", async () => {

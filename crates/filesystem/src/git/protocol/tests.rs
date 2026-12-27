@@ -147,7 +147,7 @@ fn checkout_status_preserves_null_non_git_shape_and_uppercase_errors() {
         behind_of_origin: None,
         has_remote: false,
         remote_url: None,
-        is_paseo_owned_worktree: false,
+        is_managed_worktree: false,
         error: Some(CheckoutError {
             code: CheckoutErrorCode::NotGitRepo,
             message: "not a repository".to_owned(),
@@ -174,7 +174,7 @@ fn checkout_status_preserves_null_non_git_shape_and_uppercase_errors() {
         behind_of_origin: None,
         has_remote: false,
         remote_url: None,
-        is_paseo_owned_worktree: false,
+        is_managed_worktree: false,
         error: None,
     })
     .unwrap();

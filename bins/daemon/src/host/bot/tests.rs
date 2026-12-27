@@ -153,27 +153,6 @@ fn environment_keys_keep_their_line_breaks_but_not_other_controls() {
     }
 }
 
-#[tokio::test]
-async fn startup_ignores_and_discards_malformed_legacy_store_root() {
-    let root = tempfile::tempdir().unwrap();
-    let legacy = root.path().join("bots");
-    std::fs::create_dir_all(legacy.join("conversations")).unwrap();
-    std::fs::write(legacy.join("catalog.json"), "{not json").unwrap();
-    std::fs::write(legacy.join("conversations/truncated.json"), "{\"id\"").unwrap();
-    let server = crate::host::Server::bind(crate::host::tests::config(root.path()))
-        .await
-        .unwrap();
-    for _ in 0..100 {
-        if !legacy.exists() {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    assert!(!legacy.exists(), "legacy Bot store must be discarded");
-    server.api.begin_shutdown();
-    server.api.wait_closed().await;
-}
-
 #[test]
 fn github_keys_have_their_own_storage_and_lifecycle() {
     let root = tempfile::tempdir().unwrap();

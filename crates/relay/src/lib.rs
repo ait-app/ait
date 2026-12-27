@@ -7,7 +7,6 @@ mod diagnostics;
 mod download;
 pub mod hub;
 mod protocol;
-pub mod rpc;
 mod transport;
 
 use std::net::SocketAddr;
@@ -17,7 +16,6 @@ use tokio::sync::OnceCell;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-pub use protocol::Status;
 use transport::Dialer;
 
 /// Owns the Hub serve link and its local destination.
@@ -32,8 +30,6 @@ pub struct Connector {
 struct Local {
     dialer: Dialer,
     url: String,
-    server_id: String,
-    instance_id: String,
     /// Local download client, built on first use and reused for every later download.
     downloads: OnceCell<reqwest::Client>,
     /// In-process API serving Hub business sessions, attached once it can serve.
@@ -56,9 +52,9 @@ pub enum Error {
 }
 
 impl Connector {
-    /// Bind to this process's actual local address and identity.
+    /// Bind to this process's actual local address.
     #[must_use]
-    pub fn new(address: SocketAddr, server_id: String, instance_id: String) -> Self {
+    pub fn new(address: SocketAddr) -> Self {
         let address = match address {
             SocketAddr::V4(mut address) => {
                 if address.ip().is_unspecified() {
@@ -77,8 +73,6 @@ impl Connector {
         let local = Arc::new(Local {
             dialer: Dialer::default(),
             url: format!("ws://{address}/v1/ws"),
-            server_id,
-            instance_id,
             downloads: OnceCell::new(),
             api: std::sync::OnceLock::new(),
         });

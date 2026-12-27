@@ -28,7 +28,7 @@ function workspace(input: {
     workspaceDirectory: input.workspaceDirectory,
     workspaceDirectoryLabel: input.workspaceDirectory,
     projectKind: "git",
-    workspaceKind: "checkout",
+    workspaceKind: "local_checkout",
     name: input.name,
     title: null,
     currentBranch: null,
@@ -165,7 +165,7 @@ describe("buildSidebarShortcutSections for project sections", () => {
         name: "scripts",
       }),
     ]);
-    directoryProject.projectKind = "directory";
+    directoryProject.projectKind = "non_git";
     directoryProject.hosts = directoryProject.hosts.map((host) => ({
       ...host,
       worktreeSupport: "unsupported" as const,

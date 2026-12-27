@@ -13,6 +13,8 @@ paths:
 
 # ADR-288：Agent 状态延迟写入 `agents.json`，启动时由 Timeline 补齐
 
+- 修订说明（2026-12-27）：0.4.0 `agents.json` 只接受含 `agents` 数组的文档，不再转换裸数组或改写已存标签。见[Agent 存储](../../architecture/agent.md#存储)。
+
 - 修订：[ADR-210](../providers/adr-210-committed-runtime-read-snapshots.md) 第 2 条在 Agent
   runtime registry 上的适用范围：读视图包含尚未落盘的状态更新。
 

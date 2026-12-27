@@ -223,13 +223,8 @@ fn runtime_info(
 
 /// Create the Hub serve link of the API on `address`; the Bot service's webhook channels request
 /// their endpoints over it.
-fn serve_link(
-    address: SocketAddr,
-    server_id: &str,
-    instance_id: &str,
-    bots: &bot::service::Bots,
-) -> relay::Connector {
-    let relay = relay::Connector::new(address, server_id.to_owned(), instance_id.to_owned());
+fn serve_link(address: SocketAddr, bots: &bot::service::Bots) -> relay::Connector {
+    let relay = relay::Connector::new(address);
     bots.attach_center(Arc::new(relay.hub().clone()));
     relay
 }
@@ -323,9 +318,9 @@ impl Api {
             .set_timeline_publisher(publisher);
     }
 
-    /// Claim exclusive Relay control before sharing or serving the API.
+    /// Claim the Hub serve link before sharing or serving the API.
     ///
-    /// External HTTP/RPC start and stop operations then return conflict errors.
+    /// Only the publication owner can then start or disconnect the link.
     /// # Errors
     /// Rejects an already shared API or a duplicate claim.
     pub fn claim_managed_relay(
@@ -378,7 +373,7 @@ impl Api {
         services: Services,
     ) -> Result<Self, ConfigError> {
         validate_listener(address, &token)?;
-        let relay = serve_link(address, &server_id, &instance_id, &services.bot);
+        let relay = serve_link(address, &services.bot);
         let runtime = runtime_info(address, server_id, instance_id, &services);
         let services = composition::Parts::from(services);
         let session_events = services.agent_execution.events();
@@ -512,10 +507,6 @@ impl Api {
             .route("/readyz", get(ready))
             .route("/v1/server/info", get(info))
             .route("/v1/ws", get(upgrade))
-            .route(
-                "/api/relay/control",
-                get(relay_status).put(relay_start).delete(relay_stop),
-            )
             .route(
                 "/api/hub/control",
                 get(hub_status).put(hub_start).delete(hub_stop),
@@ -718,45 +709,6 @@ async fn browser_ticket(
 
 async fn health() -> Result<Response, ApiError> {
     Ok(Json(serde_json::json!({"status":"alive"})).into_response())
-}
-
-/// The retired Relay control endpoint. It no longer connects anywhere: its status
-/// is always offline, start is refused and stop has nothing to stop. It remains so
-/// local callers reading the management state, or disconnecting a managed daemon,
-/// keep working; the Hub link is controlled through `/api/hub/control`.
-async fn relay_status(State(state): State<Arc<Shared>>) -> Json<serde_json::Value> {
-    let mut value = serde_json::to_value(relay::Status::default()).unwrap_or_default();
-    value["management"] = state
-        .managed_status
-        .lock()
-        .map_or(serde_json::Value::Null, |s| s.clone());
-    Json(value)
-}
-
-/// Refuse every Relay control grant: managed daemons as before (`409`), others
-/// with `410 Gone`, since no control connection is ever opened.
-async fn relay_start(State(state): State<Arc<Shared>>) -> Result<StatusCode, ApiError> {
-    if state.cancellation.is_cancelled() {
-        return Err(ApiError(StatusCode::SERVICE_UNAVAILABLE));
-    }
-    if state.managed_relay {
-        return Err(ApiError(StatusCode::CONFLICT));
-    }
-    Err(ApiError(StatusCode::GONE))
-}
-
-async fn relay_stop(State(state): State<Arc<Shared>>) -> Result<StatusCode, ApiError> {
-    if let Some(control) = &state.publication_control {
-        control
-            .disconnect()
-            .await
-            .map_err(publication::http_error)?;
-        return Ok(StatusCode::NO_CONTENT);
-    }
-    if state.managed_relay {
-        return Err(ApiError(StatusCode::CONFLICT));
-    }
-    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn hub_status(State(state): State<Arc<Shared>>) -> Json<serde_json::Value> {

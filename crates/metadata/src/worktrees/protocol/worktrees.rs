@@ -1,4 +1,4 @@
-//! Paseo worktree request and response payloads exposed under canonical method names.
+//! Worktree creation, listing and archive payloads.
 
 use domain::workspace::protocol::workspace::WorkspaceDescriptorPayload;
 use domain::workspace::protocol::worktree_source::ChangeRequestCheckoutSource;
@@ -31,16 +31,16 @@ pub(crate) struct WorktreeListEntry {
     pub(crate) head: Option<String>,
 }
 
-/// Error shape used by Paseo checkout and worktree RPCs.
+/// Error shared by checkout and worktree RPCs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CheckoutError {
-    /// Stable Paseo error category.
+    /// Stable error category.
     pub(crate) code: CheckoutErrorCode,
     /// Safe diagnostic message.
     pub(crate) message: String,
 }
 
-/// Paseo checkout error categories.
+/// Checkout error categories.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub(crate) enum CheckoutErrorCode {
@@ -57,7 +57,7 @@ pub(crate) enum CheckoutErrorCode {
 pub(crate) struct WorktreeListResult {
     /// Managed worktrees, in Git's worktree-list order.
     pub(crate) worktrees: Vec<WorktreeListEntry>,
-    /// Inline Paseo checkout error.
+    /// Inline checkout error.
     pub(crate) error: Option<CheckoutError>,
 }
 
@@ -88,12 +88,9 @@ pub struct WorktreeArchiveRequest {
     /// Exact workspace record to archive.
     #[serde(default)]
     pub(crate) workspace_id: Option<String>,
-    /// Archive granularity; omission retains Paseo's workspace default.
+    /// Archive granularity. The default targets only one workspace.
     #[serde(default)]
     pub(crate) scope: WorktreeArchiveScope,
-    /// Legacy compatibility field. Removal is derived from scope and active references.
-    #[serde(default)]
-    delete_worktree_from_disk: bool,
 }
 
 /// Worktree archive outcome.
@@ -102,10 +99,10 @@ pub struct WorktreeArchiveRequest {
 pub(crate) struct WorktreeArchiveResult {
     /// Whether the requested archive operation completed.
     pub(crate) success: bool,
-    /// Agent identities archived by Paseo; empty until the independent Agent runtime is ported.
+    /// Agent identities removed during archive.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) removed_agents: Option<Vec<String>>,
-    /// Inline Paseo checkout error.
+    /// Inline checkout error.
     pub(crate) error: Option<CheckoutError>,
 }
 
@@ -125,7 +122,7 @@ pub(crate) struct FirstAgentContext {
     /// Optional initial prompt.
     #[serde(default)]
     pub prompt: Option<String>,
-    /// Paseo-normalized attachments.
+    /// Supported attachments from the initial prompt.
     #[serde(default, deserialize_with = "attachments")]
     pub attachments: Vec<Value>,
 }
@@ -142,12 +139,6 @@ pub(crate) struct WorktreeCreateRequest {
     /// Optional user-facing worktree directory seed.
     #[serde(default)]
     pub(crate) worktree_slug: Option<String>,
-    /// Legacy prompt text used when `firstAgentContext` is absent.
-    #[serde(default)]
-    pub(crate) name_context: Option<String>,
-    /// Legacy attachments used when `firstAgentContext` is absent.
-    #[serde(default, deserialize_with = "optional_attachments")]
-    pub(crate) attachments: Option<Vec<Value>>,
     /// Current first-Agent prompt context.
     #[serde(default)]
     pub(crate) first_agent_context: Option<FirstAgentContext>,
@@ -165,23 +156,6 @@ pub(crate) struct WorktreeCreateRequest {
     pub(crate) github_pr_number: Option<u64>,
 }
 
-impl WorktreeCreateRequest {
-    /// Resolve current and legacy first-Agent context fields as Paseo does.
-    #[must_use]
-    pub(crate) fn normalized_first_agent_context(&self) -> Option<FirstAgentContext> {
-        if let Some(context) = &self.first_agent_context {
-            return Some(context.clone());
-        }
-        if self.attachments.is_some() || self.name_context.is_some() {
-            return Some(FirstAgentContext {
-                prompt: self.name_context.clone(),
-                attachments: self.attachments.clone().unwrap_or_default(),
-            });
-        }
-        None
-    }
-}
-
 /// Worktree creation outcome.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -193,7 +167,7 @@ pub(crate) struct WorktreeCreateResult {
     /// Stable worktree-specific error code.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) error_code: Option<String>,
-    /// Setup is asynchronous in Paseo; no terminal is created by this slice.
+    /// Terminal associated with setup, when available.
     pub(crate) setup_terminal_id: Option<String>,
     /// Reason automation was intentionally skipped.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -236,24 +210,10 @@ fn optional_positive_u64<'de, D: Deserializer<'de>>(
 }
 
 fn attachments<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Value>, D::Error> {
-    let value = Option::<Value>::deserialize(deserializer)?;
-    Ok(normalize_attachments(value))
-}
-
-fn optional_attachments<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<Vec<Value>>, D::Error> {
-    let value = Option::<Value>::deserialize(deserializer)?;
-    Ok(Some(normalize_attachments(value)))
-}
-
-fn normalize_attachments(value: Option<Value>) -> Vec<Value> {
-    value
-        .and_then(|value| value.as_array().cloned())
-        .unwrap_or_default()
-        .into_iter()
-        .filter(valid_attachment)
-        .collect()
+    let Value::Array(items) = Value::deserialize(deserializer)? else {
+        return Ok(Vec::new());
+    };
+    Ok(items.into_iter().filter(valid_attachment).collect())
 }
 
 fn valid_attachment(value: &Value) -> bool {

@@ -730,7 +730,7 @@ fn create_reuses_source_project_and_records_paseo_placement() {
         Some("/managed/hash/topic")
     );
     assert_eq!(created.workspace.main_repo_root.as_deref(), Some("/repo"));
-    assert!(created.workspace.is_paseo_owned_worktree);
+    assert!(created.workspace.is_managed_worktree);
     assert_eq!(
         created.workspace.base_branch.as_deref(),
         Some("refs/heads/main"),
@@ -909,7 +909,7 @@ fn workspace_scope_does_not_delete_a_directory_workspace_inside_managed_root() {
         "prj",
     );
     record.kind = PersistedWorkspaceKind::Directory;
-    record.is_paseo_owned_worktree = false;
+    record.is_managed_worktree = false;
     record.worktree_root = None;
     record.main_repo_root = None;
     workspaces.records.lock().expect("workspaces").push(record);
@@ -1213,7 +1213,7 @@ pub(in crate::worktrees::service) fn workspace(
         branch: Some("topic".to_owned()),
         worktree_root: Some(worktree_root.to_owned()),
         base_branch: Some("refs/heads/main".to_owned()),
-        is_paseo_owned_worktree: true,
+        is_managed_worktree: true,
         main_repo_root: Some("/repo".to_owned()),
         created_at: "2026-01-01T00:00:00.000Z".to_owned(),
         updated_at: "2026-01-01T00:00:00.000Z".to_owned(),

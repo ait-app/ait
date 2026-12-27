@@ -11,6 +11,8 @@ paths:
 
 # ADR-135：OpenCode 目录就绪与配置确认
 
+- 修订说明（2026-12-27）：0.4.0 仅支持 OpenCode 2.x（最低 2.0.25），已删除 1.x 的启动、发现与认证兼容逻辑。见[OpenCode 规格](../../architecture/providers/README.md#opencode)。
+
 > 后续修订：[ADR-143](adr-143-opencode-2-0-25-compatibility.md) 经真实 2.0.25 验证，将最低版本修正为 2.0.25，并补充审批与生命周期修复。下文保留当时的决策依据。
 
 - 修订：[ADR-115](adr-115-opencode-acp-provider.md) 的 2.x 最低版本与配置响应处理；Rust、官方 ACP、原生认证和历史所有权保持不变。

@@ -89,7 +89,7 @@ pub(crate) struct CheckoutStatusResult {
     /// Preferred remote URL.
     pub(crate) remote_url: Option<String>,
     /// Whether the checkout is below the independent server's managed worktree root.
-    pub(crate) is_paseo_owned_worktree: bool,
+    pub(crate) is_managed_worktree: bool,
     /// Inline read error.
     pub(crate) error: Option<CheckoutError>,
 }
@@ -118,7 +118,7 @@ impl Serialize for CheckoutStatusResult {
         map.serialize_entry("behindOfOrigin", &self.behind_of_origin)?;
         map.serialize_entry("hasRemote", &self.has_remote)?;
         map.serialize_entry("remoteUrl", &self.remote_url)?;
-        map.serialize_entry("isPaseoOwnedWorktree", &self.is_paseo_owned_worktree)?;
+        map.serialize_entry("isManagedWorktree", &self.is_managed_worktree)?;
         map.serialize_entry("error", &self.error)?;
         map.end()
     }

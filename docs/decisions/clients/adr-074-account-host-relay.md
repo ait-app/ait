@@ -11,6 +11,8 @@ paths:
 
 # ADR-074：账户发现与按需反向中继
 
+- 修订说明（2026-12-27）：0.4.0 已移除 Relay 控制 RPC 及 `/api/relay/control`，机器授权和断开使用 `publication.*` 或 `/api/device/authorization`。见[授权与发布](../../architecture/connection.md#授权与发布)。
+
 - 后续调度与恢复修订：[ADR-313](../daemon/adr-313-connection-cleanup-and-sampling.md)。
 
 > 主机授权与租约归属已由 [ADR-201](../daemon/adr-201-daemon-owned-publication.md) 修订：daemon 自主管理发布，客户端退出不撤销机器授权；显式断开后需重新授权。以下保留原决策背景。

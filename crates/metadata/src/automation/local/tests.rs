@@ -457,23 +457,10 @@ fn setup_thread_does_not_retain_the_runtime_across_restart() {
 }
 
 #[test]
-fn script_config_prefers_ait_and_reads_legacy_only_when_ait_is_absent() {
-    use domain::workspace::provisioning::{
-        LEGACY_PROJECT_CONFIG_FILE_NAME, PROJECT_CONFIG_FILE_NAME,
-    };
+fn script_config_reads_ait_json_and_rejects_invalid_content() {
+    use domain::workspace::provisioning::PROJECT_CONFIG_FILE_NAME;
 
     let directory = tempfile::tempdir().unwrap();
-    fs::write(
-        directory.path().join(LEGACY_PROJECT_CONFIG_FILE_NAME),
-        r#"{"scripts":{"legacy":{"command":"echo old"}}}"#,
-    )
-    .unwrap();
-    assert!(
-        read_config(&LocalProjectConfigStore, directory.path())
-            .unwrap()
-            .scripts
-            .contains_key("legacy")
-    );
     let preferred = directory.path().join(PROJECT_CONFIG_FILE_NAME);
     fs::write(
         &preferred,
@@ -482,7 +469,6 @@ fn script_config_prefers_ait_and_reads_legacy_only_when_ait_is_absent() {
     .unwrap();
     let config = read_config(&LocalProjectConfigStore, directory.path()).unwrap();
     assert!(config.scripts.contains_key("ait"));
-    assert!(!config.scripts.contains_key("legacy"));
     fs::write(&preferred, "invalid").unwrap();
     assert!(read_config(&LocalProjectConfigStore, directory.path()).is_err());
 }

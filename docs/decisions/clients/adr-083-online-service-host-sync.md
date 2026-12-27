@@ -12,6 +12,8 @@ paths:
 
 # ADR-083：在线服务登录与逐主机同步分离
 
+- 修订说明（2026-12-27）：0.4.0 已移除 Relay 控制 RPC 及 `/api/relay/control`，机器授权和断开使用 `publication.*` 或 `/api/device/authorization`。见[授权与发布](../../architecture/connection.md#授权与发布)。
+
 > 主机授权与租约归属已由 [ADR-201](../daemon/adr-201-daemon-owned-publication.md) 修订：daemon 自主管理发布，客户端退出不撤销机器授权；显式断开后需重新授权。以下保留原决策背景。
 
 - 关系：修订 [ADR-074](adr-074-account-host-relay.md) 的登录入口与桌面自动发布行为，沿用 [ADR-076](adr-076-android-account-relay.md) 的凭据归属。

@@ -11,6 +11,8 @@ paths:
 
 # ADR-118：摘要接口归 model，配置文件适配归 persistence
 
+- 修订说明（2026-12-27）：0.4.0 项目配置只使用 `ait.json`，不再回退读取或复制 `paseo.json`。见[读取规则](../../operations/workspace-automation.md#文件位置与读取规则)。
+
 - 范围：摘要生成契约、配置读取适配器和 daemon 组装。
 - 修订：[ADR-101](../providers/adr-101-provider-summary-generator.md) 的接口与配置适配归属；
   延续 [ADR-112](adr-112-persistence-crate.md) 的文件实现边界及

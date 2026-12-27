@@ -13,6 +13,8 @@ paths:
 
 # ADR-115：OpenCode 官方 ACP Provider
 
+- 修订说明（2026-12-27）：0.4.0 仅支持 OpenCode 2.x（最低 2.0.25），已删除 1.x 的启动、发现与认证兼容逻辑。见[OpenCode 规格](../../architecture/providers/README.md#opencode)。
+
 - 范围：`crates/provider` 的 OpenCode adapter；修订 [ADR-074](adr-074-opencode-native-provider.md) 和 [ADR-110](adr-110-opencode-private-protocol-boundary.md) 的传输与生命周期实现。
 - 后续修订：[ADR-135](adr-135-opencode-catalog-readiness.md) 更新目录就绪与异步配置确认规则；[ADR-143](adr-143-opencode-2-0-25-compatibility.md) 将已验证的 2.x 最低版本修正为 2.0.25。
 - 观测修订：[ADR-159](adr-159-opencode-acp-native-observation.md) 在已验证的 1.18 profile 中补充 ACP 缺失的原生只读事实。

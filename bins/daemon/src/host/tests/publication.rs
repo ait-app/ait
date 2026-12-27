@@ -221,7 +221,7 @@ async fn authenticated_handoff_and_disconnect_share_durable_authorization() {
         .json(&serde_json::json!({"hub_ticket":"d".repeat(64),"node_session_id":uuid::Uuid::new_v4(),"center_url":"https://aitapp.cn/api"}))
         .send().await.unwrap();
     assert_eq!(response.status(), reqwest::StatusCode::CONFLICT);
-    for url in [&hub_url, &format!("http://{address}/api/relay/control")] {
+    for url in [&hub_url, &authorization_url] {
         assert_eq!(
             client
                 .delete(url)
@@ -371,7 +371,6 @@ async fn publication_rpc_negotiates_and_uses_the_same_runtime_as_http() {
         "publication.status.request",
         "publication.authorize.request",
         "publication.stop.request",
-        "relay.stop.request",
     ];
     let hello = exchange(&mut socket, serde_json::json!({"type":"hello", "client_id":"publication-test", "protocol":{"major":1,"min_minor":0,"max_minor":0}, "capabilities":methods, "required_capabilities":["connection.single.v1"]})).await;
     assert_eq!(hello["type"], "server_info");
@@ -389,9 +388,9 @@ async fn publication_rpc_negotiates_and_uses_the_same_runtime_as_http() {
     let value = exchange(&mut socket, serde_json::json!({"type":"request","request_id":uuid::Uuid::new_v4(),"method":"publication.authorize.request","params":{"authorization":handoff}})).await;
     assert_eq!(value["result"]["management"]["phase"], "connecting");
     assert!(!value.to_string().contains(&"a".repeat(64)));
-    let value = exchange(&mut socket, serde_json::json!({"type":"request","request_id":uuid::Uuid::new_v4(),"method":"relay.stop.request","params":{}})).await;
+    let value = exchange(&mut socket, serde_json::json!({"type":"request","request_id":uuid::Uuid::new_v4(),"method":"publication.stop.request","params":{}})).await;
     assert_eq!(value["result"]["management"]["phase"], "disconnected");
-    assert_eq!(value["result"]["status"]["online"], false);
+    assert_eq!(value["result"]["hub"]["status"]["online"], false);
     socket.close(None).await.unwrap();
     stop.send(()).unwrap();
     tokio::time::timeout(Duration::from_secs(5), task)

@@ -3,30 +3,28 @@ import React from "react";
 import { cleanup, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HostRouteProvider } from "@/navigation/host-route-context";
-import AccountCallback from "./auth/callback";
-import HostRouteLayout from "./h/[serverId]/_layout";
-import HostIndexRoute from "./h/[serverId]/index";
-import HostOpenProjectRoute from "./h/[serverId]/open-project";
-import HostSessionsRoute from "./h/[serverId]/sessions";
-import LegacyHostSettingsRoute from "./h/[serverId]/settings";
-import Index from "./index";
-import NewWorkspaceRoute from "./new";
-import OpenProjectRoute from "./open-project";
-import BotsRoute from "./bots";
-import SchedulesRoute from "./schedules";
-import SessionsRoute from "./sessions";
-import SettingsSectionRoute from "./settings/[section]";
-import SettingsHostSectionRoute from "./settings/hosts/[serverId]/[hostSection]";
-import SettingsHostAgentProfileCreateRoute from "./settings/hosts/[serverId]/agent-profiles/create";
-import SettingsHostAgentProfileEditRoute from "./settings/hosts/[serverId]/agent-profiles/edit/[profileId]";
-import SettingsHostIndexRoute from "./settings/hosts/[serverId]/index";
-import SettingsHostProjectDetailRoute from "./settings/hosts/[serverId]/projects/[projectId]";
-import SettingsHostProjectsRoute from "./settings/hosts/[serverId]/projects/index";
-import SettingsIndexRoute from "./settings/index";
-import SharedRoute from "./shared";
-import SignedInRoute from "./signed-in";
-import TasksRoute from "./tasks";
-import WelcomeRoute from "./welcome";
+import AccountCallback from "@/app/auth/callback";
+import HostRouteLayout from "@/app/h/[serverId]/_layout";
+import HostIndexRoute from "@/app/h/[serverId]/index";
+import LegacyHostSettingsRoute from "@/app/h/[serverId]/settings";
+import Index from "@/app/index";
+import NewWorkspaceRoute from "@/app/new";
+import OpenProjectRoute from "@/app/open-project";
+import BotsRoute from "@/app/bots";
+import SchedulesRoute from "@/app/schedules";
+import SessionsRoute from "@/app/sessions";
+import SettingsSectionRoute from "@/app/settings/[section]";
+import SettingsHostSectionRoute from "@/app/settings/hosts/[serverId]/[hostSection]";
+import SettingsHostAgentProfileCreateRoute from "@/app/settings/hosts/[serverId]/agent-profiles/create";
+import SettingsHostAgentProfileEditRoute from "@/app/settings/hosts/[serverId]/agent-profiles/edit/[profileId]";
+import SettingsHostIndexRoute from "@/app/settings/hosts/[serverId]/index";
+import SettingsHostProjectDetailRoute from "@/app/settings/hosts/[serverId]/projects/[projectId]";
+import SettingsHostProjectsRoute from "@/app/settings/hosts/[serverId]/projects/index";
+import SettingsIndexRoute from "@/app/settings/index";
+import SharedRoute from "@/app/shared";
+import SignedInRoute from "@/app/signed-in";
+import TasksRoute from "@/app/tasks";
+import WelcomeRoute from "@/app/welcome";
 
 const h = vi.hoisted(() => ({
   params: { current: {} as Record<string, unknown> },
@@ -283,14 +281,7 @@ describe("host routes", () => {
       within(stack)
         .getAllByTestId("stack-screen")
         .map((entry) => entry.textContent),
-    ).toEqual([
-      "index",
-      "workspace/[workspaceId]/index",
-      "agent/[agentId]",
-      "sessions",
-      "open-project",
-      "settings",
-    ]);
+    ).toEqual(["index", "workspace/[workspaceId]/index", "agent/[agentId]", "settings"]);
   });
 
   it("redirects an unknown host to project selection, or to welcome without any host", () => {
@@ -346,11 +337,7 @@ describe("host routes", () => {
     expect(view.getByTestId("splash")).toBeTruthy();
   });
 
-  it("redirects the legacy per-host pages to their global routes", () => {
-    expect(redirectOf(render(<HostOpenProjectRoute />))).toBe("/open-project");
-    cleanup();
-    expect(redirectOf(render(<HostSessionsRoute />))).toBe("/sessions");
-    cleanup();
+  it("redirects legacy per-host settings to the global settings route", () => {
     h.params.current = { serverId: " a " };
     expect(redirectOf(render(<LegacyHostSettingsRoute />))).toBe("/settings/hosts/a");
     cleanup();

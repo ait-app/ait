@@ -22,15 +22,12 @@ pub enum NotepadStoreError {
 /// Blocking store of every Workspace's notepad file; hosts serialize calls outside an async
 /// reactor. People edit the files directly, so a file can change between any two calls.
 pub trait NotepadStore: Debug + Send + Sync {
-    /// Read the notepad file of `workspace_id`, creating it first when it does not exist: with
-    /// the text of the file at `legacy` when that is a non-empty text a notepad can hold, and
-    /// empty otherwise.
+    /// Read the notepad for `workspace_id`, creating an empty file if absent.
     ///
     /// # Errors
     /// Returns [`NotepadStoreError`] when the file cannot be created or read or holds invalid
     /// data.
-    fn open(&self, workspace_id: &str, legacy: Option<&Path>)
-    -> Result<Notepad, NotepadStoreError>;
+    fn open(&self, workspace_id: &str) -> Result<Notepad, NotepadStoreError>;
 
     /// Atomically replace the text of the notepad file of `workspace_id` with `text`, provided
     /// the file still holds what `read` held.

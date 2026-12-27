@@ -10,7 +10,7 @@ mod hub_control;
 mod hub_publication;
 mod mcp;
 mod paseo;
-mod relay_rpc;
+mod publication_rpc;
 mod server_info;
 mod session;
 mod single;

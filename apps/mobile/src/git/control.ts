@@ -124,7 +124,7 @@ export interface BuildGitControlInput {
   rememberedMergeMethod: CheckoutPrMergeMethod | null;
   onSelectMergeMethod: (method: CheckoutPrMergeMethod) => void;
   hasRemote: boolean;
-  isPaseoOwnedWorktree: boolean;
+  isManagedWorktree: boolean;
   initialBranchAvailable: boolean;
   isOnBaseBranch: boolean;
   branchLabel: string;
@@ -464,7 +464,7 @@ function canPullFromButton(input: BuildGitControlInput, pull: GitControlAction):
 type DeliveredFacts = Pick<
   BuildGitControlInput,
   | "shouldPromoteReset"
-  | "isPaseoOwnedWorktree"
+  | "isManagedWorktree"
   | "initialBranchAvailable"
   | "hasRemote"
   | "hasActiveAgents"
@@ -477,7 +477,7 @@ type DeliveredFacts = Pick<
 export function isWorkspaceDelivered(facts: DeliveredFacts): boolean {
   return (
     facts.shouldPromoteReset &&
-    facts.isPaseoOwnedWorktree &&
+    facts.isManagedWorktree &&
     getResetReason(facts) === undefined &&
     !facts.hasActiveAgents &&
     !facts.hasNewWork &&
@@ -524,7 +524,7 @@ function buildSections(
       actions: [actions.mergeBranch],
     });
   }
-  if (input.isPaseoOwnedWorktree) {
+  if (input.isManagedWorktree) {
     sections.push({ id: "danger", label: null, actions: [actions.resetWorkspace] });
   }
   return sections.filter((section) => section.actions.length > 0);
@@ -599,7 +599,7 @@ function hasPushableCommits(input: BuildGitControlInput): boolean {
   }
   // No-upstream managed worktrees are first-pushable: the host push sets upstream with `git push -u`.
   // Do not fold this into aheadOfOrigin; null also covers deleted/pruned upstream branches.
-  return input.isPaseoOwnedWorktree && input.aheadOfOrigin === null && input.aheadCount > 0;
+  return input.isManagedWorktree && input.aheadOfOrigin === null && input.aheadCount > 0;
 }
 
 function getPullReason(input: BuildGitControlInput): string | undefined {
