@@ -11,6 +11,8 @@ paths:
 
 # ADR-110：OpenCode 双版本私有协议边界
 
+- 修订说明（2026-12-27）：0.4.0 仅支持 OpenCode 2.x（最低 2.0.25），已删除 1.x 的启动、发现与认证兼容逻辑。见[OpenCode 规格](../../architecture/providers/README.md#opencode)。
+
 - 2026-10-09：传输与生命周期由 [ADR-115](adr-115-opencode-acp-provider.md) 修订为官方 ACP；下文保留当时的决策背景。
 - 范围：`crates/provider/src/local/opencode`；细化 ADR-074，不修改 Provider ports、domain、RPC 或客户端协议。
 - 适配器现位于 `crates/provider-opencode`（[ADR-270](adr-270-provider-crate-family.md)）。

@@ -81,9 +81,9 @@
 
 ## OpenCode
 
-- OpenCode 通过官方 `opencode acp` 运行；接受 1.x 与 2.0.25 及以上版本，其余版本报告不可用
-  （[ADR-115](../../decisions/providers/adr-115-opencode-acp-provider.md)，最低版本已由
-  [ADR-143](../../decisions/providers/adr-143-opencode-2-0-25-compatibility.md) 修订）。
+- 0.4.0 起只支持 OpenCode 2.x，最低 2.0.25。通过官方 `opencode acp` 运行，
+  新进程在共享数据库初始化期间串行启动。使用 CLI 管理的凭据时，配额查询通过 `opencode auth export` 读取，
+  不再回退到 `auth.json`。版本检测见 [launcher.rs](../../../crates/provider/opencode/src/launcher.rs)。
   已验证归属的子会话可只读核对 V2 持久终态，以修复遗漏的完成通知
   （[ADR-237](../../decisions/providers/adr-237-opencode-child-terminal-readback.md)）。
 - ACP 的 `session/load` 仍传输整段会话。交互恢复只提取输入、压缩标识和子任务关联。
@@ -93,8 +93,8 @@
 - OpenCode 2.2.0 及以上且 ACP 提供历史加载与会话列表时支持会话回退（仅 `conversation`）。ACP 的
   `session/fork` 只能复制整个会话，因此截断由一次固定的
   `opencode api --standalone session.fork`（带 `before`）完成：该命令自带的私有服务随命令结束，不使用用户的
-  后台服务，并在 Agent 的 confinement 与 Workspace 下运行。这是 ACP 之外唯一的原生写入；没有通用请求入口，
-  1.18 的 HTTP 观测端点仍为只读。目标由 adapter 从 ACP 重放的历史中选定，只接受用户消息；分叉会话的
+  后台服务，并在 Agent 的 confinement 与 Workspace 下运行。这是 ACP 之外唯一的原生写入，没有通用请求入口。
+  目标由 adapter 从 ACP 重放的历史中选定，只接受用户消息。分叉会话的
   消息 ID 全部更新，其余内容须与所选消息之前的行逐行相同，否则删除分叉并失败。分叉是顶层会话，不是
   子 Agent（`rewind.rs`、`launcher.rs` 的 `fork`）。
 

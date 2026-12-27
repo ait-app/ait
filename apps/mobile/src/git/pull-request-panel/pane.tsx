@@ -36,7 +36,7 @@ import { useIsCompactFormFactor } from "@/constants/layout";
 import {
   PaneContentToolbar,
   paneContentToolbarIconSize,
-  paneContentToolbarIconButtonStyle,
+  ToolbarButton,
 } from "@/components/ui/pane-content-toolbar";
 import { foregroundIconColorMapping } from "@/components/ui/icon-color";
 import { ICON_SIZE } from "@/styles/theme";
@@ -173,11 +173,6 @@ export function PullRequestPane({
 }) {
   const { t } = useTranslation();
   const isCompact = useIsCompactFormFactor();
-  const toolbarRefreshButtonStyle = useCallback(
-    (state: PressableStateCallbackType) =>
-      paneContentToolbarIconButtonStyle(state, false, isCompact),
-    [isCompact],
-  );
   const toast = useToast();
   const daemonClient = useHostRuntimeClient(serverId);
   // COMPAT(githubCheckDetailsRpc): recognize the legacy capability on daemons
@@ -469,15 +464,14 @@ export function PullRequestPane({
             </Button>
           </View>
           {refreshSupported ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={
+            <ToolbarButton
+              compact={isCompact}
+              label={
                 isRefreshing
                   ? t("workspace.git.diff.refreshing")
                   : t("workspace.git.diff.refreshState", { brand: forgePresentation.brandLabel })
               }
               testID="pr-pane-refresh"
-              style={toolbarRefreshButtonStyle}
               hitSlop={8}
               onPress={handleRefresh}
               disabled={isRefreshing}
@@ -495,7 +489,7 @@ export function PullRequestPane({
                   />
                 )}
               </View>
-            </Pressable>
+            </ToolbarButton>
           ) : null}
         </PaneContentToolbar>
 

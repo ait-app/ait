@@ -144,9 +144,10 @@ WebSocket/Hub 客户端协商 `publication.status.request`、`publication.author
 `publication.stop.request` 后可执行同样的操作；authorize 参数是
 `{authorization: <上述请求>, mode?: "explicit" | "initial"}`。默认显式登录；`initial` 只允许自动初始化从未授权、
 从未断开的 daemon，由 daemon 原子检查条件，避免自动授权覆盖并发断开。成功响应是脱敏的 publication 状态。
-授权写入后自动连接，不需要 start/resume。运行中的 daemon 拒绝直接 `PUT /api/hub/control` 或 Relay 票据。
+授权写入后自动连接，不需要 start/resume。运行中的 daemon 拒绝直接 `PUT /api/hub/control`。
 
-`DELETE /api/hub/control`、`DELETE /api/relay/control` 和兼容的 `relay.stop.request` 也执行相同的完整断开。
+`DELETE /api/hub/control` 也执行相同的完整断开。0.4.0 已移除 Relay control 接口，
+旧脚本请改用 `DELETE /api/device/authorization` 或 `publication.stop.request`。
 登录产生一份机器授权与节点会话，供 Hub 链路使用；main 与 bulk 链路的票据分别领取，不可互换。
 断开会取消取票、注册、续租、刷新，关闭 Hub 链路及数据通道，清除已保存和内存中的机器凭据、
 enrollment/device code 与待恢复请求。仅保留机器身份和不含秘密的 `disconnected` 标记；重启和

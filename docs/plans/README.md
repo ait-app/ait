@@ -56,7 +56,8 @@
 
 ## 兼容性清理
 
-- [0.4.0 迁移与验收清单](compatibility-0.4.md)涵盖项目配置、MCP 别名、协议、存储迁移与 OpenCode 版本。
-- [Agent 等待与通知](../operations/mcp.md#等待与通知)的[设计](../archive/plans/agent-wait-notifications.md)
-  和[实施计划](../archive/plans/agent-wait-notifications-plan.md)已归档。客户端 RPC 输入的旧标签改写和快照中的
-  `paseo.parent-agent-id` 不早于 2027-03-01 且停止支持变更前的客户端后移除。
+- [0.4.0 清理计划](../archive/plans/compatibility-0.4.md)已归档。旧配置、Agent 与记事本的迁移顺序见[升级指引](../operations/daemon.md#从-03x-及更早版本升级到-040)。
+- [0.5.0 清理计划](compatibility-0.5.md)列出仍需兼容的旧数据、客户端和 Host，以及每项保护的移除条件。
+- [Agent 等待与通知的设计](../archive/plans/agent-wait-notifications.md)和[实施计划](../archive/plans/agent-wait-notifications-plan.md)已归档。
+  旧父标签 `paseo.parent-agent-id` 不早于 2027-03-01 且停止支持变更前的客户端后移除。
+  `paseo.open-agent-tab.<clientId>` 仍在记录打开的标签页，不能随旧父标签删除。

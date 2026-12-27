@@ -18,6 +18,8 @@ paths:
 
 # ADR-218：Hub feature 协商收敛在线连接
 
+- 修订说明（2026-12-27）：0.4.0 已移除 Relay 控制 RPC 及 `/api/relay/control`，机器授权和断开使用 `publication.*` 或 `/api/device/authorization`。见[授权与发布](../../architecture/connection.md#授权与发布)。
+
 - 后续修订：[ADR-306](../bot/adr-306-shared-bot-context-and-chat-reception.md) 修订 SDK 分拆连接数量：新增 Bot 配置方法使用独立连接，原四条连接路由不变，仍逐连接遵守 64 capability 上限。单连接与 Hub 的行为不变。
 
 - 修订：[ADR-154](adr-154-account-status-channel.md)、[ADR-204](adr-204-hub-only-online-business-transport.md)、[ADR-180](../daemon/adr-180-hub-serve-endpoint.md)；

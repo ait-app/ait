@@ -654,7 +654,7 @@ impl Worktrees {
                 .base_branch
                 .clone()
                 .or_else(|| created.comparison_base_ref.clone()),
-            is_paseo_owned_worktree: true,
+            is_managed_worktree: true,
             main_repo_root: Some(created.repo_root.clone()),
             created_at: timestamp.to_owned(),
             updated_at: timestamp.to_owned(),
@@ -769,7 +769,7 @@ impl Worktrees {
             current_branch: None,
             remote_url: created.remote_url.clone(),
             worktree_root: Some(created.repo_root.clone()),
-            is_paseo_owned_worktree: false,
+            is_managed_worktree: false,
             main_repo_root: None,
         };
         self.projects
@@ -823,8 +823,10 @@ impl Worktrees {
                 .find(|entry| entry.branch_name.as_deref() == Some(branch))
                 .map(|entry| entry.path)
                 .ok_or_else(|| {
-                    WorktreeError::Invalid(format!("Paseo worktree not found for branch {branch}"))
-                        .into()
+                    WorktreeError::Invalid(format!(
+                        "Managed worktree not found for branch {branch}"
+                    ))
+                    .into()
                 });
         }
         if let Some(workspace_id) = &input.workspace_id {
@@ -873,7 +875,7 @@ fn workspace_ownership(
     managed: &dyn ManagedWorktrees,
     workspace: &PersistedWorkspaceRecord,
 ) -> Option<OwnedWorktree> {
-    if workspace.is_paseo_owned_worktree
+    if workspace.is_managed_worktree
         && let (Some(worktree_root), Some(main_repo_root)) = (
             workspace.worktree_root.as_deref(),
             workspace.main_repo_root.as_deref(),

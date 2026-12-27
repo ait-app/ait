@@ -97,3 +97,49 @@ async fn installed_acp_v2_cancel_reports_the_last_real_request_and_can_continue(
     completed(session.as_mut()).await;
     session.close().await.unwrap();
 }
+
+/// Return a native stop reason or hold the request following a tool result for cancellation.
+pub(super) async fn model_response(request: &Value) -> Option<Response> {
+    if let Some(finish) = [
+        ("Native output limit", "length"),
+        ("Native refusal", "content_filter"),
+    ]
+    .into_iter()
+    .find_map(|(prompt, finish)| is_user_message(request, prompt).then_some(finish))
+    {
+        return Some(streamed_response_with_usage(
+            &json!({"role":"assistant","content":"partial answer"}),
+            finish,
+            20,
+        ));
+    }
+    if !is_user_message(request, "Observe native usage during tools") {
+        return None;
+    }
+    if request["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|message| message["role"] == "tool")
+    {
+        return Some(std::future::pending().await);
+    }
+    let tool = if request["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|tool| tool["function"]["name"] == "bash")
+    {
+        "bash"
+    } else {
+        "shell"
+    };
+    Some(streamed_response_with_usage(
+        &json!({"role":"assistant","tool_calls":[{
+            "index":0,"id":"live-usage-tool","type":"function","function":{"name":tool,
+                "arguments":json!({"command":"pwd","description":"Check native live usage"}).to_string()}
+        }]}),
+        "tool_calls",
+        12_345,
+    ))
+}

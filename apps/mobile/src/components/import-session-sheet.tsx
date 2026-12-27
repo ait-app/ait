@@ -505,8 +505,8 @@ export function ImportSessionSheet({
   });
 
   const providersToFetch = useMemo(
-    () => (requiresHostUpgrade ? null : resolveProvidersToFetch(supportsSnapshot, snapshotEntries)),
-    [requiresHostUpgrade, supportsSnapshot, snapshotEntries],
+    () => (requiresHostUpgrade ? null : resolveProvidersToFetch(snapshotEntries)),
+    [requiresHostUpgrade, snapshotEntries],
   );
 
   const providerLabelById = useMemo(
@@ -765,8 +765,7 @@ export function ImportSessionSheet({
     [handleRefresh, handleShowAll, hostLabel, isRefreshing, scopeCwd, supportsSearch, t, visible],
   );
 
-  const isWaitingForSnapshot =
-    supportsSnapshot && !requiresHostUpgrade && providersToFetch === null;
+  const isWaitingForSnapshot = !requiresHostUpgrade && providersToFetch === null;
   const hasNoImportableProviders = providersToFetch !== null && providersToFetch.length === 0;
   const isQueryingProviders = queries.length > 0;
   const isLoadingSessions =

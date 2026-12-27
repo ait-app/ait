@@ -224,7 +224,7 @@ impl Worktrees {
             branch: None,
             worktree_root: None,
             base_branch: None,
-            is_paseo_owned_worktree: false,
+            is_managed_worktree: false,
             main_repo_root: None,
             created_at: timestamp.to_owned(),
             updated_at: timestamp.to_owned(),

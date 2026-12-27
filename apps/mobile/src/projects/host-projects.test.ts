@@ -153,7 +153,7 @@ describe("host project lookups", () => {
           currentBranch: "main",
           remoteUrl: "https://github.com/acme/app.git",
           worktreeRoot: "/repo/app",
-          isPaseoOwnedWorktree: false,
+          isManagedWorktree: false,
           mainRepoRoot: null,
         },
       },

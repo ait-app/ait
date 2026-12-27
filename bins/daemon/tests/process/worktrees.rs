@@ -93,8 +93,7 @@ async fn binary_creates_lists_and_archives_canonical_worktrees() {
         json!({
             "cwd":nested,
             "worktreeSlug":"Feature Review!",
-            "nameContext":"  Review   this change  ",
-            "attachments":[],
+            "firstAgentContext":{"prompt":"  Review   this change  ","attachments":[]},
             "action":"branch-off",
             "refName":"main"
         }),
@@ -160,7 +159,7 @@ async fn binary_creates_lists_and_archives_canonical_worktrees() {
         json!({
             "worktreePath":workspace_directory,
             "workspaceId":workspace_id,
-            "deleteWorktreeFromDisk":false
+            "scope":"workspace"
         }),
     )
     .await;
@@ -201,7 +200,7 @@ fn assert_persisted_workspace(state: &Path, workspace_id: &str) {
             .unwrap();
     assert_eq!(workspaces[0]["workspaceId"], workspace_id);
     assert!(workspaces[0]["archivedAt"].is_string());
-    assert_eq!(workspaces[0]["isPaseoOwnedWorktree"], true);
+    assert_eq!(workspaces[0]["isManagedWorktree"], true);
 }
 
 async fn assert_empty_list_and_required_location(client: &mut Socket, repository: &Path) {

@@ -3,7 +3,7 @@ import { CreateTerminalRequestSchema } from "./messages";
 
 // The optional size field stays accepted permanently: released v0.1.107 clients send it, newer
 // app clients don't, and programmatic callers may. These tests pin that contract.
-describe("CreateTerminalRequest size", () => {
+describe("CreateTerminalRequest", () => {
   const base = {
     type: "terminal.create.request" as const,
     cwd: "/work/repo",
@@ -13,6 +13,10 @@ describe("CreateTerminalRequest size", () => {
   it("parses a request without a size (old client / back-compat)", () => {
     const parsed = CreateTerminalRequestSchema.parse({ ...base });
     expect(parsed).toEqual(base);
+  });
+
+  it("rejects Agent ownership instead of silently starting a Workspace terminal", () => {
+    expect(() => CreateTerminalRequestSchema.parse({ ...base, agentId: "agent-1" })).toThrow();
   });
 
   it("parses a request carrying a viewport size", () => {

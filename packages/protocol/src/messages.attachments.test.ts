@@ -412,11 +412,13 @@ describe("shared messages attachments", () => {
     expect(parsed.firstAgentContext?.prompt).toBe("Investigate flaky test");
   });
 
-  it("parses worktree-create payloads without a firstAgentContext", () => {
+  it("drops retired top-level fields instead of constructing a firstAgentContext", () => {
     const parsed = CreatePaseoWorktreeRequestSchema.parse({
       type: "workspace.worktree.create.request",
       requestId: "req-4",
       cwd: "/tmp/repo",
+      nameContext: "old prompt",
+      attachments: [{ type: "text", mimeType: "text/plain", text: "old text" }],
     });
 
     expect(parsed).toEqual({

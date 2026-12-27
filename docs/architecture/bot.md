@@ -124,7 +124,7 @@ Lark、微信、QQ、iMessage、GitHub），只含非秘密配置，凭据另存
   （[ADR-213](../decisions/bot/adr-213-single-workspace-manager-bot.md)、
   [ADR-215](../decisions/bot/adr-215-bot-permissions-and-scoped-mcp.md)）。
 - 退役 Bot 的对话与轮次留在磁盘，但所有 `bot.*` 读取只解析当前非 `retired` Bot；重新设置得到新 Bot 与空历史。
-  旧 `<data>/bots/` 不迁移，daemon 启动时关闭其中记录的隐藏 Agent 后删除该目录
+  0.4.0 启动时不再访问旧多 Bot 目录 `<data>/bots/`。需要清退其中隐藏 Agent 的安装先运行一次 0.3.30
   （[ADR-213](../decisions/bot/adr-213-single-workspace-manager-bot.md)）。
 
 ## GitHub App Channel

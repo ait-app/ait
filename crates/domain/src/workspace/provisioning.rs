@@ -1,11 +1,7 @@
 //! Normalized checkout placement, project configuration names and inspection failures.
 
-/// Preferred project setup and script configuration file.
+/// Project setup and script configuration file.
 pub const PROJECT_CONFIG_FILE_NAME: &str = "ait.json";
-
-/// Read-only fallback for projects created before the Ait filename migration.
-// TODO(0.4.0): remove this fallback and every use of it; see docs/plans/README.md.
-pub const LEGACY_PROJECT_CONFIG_FILE_NAME: &str = "paseo.json";
 
 /// A normalized directory and its lightweight Git placement.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,8 +16,8 @@ pub struct Checkout {
     pub remote_url: Option<String>,
     /// Git worktree root. Non-Git directories have no root.
     pub worktree_root: Option<String>,
-    /// Whether Paseo created and owns this linked worktree.
-    pub is_paseo_owned_worktree: bool,
+    /// Whether Ait created and manages this linked worktree.
+    pub is_managed_worktree: bool,
     /// Main checkout root for a linked worktree.
     pub main_repo_root: Option<String>,
 }

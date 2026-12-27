@@ -8,15 +8,6 @@ use model::{Context, ErrorCode, ServerMessage};
 use super::{Completion, State};
 use crate::connection::Connection;
 
-/// Execute a routed editor request and send its response.
-/// # Errors
-/// Returns an encoding or queue failure when the response cannot be delivered.
-pub(super) fn editor(method: &Method, mut context: Context) -> Result<(), QueueError> {
-    let result =
-        crate::server::rpc::editor::execute(method, std::mem::take(&mut context.request.params));
-    context.respond(result)
-}
-
 /// Execute a routed Project or Workspace directory request.
 /// `state` supplies installed services; `connection` owns Workspace list subscriptions.
 /// # Errors

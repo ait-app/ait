@@ -118,7 +118,7 @@ pub(crate) struct AgentPlacement {
     /// Stored checkout root.
     pub(crate) worktree_root: Option<String>,
     /// Whether Paseo owns the linked worktree.
-    pub(crate) is_paseo_owned_worktree: bool,
+    pub(crate) is_managed_worktree: bool,
     /// Main repository root for a managed worktree.
     pub(crate) main_repo_root: Option<String>,
 }
@@ -582,7 +582,7 @@ fn placement(
                 .clone()
                 .unwrap_or_else(|| workspace.cwd.clone())
         }),
-        is_paseo_owned_worktree: workspace.is_paseo_owned_worktree,
+        is_managed_worktree: workspace.is_managed_worktree,
         main_repo_root: workspace.main_repo_root.clone(),
     }
 }

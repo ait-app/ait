@@ -1,8 +1,5 @@
-//! Paseo workspace wire schemas at 2c8e8a8, translated to Rust/Serde.
-//! Rust translation and modifications: see third-party/paseo/NOTICE and LICENSE.
-//!
-//! In 0.4.0, drop the accepted legacy wire variants and the Paseo naming here and in
-//! `records.rs` (docs/plans/README.md, compatibility cleanup).
+//! Project, checkout and workspace descriptors exchanged with clients.
+//! Adapted from workspace schemas at 2c8e8a8. See third-party/paseo/NOTICE and LICENSE.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Number;
@@ -12,134 +9,84 @@ pub(crate) mod serde_fields;
 pub use checkout::ProjectCheckoutLitePayload;
 use serde_fields::{optional_positive_integer, present, required_nullable};
 
-/// Paseo `ProjectKind` values; legacy wire variants remain accepted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum ProjectKind {
-    /// Serialized as `git`.
-    #[serde(rename = "git")]
-    Git,
-    /// Serialized as `non_git`.
-    #[serde(rename = "non_git")]
-    NonGit,
-    /// Serialized as `directory`.
-    #[serde(rename = "directory")]
-    Directory,
-}
-
-/// Paseo `WorkspaceKind` values; legacy wire variants remain accepted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum WorkspaceKind {
-    /// Serialized as `directory`.
-    #[serde(rename = "directory")]
-    Directory,
-    /// Serialized as `local_checkout`.
-    #[serde(rename = "local_checkout")]
-    LocalCheckout,
-    /// Serialized as `checkout`.
-    #[serde(rename = "checkout")]
-    Checkout,
-    /// Serialized as `worktree`.
-    #[serde(rename = "worktree")]
-    Worktree,
-}
-
 use crate::workspace::activity::WorkspaceStateBucket;
+use crate::workspace::records::{PersistedProjectKind, PersistedWorkspaceKind};
 
-/// Paseo `WorkspaceScriptType` values; legacy wire variants remain accepted.
+/// How a project command is run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 enum WorkspaceScriptType {
-    /// Serialized as `script`.
-    #[serde(rename = "script")]
     Script,
-    /// Serialized as `service`.
-    #[serde(rename = "service")]
     Service,
 }
 
-/// Paseo `WorkspaceScriptLifecycle` values; legacy wire variants remain accepted.
+/// Whether the command has a running process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 enum WorkspaceScriptLifecycle {
-    /// Serialized as `running`.
-    #[serde(rename = "running")]
     Running,
-    /// Serialized as `stopped`.
-    #[serde(rename = "stopped")]
     Stopped,
 }
 
-/// Paseo `WorkspaceScriptHealth` values; legacy wire variants remain accepted.
+/// Most recent result of a service health check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 enum WorkspaceScriptHealth {
-    /// Serialized as `healthy`.
-    #[serde(rename = "healthy")]
     Healthy,
-    /// Serialized as `unhealthy`.
-    #[serde(rename = "unhealthy")]
     Unhealthy,
 }
 
-/// Paseo `CheckStatus` values; legacy wire variants remain accepted.
+/// Outcome of an individual forge check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CheckStatus {
-    /// Serialized as `success`.
-    #[serde(rename = "success")]
+    /// The check passed.
     Success,
-    /// Serialized as `failure`.
-    #[serde(rename = "failure")]
+    /// The check failed.
     Failure,
-    /// Serialized as `pending`.
-    #[serde(rename = "pending")]
+    /// The check has not finished.
     Pending,
-    /// Serialized as `skipped`.
-    #[serde(rename = "skipped")]
+    /// The check was skipped.
     Skipped,
-    /// Serialized as `cancelled`.
-    #[serde(rename = "cancelled")]
+    /// The check was cancelled.
     Cancelled,
 }
 
-/// Paseo `ChecksStatus` values; legacy wire variants remain accepted.
+/// Overall result of the checks for a change request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ChecksStatus {
-    /// Serialized as `none`.
-    #[serde(rename = "none")]
+    /// No checks are reported.
     None,
-    /// Serialized as `pending`.
-    #[serde(rename = "pending")]
+    /// At least one check is outstanding.
     Pending,
-    /// Serialized as `success`.
-    #[serde(rename = "success")]
+    /// Required checks passed.
     Success,
-    /// Serialized as `failure`.
-    #[serde(rename = "failure")]
+    /// A check failed.
     Failure,
 }
 
-/// Paseo `ReviewDecision` values; legacy wire variants remain accepted.
+/// Current review decision reported by the forge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ReviewDecision {
-    /// Serialized as `approved`.
-    #[serde(rename = "approved")]
+    /// Reviewers approved the change.
     Approved,
-    /// Serialized as `changes_requested`.
-    #[serde(rename = "changes_requested")]
+    /// Reviewers requested changes.
     ChangesRequested,
-    /// Serialized as `pending`.
-    #[serde(rename = "pending")]
+    /// The change is awaiting review.
     Pending,
 }
 
-/// Paseo `Mergeable` values; legacy wire variants remain accepted.
+/// Whether the forge can merge the change without conflicts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Mergeable {
-    /// Serialized as `MERGEABLE`.
-    #[serde(rename = "MERGEABLE")]
+    /// The change has no conflicts.
     Mergeable,
-    /// Serialized as `CONFLICTING`.
-    #[serde(rename = "CONFLICTING")]
+    /// Conflicts must be resolved first.
     Conflicting,
-    /// Serialized as `UNKNOWN`.
-    #[serde(rename = "UNKNOWN")]
+    /// The forge has no conclusive result.
     Unknown,
 }
 
@@ -147,37 +94,37 @@ fn service_type() -> WorkspaceScriptType {
     WorkspaceScriptType::Service
 }
 
-/// Paseo project descriptor, including legacy compatibility fields.
+/// Project metadata visible in the directory.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceProjectDescriptorPayload {
-    /// Paseo `projectId` field; see the pinned source schema.
+    /// Host-local project identity.
     pub project_id: String,
-    /// Paseo `projectKey` field; see the pinned source schema.
+    /// Project grouping key shared across checkouts.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     pub(crate) project_key: Option<String>,
-    /// Paseo `projectDisplayName` field; see the pinned source schema.
+    /// Resolved display name, including any user override.
     pub(crate) project_display_name: String,
-    /// Paseo `projectCustomName` field; see the pinned source schema.
+    /// User override before falling back to the derived display name.
     pub(crate) project_custom_name: Option<String>,
-    /// Paseo `projectCustomIconRevision` field; see the pinned source schema.
+    /// Revision of the user-selected icon.
     pub(crate) project_custom_icon_revision: Option<String>,
-    /// Paseo `projectIconRevision` field; see the pinned source schema.
+    /// Revision used to invalidate cached project icons.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     pub(crate) project_icon_revision: Option<String>,
-    /// Paseo `projectRootPath` field; see the pinned source schema.
+    /// Registered root of the owning project.
     pub(crate) project_root_path: String,
-    /// Paseo `projectKind` field; see the pinned source schema.
-    pub(crate) project_kind: ProjectKind,
-    /// Paseo `syncSeq` field; see the pinned source schema.
+    /// Whether the project is backed by Git.
+    pub(crate) project_kind: PersistedProjectKind,
+    /// Directory sequence of this projection.
     #[serde(
         default,
         deserialize_with = "optional_positive_integer",
@@ -186,17 +133,17 @@ pub struct WorkspaceProjectDescriptorPayload {
     pub(crate) sync_seq: Option<u64>,
 }
 
-/// Rust equivalent of Paseo `ProjectPlacementPayload`, including its compatibility fields.
+/// Project and checkout containing an Agent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectPlacementPayload {
-    /// Paseo `projectKey` field; see the pinned source schema.
+    /// Project grouping key shared across checkouts.
     pub project_key: String,
-    /// Paseo `projectName` field; see the pinned source schema.
+    /// Display name of the containing project.
     pub project_name: String,
-    /// Paseo `workspaceName` field; see the pinned source schema.
+    /// Name of the workspace when the Agent belongs to one.
     pub workspace_name: Option<String>,
-    /// Paseo `checkout` field; see the pinned source schema.
+    /// Selected directory and its Git placement.
     pub checkout: ProjectCheckoutLitePayload,
 }
 
@@ -204,90 +151,82 @@ pub struct ProjectPlacementPayload {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WorkspaceScriptPayload {
-    /// Paseo `scriptName` field; see the pinned source schema.
     script_name: String,
-    /// Paseo `type` field; see the pinned source schema.
     #[serde(rename = "type", default = "service_type")]
     script_type: WorkspaceScriptType,
-    /// Paseo `hostname` field; see the pinned source schema.
     hostname: String,
-    /// Paseo `port` field; see the pinned source schema.
     #[serde(deserialize_with = "serde_fields::nullable_positive_integer")]
     port: Option<u64>,
-    /// Paseo `lifecycle` field; see the pinned source schema.
     lifecycle: WorkspaceScriptLifecycle,
-    /// Paseo `health` field; see the pinned source schema.
     #[serde(deserialize_with = "required_nullable")]
     health: Option<WorkspaceScriptHealth>,
-    /// Paseo `exitCode` field; see the pinned source schema.
     #[serde(default)]
     exit_code: Option<Number>,
-    /// Paseo `terminalId` field; see the pinned source schema.
     #[serde(default)]
     terminal_id: Option<String>,
 }
 
-/// Rust equivalent of Paseo `AheadBehind`, including its compatibility fields.
+/// Commit counts relative to a comparison ref.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AheadBehind {
-    /// Paseo `ahead` field; see the pinned source schema.
+    /// Commits unique to the current branch.
     pub ahead: Number,
-    /// Paseo `behind` field; see the pinned source schema.
+    /// Commits unique to the comparison ref.
     pub behind: Number,
 }
 
-/// Rust equivalent of Paseo `WorkspaceGitRuntimePayload`, including its compatibility fields.
+/// Latest Git observations for the workspace directory.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceGitRuntimePayload {
-    /// Paseo `currentBranch` field; see the pinned source schema.
+    /// Checked-out branch, if attached.
     pub current_branch: Option<String>,
-    /// Paseo `remoteUrl` field; see the pinned source schema.
+    /// Configured repository remote.
     pub remote_url: Option<String>,
-    /// Paseo `isPaseoOwnedWorktree` field; see the pinned source schema.
+    /// Whether Ait manages the linked worktree, when known.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
-    pub is_paseo_owned_worktree: Option<bool>,
-    /// Paseo `isDirty` field; see the pinned source schema.
+    pub is_managed_worktree: Option<bool>,
+    /// Whether the working tree has local changes.
     pub is_dirty: Option<bool>,
-    /// Paseo `aheadBehind` field; see the pinned source schema.
+    /// Divergence from the comparison branch.
     pub ahead_behind: Option<AheadBehind>,
-    /// Paseo `aheadOfOrigin` field; see the pinned source schema.
+    /// Local commits missing from the remote branch.
     pub ahead_of_origin: Option<Number>,
-    /// Paseo `behindOfOrigin` field; see the pinned source schema.
+    /// Remote commits missing from the local branch.
     pub behind_of_origin: Option<Number>,
 }
 
-/// Rust equivalent of Paseo `WorkspaceCheck`, including its compatibility fields.
+/// One check reported by the forge.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceCheck {
-    /// Paseo `name` field; see the pinned source schema.
+    /// Name reported by the forge.
     pub name: String,
-    /// Paseo `status` field; see the pinned source schema.
+    /// Current result of the check.
     pub status: CheckStatus,
-    /// Paseo `url` field; see the pinned source schema.
+    /// Link to the check details.
     #[serde(deserialize_with = "required_nullable")]
     pub url: Option<String>,
-    /// Paseo `workflow` field; see the pinned source schema.
+    /// Workflow that produced this check.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     pub workflow: Option<String>,
-    /// Paseo `duration` field; see the pinned source schema.
+    /// Duration as displayed by the forge.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     pub duration: Option<String>,
-    /// Paseo `traits` field; see the pinned source schema.
+    /// Additional forge-provided check attributes.
     #[serde(
         default,
         deserialize_with = "present",
@@ -296,74 +235,74 @@ pub struct WorkspaceCheck {
     pub traits: Option<Vec<String>>,
 }
 
-/// Rust equivalent of Paseo `WorkspacePullRequest`, including its compatibility fields.
+/// Change request associated with the current branch.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspacePullRequest {
-    /// Paseo `number` field; see the pinned source schema.
+    /// Forge-local change request number.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     pub number: Option<Number>,
-    /// Paseo `url` field; see the pinned source schema.
+    /// Link to the change request.
     pub url: String,
-    /// Paseo `title` field; see the pinned source schema.
+    /// Change request title.
     pub title: String,
-    /// Paseo `state` field; see the pinned source schema.
+    /// Current state reported by the forge.
     pub state: String,
-    /// Paseo `baseRefName` field; see the pinned source schema.
+    /// Target branch.
     pub base_ref_name: String,
-    /// Paseo `headRefName` field; see the pinned source schema.
+    /// Source branch.
     pub head_ref_name: String,
-    /// Paseo `isMerged` field; see the pinned source schema.
+    /// Whether the forge has merged the change.
     pub is_merged: bool,
-    /// Paseo `isDraft` field; see the pinned source schema.
+    /// Whether the author marked this change as a draft.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     pub is_draft: Option<bool>,
-    /// Paseo `mergeable` field; see the pinned source schema.
+    /// Conflict assessment, when the forge supplies one.
     #[serde(
         default,
         deserialize_with = "serde_fields::mergeable",
         skip_serializing_if = "Option::is_none"
     )]
     pub mergeable: Option<Mergeable>,
-    /// Paseo `checks` field; see the pinned source schema.
+    /// Individual check results.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     pub checks: Option<Vec<WorkspaceCheck>>,
-    /// Paseo `checksStatus` field; see the pinned source schema.
+    /// Aggregate result for the reported checks.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     pub checks_status: Option<ChecksStatus>,
-    /// Paseo `reviewDecision` field; see the pinned source schema.
+    /// Current review outcome.
     pub review_decision: Option<ReviewDecision>,
-    /// Paseo `repoOwner` field; see the pinned source schema.
+    /// Repository owner or organization.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     pub repo_owner: Option<String>,
-    /// Paseo `repoName` field; see the pinned source schema.
+    /// Repository name within its owner.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     pub repo_name: Option<String>,
-    /// Paseo `github` field; see the pinned source schema.
+    /// GitHub-specific details for clients that use them.
     #[serde(
         default,
         deserialize_with = "present",
@@ -372,40 +311,40 @@ pub struct WorkspacePullRequest {
     pub github: Option<serde_json::Value>,
 }
 
-/// Rust equivalent of Paseo `WorkspaceRuntimeError`, including its compatibility fields.
+/// Public failure message for a workspace refresh.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceRuntimeError {
-    /// Paseo `message` field; see the pinned source schema.
+    /// Displayable explanation of the failure.
     pub message: String,
 }
 
-/// Rust equivalent of Paseo `WorkspaceGitHubRuntimePayload`, including its compatibility fields.
+/// Forge state from the most recent workspace refresh.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceGitHubRuntimePayload {
-    /// Paseo `featuresEnabled` field; see the pinned source schema.
+    /// Whether forge integration is enabled for this repository.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     pub features_enabled: Option<bool>,
-    /// Paseo `pullRequest` field; see the pinned source schema.
+    /// Change request for the selected branch, if any.
     pub pull_request: Option<WorkspacePullRequest>,
-    /// Paseo `error` field; see the pinned source schema.
+    /// Failure of the most recent refresh.
     pub error: Option<WorkspaceRuntimeError>,
-    /// Paseo `refreshedAt` field; see the pinned source schema.
+    /// Time of the last refresh.
     pub refreshed_at: Option<String>,
 }
 
-/// Rust equivalent of Paseo `DiffStat`, including its compatibility fields.
+/// Line counts for the current diff.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiffStat {
-    /// Paseo `additions` field; see the pinned source schema.
+    /// Lines added.
     pub additions: Number,
-    /// Paseo `deletions` field; see the pinned source schema.
+    /// Lines deleted.
     pub deletions: Number,
 }
 
@@ -431,26 +370,25 @@ pub struct SuperWorkspaceMemberPayload {
     pub branch: String,
 }
 
-/// Rust equivalent of Paseo `WorkspaceDescriptorPayload`, including its compatibility fields.
+/// Workspace identity, placement, activity and optional runtime observations.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[serde(from = "WorkspaceDescriptorInput")]
 pub struct WorkspaceDescriptorPayload {
-    /// Paseo `id` field; see the pinned source schema.
+    /// Stable workspace identity on this host.
     pub id: String,
-    /// Paseo `projectId` field; see the pinned source schema.
+    /// Host-local project identity.
     pub project_id: String,
-    /// Paseo `projectDisplayName` field; see the pinned source schema.
+    /// Resolved display name, including any user override.
     pub(crate) project_display_name: String,
-    /// Paseo `projectCustomName` field; see the pinned source schema.
+    /// User override before falling back to the derived display name.
     pub(crate) project_custom_name: Option<String>,
-    /// Paseo `projectCustomIconRevision` field; see the pinned source schema.
+    /// Revision of the user-selected icon.
     pub(crate) project_custom_icon_revision: Option<String>,
-    /// Paseo `projectRootPath` field; see the pinned source schema.
+    /// Registered root of the owning project.
     pub(crate) project_root_path: String,
-    /// Paseo `workspaceDirectory` field; see the pinned source schema.
+    /// Selected directory, which may be below the checkout root.
     pub workspace_directory: String,
-    /// Paseo `worktreeSlug` field; see the pinned source schema.
+    /// Basename of the managed worktree root.
     #[serde(
         default,
         deserialize_with = "present",
@@ -460,10 +398,10 @@ pub struct WorkspaceDescriptorPayload {
     /// Branch name recorded when this worktree was created.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initial_branch: Option<String>,
-    /// Paseo `projectKind` field; see the pinned source schema.
-    pub(crate) project_kind: ProjectKind,
-    /// Paseo `workspaceKind` field; see the pinned source schema.
-    pub(crate) workspace_kind: WorkspaceKind,
+    /// Whether the project is backed by Git.
+    pub(crate) project_kind: PersistedProjectKind,
+    /// Backing directory classification, independent of ownership.
+    pub(crate) workspace_kind: PersistedWorkspaceKind,
     /// Member checkouts, present only on a super workspace.
     #[serde(
         default,
@@ -475,192 +413,60 @@ pub struct WorkspaceDescriptorPayload {
     /// (see `sandbox::split`).
     #[serde(flatten, with = "crate::workspace::sandbox::split")]
     pub sandbox: Option<crate::workspace::sandbox::WorkspaceSandbox>,
-    /// Paseo `name` field; see the pinned source schema.
+    /// Resolved workspace display name.
     pub name: String,
-    /// Paseo `title` field; see the pinned source schema.
+    /// User-selected workspace name, if any.
     pub(crate) title: Option<String>,
-    /// Paseo `pinnedAt` field; see the pinned source schema.
+    /// Time the user pinned this workspace.
     pub(crate) pinned_at: Option<String>,
-    /// Paseo `labels` field; see the pinned source schema.
+    /// User-assigned workspace labels.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     pub(crate) labels: Option<Vec<String>>,
-    /// Paseo `archivingAt` field; see the pinned source schema.
+    /// Time the archive operation began.
     #[serde(default)]
     pub(crate) archiving_at: Option<String>,
-    /// Paseo `status` field; see the pinned source schema.
+    /// Activity bucket used in the directory.
     pub status: WorkspaceStateBucket,
-    /// Paseo `statusEnteredAt` field; see the pinned source schema.
+    /// Time the workspace entered its current activity bucket.
     #[serde(default)]
     pub status_entered_at: Option<String>,
-    /// Paseo `activityAt` field; see the pinned source schema.
+    /// Most recent workspace activity.
     #[serde(deserialize_with = "required_nullable")]
     pub activity_at: Option<String>,
-    /// Paseo `diffStat` field; see the pinned source schema.
+    /// Line changes if a diff has been observed.
     pub diff_stat: Option<DiffStat>,
-    /// Paseo `scripts` field; see the pinned source schema.
+    /// State of the configured project commands.
     #[serde(default)]
     pub(crate) scripts: Vec<WorkspaceScriptPayload>,
-    /// Paseo `gitRuntime` field; see the pinned source schema.
+    /// Git observations for the selected directory.
     pub git_runtime: Option<WorkspaceGitRuntimePayload>,
-    /// Paseo `githubRuntime` field; see the pinned source schema.
+    /// Forge observations for the current branch.
     pub github_runtime: Option<WorkspaceGitHubRuntimePayload>,
-    /// Paseo `forge` field; see the pinned source schema.
+    /// Forge providing this workspace's change request data.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     pub forge: Option<String>,
-    /// Paseo `project` field; see the pinned source schema.
+    /// Placement when a client associates the descriptor with an Agent.
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     pub(crate) project: Option<ProjectPlacementPayload>,
-    /// Paseo `syncSeq` field; see the pinned source schema.
+    /// Directory sequence of this projection.
     #[serde(
         default,
         deserialize_with = "optional_positive_integer",
         skip_serializing_if = "Option::is_none"
     )]
     pub(crate) sync_seq: Option<u64>,
-}
-
-// Source shape before workspaceDirectory fallback.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WorkspaceDescriptorInput {
-    /// Paseo `id` field; see the pinned source schema.
-    id: String,
-    /// Paseo `projectId` field; see the pinned source schema.
-    project_id: String,
-    /// Paseo `projectDisplayName` field; see the pinned source schema.
-    project_display_name: String,
-    /// Paseo `projectCustomName` field; see the pinned source schema.
-    project_custom_name: Option<String>,
-    /// Paseo `projectCustomIconRevision` field; see the pinned source schema.
-    project_custom_icon_revision: Option<String>,
-    /// Paseo `projectRootPath` field; see the pinned source schema.
-    project_root_path: String,
-    /// Paseo `workspaceDirectory` field; see the pinned source schema.
-    #[serde(default, deserialize_with = "present")]
-    workspace_directory: Option<String>,
-    /// Paseo `worktreeSlug` field; see the pinned source schema.
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    worktree_slug: Option<String>,
-    /// Branch name recorded when this worktree was created.
-    #[serde(default)]
-    initial_branch: Option<String>,
-    /// Paseo `projectKind` field; see the pinned source schema.
-    project_kind: ProjectKind,
-    /// Paseo `workspaceKind` field; see the pinned source schema.
-    workspace_kind: WorkspaceKind,
-    /// Member checkouts, present only on a super workspace.
-    #[serde(default, deserialize_with = "present")]
-    super_workspace: Option<SuperWorkspacePayload>,
-    /// OS-enforced Agent write confinement, when enabled.
-    #[serde(flatten, with = "crate::workspace::sandbox::split")]
-    sandbox: Option<crate::workspace::sandbox::WorkspaceSandbox>,
-    /// Paseo `name` field; see the pinned source schema.
-    name: String,
-    /// Paseo `title` field; see the pinned source schema.
-    title: Option<String>,
-    /// Paseo `pinnedAt` field; see the pinned source schema.
-    pinned_at: Option<String>,
-    /// Paseo `labels` field; see the pinned source schema.
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    labels: Option<Vec<String>>,
-    /// Paseo `archivingAt` field; see the pinned source schema.
-    #[serde(default)]
-    archiving_at: Option<String>,
-    /// Paseo `status` field; see the pinned source schema.
-    status: WorkspaceStateBucket,
-    /// Paseo `statusEnteredAt` field; see the pinned source schema.
-    #[serde(default)]
-    status_entered_at: Option<String>,
-    /// Paseo `activityAt` field; see the pinned source schema.
-    #[serde(deserialize_with = "required_nullable")]
-    activity_at: Option<String>,
-    /// Paseo `diffStat` field; see the pinned source schema.
-    diff_stat: Option<DiffStat>,
-    /// Paseo `scripts` field; see the pinned source schema.
-    #[serde(default)]
-    scripts: Vec<WorkspaceScriptPayload>,
-    /// Paseo `gitRuntime` field; see the pinned source schema.
-    git_runtime: Option<WorkspaceGitRuntimePayload>,
-    /// Paseo `githubRuntime` field; see the pinned source schema.
-    github_runtime: Option<WorkspaceGitHubRuntimePayload>,
-    /// Paseo `forge` field; see the pinned source schema.
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    forge: Option<String>,
-    /// Paseo `project` field; see the pinned source schema.
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    project: Option<ProjectPlacementPayload>,
-    /// Paseo `syncSeq` field; see the pinned source schema.
-    #[serde(
-        default,
-        deserialize_with = "optional_positive_integer",
-        skip_serializing_if = "Option::is_none"
-    )]
-    sync_seq: Option<u64>,
-}
-
-impl From<WorkspaceDescriptorInput> for WorkspaceDescriptorPayload {
-    fn from(input: WorkspaceDescriptorInput) -> Self {
-        Self {
-            id: input.id,
-            project_id: input.project_id,
-            project_display_name: input.project_display_name,
-            project_custom_name: input.project_custom_name,
-            project_custom_icon_revision: input.project_custom_icon_revision,
-            workspace_directory: input
-                .workspace_directory
-                .unwrap_or_else(|| input.project_root_path.clone()),
-            worktree_slug: input.worktree_slug,
-            initial_branch: input.initial_branch,
-            project_kind: input.project_kind,
-            workspace_kind: input.workspace_kind,
-            super_workspace: input.super_workspace,
-            sandbox: input.sandbox,
-            name: input.name,
-            title: input.title,
-            pinned_at: input.pinned_at,
-            labels: input.labels,
-            archiving_at: input.archiving_at,
-            status: input.status,
-            status_entered_at: input.status_entered_at,
-            activity_at: input.activity_at,
-            diff_stat: input.diff_stat,
-            scripts: input.scripts,
-            git_runtime: input.git_runtime,
-            github_runtime: input.github_runtime,
-            forge: input.forge,
-            project: input.project,
-            sync_seq: input.sync_seq,
-            project_root_path: input.project_root_path,
-        }
-    }
 }
 
 #[cfg(test)]

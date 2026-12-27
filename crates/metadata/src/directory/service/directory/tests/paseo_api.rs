@@ -82,7 +82,7 @@ fn projects_only_owned_worktree_slugs() {
     let descriptor =
         domain::workspace::protocol::projection::workspace_descriptor(&record, Some(&project()));
     assert!(descriptor.worktree_slug.is_none());
-    record.is_paseo_owned_worktree = true;
+    record.is_managed_worktree = true;
     assert_eq!(
         domain::workspace::protocol::projection::workspace_descriptor(&record, Some(&project()))
             .worktree_slug

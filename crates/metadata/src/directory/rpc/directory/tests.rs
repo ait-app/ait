@@ -53,7 +53,7 @@ fn managed_descriptor_keeps_initial_branch_after_title_and_branch_change() {
         "title": "New title",
         "branch": "renamed-workspace",
         "worktreeRoot": "/worktrees/initial-workspace",
-        "isPaseoOwnedWorktree": true,
+        "isManagedWorktree": true,
         "createdAt": "2026-10-05T00:00:00Z",
         "updatedAt": "2026-10-05T00:00:00Z",
         "archivedAt": null
@@ -68,7 +68,7 @@ fn managed_descriptor_keeps_initial_branch_after_title_and_branch_change() {
     assert!(!matches_filter(&workspace, &foreign_project));
 
     workspace.kind = PersistedWorkspaceKind::LocalCheckout;
-    workspace.is_paseo_owned_worktree = false;
+    workspace.is_managed_worktree = false;
     let external = workspace_descriptor(&workspace, None);
     assert_eq!(external.initial_branch, None);
 }

@@ -3,7 +3,7 @@ import React from "react";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import HostAgentReadyRoute from "./h/[serverId]/agent/[agentId]";
+import HostAgentReadyRoute from "@/app/h/[serverId]/agent/[agentId]";
 
 const h = vi.hoisted(() => ({
   params: { current: {} as Record<string, unknown> },

@@ -201,7 +201,6 @@ pub(crate) fn snapshot(
                     node_path: runtime.executable.clone(),
                     started_at: runtime.started_at.clone(),
                     listen: Some(runtime.listen.clone()),
-                    relay: None,
                     providers: providers.to_vec(),
                 },
                 ErrorCode::DaemonIo,

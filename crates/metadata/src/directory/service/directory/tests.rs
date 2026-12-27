@@ -327,7 +327,7 @@ impl DirectorySource for Source {
                     "/tmp/alpha".to_owned()
                 }
             }),
-            is_paseo_owned_worktree: false,
+            is_managed_worktree: false,
             main_repo_root: None,
         })
     }
@@ -519,7 +519,7 @@ fn workspace() -> PersistedWorkspaceRecord {
         branch: Some("main".to_owned()),
         worktree_root: Some("/tmp/alpha".to_owned()),
         base_branch: None,
-        is_paseo_owned_worktree: false,
+        is_managed_worktree: false,
         main_repo_root: Some("/tmp/alpha".to_owned()),
         created_at: "created".to_owned(),
         updated_at: "created".to_owned(),

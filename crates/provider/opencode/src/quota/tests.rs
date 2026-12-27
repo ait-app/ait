@@ -13,8 +13,8 @@ use tempfile::tempdir;
 use tokio::net::TcpListener;
 
 use super::{
-    MAX_RESPONSE_BYTES, fetch_from, is_go_plan_window, login_key, parse_auth_export,
-    parse_auth_file, prepare, project, retry_after_timestamp,
+    MAX_RESPONSE_BYTES, fetch_from, is_go_plan_window, login_key, parse_auth_export, prepare,
+    project, retry_after_timestamp,
 };
 use crate::client::OpenCodeClient;
 use provider_core::ports::agent_session::AgentSessionError;
@@ -135,21 +135,6 @@ fn parse_auth_export_distinguishes_malformed_from_missing_credentials() {
         parse_auth_export("[]", now).err(),
         Some(AgentSessionError::Unavailable)
     );
-}
-
-#[test]
-fn parse_auth_file_falls_back_from_opencode_go_to_opencode() {
-    let now = fixed_now();
-    let bytes = serde_json::to_vec(&json!({
-        "opencode": { "type": "api", "key": "sk_from_file" }
-    }))
-    .expect("json bytes");
-
-    let cred = parse_auth_file(&bytes, now).expect("should resolve opencode api key");
-    assert_eq!(cred.token.expose_secret(), "sk_from_file");
-    assert!(cred.account_label.is_none());
-
-    assert!(parse_auth_file(b"{}", now).is_none());
 }
 
 #[test]
@@ -434,42 +419,24 @@ async fn fetch_from_maps_auth_rejection_not_found_and_rate_limit() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn prepare_reads_auth_file_for_opencode_v1_and_short_circuits_expired_oauth() {
-    let dir = tempdir().expect("tempdir");
-    let fake_bin = dir.path().join("opencode-v1");
+async fn unsupported_cli_cannot_supply_usage_credentials() {
+    let dir = tempdir().unwrap();
+    let program = dir.path().join("opencode");
     write_executable(
-        &fake_bin,
-        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"1.4.0\"; exit 0; fi\nexit 1\n",
+        &program,
+        r#"#!/bin/sh
+if [ "$1" = "--version" ]; then echo "1.19.6"; exit 0; fi
+touch auth-export-attempted
+exit 1
+"#,
     );
-    let opencode_dir = dir.path().join("opencode");
-    tokio::fs::create_dir_all(&opencode_dir)
-        .await
-        .expect("create opencode dir");
-    let past_ms = (Utc::now() - chrono::TimeDelta::hours(1)).timestamp_millis();
-    let auth_payload = json!({
-        "opencode": {
-            "type": "oauth",
-            "access": "st_expired_local",
-            "expires": past_ms,
-            "metadata": { "email": "expired@example.com" }
-        }
-    });
-    tokio::fs::write(
-        opencode_dir.join("auth.json"),
-        serde_json::to_vec(&auth_payload).expect("serialize"),
-    )
-    .await
-    .expect("write auth.json");
-
-    let client = isolated_client(fake_bin, dir.path(), None);
-    assert!(login_key(&client).is_none());
-
-    let prepared = prepare(&client, None).await.expect("prepare succeeds");
-    assert!(prepared.identity.is_some());
-    let report = prepared.report.await.expect("expired report");
-    assert_eq!(report["status"], "error");
-    assert_eq!(report["problem"]["kind"], "expired");
-    assert_eq!(report["accountLabel"], "expired@example.com");
+    let client = isolated_client(program, dir.path(), None);
+    let cwd = dir.path().to_str().unwrap();
+    assert!(matches!(
+        prepare(&client, Some(cwd)).await,
+        Err(AgentSessionError::Unavailable)
+    ));
+    assert!(!dir.path().join("auth-export-attempted").exists());
 }
 
 #[tokio::test]
@@ -716,107 +683,6 @@ exit 1
             .as_str()
             .is_some_and(|msg| msg.contains("opencode auth login"))
     );
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn in_place_upgrade_from_v1_to_v2_uses_auth_export_on_force_refresh() {
-    use domain::agent_runtime::registry::AgentRuntimeRegistry;
-    use persistence::storage::agent_runtime::FileBackedAgentRuntimeRegistry;
-    use provider::service::agent_manager::AgentManager;
-    use provider::testing::Manager;
-
-    let dir = tempdir().expect("tempdir");
-    let opencode_dir = dir.path().join("opencode");
-    tokio::fs::create_dir_all(&opencode_dir)
-        .await
-        .expect("create opencode dir");
-    tokio::fs::write(
-        opencode_dir.join("auth.json"),
-        serde_json::to_vec(&json!({
-            "opencode": {
-                "type": "oauth",
-                "access": "st_legacy_b",
-                "metadata": { "email": "b@example.com" }
-            }
-        }))
-        .expect("serialize"),
-    )
-    .await
-    .expect("write legacy auth.json");
-
-    let fake_bin = dir.path().join("opencode-cli");
-    write_executable(
-        &fake_bin,
-        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"1.4.0\"; exit 0; fi\nexit 1\n",
-    );
-
-    let app = Router::new().route(
-        "/zen/go/v1/usage",
-        get(|headers: HeaderMap| async move {
-            let auth = headers
-                .get("authorization")
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or_default();
-            let pct = match auth {
-                "Bearer st_upgraded_a" => 15,
-                "Bearer st_legacy_b" => 88,
-                _ => return (StatusCode::UNAUTHORIZED, "unauthorized".to_owned()),
-            };
-            (
-                StatusCode::OK,
-                json!({
-                    "usage": {
-                        "rolling": {"status": "ok", "percent": pct, "resetsAt": "2026-12-20T20:00:00Z"}
-                    }
-                })
-                .to_string(),
-            )
-        }),
-    );
-    let url = spawn_mock_server(app).await;
-
-    let registry = FileBackedAgentRuntimeRegistry::new(dir.path().join("agents.json"));
-    registry.initialize().expect("init registry");
-    let mut manager = Manager::new(AgentManager::new(Box::new(registry)));
-    manager
-        .register(Box::new(isolated_client(
-            fake_bin.clone(),
-            dir.path(),
-            Some(url),
-        )))
-        .expect("register client");
-
-    // 1st force refresh under 1.x reads legacy account B and caches version 1.4.0.
-    let before = manager
-        .usage(None, Some("opencode"), true)
-        .await
-        .expect("before upgrade");
-    assert_eq!(before["providers"][0]["accountLabel"], "b@example.com");
-    assert_eq!(before["providers"][0]["windows"][0]["usedPct"], 88.0);
-
-    // Upgrade the same binary in place to 2.x logged in as account A while legacy auth.json stays.
-    write_executable(
-        &fake_bin,
-        r#"#!/bin/sh
-if [ "$1" = "--version" ]; then echo "2.6.5"; exit 0; fi
-if [ "$1" = "auth" ] && [ "$2" = "export" ]; then
-  printf '%s' '[{"integrationID":"opencode","active":true,"value":{"type":"oauth","access":"st_upgraded_a","metadata":{"email":"a@example.com"}}}]'
-  exit 0
-fi
-exit 1
-"#,
-    );
-
-    // 2nd force refresh on the same client must re-verify version and return only account A.
-    let after = manager
-        .usage(None, Some("opencode"), true)
-        .await
-        .expect("after upgrade");
-    assert_eq!(after["providers"][0]["status"], "available");
-    assert_eq!(after["providers"][0]["accountLabel"], "a@example.com");
-    assert_eq!(after["providers"][0]["windows"][0]["usedPct"], 15.0);
-    assert!(!after.to_string().contains("b@example.com"));
 }
 
 #[test]

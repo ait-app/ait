@@ -41,7 +41,7 @@ fn tokens(path: &Path) -> Vec<String> {
 }
 
 fn heartbeat() -> Value {
-    json!({"deviceType":"mobile","focusedAgentId":null,"lastActivityAt":chrono::Utc::now().to_rfc3339(),"appVisible":true})
+    json!({"deviceType":"mobile","focusedAgentId":null,"focusedTerminalId":null,"lastActivityAt":chrono::Utc::now().to_rfc3339(),"appVisible":true})
 }
 
 #[tokio::test]

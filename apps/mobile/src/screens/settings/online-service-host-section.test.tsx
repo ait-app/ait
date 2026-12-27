@@ -77,17 +77,14 @@ function snapshot(): HostSyncState {
       phase: "running",
       binding: { node_id: "node", host_id: "host", server_id: "remote", grant_id: "grant" },
     },
-    status: { online: true, connecting: false, error: null, epoch: null },
   };
   return {
     enabled: true,
     busy: false,
     error: null,
-    status,
     publication: {
       ...status,
-      hub: { status: { ...status.status, rejected: null } },
-      relay: status.status,
+      hub: { status: { online: true, connecting: false, error: null, rejected: null } },
     },
   };
 }
@@ -165,8 +162,7 @@ describe("host synchronization actions", () => {
 
 it.each(["managed", "external"] as const)("requires an update for old %s daemons", (mode) => {
   mocks.sync!.enabled = false;
-  mocks.sync!.publication = undefined;
-  mocks.sync!.status!.management = { mode };
+  mocks.sync!.publication!.management = { mode };
   const view = render(<OnlineServiceHostSection host={host} />);
   expect(view.getByText("Update this host to enable online service synchronization.")).toBeTruthy();
   expect(button(view).disabled).toBe(true);
@@ -200,14 +196,14 @@ it("blocks duplicate actions while a control request is pending", () => {
 });
 
 it("blocks actions while the first status query is pending", () => {
-  mocks.sync = { enabled: false, busy: true, error: null, status: null };
+  mocks.sync = { enabled: false, busy: true, error: null };
   const view = render(<OnlineServiceHostSection host={host} />);
   expect(button(view).disabled).toBe(true);
 });
 
 it("allows retrying synchronization after a failed status query", () => {
   mocks.loggedOut = false;
-  mocks.sync = { enabled: false, busy: false, error: "Connection lost", status: null };
+  mocks.sync = { enabled: false, busy: false, error: "Connection lost" };
   const view = render(<OnlineServiceHostSection host={host} />);
   expect(view.getByRole("alert").textContent).toBe("Connection lost");
   expect(button(view).disabled).toBe(false);

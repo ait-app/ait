@@ -1,9 +1,5 @@
-//! Paseo registry records, translated from workspace-registry.ts at 2c8e8a8.
-//! These identities and timestamps intentionally remain strings, including legacy IDs.
-//! Rust translation and modifications: see third-party/paseo/NOTICE and LICENSE.
-//!
-//! In 0.4.0, drop the Paseo naming and compatibility fields such as `is_paseo_owned_worktree`
-//! (docs/plans/README.md, compatibility cleanup).
+//! Durable project and workspace records. IDs and timestamps retain their original spelling.
+//! Adapted from workspace-registry.ts at 2c8e8a8. See third-party/paseo/NOTICE and LICENSE.
 
 use serde::{Deserialize, Serialize};
 
@@ -11,7 +7,7 @@ use crate::workspace::protocol::workspace::serde_fields::{
     positive_integer, present, required_nullable,
 };
 
-/// The two persisted project kinds; the wire protocol separately accepts `directory`.
+/// Project kinds shared by the registry and public descriptors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PersistedProjectKind {
@@ -81,7 +77,11 @@ impl PersistedProjectRecord {
 
 /// Provenance that requires an explicit automation trust decision.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
 pub enum UntrustedWorkspaceSource {
     /// A checkout obtained from a change request.
     ChangeRequest {
@@ -91,7 +91,6 @@ pub enum UntrustedWorkspaceSource {
         #[serde(deserialize_with = "positive_integer")]
         number: u64,
         /// Repository supplying the head branch.
-        #[serde(rename = "headRepository")]
         head_repository: String,
     },
 }
@@ -157,9 +156,10 @@ pub struct PersistedWorkspaceRecord {
     /// reconciliation and restore.
     #[serde(default)]
     pub base_branch: Option<String>,
-    /// Original Paseo field spelling is retained for serialized compatibility.
-    #[serde(default)]
-    pub is_paseo_owned_worktree: bool,
+    /// Only worktrees created and managed by Ait may be removed by its archive flow.
+    // COMPAT(0.5.0): read the 0.3.x key until existing registries have been rewritten.
+    #[serde(default, alias = "isPaseoOwnedWorktree")]
+    pub is_managed_worktree: bool,
     /// Main checkout root for a linked worktree.
     #[serde(default)]
     pub main_repo_root: Option<String>,

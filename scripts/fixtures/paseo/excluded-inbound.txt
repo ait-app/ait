@@ -1,5 +1,6 @@
 # Explicitly out of scope: Hub, Chat, Loop and Plugin (user decision 2026-09-25).
 # Removed daemon pairing offer RPC (ADR-127, user decision 2026-10-11).
+# Editor controls moved to the desktop. The daemon stubs retired in 0.4.0.
 chat/create
 chat/delete
 chat/inspect
@@ -15,11 +16,13 @@ hub.management.daemon.connect.request
 hub.management.daemon.disconnect.request
 hub.management.daemon.get_status.request
 hub.management.daemon.permissions.update.request
+list_available_editors_request
 loop/inspect
 loop/list
 loop/logs
 loop/run
 loop/stop
+open_in_editor_request
 plugin.catalog.get.request
 plugin.directory.inspect.request
 plugin.directory.install.request

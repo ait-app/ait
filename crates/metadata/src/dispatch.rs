@@ -140,7 +140,6 @@ pub async fn dispatch(
         }
         ("server" | "daemon" | "diagnostics", _) => requests::daemon(method, context, state).await,
         ("push", _) => none(crate::push::connection::unregister(context, state, connection).await),
-        ("editor", _) => none(requests::editor(&method, context)),
         ("creation", _) => {
             none(crate::server::connection::creation::dispatch(context, state, connection).await)
         }

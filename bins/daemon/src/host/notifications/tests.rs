@@ -386,13 +386,15 @@ async fn logged(bots: &Bots) -> Vec<Value> {
         .clone()
 }
 
-/// Poll `ready` over the Bot's log until it holds, failing after ten seconds.
-async fn until(bots: &Bots, ready: impl Fn(&[Value]) -> bool) -> Vec<Value> {
+/// A wake is logged before the turn completes. Shutting down in between legitimately
+/// requeues the interruption, so wait for the completed turn before testing replay.
+async fn completed_wake(bots: &Bots, conversation: ConversationId, id: &str) -> Value {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let entries = logged(bots).await;
-            if ready(&entries) {
-                return entries;
+            let mut wakes = wakes_of(bots, conversation, id).await;
+            if wakes.iter().any(|turn| turn["status"] == "completed") {
+                assert_eq!(wakes.len(), 1);
+                return wakes.pop().unwrap();
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
@@ -414,7 +416,11 @@ async fn wakes_of(bots: &Bots, conversation: ConversationId, id: &str) -> Vec<Va
         .as_array()
         .unwrap()
         .iter()
-        .filter(|turn| turn["wake"]["notifications"][0]["id"] == id)
+        .filter(|turn| {
+            turn["wake"]["notifications"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|item| item["id"] == id))
+        })
         .cloned()
         .collect()
 }
@@ -434,8 +440,10 @@ async fn focused_attention_wakes_the_origin_conversation_and_restarts_do_not_rep
     let viewer = events.connect();
     viewer
         .heartbeat(
-            serde_json::from_value(json!({"deviceType":"web","focusedAgentId":AGENT,
-                "appVisible":true,"lastActivityAt":now}))
+            serde_json::from_value(
+                json!({"deviceType":"web","focusedAgentId":AGENT,"focusedTerminalId":null,
+                "appVisible":true,"lastActivityAt":now}),
+            )
             .unwrap(),
         )
         .unwrap();
@@ -448,16 +456,12 @@ async fn focused_attention_wakes_the_origin_conversation_and_restarts_do_not_rep
     );
 
     let id = format!("agent:{AGENT}:{now}");
-    let entries = until(&bots, |entries| {
-        entries.iter().any(|entry| entry["wake"]["state"] == "woke")
-    })
-    .await;
+    let woke = completed_wake(&bots, conversation, &id).await;
+    let entries = logged(&bots).await;
     assert_eq!(entries.len(), 1, "{entries:?}");
     assert_eq!(entries[0]["notification"]["id"], id.as_str());
     assert_eq!(entries[0]["wake"]["conversationId"], json!(conversation));
-    let woke = wakes_of(&bots, conversation, &id).await;
-    assert_eq!(woke.len(), 1);
-    assert_eq!(woke[0]["id"], entries[0]["wake"]["turnId"]);
+    assert_eq!(woke["id"], entries[0]["wake"]["turnId"]);
     bots.shutdown().await.unwrap();
 
     // A real restart: the start-up rescan replays the woken notification, which stays one entry.
@@ -470,6 +474,7 @@ async fn focused_attention_wakes_the_origin_conversation_and_restarts_do_not_rep
     ] {
         agents
             .upsert(&record(&json!({"id":agent,"requiresAttention":true,
+                "labels":{BOT_SCOPE_LABEL:WORKSPACE,BOT_CONVERSATION_LABEL:conversation},
                 "attentionReason":"permission","attentionTimestamp":timestamp})))
             .unwrap();
     }
@@ -480,15 +485,10 @@ async fn focused_attention_wakes_the_origin_conversation_and_restarts_do_not_rep
         .iter()
         .map(|entry| entry["notification"]["id"].as_str().unwrap().to_owned())
         .collect();
-    assert_eq!(
-        ids,
-        [
-            format!("agent:22222222-2222-4222-8222-222222222222:{recent}"),
-            id.clone()
-        ]
-    );
-    // Past the coalescing window, the replay has still not woken the conversation again.
-    tokio::time::sleep(Duration::from_secs(4)).await;
+    let new_id = format!("agent:22222222-2222-4222-8222-222222222222:{recent}");
+    assert_eq!(ids, [new_id.clone(), id.clone()]);
+    // Wait for the new notification to wake this same conversation after both rescans.
+    completed_wake(&restarted, conversation, &new_id).await;
     assert_eq!(wakes_of(&restarted, conversation, &id).await.len(), 1);
     assert_eq!(logged(&restarted).await[1]["wake"]["state"], "woke");
     restarted.shutdown().await.unwrap();

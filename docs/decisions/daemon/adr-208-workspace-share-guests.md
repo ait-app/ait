@@ -10,6 +10,8 @@ paths:
 
 # ADR-208：群组内资源共享与访客会话
 
+- 修订说明（2026-12-27）：0.4.0 访客配置写保护只覆盖 `ait.json`，保护目录的范围不变。见[读取规则](../../operations/workspace-automation.md#文件位置与读取规则)。
+
 状态说明：采用。中心协议见中心仓库 `docs/hub-protocol.md` §6.1 与 `docs/hub-services.md`「资源共享」，中心侧决策见其 ADR-005。
 
 修订说明（2026-11-29）：文件写入类请求保护的 `ait.json`／`paseo.json` 扩大到项目根和项目内每个活动

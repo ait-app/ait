@@ -5,13 +5,9 @@ const SEED: &str = "Automatic compaction seed";
 const SUMMARY: &str = "Automatic compaction summary sentinel";
 
 #[tokio::test]
-#[ignore = "requires OpenCode 1.18.4 or 2.0.25+; isolated XDG and loopback model"]
+#[ignore = "requires OpenCode 2.0.25+; isolated XDG and loopback model"]
 async fn installed_acp_automatic_compaction_keeps_the_session_usable() {
     let mut fixture = installed(false).await;
-    let legacy = launcher::version(&fixture.client, &fixture.spec.cwd)
-        .await
-        .unwrap()
-        .starts_with("1.");
     let mut session = fixture.client.create_session(&fixture.spec).await.unwrap();
     let mut history = Vec::new();
     for prompt in [SEED, "Continue after automatic compaction"] {
@@ -33,7 +29,7 @@ async fn installed_acp_automatic_compaction_keeps_the_session_usable() {
                 _ => {}
             }
         }
-        if (prompt == SEED) == legacy {
+        if prompt != SEED {
             assert_eq!(states, ["loading", "completed"]);
             let marker = history
                 .iter()
@@ -47,14 +43,6 @@ async fn installed_acp_automatic_compaction_keeps_the_session_usable() {
                 history
                     .iter()
                     .all(|entry| entry.turn_id.as_deref() == Some(&turn))
-            );
-            assert!(
-                !legacy
-                    || history
-                        .iter()
-                        .filter(|entry| entry.item["type"] == "user_message")
-                        .count()
-                        > 1
             );
         }
     }
@@ -92,7 +80,7 @@ async fn installed_acp_automatic_compaction_keeps_the_session_usable() {
 }
 
 #[tokio::test]
-#[ignore = "requires OpenCode 1.18.4 or 2.0.25+; native manual compaction and ACP history replay"]
+#[ignore = "requires OpenCode 2.0.25+; native manual compaction and ACP history replay"]
 async fn installed_acp_manual_compaction_keeps_its_accepted_turn_after_replay() {
     let fixture = installed(false).await;
     let mut session = fixture.client.create_session(&fixture.spec).await.unwrap();
@@ -174,7 +162,7 @@ pub(super) fn model_response(request: &Value, state: &Model) -> Option<Response>
     if is_user_message(request, SEED) && state.calls.fetch_add(1, Ordering::SeqCst) == 1 {
         return Some(streamed_response_with_usage(
             &json!({"role":"assistant","content":"authoritative answer"}),
-            false,
+            "stop",
             31_000,
         ));
     }

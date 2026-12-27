@@ -236,7 +236,7 @@ fn heartbeat(connection: &SessionConnection, focused: Option<&str>, visible: boo
     connection
         .heartbeat(
             serde_json::from_value(json!({
-                "deviceType":"web", "focusedAgentId":focused,"appVisible":visible,
+                "deviceType":"web", "focusedAgentId":focused,"focusedTerminalId":null,"appVisible":visible,
                 "lastActivityAt": DateTime::from_timestamp_millis(timestamp).unwrap().to_rfc3339(),
             }))
             .unwrap(),
@@ -401,6 +401,22 @@ fn absent_heartbeat_and_disabled_notifications_never_notify_and_future_activity_
 }
 
 #[test]
+fn heartbeat_requires_explicit_terminal_focus_even_when_unfocused() {
+    let mut message = json!({
+        "deviceType":"web", "focusedAgentId":null, "appVisible":true,
+        "lastActivityAt":"2026-12-27T00:00:00Z"
+    });
+    assert!(serde_json::from_value::<Heartbeat>(message.clone()).is_err());
+    message["focusedTerminalId"] = Value::Null;
+    assert!(
+        serde_json::from_value::<Heartbeat>(message)
+            .unwrap()
+            .focused_terminal_id
+            .is_none()
+    );
+}
+
+#[test]
 fn invalid_heartbeats_and_unsupported_topics_do_not_mutate_presence_or_register() {
     let service = SessionEvents::default();
     let connection = service.connect();
@@ -410,7 +426,7 @@ fn invalid_heartbeats_and_unsupported_topics_do_not_mutate_presence_or_register(
         json!({"focusedAgentId":"x".repeat(129)}),
         json!({"focusedTerminalId":"bad\n"}),
     ] {
-        let mut value = json!({"deviceType":"mobile","focusedAgentId":null,"appVisible":true,"lastActivityAt":"2026-09-24T00:00:00Z"});
+        let mut value = json!({"deviceType":"mobile","focusedAgentId":null,"focusedTerminalId":null,"appVisible":true,"lastActivityAt":"2026-09-24T00:00:00Z"});
         value
             .as_object_mut()
             .unwrap()

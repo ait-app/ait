@@ -209,8 +209,7 @@ pub(super) async fn page(
     } else {
         None
     };
-    let (mut transport, _, source) =
-        launcher::observed(client, cwd, &StoredAgentConfig::default()).await?;
+    let (mut transport, _) = launcher::spawn(client, cwd, &StoredAgentConfig::default()).await?;
     let attachment = Attachment {
         id: &handle.session_id,
         cwd,
@@ -225,17 +224,10 @@ pub(super) async fn page(
         None,
     )
     .await;
-    // The read-only observation endpoint belongs to the ACP process.
-    let observation = match (&result, source) {
-        (Ok((_, _, location)), Some(source)) => {
-            source.bind(&handle.session_id, location).await.ok()
-        }
-        _ => None,
-    };
     let closed = transport.close().await;
     let (_, mut stream, _) = result?;
     closed?;
-    let mut entries = entries(&mut stream, &clients);
+    let entries = entries(&mut stream, &clients);
     let older = if stream.partial {
         let first = entries.first().ok_or(AgentSessionError::Failed)?;
         Some(
@@ -245,9 +237,6 @@ pub(super) async fn page(
     } else {
         None
     };
-    if let Some(observation) = observation {
-        observation.history(&mut entries, &clients);
-    }
     Ok(provider_core::ports::native_history::HistoryPage { entries, older })
 }
 
@@ -379,7 +368,7 @@ pub(super) async fn inspect(
         workspace_id: None,
     };
     config::validate_spec(&spec)?;
-    let (mut transport, _, source) = launcher::observed(client, cwd, &spec.config).await?;
+    let (mut transport, _) = launcher::spawn(client, cwd, &spec.config).await?;
     let result = async {
         let child = super::subagents::history::verify(&mut transport, client, handle, cwd).await?;
         let (options, mut stream, location) = replay(
@@ -419,28 +408,16 @@ pub(super) async fn inspect(
             })
             .ok_or(AgentSessionError::Rejected)?;
         let clients = super::session::clients(handle)?;
-        let mut entries = entries(&mut stream, &clients);
-        let mut usage = None;
-        if let Some(source) = source {
-            if let Ok(observation) = source.bind(&handle.session_id, &location).await {
-                observation.history(&mut entries, &clients);
-                usage = observation.usage();
-            } else {
-                tracing::warn!("OpenCode native history metadata unavailable");
-            }
-        }
+        let entries = entries(&mut stream, &clients);
         (
             descriptor.first_prompt_preview,
             descriptor.last_prompt_preview,
         ) = previews::from_entries(&entries);
         let config = config::stored(&options);
-        let mut resume_metadata = BTreeMap::from([(
+        let resume_metadata = BTreeMap::from([(
             "opencode".into(),
             json!({"config":config,"model":config.model,"clients":clients}),
         )]);
-        if let Some(usage) = usage {
-            resume_metadata.insert("lastUsage".into(), json!(usage));
-        }
         Ok(SessionHistory {
             resume_metadata,
             parent_id: child.map(|child| child.parent_id),

@@ -187,7 +187,7 @@ function managedWorkspacePayload(): WorkspaceDescriptorPayload {
     initialBranch: "feature/initial-branch",
     name: "Renamed workspace",
     title: "Renamed workspace",
-    gitRuntime: { currentBranch: "feature/renamed", isPaseoOwnedWorktree: true },
+    gitRuntime: { currentBranch: "feature/renamed", isManagedWorktree: true },
   };
 }
 
@@ -556,8 +556,10 @@ describe("ReplicaCache", () => {
     { readMode: "workspace", projectionVersion: 1 },
     { readMode: "directory", projectionVersion: 2 },
     { readMode: "workspace", projectionVersion: 2 },
-    { readMode: "directory", projectionVersion: 4 },
-    { readMode: "workspace", projectionVersion: 4 },
+    { readMode: "directory", projectionVersion: 3 },
+    { readMode: "workspace", projectionVersion: 3 },
+    { readMode: "directory", projectionVersion: 5 },
+    { readMode: "workspace", projectionVersion: 5 },
   ] as const)(
     "refetches workspace projection $projectionVersion and its cursor through $readMode reads",
     async ({ readMode, projectionVersion }) => {

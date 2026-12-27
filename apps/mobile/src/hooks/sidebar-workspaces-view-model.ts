@@ -335,7 +335,7 @@ function createStructuralWorkspaceEntry(input: {
     projectRootPath: input.project.iconWorkingDir,
     workspaceDirectory: undefined,
     projectKind: input.project.projectKind,
-    workspaceKind: "checkout",
+    workspaceKind: input.project.projectKind === "git" ? "local_checkout" : "directory",
     name: identity.workspaceId,
   };
 }

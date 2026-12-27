@@ -397,7 +397,7 @@ function project(
     viewKey: `view-${projectId}`,
     projectKey: null,
     projectName,
-    projectKind: worktreeSupport === "supported" ? "git" : "directory",
+    projectKind: worktreeSupport === "supported" ? "git" : "non_git",
     iconWorkingDir: `/work/${projectId}`,
     hosts: [{ serverId, projectId, iconWorkingDir: `/work/${projectId}`, worktreeSupport }],
     workspaceKeys: [],

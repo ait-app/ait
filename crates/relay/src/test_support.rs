@@ -19,8 +19,6 @@ pub(crate) fn local(address: SocketAddr, api: Option<Arc<FakeApi>>) -> Arc<Local
     let local = Local {
         dialer: Dialer::default(),
         url: format!("ws://{address}/v1/ws"),
-        server_id: "server".to_owned(),
-        instance_id: "instance".to_owned(),
         downloads: OnceCell::new(),
         api: std::sync::OnceLock::new(),
     };

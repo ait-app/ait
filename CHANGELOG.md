@@ -1,6 +1,39 @@
 # Ait changelog
 
-## Unreleased
+## 0.4.0 - 2026-12-27
+
+- **Before upgrading**, stop Ait and back up your Host data directory. If you are coming from
+  an older release, start 0.3.30 once with that same directory. Open each workspace notepad
+  whose contents still live in `.ait-notebook.md` so 0.3.30 can import it. Shut down cleanly,
+  then upgrade your clients before your Hosts. Version 0.4.0 no longer imports those files,
+  rewrites stored Agent labels, reads bare arrays in `agents.json`, or removes hidden Agents
+  from the v1 multi-Bot store. If startup fails with `invalid Agent runtime registry`,
+  keep the original file and check whether it is still a bare array before retrying the upgrade.
+- **Move project automation to `ait.json`** in each project and checkout. Save the settings
+  with 0.3.30 or rename `paseo.json` before upgrading. If both files exist, merge any settings
+  you want to keep into `ait.json`. Ait only reads, protects and copies the new file.
+- **OpenCode requires 2.x from 2.0.25 onward.** Follow the
+  [OpenCode installation guide](https://opencode.ai/docs/) and check `opencode --version`
+  on the Host. For CLI-managed credentials, sign in with `opencode auth login`. Quota checks
+  now use the CLI's credential export and no longer read `auth.json` directly.
+- Update MCP prompts, scripts and allowlists, then refresh `tools/list`. Use `agent_create`
+  for `create_agent` and `agent_archive` for `kill_agent`. Pass `title` to `agent_update`,
+  `scheduleId` or `heartbeatId` to target the corresponding resource, and `modeId` to
+  `schedule_update`. The Host no longer translates old names or arguments.
+- Update bookmarks for Sessions and Open Project to `/sessions` and `/open-project`.
+  The old `/h/<serverId>/sessions` and `/h/<serverId>/open-project` redirects have been removed.
+- For custom clients, use `publication.*` or `/api/device/authorization` for machine
+  authorization, and the desktop bridge for editors. The old Relay control API and daemon
+  editor stubs have been removed. Daemon status no longer includes the empty `relay` field.
+  Send `focusedTerminalId` as `null` when no terminal is focused.
+  Pass `workspaceId` or let the Host resolve `cwd` when calling `createTerminal`. The SDK now
+  rejects the obsolete `agentId` option before sending a command.
+- Workspace responses use `isManagedWorktree`. Use `git` or `non_git` for projects and
+  `local_checkout`, `worktree` or `directory` for workspaces. Supply `workspaceDirectory`
+  explicitly and include both `worktreeRoot` and `mainRepoRoot` in checkout summaries,
+  using `null` when a root is unavailable. For worktree creation, put the initial prompt and
+  attachments in `firstAgentContext`. Archive requests use `scope` and `workspaceId`. The Host
+  decides whether to remove a managed checkout from its remaining active references.
 
 - **DeepSeek Harness** agents no longer mix up replies after a background subagent finishes.
   DeepSeek Harness then starts a turn of its own to handle the result, and a message you sent

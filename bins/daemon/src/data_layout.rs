@@ -120,13 +120,6 @@ pub(crate) fn workspace_bots(data: &Path) -> PathBuf {
     data.join("workspace-bots")
 }
 
-/// Version 1 multi-Bot storage, `bots/`, discarded at startup.
-///
-/// Removed in 0.4.0 with `bot::legacy` (docs/plans/README.md, compatibility cleanup).
-pub(crate) fn legacy_bots(data: &Path) -> PathBuf {
-    data.join("bots")
-}
-
 /// Push tokens that clients registered, `push-tokens.json`.
 pub(crate) fn push_tokens(data: &Path) -> PathBuf {
     data.join("push-tokens.json")

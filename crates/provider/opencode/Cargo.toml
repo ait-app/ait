@@ -11,17 +11,16 @@ provider-core.workspace = true
 provider-native.workspace = true
 domain.workspace = true
 async-trait.workspace = true
-# Basic credentials of the owned native observation server.
+# Basic credentials of the native side-question server.
 base64.workspace = true
 chrono.workspace = true
 futures-util.workspace = true
-# Bounded loopback HTTP and SSE reads from the owned native observation server.
+# Native side questions, attachment URLs and OpenCode Go quota reads.
 reqwest.workspace = true
 # Read-only native subagent records in OpenCode's history database.
 rusqlite.workspace = true
 rusqlite.features = ["bundled"]
 secrecy.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 tokio.workspace = true
@@ -39,5 +38,5 @@ persistence.workspace = true
 tempfile.workspace = true
 # Paused clocks for startup and cancellation budgets.
 tokio = { workspace = true, features = ["test-util"] }
-# Offline model API and native observation server fakes.
+# Offline model API and quota server fakes.
 axum.workspace = true

@@ -12,6 +12,8 @@ pub const SCHEDULE_ID: &str = "ait.schedule-id";
 pub const SCHEDULE_RUN: &str = "ait.schedule-run";
 /// RFC 3339 end time of the schedule run, on an Agent the run keeps.
 pub const SCHEDULE_RUN_ENDED: &str = "ait.schedule-run-ended";
+// COMPAT(0.5.0): retire RPC normalization and the snapshot mirror together once
+// pre-rename clients are unsupported, no earlier than 2027-03-01.
 /// Legacy spelling of [`PARENT_AGENT_ID`].
 pub const LEGACY_PARENT_AGENT_ID: &str = "paseo.parent-agent-id";
 
@@ -26,21 +28,13 @@ const RENAMED: [(&str, &str); 4] = [
     ("paseo.schedule-run-ended", SCHEDULE_RUN_ENDED),
 ];
 
-/// Rewrite legacy keys in `labels` to their current names. A value already stored under the
-/// current key wins, and the legacy key is removed either way.
-///
-/// # Returns
-///
-/// `true` when `labels` changed.
-pub fn migrate(labels: &mut BTreeMap<String, String>) -> bool {
-    let mut changed = false;
+/// Normalize legacy client RPC keys in `labels`. A current key wins if both are present.
+pub fn normalize_rpc_input(labels: &mut BTreeMap<String, String>) {
     for (legacy, current) in RENAMED {
         if let Some(value) = labels.remove(legacy) {
             labels.entry(current.to_owned()).or_insert(value);
-            changed = true;
         }
     }
-    changed
 }
 
 /// Add the legacy spelling of the parent label for clients that still read it.

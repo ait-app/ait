@@ -111,7 +111,7 @@ it("commits the authoritative snapshot before buffered project updates", () => {
           projectDisplayName: "Renamed attached project",
           projectCustomName: "Personal name",
           projectRootPath: "/moved/attached",
-          projectKind: "directory",
+          projectKind: "non_git",
         },
       },
       {
@@ -120,7 +120,7 @@ it("commits the authoritative snapshot before buffered project updates", () => {
           projectId: "new-empty",
           projectDisplayName: "New empty project",
           projectRootPath: "/repo/new-empty",
-          projectKind: "directory",
+          projectKind: "non_git",
         },
       },
       { kind: "remove", projectId: "removed" },
@@ -132,7 +132,7 @@ it("commits the authoritative snapshot before buffered project updates", () => {
     projectDisplayName: "Renamed attached project",
     projectCustomName: "Personal name",
     projectRootPath: "/moved/attached",
-    projectKind: "directory",
+    projectKind: "non_git",
   });
   expect(session?.workspaces.get(attachedFeature.id)).toMatchObject({
     projectDisplayName: "Renamed attached project",

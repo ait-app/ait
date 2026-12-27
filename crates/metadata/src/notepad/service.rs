@@ -9,9 +9,6 @@ use domain::workspace::registry::MutationKind;
 use model::workspace::notepad::{NotepadStore, NotepadStoreError};
 use model::workspace::registry::{MutationSubscription, WorkspaceRegistry};
 
-/// Notebook file earlier versions kept in the checkout; a new notepad starts with its text.
-/// Removed with the import in 0.4.0 (docs/plans/README.md, compatibility cleanup).
-const LEGACY_NOTEBOOK: &str = ".ait-notebook.md";
 /// Times a write is decided again after the file changed under it.
 const WRITE_ATTEMPTS: u8 = 4;
 
@@ -73,20 +70,17 @@ impl WorkspaceNotepads {
         }
     }
 
-    /// Read the notepad of the active Workspace `workspace_id`, creating its file when absent;
-    /// a new file starts with the notebook file earlier versions kept in the checkout.
+    /// Read the active Workspace's notepad, creating an empty file for `workspace_id` if absent.
     /// # Errors
     /// Returns [`NotepadFailure::Workspace`] for an unknown or archived Workspace and
     /// [`NotepadFailure::Storage`] when the file cannot be created or read.
     pub(crate) fn notepad(&self, workspace_id: &str) -> Result<Notepad, NotepadFailure> {
-        let workspace = self
-            .workspaces
+        self.workspaces
             .get(workspace_id)
             .map_err(|_| NotepadFailure::Workspace)?
             .filter(|workspace| workspace.archived_at.is_none())
             .ok_or(NotepadFailure::Workspace)?;
-        let legacy = Path::new(&workspace.cwd).join(LEGACY_NOTEBOOK);
-        Ok(self.store.open(workspace_id, Some(&legacy))?)
+        Ok(self.store.open(workspace_id)?)
     }
 
     /// Apply `write` to the notepad of `workspace_id` and replace its file.

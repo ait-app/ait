@@ -129,7 +129,7 @@ fn plain(id: &str, cwd: &str) -> PersistedWorkspaceRecord {
     PersistedWorkspaceRecord {
         kind: PersistedWorkspaceKind::Directory,
         worktree_root: None,
-        is_paseo_owned_worktree: false,
+        is_managed_worktree: false,
         main_repo_root: None,
         ..workspace(id, cwd, cwd, "prj")
     }
@@ -363,12 +363,12 @@ fn archive(fixture: &Fixture, id: &str) {
 #[tokio::test]
 async fn the_reclaim_path_is_the_directory_archiving_the_last_workspace_deletes() {
     let external = PersistedWorkspaceRecord {
-        is_paseo_owned_worktree: false,
+        is_managed_worktree: false,
         ..workspace("external", "/elsewhere/topic", "/elsewhere/topic", "prj")
     };
     let checkout = PersistedWorkspaceRecord {
         kind: PersistedWorkspaceKind::LocalCheckout,
-        is_paseo_owned_worktree: false,
+        is_managed_worktree: false,
         ..workspace("checkout", "/repo/app", "/repo", "prj")
     };
     for (record, path, reclaim_path) in [

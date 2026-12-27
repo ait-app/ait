@@ -26,7 +26,8 @@ async fn status(state: &Shared) -> Value {
         "hub": {
             "status": state.relay.hub().status().await,
         },
-        "relay": relay::Status::default(),
+        // COMPAT(0.5.0): 0.3.x readers require this offline placeholder in publication responses.
+        "relay": {"connecting":false, "online":false, "epoch":null, "error":null},
     })
 }
 
@@ -83,7 +84,7 @@ fn classify(error: host_link::Error) -> (StatusCode, ErrorCode) {
     }
 }
 
-/// Execute a publication request, or `relay.stop` while publication control is installed.
+/// Execute an admitted request with the `publication` namespace consumed.
 ///
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
@@ -101,13 +102,16 @@ async fn execute(
     request: &model::Payload,
     state: &Shared,
 ) -> Result<Value, ErrorCode> {
+    // Read-only status also identifies hosts without an autonomous publication owner.
+    if method.path() == "status" {
+        return Ok(status(state).await);
+    }
     let control = state
         .publication_control
         .as_ref()
         .ok_or(ErrorCode::RelayManaged)?;
-    let (root, path) = method.split();
-    let result = match (root, path) {
-        ("publication", "authorize") => {
+    let result = match method.path() {
+        "authorize" => {
             let authorization = serde_json::from_value(request.params["authorization"].clone())
                 .map_err(|_| ErrorCode::InvalidMessage)?;
             let mode = request
@@ -118,20 +122,10 @@ async fn execute(
                 })?;
             control.authorize(authorization, mode).await
         }
-        ("publication" | "relay", "stop") => control.disconnect().await,
-        ("publication", "status") => Ok(()),
+        "stop" => control.disconnect().await,
         _ => return Err(ErrorCode::MethodNotFound),
     };
     result.map_err(|error| classify(error).1)?;
-    if root == "relay" {
-        return Ok(json!({
-            "serverId": state.info.server_id,
-            "instanceId": state.info.instance_id,
-            "platform": std::env::consts::OS,
-            "status": relay::Status::default(),
-            "management": state.relay_management(),
-        }));
-    }
     Ok(status(state).await)
 }
 

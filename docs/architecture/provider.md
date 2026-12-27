@@ -304,7 +304,8 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 - OpenCode 的 adapter 在 `crates/provider/opencode`，生产依赖为 `provider-core`、`provider-native` 与
   `domain`（`model`、`persistence` 与带 `test-support` 的 `provider` 仅测试使用），只公开 `OpenCodeClient`；
   `provider` 与 daemon 都不依赖它。`provider-builtin` 用 `Providers::with` 追加它，可执行文件默认 `opencode`，
-  由 `AIT_SERVER_OPENCODE_BIN` 覆盖。OpenCode 测试与 ACP、观测服务、子会话假程序和工具卡片、工具历史样本归
+  由 `AIT_SERVER_OPENCODE_BIN` 覆盖。只支持 [OpenCode 2.x（最低 2.0.25）](providers/README.md#opencode)。
+  OpenCode 测试与 ACP、子会话假程序和工具卡片、工具历史样本归
   `provider-opencode`，需要执行 worker、`AgentManager`、Timeline、所有权 lane 或 Provider 目录的场景使用
   `provider::testing`
   （[ADR-115](../decisions/providers/adr-115-opencode-acp-provider.md)、

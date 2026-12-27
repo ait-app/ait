@@ -1,108 +1,37 @@
 use super::*;
 
 #[tokio::test]
-async fn relay_control_is_negotiated_and_returns_only_public_runtime_state() {
+async fn retired_relay_control_is_absent_from_negotiation_dispatch_and_http() {
     let fixture = Fixture::start().await;
-    let mut socket = fixture.socket().await;
-    send(
-        &mut socket,
-        json!({"type":"hello","client_id":"relay-client",
-        "protocol":{"major":1,"min_minor":0,"max_minor":0},
-        "capabilities":relay::rpc::METHODS.iter().map(|method| method.name).collect::<Vec<_>>(),
-        "required_capabilities":["connection.single.v1"]}),
-    )
-    .await;
-    assert_eq!(receive(&mut socket).await["type"], "server_info");
-    let status = request(&mut socket, "relay.status.request", json!({})).await;
-    assert_eq!(status["result"]["serverId"], "stable");
-    assert_eq!(status["result"]["instanceId"], "instance");
-    assert_eq!(status["result"]["status"]["online"], false);
-    // The control connection is retired: start is never honored, whatever the grant.
-    let started = request(
-        &mut socket,
+    let methods = [
+        "relay.status.request",
         "relay.start.request",
-        json!({
-            "center_url":"http://127.0.0.1:9/api", "control_ticket":"a".repeat(64),
-            "node_session_id":"00000000-0000-0000-0000-000000000001"
-        }),
-    )
-    .await;
-    assert_eq!(started["code"], "not_implemented");
-    let status = request(&mut socket, "relay.status.request", json!({})).await;
-    assert_eq!(status["result"]["status"]["connecting"], false);
-    let stopped = request(&mut socket, "relay.stop.request", json!({})).await;
-    assert_eq!(stopped["result"]["status"]["connecting"], false);
-    assert!(!stopped.to_string().contains(TOKEN));
-    socket.close(None).await.unwrap();
-    fixture.stop().await;
-}
-
-#[tokio::test]
-async fn relay_control_rejects_requests_without_negotiation() {
-    let fixture = Fixture::start().await;
+        "relay.stop.request",
+    ];
     let mut socket = fixture.socket().await;
-    send(&mut socket, hello()).await;
-    receive(&mut socket).await;
-    let response = request(&mut socket, "relay.stop.request", json!({})).await;
-    assert_eq!(response["code"], "unsupported_capability");
+    let mut greeting = hello();
+    greeting["capabilities"] = json!(methods);
+    send(&mut socket, greeting).await;
+    let info = receive(&mut socket).await;
+    assert_eq!(info["negotiated_capabilities"], json!([]));
+    for method in methods {
+        assert_eq!(
+            request(&mut socket, method, json!({})).await["code"],
+            "method_not_found"
+        );
+    }
     socket.close(None).await.unwrap();
-    fixture.stop().await;
-}
 
-#[tokio::test]
-async fn retired_relay_control_stays_inert_behind_http_authentication() {
-    let fixture = Fixture::start().await;
-    let grant = json!({
-        "center_url":"http://127.0.0.1:9/api",
-        "control_ticket":"a".repeat(64),
-        "node_session_id":"00000000-0000-0000-0000-000000000001"
-    });
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
-    let endpoint = fixture.url("/api/relay/control");
-
-    assert_eq!(
-        client
-            .put(&endpoint)
-            .json(&grant)
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::UNAUTHORIZED
-    );
-    assert_eq!(
-        client
-            .put(&endpoint)
-            .bearer_auth(TOKEN)
-            .json(&grant)
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::GONE
-    );
-    let status: Value = client
-        .get(&endpoint)
-        .bearer_auth(TOKEN)
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-    assert_eq!(status["connecting"], false);
-    assert_eq!(status["online"], false);
-    assert_eq!(status["management"]["mode"], "external");
-    assert_eq!(
-        client
-            .delete(&endpoint)
+    for method in [Method::GET, Method::PUT, Method::DELETE] {
+        let response = client
+            .request(method, fixture.url("/api/relay/control"))
             .bearer_auth(TOKEN)
             .send()
             .await
-            .unwrap()
-            .status(),
-        StatusCode::NO_CONTENT
-    );
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
     fixture.stop().await;
 }
 
@@ -111,12 +40,17 @@ async fn managed_owner_rejects_external_http_and_rpc_control_but_allows_status()
     let fixture = Fixture::offline(Vec::new(), true).await;
     let client = reqwest::Client::new();
     for method in [Method::PUT, Method::DELETE] {
-        let result = client.request(method, fixture.url("/api/relay/control")).bearer_auth(TOKEN)
-            .json(&json!({"center_url":"https://example.invalid/api","control_ticket":"a".repeat(64),"node_session_id":uuid::Uuid::new_v4()})).send().await.unwrap();
+        let result = client
+            .request(method, fixture.url("/api/hub/control"))
+            .bearer_auth(TOKEN)
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
         assert_eq!(result.status(), StatusCode::CONFLICT);
     }
     let status: Value = client
-        .get(fixture.url("/api/relay/control"))
+        .get(fixture.url("/api/device/authorization"))
         .bearer_auth(TOKEN)
         .send()
         .await
@@ -127,9 +61,9 @@ async fn managed_owner_rejects_external_http_and_rpc_control_but_allows_status()
     assert_eq!(status["management"]["mode"], "managed");
     let mut socket = fixture.socket().await;
     send(&mut socket, json!({"type":"hello","client_id":"managed-test","protocol":{"major":1,"min_minor":0,"max_minor":0},
-        "capabilities":relay::rpc::METHODS.iter().map(|method| method.name).collect::<Vec<_>>(),"required_capabilities":["connection.single.v1"]})).await;
+        "capabilities":publication::METHODS.iter().map(|method| method.name).collect::<Vec<_>>(),"required_capabilities":["connection.single.v1"]})).await;
     receive(&mut socket).await;
-    for method in ["relay.start.request", "relay.stop.request"] {
+    for method in ["publication.authorize.request", "publication.stop.request"] {
         let response = request(&mut socket, method, json!({})).await;
         assert_eq!(response["code"], "relay_managed");
         assert_eq!(
@@ -137,7 +71,15 @@ async fn managed_owner_rejects_external_http_and_rpc_control_but_allows_status()
             model::ErrorCode::RelayManaged.message()
         );
     }
-    let response = request(&mut socket, "relay.status.request", json!({})).await;
+    let response = request(&mut socket, "publication.status.request", json!({})).await;
+    assert_eq!(response["result"]["serverId"], "stable");
+    assert_eq!(response["result"]["instanceId"], "instance");
+    assert_eq!(response["result"]["hub"]["status"]["online"], false);
+    assert_eq!(
+        response["result"]["relay"],
+        json!({"online": false, "connecting": false, "epoch": null, "error": null})
+    );
+    assert!(!response.to_string().contains(TOKEN));
     assert_eq!(response["result"]["management"]["mode"], "managed");
     socket.close(None).await.unwrap();
     fixture.stop().await;
