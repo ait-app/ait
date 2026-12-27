@@ -9,7 +9,23 @@ import sys
 root = Path(__file__).parent
 args = sys.argv[1:]
 if args == ["exec", "--help"]:
-    print("--cloud --env --json --effort")
+    help_file = root / "exec-help"
+    print(help_file.read_text() if help_file.exists() else "--cloud --env --json --model")
+    sys.exit(0)
+if args == ["debug", "models"]:
+    if Path("models.json").exists():
+        print(Path("models.json").read_text())
+        sys.exit(0)
+    print(json.dumps({"models": [
+        {"slug": "default", "display_name": "Other default", "visibility": "list"},
+        {"slug": "test-model", "display_name": "Test Model", "visibility": "list",
+         "default_reasoning_level": "high", "supported_reasoning_levels": [
+             {"effort": "medium"}, {"effort": "high"}, {"effort": "unsupported"}]},
+        {"slug": "test-model", "display_name": "Duplicate", "visibility": "list"},
+        {"slug": "hidden", "visibility": "hide"},
+        {"slug": "--env", "visibility": "list"},
+        {"slug": "second-model", "visibility": "list"},
+    ]}))
     sys.exit(0)
 assert args[0] == "exec" and "--cloud" in args and "--json" in args
 assert args[-1] == "-"
@@ -35,6 +51,10 @@ if text == "wait":
     signal.signal(signal.SIGINT, lambda *_: sys.exit(1))
 if text == "wrong-thread":
     thread = "acfff489-7f39-4db0-b4c9-cb06c697c64d"
+if text == "unsupported-model":
+    print("The 'private' model is not supported when using Codex with a ChatGPT account.",
+          file=sys.stderr)
+    sys.exit(1)
 send("thread.started", thread_id=thread)
 send("turn.started")
 if text == "wait":

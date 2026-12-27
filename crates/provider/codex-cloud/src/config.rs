@@ -1,5 +1,7 @@
 //! Environment and model are chosen once, before the first Cloud thread starts.
 
+use std::collections::HashSet;
+
 use domain::agent_runtime::StoredAgentConfig;
 use provider_core::ports::agent_session::AgentSessionError;
 use provider_core::protocol::provider::Details;
@@ -8,6 +10,9 @@ use serde_json::{Value, json};
 use crate::PROVIDER;
 
 const ENVIRONMENT: &str = "environmentId";
+const DEFAULT_MODEL: &str = "default";
+// Bound the Cloud contribution to the shared provider snapshot, including escaped labels.
+const MAX_MODELS: usize = 512;
 const LEVELS: [&str; 3] = ["low", "medium", "high"];
 
 pub(super) fn environment(config: &StoredAgentConfig) -> Option<&str> {
@@ -20,7 +25,7 @@ pub(super) fn environment(config: &StoredAgentConfig) -> Option<&str> {
 }
 
 pub(super) fn model(config: &StoredAgentConfig) -> Option<&str> {
-    config.model.as_deref().filter(|id| *id != "default")
+    config.model.as_deref().filter(|id| *id != DEFAULT_MODEL)
 }
 
 pub(super) fn environment_feature(config: &StoredAgentConfig) -> Value {
@@ -35,22 +40,62 @@ pub(super) fn environment_feature(config: &StoredAgentConfig) -> Value {
     })
 }
 
-pub(super) fn details(effort: bool) -> Details {
-    let mut model = json!({
-        "id":"default", "label":"Cloud default", "provider":PROVIDER, "isDefault":true
-    });
-    if effort {
-        model["thinkingOptions"] = Value::Array(
-            LEVELS
-                .iter()
-                .map(|level| json!({"id":level,"label":level}))
-                .collect(),
-        );
+/// Project the CLI catalog into Cloud choices. Only Cloud itself can choose the default.
+/// Expose reasoning levels only when `exec` accepts the effort flag.
+pub(super) fn details(catalog: &Value, effort: bool) -> Details {
+    let mut models = vec![model_entry(DEFAULT_MODEL, "Cloud default", None, effort)];
+    let mut seen = HashSet::from([DEFAULT_MODEL]);
+    for model in catalog["models"].as_array().into_iter().flatten() {
+        if models.len() == MAX_MODELS {
+            break;
+        }
+        let Some(id) = model["slug"].as_str() else {
+            continue;
+        };
+        if model["visibility"] != "list" || !identifier(id) || !seen.insert(id) {
+            continue;
+        }
+        let label = model["display_name"]
+            .as_str()
+            .map(str::trim)
+            .filter(|label| {
+                !label.is_empty() && label.len() <= 256 && !label.chars().any(char::is_control)
+            })
+            .unwrap_or(id);
+        models.push(model_entry(id, label, Some(model), effort));
     }
     Details {
-        models: vec![model],
+        models,
         ..Details::default()
     }
+}
+
+fn model_entry(id: &str, label: &str, native: Option<&Value>, effort: bool) -> Value {
+    let mut entry = json!({
+        "id":id, "label":label, "provider":PROVIDER, "isDefault":native.is_none()
+    });
+    if !effort {
+        return entry;
+    }
+    let mut options = Vec::with_capacity(LEVELS.len());
+    for level in LEVELS {
+        if let Some(model) = native {
+            if !model["supported_reasoning_levels"]
+                .as_array()
+                .is_some_and(|levels| levels.iter().any(|item| item["effort"] == level))
+            {
+                continue;
+            }
+            if model["default_reasoning_level"] == level {
+                entry["defaultThinkingOptionId"] = json!(level);
+            }
+        }
+        options.push(json!({"id":level,"label":level}));
+    }
+    if !options.is_empty() {
+        entry["thinkingOptions"] = Value::Array(options);
+    }
+    entry
 }
 
 fn identifier(id: &str) -> bool {

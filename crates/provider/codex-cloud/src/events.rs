@@ -14,6 +14,8 @@ pub(super) const LOST: &str =
 pub(super) const INVALID: &str = "Codex Cloud returned an invalid or mismatched response.";
 pub(super) const APPROVAL: &str =
     "Codex Cloud needs approval or user input. Open this thread in Codex to continue.";
+const MODEL_UNAVAILABLE: &str =
+    "Codex Cloud cannot use this model. Choose Cloud default or another model for a new thread.";
 
 pub(super) enum Update {
     Thread { id: Uuid, preparing: bool },
@@ -54,8 +56,13 @@ pub(super) fn classify(text: &str) -> Option<&'static str> {
         Some(LOST)
     } else if text.contains("unexpected argument '--effort'") {
         Some("Update Codex CLI to use --effort or select the default reasoning level.")
+    } else if text.contains("unexpected argument '--model'") {
+        Some("Update Codex CLI to use --model or choose Cloud default.")
+    } else if text.contains("model is not supported") || text.contains("unsupported_model") {
+        Some(MODEL_UNAVAILABLE)
     } else {
         match provider_native::diagnostics::classify(text) {
+            Category::Model => Some(MODEL_UNAVAILABLE),
             Category::Unknown => None,
             category => Some(category.message()),
         }

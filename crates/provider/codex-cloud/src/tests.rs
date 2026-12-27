@@ -47,15 +47,28 @@ fn unsupported_configuration_fails_closed() {
         })
         .is_err()
     );
-    assert!(
-        config::details(false).models[0]
-            .get("thinkingOptions")
-            .is_none()
-    );
+}
+
+#[test]
+fn cloud_catalog_uses_safe_labels_and_ignores_non_model_metadata() {
+    let catalog = json!({"models":[
+        {"slug":"m1","visibility":"list","display_name":" Model 1 ","base_instructions":"private"},
+        {"slug":"m2","visibility":"list","display_name":"two\nlines"},
+        {"slug":"m3","visibility":"list","display_name":"x".repeat(300)},
+        {"slug":"m4","visibility":"list","display_name":"  "},
+        {"slug":"m5","visibility":"hide"},
+        {"slug":"missing-visibility"},
+        {"visibility":"list"}
+    ]});
+    let models = config::details(&catalog, false).models;
     assert_eq!(
-        config::details(true).models[0]["thinkingOptions"][2]["id"],
-        "high"
+        models
+            .iter()
+            .map(|model| &model["label"])
+            .collect::<Vec<_>>(),
+        ["Cloud default", "Model 1", "m2", "m3", "m4"]
     );
+    assert!(models[1].get("base_instructions").is_none());
 }
 
 #[cfg(unix)]

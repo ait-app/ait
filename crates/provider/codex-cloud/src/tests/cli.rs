@@ -59,6 +59,10 @@ impl Fixture {
     fn confirm(&self, value: &Value) {
         fs::write(self.root.path().join("confirmation"), value.to_string()).unwrap();
     }
+
+    async fn models(&self) -> Vec<Value> {
+        self.client.discover(&self.spec.cwd).await.unwrap().models
+    }
 }
 
 fn repository(path: &Path, origin: &str) {
@@ -112,12 +116,151 @@ async fn drain(session: &mut dyn AgentSession, success: bool) -> Vec<Value> {
 }
 
 #[tokio::test]
+async fn cloud_model_choices() {
+    let fixture = Fixture::new(&[], true);
+    let Fixture { client, spec, .. } = &fixture;
+    let models = fixture.models().await;
+    assert_eq!(
+        models,
+        vec![
+            json!({
+                "provider":"codex-cloud","id":"default",
+                "label":"Cloud default","isDefault":true
+            }),
+            json!({
+                "provider":"codex-cloud","id":"test-model",
+                "label":"Test Model","isDefault":false
+            }),
+            json!({
+                "provider":"codex-cloud","id":"second-model",
+                "label":"second-model","isDefault":false
+            }),
+        ]
+    );
+    let mut session = client.create_session(spec).await.unwrap();
+    let mut chosen = spec.config.clone();
+    chosen.model = models[2]["id"].as_str().map(str::to_owned);
+    session.start_turn("task", &chosen).await.unwrap();
+    drain(&mut *session, true).await;
+    assert_eq!(session.runtime_info().await.unwrap().model, chosen.model);
+    assert_eq!(
+        fixture.calls()[0]["args"],
+        json!([
+            "exec",
+            "--cloud",
+            "--json",
+            "--skip-git-repo-check",
+            "--env",
+            "env_123",
+            "--model",
+            "second-model",
+            "--",
+            "-"
+        ])
+    );
+}
+
+#[tokio::test]
+async fn cloud_model_choices_limit_efforts_to_the_cli_and_model() {
+    let fixture = Fixture::new(&[], false);
+    fs::write(
+        fixture.root.path().join("exec-help"),
+        "--cloud --env --json --model --effort",
+    )
+    .unwrap();
+    let models = fixture.models().await;
+    assert_eq!(models[0]["thinkingOptions"][2]["id"], "high");
+    assert_eq!(
+        models[1]["thinkingOptions"],
+        json!([
+            {"id":"medium","label":"medium"}, {"id":"high","label":"high"}
+        ])
+    );
+    assert_eq!(models[1]["defaultThinkingOptionId"], "high");
+    assert!(models[2].get("thinkingOptions").is_none());
+}
+
+#[tokio::test]
+async fn cloud_model_choices_fall_back_to_server_selection_without_overriding_it() {
+    let mut fixture = Fixture::new(&[], true);
+    let catalog = fixture.root.path().join("models.json");
+    for invalid in ["not JSON", r#"{"models":[]}"#, r#"{"models":"invalid"}"#] {
+        fs::write(&catalog, invalid).unwrap();
+        let models = fixture.models().await;
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0]["id"], "default");
+        assert_eq!(models[0]["isDefault"], true);
+    }
+    fixture.spec.config.model = Some("default".into());
+    let mut session = fixture.client.create_session(&fixture.spec).await.unwrap();
+    session
+        .start_turn("task", &fixture.spec.config)
+        .await
+        .unwrap();
+    drain(&mut *session, true).await;
+    assert_eq!(
+        fixture.calls()[0]["args"],
+        json!([
+            "exec",
+            "--cloud",
+            "--json",
+            "--skip-git-repo-check",
+            "--env",
+            "env_123",
+            "--",
+            "-"
+        ])
+    );
+}
+
+#[tokio::test]
+async fn cloud_model_choices_require_the_model_flag() {
+    let fixture = Fixture::new(&[], false);
+    fs::write(
+        fixture.root.path().join("exec-help"),
+        "--cloud --env --json --model-provider --effort-limit",
+    )
+    .unwrap();
+    let models = fixture.models().await;
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0]["id"], "default");
+    assert!(models[0].get("thinkingOptions").is_none());
+}
+
+#[tokio::test]
+async fn legacy_cloud_handles_reopen_with_structured_state_in_metadata() {
+    let fixture = Fixture::new(&[], true);
+    let Fixture { client, spec, .. } = &fixture;
+    for (session_id, state) in [
+        (format!("draft:{THREAD}"), json!({"draft":true})),
+        (
+            THREAD.to_owned(),
+            json!({"environmentId":"env_123","model":"test-model","preparing":false}),
+        ),
+    ] {
+        let legacy = AgentPersistenceHandle {
+            provider: PROVIDER.to_owned(),
+            session_id,
+            native_handle: Some(state.clone()),
+            metadata: None,
+        };
+        let session = client
+            .resume_session(&legacy, spec, AgentResumePurpose::Interactive)
+            .await
+            .unwrap();
+        let handle = session.persistence().unwrap();
+        assert_eq!(handle.session_id, legacy.session_id);
+        assert!(handle.native_handle.is_none());
+        assert_eq!(handle.metadata.unwrap()["cloudBinding"], state);
+    }
+}
+
+#[tokio::test]
 async fn auto_creates_once_and_resumes_by_uuid_even_after_close() {
     let fixture = Fixture::new(&[], false);
     let Fixture { client, spec, .. } = &fixture;
     repository(Path::new(&spec.cwd), "git@github.com:Org/Code.git");
     assert!(client.is_available().await.unwrap());
-    assert_eq!(client.discover(&spec.cwd).await.unwrap().models.len(), 1);
     assert_eq!(
         client.draft_features(spec).await.unwrap()[0]["value"],
         "auto"
@@ -295,6 +438,30 @@ async fn invalid_auto_origin_or_one_unsupported_member_blocks_all_submission() {
 }
 
 #[tokio::test]
+async fn a_model_rejection_before_thread_creation_keeps_the_draft_editable() {
+    let fixture = Fixture::new(&[], true);
+    let Fixture { client, spec, .. } = &fixture;
+    let mut session = client.create_session(spec).await.unwrap();
+    let draft = session.persistence();
+    session
+        .start_turn("unsupported-model", &spec.config)
+        .await
+        .unwrap();
+    drain(&mut *session, false).await;
+    let reason = session.failure_message().unwrap();
+    assert!(reason.contains("Cloud default"));
+    assert!(!reason.contains("private"));
+    assert_eq!(session.persistence(), draft);
+    assert_eq!(fixture.calls().len(), 1);
+
+    let mut updated = spec.config.clone();
+    updated.model = Some("default".into());
+    session.start_turn("retry", &updated).await.unwrap();
+    drain(&mut *session, true).await;
+    assert_eq!(session.runtime_info().await.unwrap().model, updated.model);
+}
+
+#[tokio::test]
 async fn failures_do_not_leak_diagnostics_or_repeat_the_request() {
     for input in ["approval", "disconnect", "failed", "late-error"] {
         let fixture = Fixture::new(&[], true);
@@ -339,6 +506,7 @@ async fn host_reopens_empty_drafts_and_keeps_the_cloud_identity_and_timeline_acr
     use provider::service::agent_manager::AgentManager;
     use provider::storage::timeline::Timeline;
     use provider::testing::{Manager, timeline_entries};
+    use provider_core::protocol::agent_config::{ConfigPatch, NullableSetting};
 
     let fixture = Fixture::new(&[], true);
     let registry = fixture.root.path().join("agents.json");
@@ -357,7 +525,22 @@ async fn host_reopens_empty_drafts_and_keeps_the_cloud_identity_and_timeline_acr
 
     for (input, pending) in [("initial", true), ("follow-up", false)] {
         let mut host = restart();
+        // A freshly started Host can receive a model change before reopening the writer.
+        let model = if pending {
+            "second-model"
+        } else {
+            "test-model"
+        };
+        let patch = ConfigPatch {
+            model_id: NullableSetting::Set(model.to_owned()),
+            ..ConfigPatch::default()
+        };
+        assert_eq!(host.configure("agent", &patch).await.is_ok(), pending);
         let restored = host.resume("agent").await.unwrap();
+        assert_eq!(
+            restored.config.unwrap().model.as_deref(),
+            Some("second-model")
+        );
         let id = restored.persistence.unwrap().session_id;
         if pending {
             assert!(id.starts_with("draft:"));

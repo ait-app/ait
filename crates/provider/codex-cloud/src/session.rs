@@ -18,6 +18,8 @@ use crate::exec::Run;
 use crate::repositories::Project;
 use crate::{CodexCloudClient, PROVIDER, config};
 
+const CLOUD_BINDING: &str = "cloudBinding";
+
 #[derive(Debug)]
 struct Active {
     turn: String,
@@ -54,6 +56,34 @@ fn binding(config: &StoredAgentConfig, preparing: bool) -> Value {
     })
 }
 
+/// Validate the saved model and environment and return whether setup still needs to finish.
+pub(super) fn saved_preparation(
+    handle: &AgentPersistenceHandle,
+    config: &StoredAgentConfig,
+) -> Result<bool, AgentSessionError> {
+    // Older Cloud sessions put structured state in the string-only nativeHandle field.
+    let state = handle
+        .metadata
+        .as_ref()
+        .and_then(|metadata| metadata.get(CLOUD_BINDING))
+        .or(handle.native_handle.as_ref())
+        .ok_or(AgentSessionError::Rejected)?;
+    if handle.provider != PROVIDER {
+        return Err(AgentSessionError::Rejected);
+    }
+    if handle.session_id.starts_with("draft:") {
+        return (*state == json!({"draft":true}))
+            .then_some(false)
+            .ok_or(AgentSessionError::Rejected);
+    }
+    let preparing = state["preparing"]
+        .as_bool()
+        .ok_or(AgentSessionError::Rejected)?;
+    (*state == binding(config, preparing))
+        .then_some(preparing)
+        .ok_or(AgentSessionError::Rejected)
+}
+
 pub(super) fn open(
     client: &CodexCloudClient,
     spec: &AgentSessionSpec,
@@ -79,28 +109,13 @@ pub(super) fn open(
         closed: false,
     };
     if let Some(handle) = handle {
-        let state = handle
-            .native_handle
-            .as_ref()
-            .ok_or(AgentSessionError::Rejected)?;
-        if handle.provider != PROVIDER {
-            return Err(AgentSessionError::Rejected);
-        }
+        session.preparing = saved_preparation(handle, &spec.config)?;
         if let Some(id) = handle.session_id.strip_prefix("draft:") {
-            if *state != json!({"draft":true}) {
-                return Err(AgentSessionError::Rejected);
-            }
             session.draft = Uuid::parse_str(id).map_err(|_| AgentSessionError::Rejected)?;
-            return Ok(Box::new(session));
+        } else {
+            session.thread =
+                Some(Uuid::parse_str(&handle.session_id).map_err(|_| AgentSessionError::Rejected)?);
         }
-        session.preparing = state["preparing"]
-            .as_bool()
-            .ok_or(AgentSessionError::Rejected)?;
-        if *state != binding(&spec.config, session.preparing) {
-            return Err(AgentSessionError::Rejected);
-        }
-        session.thread =
-            Some(Uuid::parse_str(&handle.session_id).map_err(|_| AgentSessionError::Rejected)?);
     }
     Ok(Box::new(session))
 }
@@ -161,8 +176,8 @@ impl AgentSession for Session {
         Some(AgentPersistenceHandle {
             provider: PROVIDER.to_owned(),
             session_id,
-            native_handle: Some(state),
-            metadata: None,
+            native_handle: None,
+            metadata: Some([(CLOUD_BINDING.to_owned(), state)].into()),
         })
     }
 

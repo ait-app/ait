@@ -199,8 +199,12 @@ npm run dev:mobile
 - Codex 使用本机 `codex app-server`；`AIT_SERVER_CODEX_BIN` 覆盖程序路径。
 - [CodexCloud](../architecture/providers/README.md#codexcloud) 使用同一个可执行文件。用 Host 账号通过
   ChatGPT 登录 Codex，确认 `codex exec --help` 列出 `--cloud` 和 `--env`。新建 Agent 时选择
-  **CodexCloud**，在“云端环境”中自动识别 GitHub 仓库，或填入账号可访问的已保存环境 ID。
-  SDK 调用在 `featureValues.environmentId` 填写 ID，省略或传 `auto` 时自动识别。
+  **CodexCloud**，在发送第一条消息前选择模型，或保留 **Cloud default** 让云端选择。
+  如果只看到默认项，请在 Host 上确认 `codex exec --help` 列出 `--model`，且 `codex debug models` 能返回模型目录。
+  如果云端账号无法使用指定的模型，可在草稿里重新选择。已启动的云端线程沿用原模型，换模型请新建 Agent。
+  在“云端环境”中可自动识别 GitHub 仓库，或填入账号可访问的已保存环境 ID。
+  SDK 可通过 `listProviderModels("codex-cloud", { cwd })` 获取候选项，创建 Agent 时在 `model` 中传入模型 ID。
+  在 `featureValues.environmentId` 填写环境 ID，省略或传 `auto` 时自动识别。
   super workspace 会额外使用一轮核对所有成员，请确保云端有权读取每个仓库。提交前先推送需要的代码，
   云端修改不会自动写回本地。
 - [Claude Code](claude-code.md)使用本机认证与原生会话；`AIT_SERVER_CLAUDE_BIN` 覆盖路径。
