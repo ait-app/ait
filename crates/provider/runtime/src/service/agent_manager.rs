@@ -525,16 +525,22 @@ impl AgentManager {
             record.model_preset.as_ref(),
             patch,
         );
+        let client = self
+            .clients
+            .get(&record.provider)
+            .ok_or_else(|| AgentManagerError::ProviderUnavailable(record.provider.clone()))?;
         if let Some(agent) = self.live.get(&record.id) {
             agent.overlay.apply(&mut effective);
             agent
                 .session
                 .validate_config_update(&effective)
                 .map_err(|_| AgentManagerError::InvalidRequest)?;
+        } else if let Some(handle) = &record.persistence
+            && !client.accepts_saved_config(handle, &effective)
+        {
+            return Err(AgentManagerError::InvalidRequest);
         }
-        self.clients
-            .get(&record.provider)
-            .ok_or_else(|| AgentManagerError::ProviderUnavailable(record.provider.clone()))?
+        client
             .validate_selection(&AgentSessionSpec {
                 provider: record.provider.clone(),
                 cwd: record.cwd.clone(),

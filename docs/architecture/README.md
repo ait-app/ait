@@ -89,6 +89,8 @@ Agent、终端 ──attention──> Workspace 活动状态、通知、Bot
 - 经[分享](share.md)连进来的访客是一种受限的 Client，走同一套协议，每个请求受分享范围约束。
 - Agent 直接保存 Provider 名称和一份会话配置，没有独立的“执行配置”记录可供引用。
   它按身份引用的只有[模型预设](model-preset.md)。
+  Host 重启后，即使 Session 尚未恢复，Provider 的 adapter 也可以依据持久句柄拒绝与原生会话冲突的配置
+  （[ADR-1260](../decisions/providers/adr-1260-saved-session-config-validation.md)）。
 - 执行分三层：Agent 是持久的身份和记录，Session 是它存活时持有的活动原生会话（`AgentSession`），
   原生会话是 Provider 一侧可恢复的持久会话。客户端、Bot 和 Schedule 都按 Agent 寻址，只有运行时创建 Session，
   见 [Agent 与 Session](agent.md#agent-与-session)。

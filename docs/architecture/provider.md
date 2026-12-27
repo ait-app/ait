@@ -43,6 +43,9 @@ adapter 是把一个 Provider 接入运行时的实现，对外只有一个 `Age
 - **身份与可用性**：标识、原生程序当前能否启动，以及不可用时给用户看的诊断。
 - **行为声明**：不做 I/O 的方法，回答“这个 adapter 支持什么、遇到某种情况该怎么处理”。运行时只读这些声明，
   不按标识分支；新 adapter 的特殊行为加在这里，而不是加在运行时里。
+  保存模型选择或应用模型预设时，adapter 可通过 `accepts_saved_config` 检查持久句柄中的绑定，
+  无需先启动原生会话。默认不额外限制选择，活动会话仍通过 `validate_config_update` 校验
+  （[ADR-1260](../decisions/providers/adr-1260-saved-session-config-validation.md)）。
 - **发现**：返回 `Details`，即模型、模式和功能三个列表。三者在 Rust 一侧都是不解释的 JSON，
   形状由协议包里的 `AgentModelDefinition`、`AgentMode` 和 `AgentFeature` 定义；思考等级是模型定义的一部分。
 - **会话与辅助调用**：创建或恢复 [Session](agent.md#agent-与-session)，以及不经过 Session 的原生历史、

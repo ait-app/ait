@@ -159,8 +159,13 @@
 
 - `codex-cloud` 复用 Host 的 Codex CLI 和 ChatGPT 登录。每轮通过标准输入提交提示词，按行读取
   `codex exec --cloud --json` 的回复。首次收到 `thread.started` 后，原生线程 UUID 取代草稿的本地标识。
-  后续进程只按这个 UUID 续聊，沿用创建时的环境和模型。Timeline 保存本机收到的消息，CLI 不提供历史回放。
+  后续进程只按这个 UUID 续聊，沿用创建时的环境和模型。恢复状态写入 `metadata.cloudBinding`，
+  仍可读取旧版 `nativeHandle` 中的对象。Host 重启后，首次续聊前也会核对模型和环境绑定，空草稿仍可更改。
+  Timeline 保存本机收到的消息，CLI 不提供历史回放。
   一条完整的助手消息可能只是进度说明，成功还需要本轮完成事件和进程正常退出。
+- 模型选择器保留 `Cloud default`，此时由云端选模型。若 `exec` 支持 `--model`，适配器还会在当前目录读取
+  `codex debug models` 的可见模型，只在创建线程时传入选中的模型 ID。CLI 目录不保证云端账号有权使用每个模型。
+  目录读取失败时仍可使用云端默认值。只有 `exec` 支持 `--effort` 时才展示思考等级，指定模型时还需该模型支持。
 - 普通 Workspace 自动模式要求当前目录所属仓库有 GitHub.com 的 `origin`。指定已保存环境时，
   本地目录可以没有 Git 仓库。云端使用自己的 checkout，不同步本地分支、未推送提交或工作树修改。
 - super workspace 的成员由 Host 按 Workspace ID 读取登记记录，忽略未登记目录。两种模式都先解析

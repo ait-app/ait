@@ -31,6 +31,7 @@ export const agentControls = {
     roleModelDetail: "{{role}}：{{model}}",
   },
   cloud: {
+    modelLocked: "如需更换模型，请新建 CodexCloud Agent。",
     label: "云端环境",
     auto: "自动识别 GitHub 仓库",
     enter: "指定云端环境…",

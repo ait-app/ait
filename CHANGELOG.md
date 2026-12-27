@@ -43,6 +43,13 @@
   waiting, your message is withdrawn and marked failed or cancelled; send it again to run it.
   Update the Host daemon to use it.
 
+- You can now choose a model for a new **CodexCloud** agent before sending the first message.
+  Update the Host daemon to see the models listed by its Codex CLI, or keep **Cloud default** to
+  let Cloud choose. Existing Cloud threads keep their original model.
+
+- Fixed a client validation error that could prevent **CodexCloud** agents from opening after
+  creation. Existing drafts and threads can still be resumed.
+
 ## 0.3.30 - 2026-12-27
 
 - Long Antigravity conversations (whose full trajectory exceeds 16 MiB) no longer lose mid-turn

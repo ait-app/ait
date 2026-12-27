@@ -247,6 +247,11 @@ impl super::AgentManager {
                 );
                 let (effective, _) =
                     select(&effective, record.model_preset.as_ref(), reference, &preset);
+                if let Some(handle) = &record.persistence
+                    && !client.accepts_saved_config(handle, &effective)
+                {
+                    return Err(ErrorCode::InvalidMessage);
+                }
                 client
                     .validate_selection(&provider_core::ports::agent_session::AgentSessionSpec {
                         provider: record.provider.clone(),
