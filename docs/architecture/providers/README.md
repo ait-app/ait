@@ -58,6 +58,12 @@
 - 时间线从 JSONL 文件末尾分块倒读，以字节位置和边界摘要续读。通常每页读取 100 条记录或 4 MiB，
   工具结果与对应调用一起读取。完整导入和显式检查仍受 128 MiB 和 65536 条记录限制。
   最多保留 512 条非 UUID 客户端输入映射，优先保留近期输入，较早的消息可由原生 UUID 标识。
+- 会话回退（`conversation`）定位原生 `user` 记录、已吸收的 mid-turn steer（`attachment` 中
+  `queued_command` 的 `source_uuid`）或持久化的有界提交锚点（`promptAnchors`，上限 64，在原生回显或
+  `command_lifecycle` 确认后移除），把目标之前的主链前缀分叉为新会话并重映射 `queued_command.source_uuid`；
+  前缀停在未闭合的 `tool_use` 或活跃尾部时补写中断 `tool_result` 与合成收尾 assistant（回放时隐藏）以保持分叉可恢复。
+  文件回退（`files` / `both`）对非原生消息仅在目标之后无工具调用时视为无变更，或在首次 `tool_use` 前存在带
+  `file-history-snapshot` 的后续 `user` 记录时复用该检查点，否则拒绝而不误报成功（`rewind.rs`）。
 
 ## DeepSeek Harness
 

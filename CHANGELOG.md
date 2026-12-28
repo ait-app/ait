@@ -1,5 +1,13 @@
 # Ait changelog
 
+## Unreleased
+
+- Fixed **Claude Code** conversation and file rewind failing with `AgentIo` when reverting a
+  mid-turn follow-up message (whether absorbed by Claude Code or cancelled before absorption) or
+  when a prior tool call was interrupted. Absorbed mid-turn prompts now replay with their message
+  ID, newly submitted prompts record a bounded rewind anchor until confirmed, and rejected rewind
+  targets report `InvalidMessage` instead of `AgentIo`. Update the Host daemon to use it.
+
 ## 0.4.0 - 2026-12-27
 
 - **Before upgrading**, stop Ait and back up your Host data directory. If you are coming from
