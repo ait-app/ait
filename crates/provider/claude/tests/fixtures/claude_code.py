@@ -18,6 +18,7 @@ project = "".join(c if c.isascii() and c.isalnum() else "-" for c in str(cwd.res
 history = config / "projects" / project / (session + ".jsonl")
 model = next((arg.split("=", 1)[1] for arg in args if arg.startswith("--model=")), "sonnet")
 pending = None
+held_tool = None
 timestamp = "2026-09-26T00:00:00Z"
 
 def emit(value):
@@ -106,14 +107,55 @@ for line in sys.stdin:
             result = {}
         emit({"type":"control_response", "response":{"subtype":"success", "request_id":message["request_id"], "response":result}})
     elif message["type"] == "user":
+        prompt_content = message["message"]["content"]
+        prompt = prompt_content
+        if isinstance(prompt, list):
+            prompt = " ".join(block.get("text", "[Image attachment]") for block in prompt)
+        if held_tool and message.get("priority") == "next":
+            save({"type": "queue-operation", "operation": "enqueue", "content": prompt})
+            if prompt == "absorb-steer":
+                call_id, tool_uuid = held_tool
+                held_tool = None
+                tr_uuid = str(uuid.uuid4())
+                tr = {"type": "user", "uuid": tr_uuid, "parentUuid": tool_uuid, "isSidechain": False,
+                    "session_id": session, "message": {"role": "user", "content": [
+                        {"type": "tool_result", "tool_use_id": call_id, "content": "ok", "is_error": False}]}}
+                save(tr)
+                emit(tr)
+                save({"type": "queue-operation", "operation": "remove", "reason": "absorbed_mid_turn",
+                    "commandUuid": message["uuid"], "content": prompt})
+                att = {"type": "attachment", "uuid": str(uuid.uuid4()), "parentUuid": tr_uuid,
+                    "isSidechain": False, "attachment": {"type": "queued_command",
+                    "commandMode": "prompt", "rowSource": "local", "source_uuid": message["uuid"],
+                    "prompt": prompt_content, "timestamp": timestamp}}
+                save(att)
+                emit({"type": "command_lifecycle", "state": "started", "command_uuid": message["uuid"],
+                    "session_id": session})
+                finish("Claude: absorbed " + prompt)
+            continue
         if message.get("priority") == "next":
             emit({"type":"result", "subtype":"success", "is_error":False, "session_id":session, "result":"Earlier turn"})
         emit(message)
         save(message)
-        prompt = message["message"]["content"]
-        if isinstance(prompt, list):
-            prompt = " ".join(block.get("text", "[Image attachment]") for block in prompt)
         emit({"type":"system", "subtype":"init", "session_id":session, "model":model})
+        if prompt == "tool-hold":
+            text_uuid = str(uuid.uuid4())
+            text_rec = {"type": "assistant", "uuid": text_uuid, "parentUuid": message["uuid"],
+                "isSidechain": False, "session_id": session, "message": {"id": "msg-tool-hold",
+                "model": model, "stop_reason": "tool_use",
+                "content": [{"type": "text", "text": "Running tool"}]}}
+            save(text_rec)
+            emit(text_rec)
+            tool_uuid = str(uuid.uuid4())
+            tool_rec = {"type": "assistant", "uuid": tool_uuid, "parentUuid": text_uuid,
+                "isSidechain": False, "session_id": session, "message": {"id": "msg-tool-hold",
+                "model": model, "stop_reason": "tool_use", "content": [
+                    {"type": "tool_use", "id": "call-tool-hold", "name": "Bash",
+                     "input": {"command": "echo hold"}}]}}
+            save(tool_rec)
+            emit(tool_rec)
+            held_tool = ("call-tool-hold", tool_uuid)
+            continue
         if "--tools=" in args and (cwd / "metadata-response.json").exists():
             emit({"type":"result","subtype":"success","is_error":False,"session_id":session,
                 "structured_output":json.loads((cwd / "metadata-response.json").read_text())})

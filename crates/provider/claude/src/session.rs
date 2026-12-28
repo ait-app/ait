@@ -37,6 +37,9 @@ struct ClaudeSession {
     children: super::subagents::live::Live,
     notes: provider_native::notes::Notes,
     inputs: super::inputs::Inputs,
+    anchors: super::rewind::Anchors,
+    /// Latest main-chain record UUID observed or submitted, used to anchor unabsorbed prompts.
+    last_anchor: Option<String>,
     /// Native session whose existing transcript passed identity and cwd validation.
     validated: Option<String>,
 }
@@ -94,6 +97,12 @@ pub(super) async fn open(
                 .and_then(|(handle, _)| handle.metadata.as_ref())
                 .and_then(|metadata| metadata.get("clientMessageIds")),
         )?,
+        anchors: super::rewind::Anchors::restore(
+            resume
+                .and_then(|(handle, _)| handle.metadata.as_ref())
+                .and_then(|metadata| metadata.get(super::rewind::ANCHORS)),
+        )?,
+        last_anchor: None,
         metadata: resume.map_or_else(
             || Some(super::rewind::fresh(&id, spec).resume_metadata),
             |(handle, _)| handle.metadata.clone(),
@@ -124,6 +133,9 @@ impl ClaudeSession {
         for record in records {
             if record["isSidechain"] == true || record["parent_tool_use_id"].is_string() {
                 continue;
+            }
+            if let Some(uuid) = super::rewind::anchor_uuid(record) {
+                self.last_anchor = Some(uuid.to_owned());
             }
             self.inputs.recent(record);
             self.usage.observe(record);
@@ -236,6 +248,11 @@ impl ClaudeSession {
         }
         if let Some(saved) = self.notes.saved() {
             metadata.insert("controlNotes".to_owned(), saved);
+        }
+        if let Some(saved) = self.anchors.saved() {
+            metadata.insert(super::rewind::ANCHORS.to_owned(), saved);
+        } else {
+            metadata.remove(super::rewind::ANCHORS);
         }
         AgentPersistenceHandle {
             provider: "claude".to_owned(),
@@ -524,8 +541,11 @@ impl ClaudeSession {
         }
         let old = std::mem::replace(&mut self.id, id.to_owned());
         self.info.session_id = Some(self.id.clone());
+        self.anchors.clear();
+        self.last_anchor = None;
         if let Some(metadata) = &mut self.metadata {
             metadata.remove(super::rewind::FRESH);
+            metadata.remove(super::rewind::ANCHORS);
         }
         self.stream.events.push_back(AgentTurnEvent::Timeline(streaming::entry(&format!("session:{id}"),
             json!({"type":"notification","level":"info","message":format!("Claude changed native session: {old} -> {id}")}), message)));
@@ -533,6 +553,16 @@ impl ClaudeSession {
     }
 
     fn observe_input(&mut self, message: &Value) {
+        if let Some(uuid) = super::rewind::anchor_uuid(message) {
+            self.last_anchor = Some(uuid.to_owned());
+        } else if message["type"] == "command_lifecycle"
+            && matches!(message["state"].as_str(), Some("started" | "completed"))
+            && let Some(uuid) = message["command_uuid"]
+                .as_str()
+                .filter(|id| Uuid::parse_str(id).is_ok())
+        {
+            self.last_anchor = Some(uuid.to_owned());
+        }
         let id = match message["type"].as_str() {
             Some("user") => message["uuid"].as_str(),
             Some("command_lifecycle")
@@ -544,6 +574,7 @@ impl ClaudeSession {
         };
         if let Some(id) = id {
             self.unread_steers.remove(id);
+            self.anchors.confirm(id);
         }
         if message["type"] == "system" {
             if message["subtype"] == "status" {
@@ -601,6 +632,8 @@ impl ClaudeSession {
             .ok_or(AgentSessionError::Failed)?
             .send(&message)
             .await?;
+        self.anchors.record(id.clone(), self.last_anchor.clone());
+        self.last_anchor = Some(id.clone());
         self.unread_steers.insert(id);
         self.stream.record(&message)?;
         Ok(())
@@ -749,6 +782,8 @@ impl AgentSession for ClaudeSession {
             .ok_or(AgentSessionError::Failed)?
             .send(&message)
             .await?;
+        self.anchors.record(id.clone(), self.last_anchor.clone());
+        self.last_anchor = Some(id.clone());
         self.stream.next_turn();
         self.unread_steers.clear();
         self.compacting = false;

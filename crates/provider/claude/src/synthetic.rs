@@ -89,6 +89,48 @@ pub(super) fn injected(record: &Value) -> bool {
     record["isMeta"] == true || record["isSynthetic"] == true || record["noCommandRan"] == true
 }
 
+/// Extract `(message_id, prompt_content)` from an absorbed mid-turn user steer attachment.
+///
+/// Claude Code records mid-turn steers absorbed between tool calls as `attachment` records
+/// with `attachment.type == "queued_command"` and `commandMode == "prompt"`, carrying the
+/// original stdin UUID in `source_uuid`. Task notifications and subagent peer hand-backs use
+/// the same attachment type but set `commandMode`, `origin`, or `isMeta`.
+pub(super) fn queued_user_prompt(record: &Value) -> Option<(&str, &Value)> {
+    if record["type"] != "attachment"
+        || record["isSidechain"] == true
+        || record
+            .get("parent_tool_use_id")
+            .is_some_and(|id| !id.is_null())
+        || injected(record)
+    {
+        return None;
+    }
+    let attachment = record.get("attachment")?;
+    if attachment["type"] != "queued_command"
+        || attachment["commandMode"] != "prompt"
+        || injected(attachment)
+        || attachment
+            .get("origin")
+            .is_some_and(|origin| !origin.is_null())
+    {
+        return None;
+    }
+    let id = attachment["source_uuid"]
+        .as_str()
+        .or_else(|| record["uuid"].as_str())
+        .filter(|id| !id.is_empty() && id.len() <= 1024)?;
+    let prompt = attachment.get("prompt")?;
+    Some((id, prompt))
+}
+
+/// Claude Code closes interrupted tool calls on resume with a synthetic `No response requested.`
+/// assistant record; hide that placeholder while keeping API error notices visible.
+pub(super) fn synthetic_closing_text(record: &Value, content: &str) -> bool {
+    record["message"]["model"] == "<synthetic>"
+        && record["isApiErrorMessage"] != true
+        && content.trim() == "No response requested."
+}
+
 /// Returns the text a user bubble should show, or `None` for transcript noise.
 ///
 /// Slash commands are recorded as `<command-name>`/`<command-args>` XML; they read back as the

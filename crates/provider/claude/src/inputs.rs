@@ -63,8 +63,12 @@ impl Inputs {
 
     /// Protect recently replayed IDs when a legacy map has no insertion order.
     pub(super) fn recent(&mut self, record: &Value) {
-        if record["type"] == "user"
-            && let Some(id) = record["uuid"].as_str()
+        let id = if record["type"] == "user" {
+            record["uuid"].as_str()
+        } else {
+            super::synthetic::queued_user_prompt(record).map(|(id, _)| id)
+        };
+        if let Some(id) = id
             && self.mappings.contains_key(id)
         {
             self.order.retain(|key| key != id);
