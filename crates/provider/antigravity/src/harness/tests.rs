@@ -322,6 +322,7 @@ async fn steer_root_posts_once_with_client_message_id_and_validates_text() {
         http: HttpClient::builder().no_proxy().build().unwrap(),
         origin: format!("http://127.0.0.1:{port}"),
         root: ROOT.to_owned(),
+        initial_num_steps: None,
         _log: Arc::new(NamedTempFile::new().unwrap()),
     };
     let config = CascadeConfig::from_value(&json!({
@@ -446,6 +447,7 @@ async fn executor_metadatas_uses_paged_rpc_and_falls_back_only_when_unimplemente
         http: HttpClient::builder().no_proxy().build().unwrap(),
         origin: format!("http://127.0.0.1:{port}"),
         root: ROOT.to_owned(),
+        initial_num_steps: None,
         _log: Arc::new(NamedTempFile::new().unwrap()),
     };
 
@@ -487,4 +489,118 @@ async fn executor_metadatas_uses_paged_rpc_and_falls_back_only_when_unimplemente
             .0
             .contains("GetCascadeTrajectoryExecutorMetadatas")
     );
+}
+
+#[test]
+fn prepared_new_creates_missing_log_subdirectory_under_existing_cli_state() {
+    let directory = tempfile::tempdir().unwrap();
+    assert_eq!(
+        Prepared::new(directory.path()).unwrap_err(),
+        AgentSessionError::Unavailable
+    );
+    std::fs::create_dir_all(directory.path().join(".gemini/antigravity-cli")).unwrap();
+    let prepared = Prepared::new(directory.path()).unwrap();
+    assert!(
+        prepared
+            .log
+            .path()
+            .starts_with(directory.path().join(".gemini/antigravity-cli/log"))
+    );
+}
+
+#[tokio::test]
+async fn bind_captures_initial_num_steps_from_conversation_metadata() {
+    let directory = tempfile::tempdir().unwrap();
+    let (port, server) = metadata_server(vec![
+        (
+            "200 OK",
+            json!({"metadata":{"rootConversationId":ROOT}}).to_string(),
+        ),
+        (
+            "200 OK",
+            json!({"metadata":{"rootConversationId":ROOT},"numSteps":12}).to_string(),
+        ),
+    ])
+    .await;
+    let (first, _) = prepare_with_log(
+        directory.path(),
+        &format!("Language server listening on random port at {port} for HTTP\n"),
+    );
+    assert_eq!(first.bind(ROOT).await.unwrap().initial_num_steps, Some(0));
+
+    let (second, _) = prepare_with_log(
+        directory.path(),
+        &format!("Language server listening on random port at {port} for HTTP\n"),
+    );
+    assert_eq!(second.bind(ROOT).await.unwrap().initial_num_steps, Some(12));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn try_steps_uses_step_offset_and_treats_unimplemented_as_none() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move {
+        let mut requests = Vec::new();
+        let replies = [
+            (
+                "200 OK",
+                json!({"steps":[{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"userConfig":{"executorConfig":{"useCoreDirect":true}}}}]})
+                    .to_string(),
+            ),
+            ("200 OK", "{}".to_owned()),
+            ("404 Not Found", "404 page not found".to_owned()),
+            ("500 Internal Server Error", "{}".to_owned()),
+        ];
+        for (status, body) in replies {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buffer = Vec::new();
+            while !buffer.windows(4).any(|window| window == b"\r\n\r\n") {
+                buffer.push(stream.read_u8().await.unwrap());
+            }
+            let head = String::from_utf8_lossy(&buffer).into_owned();
+            let content_len = head
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse::<usize>().ok())?
+                })
+                .unwrap_or(0);
+            let mut req_body = vec![0; content_len];
+            stream.read_exact(&mut req_body).await.unwrap();
+            requests.push((head, serde_json::from_slice::<Value>(&req_body).unwrap()));
+            let reply = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(reply.as_bytes()).await.unwrap();
+        }
+        requests
+    });
+
+    let client = Client {
+        http: HttpClient::builder().no_proxy().build().unwrap(),
+        origin: format!("http://127.0.0.1:{port}"),
+        root: ROOT.to_owned(),
+        initial_num_steps: None,
+        _log: Arc::new(NamedTempFile::new().unwrap()),
+    };
+
+    let paged = client.try_steps(ROOT, 4).await.unwrap().unwrap();
+    assert_eq!(paged.len(), 1);
+    assert_eq!(paged[0]["type"], "CORTEX_STEP_TYPE_USER_INPUT");
+    assert_eq!(client.try_steps(ROOT, 0).await.unwrap(), Some(Vec::new()));
+    assert_eq!(client.try_steps(ROOT, 4).await.unwrap(), None);
+    assert_eq!(
+        client.try_steps(ROOT, 0).await,
+        Err(AgentSessionError::Failed)
+    );
+
+    let requests = server.await.unwrap();
+    assert!(requests[0].0.contains("GetCascadeTrajectorySteps"));
+    assert_eq!(requests[0].1["stepOffset"], 4);
+    assert!(requests[1].1.get("stepOffset").is_none());
+    assert!(requests[2].0.contains("GetCascadeTrajectorySteps"));
+    assert!(requests[3].0.contains("GetCascadeTrajectorySteps"));
 }
