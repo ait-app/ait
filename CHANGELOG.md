@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.4.1 - 2026-12-29
 
 - Fixed **Antigravity** mid-turn steering stalling in the queue while a command is still running,
   and stopped the steer send button from turning disabled mid-turn. Ait now captures the active
