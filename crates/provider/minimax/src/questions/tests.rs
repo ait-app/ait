@@ -346,3 +346,61 @@ fn steps_match_untrimmed_questions_and_text_steps_hide_the_native_placeholder() 
     );
     assert_eq!(pending.request["metadata"]["toolCallId"], "call");
 }
+
+/// Plan review as `mcode` 0.9.3 builds it for a client without the `plan` capability.
+fn plan_review(message: &str, note: Option<&str>) -> Value {
+    let title = "Approve this plan and start implementation?";
+    let mut step = choice(title, &[("approve", "Approve", None)]);
+    if let Some(note) = note {
+        step["description"] = json!(note);
+    }
+    let mut form = form(
+        &json!({"plan-review":step,"plan-review__other":other(title)}),
+        &[],
+    );
+    form["params"]["message"] = json!(message);
+    form
+}
+
+#[test]
+fn plan_review_shows_the_plan_and_still_takes_feedback() {
+    let plan = "# Plan\n\n1. Add the parser";
+    let message = format!("Review implementation plan\n\n{plan}");
+    let pending = projected(&plan_review(&message, None), None);
+
+    assert_eq!(pending.request["title"], "Review implementation plan");
+    let question = &pending.request["input"]["questions"][0];
+    assert_eq!(question["description"], plan);
+    let native = answer(
+        &pending,
+        &json!({"behavior":"allow","updatedInput":{"answers":{"plan-review":"Split step 1"}}}),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        native["updatedInput"]["content"],
+        json!({"plan-review__other":"Split step 1"})
+    );
+
+    let truncated = projected(&plan_review(&message, Some("Truncated.")), None);
+    assert_eq!(
+        truncated.request["input"]["questions"][0]["description"],
+        format!("Truncated.\n\n{plan}")
+    );
+}
+
+#[test]
+fn only_a_plan_review_with_a_plan_changes_its_description() {
+    // Releases before 0.9.3 send the title alone.
+    let old = projected(&plan_review("Review implementation plan", None), None);
+    assert_eq!(old.request["title"], "Review implementation plan");
+    assert_eq!(
+        old.request["input"]["questions"][0]["description"],
+        Value::Null
+    );
+
+    let (mut message, asked) = questionnaire();
+    message["params"]["message"] = json!("Project setup\n\nDetails");
+    let other = projected(&message, Some(&asked));
+    assert_eq!(other.request["title"], "Project setup\n\nDetails");
+}

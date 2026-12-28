@@ -1,5 +1,11 @@
 # Ait changelog
 
+## Unreleased
+
+- **MiniMax Code** plan reviews now show the plan you are asked to approve, above the Approve choice
+  and the field for feedback. Before, Ait showed only the question. This needs MiniMax Code 0.9.3
+  or newer, which sends the plan with the review. Update the Host daemon to use it.
+
 ## 0.4.1 - 2026-12-29
 
 - Fixed **Antigravity** mid-turn steering stalling in the queue while a command is still running,
