@@ -29,6 +29,8 @@ struct ActiveTurn {
     id: u64,
     baseline: BTreeSet<String>,
     baseline_ready: bool,
+    step_baseline: usize,
+    step_baseline_ready: bool,
     config: Option<CascadeConfig>,
 }
 
@@ -41,6 +43,8 @@ struct State {
     root_seen_executions: BTreeSet<String>,
     root_executor_offset: usize,
     root_baseline_ready: bool,
+    root_seen_steps: usize,
+    root_step_baseline_ready: bool,
     root_turn_seq: u64,
     root_turn: Option<ActiveTurn>,
     child_configs: BTreeMap<String, CascadeConfig>,
@@ -93,9 +97,18 @@ impl Bridge {
         let (events, receiver) = mpsc::channel(256);
         let (controls, commands) = mpsc::channel(16);
         let (baseline_tx, baseline_rx) = watch::channel((!resumed).then_some(true));
+        let (root_seen_steps, root_step_baseline_ready) = if resumed {
+            client
+                .initial_num_steps
+                .map_or((0, false), |count| (count, true))
+        } else {
+            (0, true)
+        };
         let state = Arc::new(Mutex::new(State {
             connected: true,
             root_baseline_ready: !resumed,
+            root_seen_steps,
+            root_step_baseline_ready,
             ..State::default()
         }));
         let bridge_client = client.clone();
@@ -211,10 +224,14 @@ impl Bridge {
         let id = state.root_turn_seq;
         let baseline = state.root_seen_executions.clone();
         let baseline_ready = state.root_baseline_ready;
+        let step_baseline = state.root_seen_steps;
+        let step_baseline_ready = state.root_step_baseline_ready;
         state.root_turn = Some(ActiveTurn {
             id,
             baseline,
             baseline_ready,
+            step_baseline,
+            step_baseline_ready,
             config: None,
         });
     }
@@ -243,7 +260,7 @@ impl Bridge {
     }
 
     async fn resolve_root_turn_config(&self) -> Result<CascadeConfig, AgentSessionError> {
-        let (turn_id, baseline, offset) = {
+        let (turn_id, baseline, baseline_ready, step_baseline, step_baseline_ready, offset) = {
             let state = self.state.lock().expect("harness state lock poisoned");
             let Some(turn) = &state.root_turn else {
                 return Err(AgentSessionError::Busy);
@@ -251,58 +268,124 @@ impl Bridge {
             if let Some(config) = &turn.config {
                 return Ok(config.clone());
             }
-            if !turn.baseline_ready {
+            if !turn.baseline_ready && !turn.step_baseline_ready {
                 tracing::warn!(
                     "Antigravity root steering deferred: pre-turn execution baseline unavailable"
                 );
                 return Err(AgentSessionError::Busy);
             }
-            (turn.id, turn.baseline.clone(), state.root_executor_offset)
+            (
+                turn.id,
+                turn.baseline.clone(),
+                turn.baseline_ready,
+                turn.step_baseline,
+                turn.step_baseline_ready,
+                state.root_executor_offset,
+            )
         };
-        let (executors, from_paged_rpc) = match self
+        if baseline_ready {
+            let (executors, from_paged_rpc) = match self
+                .client
+                .executor_metadatas(&self.client.root, offset)
+                .await
+            {
+                Ok(result) => result,
+                Err(error) => {
+                    tracing::warn!(
+                        reason = %error,
+                        "Antigravity root steering deferred: failed to read active cascadeConfig"
+                    );
+                    return Err(AgentSessionError::Busy);
+                }
+            };
+            let next_offset = from_paged_rpc.then_some(offset.saturating_add(executors.len()));
+            let observed = extract_executor_configs_from_slice(&executors);
+            let found = {
+                let mut state = self.state.lock().expect("harness state lock poisoned");
+                if let Some(next_offset) = next_offset {
+                    state.root_executor_offset = state.root_executor_offset.max(next_offset);
+                }
+                for executor in &executors {
+                    if let Some(execution_id) = valid_execution_id(executor) {
+                        record_seen_execution(&mut state.root_seen_executions, execution_id);
+                    }
+                }
+                if let Some(turn) = &state.root_turn
+                    && turn.id == turn_id
+                    && let Some(config) = &turn.config
+                {
+                    return Ok(config.clone());
+                }
+                let selected = observed
+                    .into_iter()
+                    .find(|(execution_id, _)| !baseline.contains(execution_id))
+                    .map(|(_, config)| config);
+                if let Some(config) = &selected
+                    && let Some(turn) = &mut state.root_turn
+                    && turn.id == turn_id
+                {
+                    return Ok(turn.config.get_or_insert_with(|| config.clone()).clone());
+                }
+                selected
+            };
+            if let Some(config) = found {
+                return Ok(config);
+            }
+        }
+        if step_baseline_ready
+            && let Some(config) = self
+                .resolve_root_turn_step_config(turn_id, step_baseline)
+                .await?
+        {
+            return Ok(config);
+        }
+        tracing::warn!(
+            "Antigravity root steering deferred: active turn cascadeConfig not yet available"
+        );
+        Err(AgentSessionError::Busy)
+    }
+
+    /// AGY 1.6.4 populates `executorMetadatas` only after an execution terminates, whereas the
+    /// active turn's `CORTEX_STEP_TYPE_USER_INPUT` step carries ACP's `userConfig` immediately.
+    async fn resolve_root_turn_step_config(
+        &self,
+        turn_id: u64,
+        step_baseline: usize,
+    ) -> Result<Option<CascadeConfig>, AgentSessionError> {
+        let steps = match self
             .client
-            .executor_metadatas(&self.client.root, offset)
+            .try_steps(&self.client.root, step_baseline)
             .await
         {
-            Ok(result) => result,
+            Ok(Some(steps)) => steps,
+            Ok(None) => return Ok(None),
             Err(error) => {
                 tracing::warn!(
                     reason = %error,
-                    "Antigravity root steering deferred: failed to read active cascadeConfig"
+                    "Antigravity root steering deferred: failed to read active step userConfig"
                 );
                 return Err(AgentSessionError::Busy);
             }
         };
-        let next_offset = from_paged_rpc.then_some(offset.saturating_add(executors.len()));
-        let observed = extract_executor_configs_from_slice(&executors);
-        let found = {
-            let mut state = self.state.lock().expect("harness state lock poisoned");
-            if let Some(next_offset) = next_offset {
-                state.root_executor_offset = state.root_executor_offset.max(next_offset);
-            }
-            for executor in &executors {
-                if let Some(execution_id) = valid_execution_id(executor) {
-                    record_seen_execution(&mut state.root_seen_executions, execution_id);
-                }
-            }
-            let selected = observed
-                .into_iter()
-                .find(|(execution_id, _)| !baseline.contains(execution_id))
-                .map(|(_, config)| config);
-            if let Some(config) = &selected
-                && let Some(turn) = &mut state.root_turn
-                && turn.id == turn_id
-            {
-                return Ok(turn.config.get_or_insert_with(|| config.clone()).clone());
-            }
-            selected
-        };
-        found.ok_or_else(|| {
-            tracing::warn!(
-                "Antigravity root steering deferred: active turn cascadeConfig not yet available"
-            );
-            AgentSessionError::Busy
-        })
+        let end_steps = step_baseline.saturating_add(steps.len());
+        let selected = steps.iter().find_map(extract_user_input_config);
+        let mut state = self.state.lock().expect("harness state lock poisoned");
+        state.root_seen_steps = state.root_seen_steps.max(end_steps);
+        if let Some(turn) = &state.root_turn
+            && turn.id == turn_id
+            && let Some(config) = &turn.config
+        {
+            return Ok(Some(config.clone()));
+        }
+        if let Some(config) = &selected
+            && let Some(turn) = &mut state.root_turn
+            && turn.id == turn_id
+        {
+            return Ok(Some(
+                turn.config.get_or_insert_with(|| config.clone()).clone(),
+            ));
+        }
+        Ok(selected)
     }
 
     /// Enqueue once; admission is separate from the eventual native receipt and termination.
@@ -448,6 +531,7 @@ impl Actor {
                         );
                         if id == self.client.root {
                             self.sync_root_executors().await;
+                            self.sync_root_steps().await;
                         }
                     }
                     Some((id, StreamMessage::Failed(error))) => {
@@ -499,9 +583,40 @@ impl Actor {
         }
     }
 
+    async fn sync_root_steps(&self) {
+        let Some((turn_id, step_baseline)) = ({
+            let state = self.state.lock().expect("harness state lock poisoned");
+            state.root_turn.as_ref().and_then(|turn| {
+                (turn.step_baseline_ready && turn.config.is_none())
+                    .then_some((turn.id, turn.step_baseline))
+            })
+        }) else {
+            return;
+        };
+        let Ok(Some(steps)) = self
+            .client
+            .try_steps(&self.client.root, step_baseline)
+            .await
+        else {
+            return;
+        };
+        let end_steps = step_baseline.saturating_add(steps.len());
+        let selected = steps.iter().find_map(extract_user_input_config);
+        let mut state = self.state.lock().expect("harness state lock poisoned");
+        state.root_seen_steps = state.root_seen_steps.max(end_steps);
+        if let Some(config) = selected
+            && let Some(turn) = &mut state.root_turn
+            && turn.id == turn_id
+            && turn.config.is_none()
+        {
+            turn.config = Some(config);
+        }
+    }
+
     async fn observe(&mut self, id: &str, update: &Value) {
         if id == self.client.root {
             record_root_executor_configs(&self.state, update);
+            record_root_step_user_configs(&self.state, update);
             if let Some(value) = self.orchestration.update(update)
                 && relevant(&value, &self.runtime)
             {
@@ -742,6 +857,94 @@ fn record_baseline_snapshot(state: &Arc<Mutex<State>>, snapshot: &Value) {
         .and_then(|trajectory| trajectory["executorMetadatas"].as_array())
         .map_or(&[][..], Vec::as_slice);
     record_baseline_executors(state, executors, false);
+    if let Some(count) = snapshot_step_count(snapshot) {
+        let mut state = state.lock().expect("harness state lock poisoned");
+        state.root_seen_steps = state.root_seen_steps.max(count);
+        state.root_step_baseline_ready = true;
+    }
+}
+
+fn snapshot_step_count(snapshot: &Value) -> Option<usize> {
+    let total = snapshot
+        .get("numTotalSteps")
+        .and_then(Value::as_u64)
+        .and_then(|count| usize::try_from(count).ok());
+    let array_len = snapshot
+        .get("trajectory")
+        .and_then(|trajectory| trajectory["steps"].as_array())
+        .map(Vec::len);
+    match (total, array_len) {
+        (Some(left), Some(right)) => Some(left.max(right)),
+        (Some(count), None) | (None, Some(count)) => Some(count),
+        (None, None) => None,
+    }
+}
+
+fn record_root_step_user_configs(state: &Arc<Mutex<State>>, update: &Value) {
+    let total = snapshot_step_count(update);
+    let steps = extract_indexed_step_configs(update);
+    if total.is_none() && steps.is_empty() {
+        return;
+    }
+    let mut state = state.lock().expect("harness state lock poisoned");
+    if let Some(count) = total {
+        state.root_seen_steps = state.root_seen_steps.max(count);
+        state.root_step_baseline_ready = true;
+    }
+    for (step_index, config) in steps {
+        state.root_seen_steps = state.root_seen_steps.max(step_index.saturating_add(1));
+        if let Some(config) = config
+            && let Some(turn) = &mut state.root_turn
+            && turn.step_baseline_ready
+            && turn.config.is_none()
+            && step_index >= turn.step_baseline
+        {
+            turn.config = Some(config);
+        }
+    }
+}
+
+fn extract_indexed_step_configs(value: &Value) -> Vec<(usize, Option<CascadeConfig>)> {
+    let mut entries = Vec::new();
+    if let Some(steps) = value
+        .get("trajectory")
+        .and_then(|trajectory| trajectory["steps"].as_array())
+    {
+        for (index, step) in steps.iter().enumerate() {
+            entries.push((index, extract_user_input_config(step)));
+        }
+        return entries;
+    }
+    let update = value.get("update").unwrap_or(value);
+    let steps_update = &update["mainTrajectoryUpdate"]["stepsUpdate"];
+    if let (Some(indices), Some(steps)) = (
+        steps_update["indices"].as_array(),
+        steps_update["steps"].as_array(),
+    ) && indices.len() == steps.len()
+    {
+        let mut indexed: Vec<(usize, &Value)> = indices
+            .iter()
+            .zip(steps)
+            .filter_map(|(index, step)| {
+                index
+                    .as_u64()
+                    .and_then(|value| usize::try_from(value).ok())
+                    .map(|index| (index, step))
+            })
+            .collect();
+        indexed.sort_by_key(|(index, _)| *index);
+        for (index, step) in indexed {
+            entries.push((index, extract_user_input_config(step)));
+        }
+    }
+    entries
+}
+
+fn extract_user_input_config(step: &Value) -> Option<CascadeConfig> {
+    if step["type"] != "CORTEX_STEP_TYPE_USER_INPUT" {
+        return None;
+    }
+    CascadeConfig::from_value(&step["userInput"]["userConfig"])
 }
 
 fn valid_execution_id(executor: &Value) -> Option<&str> {
@@ -774,7 +977,16 @@ fn record_root_executor_configs(state: &Arc<Mutex<State>>, update: &Value) {
 }
 
 fn record_child_executor_config(state: &Arc<Mutex<State>>, child_id: &str, update: &Value) {
-    let Some((_, config)) = extract_executor_configs(update).into_iter().next() else {
+    let config = extract_executor_configs(update)
+        .into_iter()
+        .map(|(_, config)| config)
+        .next()
+        .or_else(|| {
+            extract_indexed_step_configs(update)
+                .into_iter()
+                .find_map(|(_, config)| config)
+        });
+    let Some(config) = config else {
         return;
     };
     let mut state = state.lock().expect("harness state lock poisoned");

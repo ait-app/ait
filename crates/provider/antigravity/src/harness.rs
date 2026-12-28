@@ -38,7 +38,11 @@ pub(super) struct Prepared {
 impl Prepared {
     /// Create an owner-only log in the native state directory already allowed by confinement.
     pub(super) fn new(home: &Path) -> Result<Self, AgentSessionError> {
-        let directory = home.join(".gemini/antigravity-cli/log");
+        let root = home.join(".gemini/antigravity-cli");
+        let directory = root.join("log");
+        if root.is_dir() {
+            let _ = std::fs::create_dir_all(&directory);
+        }
         let log = tempfile::Builder::new()
             .prefix("ait-harness-")
             .suffix(".log")
@@ -111,10 +115,11 @@ impl Prepared {
             .map_err(|_| {
                 BindFailure::new(AgentSessionError::Failed, "failed to build HTTP client")
             })?;
-        let client = Client {
+        let mut client = Client {
             http,
             origin: format!("http://127.0.0.1:{port}/{SERVICE}"),
             root: root.to_owned(),
+            initial_num_steps: None,
             _log: self.log,
         };
         let metadata = client
@@ -126,6 +131,13 @@ impl Prepared {
                 "GetConversationMetadata rootConversationId did not match session",
             ));
         }
+        client.initial_num_steps = Some(
+            metadata
+                .get("numSteps")
+                .and_then(Value::as_u64)
+                .and_then(|count| usize::try_from(count).ok())
+                .unwrap_or(0),
+        );
         Ok(client)
     }
 }
@@ -219,6 +231,7 @@ pub(super) struct Client {
     http: HttpClient,
     origin: String,
     root: String,
+    initial_num_steps: Option<usize>,
     _log: Arc<NamedTempFile>,
 }
 
@@ -325,6 +338,48 @@ impl Client {
                     conversation_id = %id,
                     detail = %failure.detail,
                     "Antigravity GetCascadeTrajectoryExecutorMetadatas failed"
+                );
+                Err(failure.error)
+            }
+        }
+    }
+
+    /// Read `steps` entries via the lightweight paginated RPC when supported.
+    ///
+    /// Returns `Ok(None)` when the native server reports the RPC as unimplemented (HTTP 404/501)
+    /// so callers can continue falling back on older AGY builds.
+    async fn try_steps(
+        &self,
+        id: &str,
+        offset: usize,
+    ) -> Result<Option<Vec<Value>>, AgentSessionError> {
+        self.verify(id).await?;
+        let mut body = json!({"cascadeId": id});
+        if let Some(offset) = u32::try_from(offset).ok().filter(|&offset| offset > 0) {
+            body["stepOffset"] = json!(offset);
+        }
+        match self
+            .request_detailed("GetCascadeTrajectorySteps", body)
+            .await
+        {
+            Ok(response) => match response.get("steps") {
+                None | Some(Value::Null) => Ok(Some(Vec::new())),
+                Some(Value::Array(items)) => Ok(Some(items.clone())),
+                Some(_) => Err(AgentSessionError::Failed),
+            },
+            Err(failure)
+                if matches!(
+                    failure.status,
+                    Some(reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::NOT_IMPLEMENTED)
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(failure) => {
+                tracing::debug!(
+                    conversation_id = %id,
+                    detail = %failure.detail,
+                    "Antigravity GetCascadeTrajectorySteps failed"
                 );
                 Err(failure.error)
             }

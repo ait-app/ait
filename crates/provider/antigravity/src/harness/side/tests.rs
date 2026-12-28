@@ -11,6 +11,7 @@ pub(crate) fn connection(
             http: reqwest::Client::builder().no_proxy().build().unwrap(),
             origin,
             root: "b9e44267-232e-4fa5-9b98-30e152ef5acb".into(),
+            initial_num_steps: None,
             _log: std::sync::Arc::new(tempfile::NamedTempFile::new().unwrap()),
         },
         model: Model("MODEL_PLACEHOLDER_M527".into()),

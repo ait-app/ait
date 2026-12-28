@@ -78,6 +78,7 @@ async fn fixture() -> (Client, tokio::task::JoinHandle<()>) {
         http: reqwest::Client::builder().no_proxy().build().unwrap(),
         origin,
         root: ROOT.into(),
+        initial_num_steps: None,
         _log: Arc::new(tempfile::NamedTempFile::new().unwrap()),
     };
     (client, server)
@@ -224,6 +225,7 @@ async fn disconnected_child_calls_are_not_attributed_to_the_child() {
             http: reqwest::Client::builder().no_proxy().build().unwrap(),
             origin: "http://127.0.0.1:1".into(),
             root: ROOT.into(),
+            initial_num_steps: None,
             _log: Arc::new(tempfile::NamedTempFile::new().unwrap()),
         },
         state,
@@ -355,6 +357,7 @@ async fn failing_root_stream_fixture() -> (
         http: reqwest::Client::builder().no_proxy().build().unwrap(),
         origin,
         root: ROOT.into(),
+        initial_num_steps: None,
         _log: Arc::new(tempfile::NamedTempFile::new().unwrap()),
     };
     (client, release, server)
@@ -440,6 +443,7 @@ fn test_client(origin: String) -> Client {
         http: reqwest::Client::builder().no_proxy().build().unwrap(),
         origin,
         root: ROOT.into(),
+        initial_num_steps: None,
         _log: Arc::new(tempfile::NamedTempFile::new().unwrap()),
     }
 }
@@ -1080,6 +1084,371 @@ async fn resumed_session_with_oversized_initial_trajectory_and_stream_frame_stay
     assert_eq!(sent["clientMessageId"], "msg-long-conv");
     assert_eq!(sent["cascadeConfig"], new_full_access);
     assert_ne!(sent["cascadeConfig"], old_default);
+
+    drop(stream_tx);
+    drop(bridge);
+    if let Some(task) = server.await.unwrap() {
+        let _ = task.await;
+    }
+}
+
+fn user_input_step_update(
+    step_index: u64,
+    user_config: &Value,
+    last_user_config: Option<&Value>,
+) -> Value {
+    let mut user_input = json!({"userConfig": user_config});
+    if let Some(previous) = last_user_config {
+        user_input["lastUserConfig"] = previous.clone();
+    }
+    json!({
+        "update": {
+            "conversationId": ROOT,
+            "trajectoryId": ROOT,
+            "mainTrajectoryUpdate": {
+                "stepsUpdate": {
+                    "indices": [step_index],
+                    "steps": [{
+                        "type": "CORTEX_STEP_TYPE_USER_INPUT",
+                        "userInput": user_input
+                    }]
+                }
+            }
+        }
+    })
+}
+
+#[tokio::test]
+async fn steer_root_uses_active_turn_user_input_config_while_executor_metadata_is_empty() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let (stream_tx, mut stream_rx) = mpsc::channel::<Value>(4);
+    let (steer_tx, steer_rx) = tokio::sync::oneshot::channel::<Value>();
+    let server = tokio::spawn(async move {
+        let mut steer_tx = Some(steer_tx);
+        let mut stream_task = None;
+        for _ in 0..3 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let (path, payload) = read_http_json(&mut socket).await;
+            if path.ends_with("/StreamAgentStateUpdates") {
+                let rx = std::mem::replace(&mut stream_rx, mpsc::channel(1).1);
+                stream_task = Some(spawn_connect_stream(socket, rx).await);
+            } else if path.ends_with("/GetCascadeTrajectory") {
+                write_http_json(
+                    &mut socket,
+                    "200 OK",
+                    &json!({"trajectory": {"cascadeId": ROOT, "executorMetadatas": []}}),
+                )
+                .await;
+            } else if path.ends_with("/SendUserCascadeMessage") {
+                if let Some(tx) = steer_tx.take() {
+                    let _ = tx.send(payload);
+                }
+                write_http_json(&mut socket, "200 OK", &json!({})).await;
+            } else {
+                panic!("unexpected harness call: {path}");
+            }
+        }
+        stream_task
+    });
+
+    let mut bridge = Bridge::open(
+        test_client(origin),
+        "/workspace".into(),
+        runtime("gemini-pro-orchestrator-neon"),
+        None,
+        false,
+    )
+    .await
+    .unwrap();
+    bridge.begin_turn().await;
+
+    let acp_user_config = json!({
+        "dynamicWorkspaceUris": ["file:///workspace"],
+        "executorConfig": {"useCoreDirect": true},
+        "plannerConfig": {
+            "planModel": "MODEL_PLACEHOLDER_M537",
+            "toolConfig": {
+                "runCommand": {
+                    "autoCommandConfig": {"autoExecutionPolicy": "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"},
+                    "enableTerminalSandbox": false
+                }
+            }
+        }
+    });
+    let worker_override = json!({
+        "plannerConfig": {"planModel": "MODEL_PLACEHOLDER_M669"}
+    });
+
+    // AGY 1.6.4 emits empty executorMetadata at turn start, then stepsUpdate with userConfig
+    // before any tool call finishes; executorMetadatas remains empty while the command runs.
+    stream_tx
+        .send(json!({"update": {"conversationId": ROOT, "executorMetadata": {}}}))
+        .await
+        .unwrap();
+    stream_tx
+        .send(user_input_step_update(0, &acp_user_config, None))
+        .await
+        .unwrap();
+    stream_tx
+        .send(root_step_update(
+            "exec-worker",
+            1,
+            "MODEL_PLACEHOLDER_M669",
+            Some(&worker_override),
+        ))
+        .await
+        .unwrap();
+    let _ = next_bridge_event(&mut bridge).await;
+
+    bridge
+        .steer_root("steer while command runs", Some("msg-running-cmd"))
+        .await
+        .unwrap();
+    let sent = tokio::time::timeout(Duration::from_secs(5), steer_rx)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(sent["cascadeId"], ROOT);
+    assert_eq!(sent["clientMessageId"], "msg-running-cmd");
+    assert_eq!(sent["cascadeConfig"], acp_user_config);
+
+    drop(stream_tx);
+    drop(bridge);
+    if let Some(task) = server.await.unwrap() {
+        let _ = task.await;
+    }
+}
+
+async fn run_resumed_step_fallback_server(
+    listener: tokio::net::TcpListener,
+    mut stream_rx: mpsc::Receiver<Value>,
+    old_config: Value,
+    new_config: Value,
+    step_ready: Arc<std::sync::atomic::AtomicBool>,
+    steer_tx: tokio::sync::oneshot::Sender<Value>,
+) -> Option<tokio::task::JoinHandle<()>> {
+    let mut steer_tx = Some(steer_tx);
+    let mut stream_task = None;
+    loop {
+        let Ok((mut socket, _)) = listener.accept().await else {
+            break;
+        };
+        let (path, payload) = read_http_json(&mut socket).await;
+        if path.ends_with("/StreamAgentStateUpdates") {
+            let mut rx = std::mem::replace(&mut stream_rx, mpsc::channel(1).1);
+            socket
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/connect+json\r\nTransfer-Encoding: chunked\r\n\r\n",
+                )
+                .await
+                .unwrap();
+            stream_task = Some(tokio::spawn(async move {
+                write_oversized_connect_frame(&mut socket, super::super::MAX_BODY + 1024).await;
+                while let Some(frame) = rx.recv().await {
+                    write_connect_chunk(&mut socket, &frame).await;
+                }
+            }));
+        } else if path.ends_with("/GetCascadeTrajectoryExecutorMetadatas") {
+            let body = if payload.get("executorMetadataOffset").is_none() {
+                json!({"executorMetadata": [{"executionId": "exec-old", "cascadeConfig": old_config}]})
+            } else {
+                json!({})
+            };
+            write_http_json(&mut socket, "200 OK", &body).await;
+        } else if path.ends_with("/GetCascadeTrajectory") {
+            write_oversized_json_body(&mut socket, super::super::MAX_BODY + 1024).await;
+        } else if path.ends_with("/GetCascadeTrajectorySteps") {
+            assert_eq!(payload["stepOffset"], 4);
+            let body = if step_ready.load(std::sync::atomic::Ordering::Acquire) {
+                json!({"steps": [{
+                    "type": "CORTEX_STEP_TYPE_USER_INPUT",
+                    "userInput": {"userConfig": new_config, "lastUserConfig": old_config}
+                }]})
+            } else {
+                json!({})
+            };
+            write_http_json(&mut socket, "200 OK", &body).await;
+        } else if path.ends_with("/SendUserCascadeMessage") {
+            if let Some(tx) = steer_tx.take() {
+                let _ = tx.send(payload);
+            }
+            write_http_json(&mut socket, "200 OK", &json!({})).await;
+            break;
+        } else {
+            panic!("unexpected harness call: {path}");
+        }
+    }
+    stream_task
+}
+
+#[tokio::test]
+async fn resumed_oversized_session_steers_from_paged_steps_and_ignores_historical_steps() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let (stream_tx, stream_rx) = mpsc::channel::<Value>(4);
+    let (steer_tx, steer_rx) = tokio::sync::oneshot::channel::<Value>();
+    let step_ready = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let old_default = json!({"executorConfig": {"mode": "jetski_mode_default"}});
+    let new_full_access = json!({
+        "dynamicWorkspaceUris": ["file:///workspace"],
+        "executorConfig": {"useCoreDirect": true}
+    });
+    let server = tokio::spawn(run_resumed_step_fallback_server(
+        listener,
+        stream_rx,
+        old_default.clone(),
+        new_full_access.clone(),
+        step_ready.clone(),
+        steer_tx,
+    ));
+
+    let mut client = test_client(origin);
+    client.initial_num_steps = Some(4);
+    let mut bridge = Bridge::open(
+        client,
+        "/workspace".into(),
+        runtime("gemini-pro-orchestrator-neon"),
+        None,
+        true,
+    )
+    .await
+    .unwrap();
+    bridge.begin_turn().await;
+
+    // A historical step index (< 4) must never latch the pre-resume config.
+    stream_tx
+        .send(user_input_step_update(0, &old_default, None))
+        .await
+        .unwrap();
+    stream_tx
+        .send(root_step_update(
+            "exec-old",
+            3,
+            "MODEL_PLACEHOLDER_M537",
+            None,
+        ))
+        .await
+        .unwrap();
+    let _ = next_bridge_event(&mut bridge).await;
+
+    assert_eq!(
+        bridge.steer_root("too early", Some("msg-early")).await,
+        Err(AgentSessionError::Busy)
+    );
+    step_ready.store(true, std::sync::atomic::Ordering::Release);
+    bridge
+        .steer_root("now ready", Some("msg-ready"))
+        .await
+        .unwrap();
+    let sent = tokio::time::timeout(Duration::from_secs(5), steer_rx)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(sent["clientMessageId"], "msg-ready");
+    assert_eq!(sent["cascadeConfig"], new_full_access);
+    assert_ne!(sent["cascadeConfig"], old_default);
+
+    drop(stream_tx);
+    drop(bridge);
+    if let Some(task) = server.await.unwrap() {
+        let _ = task.await;
+    }
+}
+
+#[tokio::test]
+async fn multi_turn_session_advances_step_baseline_and_latches_each_turns_user_config() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let (stream_tx, mut stream_rx) = mpsc::channel::<Value>(8);
+    let (steer_tx, mut steer_rx) = mpsc::channel::<Value>(2);
+    let server = tokio::spawn(async move {
+        let mut stream_task = None;
+        for _ in 0..4 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let (path, payload) = read_http_json(&mut socket).await;
+            if path.ends_with("/StreamAgentStateUpdates") {
+                let rx = std::mem::replace(&mut stream_rx, mpsc::channel(1).1);
+                stream_task = Some(spawn_connect_stream(socket, rx).await);
+            } else if path.ends_with("/GetCascadeTrajectory") {
+                write_http_json(
+                    &mut socket,
+                    "200 OK",
+                    &json!({"trajectory": {"cascadeId": ROOT, "executorMetadatas": []}}),
+                )
+                .await;
+            } else if path.ends_with("/SendUserCascadeMessage") {
+                let _ = steer_tx.send(payload).await;
+                write_http_json(&mut socket, "200 OK", &json!({})).await;
+            } else {
+                panic!("unexpected harness call: {path}");
+            }
+        }
+        stream_task
+    });
+
+    let mut bridge = Bridge::open(
+        test_client(origin),
+        "/workspace".into(),
+        runtime("gemini-pro-orchestrator-neon"),
+        None,
+        false,
+    )
+    .await
+    .unwrap();
+    let turn1_cfg = json!({"plannerConfig": {"planModel": "MODEL_TURN_1"}});
+    let turn2_cfg = json!({"plannerConfig": {"planModel": "MODEL_TURN_2"}});
+
+    bridge.begin_turn().await;
+    stream_tx
+        .send(user_input_step_update(0, &turn1_cfg, None))
+        .await
+        .unwrap();
+    stream_tx
+        .send(root_step_update(
+            "exec-1",
+            1,
+            "MODEL_PLACEHOLDER_M537",
+            None,
+        ))
+        .await
+        .unwrap();
+    let _ = next_bridge_event(&mut bridge).await;
+    bridge.steer_root("steer t1", Some("msg-1")).await.unwrap();
+    bridge.end_turn();
+
+    bridge.begin_turn().await;
+    // Re-emitted step 0 must be ignored because Turn 2's baseline is 2.
+    stream_tx
+        .send(user_input_step_update(0, &turn1_cfg, None))
+        .await
+        .unwrap();
+    stream_tx
+        .send(user_input_step_update(2, &turn2_cfg, Some(&turn1_cfg)))
+        .await
+        .unwrap();
+    stream_tx
+        .send(root_step_update(
+            "exec-2",
+            3,
+            "MODEL_PLACEHOLDER_M669",
+            None,
+        ))
+        .await
+        .unwrap();
+    let _ = next_bridge_event(&mut bridge).await;
+    bridge.steer_root("steer t2", Some("msg-2")).await.unwrap();
+
+    let first = tokio::time::timeout(Duration::from_secs(5), steer_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let second = tokio::time::timeout(Duration::from_secs(5), steer_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(first["cascadeConfig"], turn1_cfg);
+    assert_eq!(second["cascadeConfig"], turn2_cfg);
 
     drop(stream_tx);
     drop(bridge);

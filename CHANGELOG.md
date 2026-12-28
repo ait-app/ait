@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fixed **Antigravity** mid-turn steering stalling in the queue while a command is still running,
+  and stopped the steer send button from turning disabled mid-turn. Ait now captures the active
+  turn's ACP `userConfig` from AGY's streamed or paged steps while `executorMetadatas` is not yet
+  written, preserves cached live `supportsSteer` capabilities across mid-turn usage and telemetry
+  updates, and creates a missing `~/.gemini/antigravity-cli/log` directory before binding the
+  local harness. Update the Host daemon to use it.
+
 - Fixed **Claude Code** conversation and file rewind failing with `AgentIo` when reverting a
   mid-turn follow-up message (whether absorbed by Claude Code or cancelled before absorption) or
   when a prior tool call was interrupted. Absorbed mid-turn prompts now replay with their message
