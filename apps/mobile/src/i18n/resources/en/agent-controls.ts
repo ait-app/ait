@@ -163,6 +163,20 @@ export const agentControls = {
     model: "Change model",
     mode: "Change mode",
   },
+  backgroundTasks: {
+    title: "Background tasks",
+    waitingPill: "Waiting ({{count}})",
+    activePill: "Background ({{count}})",
+    waitingSingle: "Waiting on {{summary}}",
+    waitingMultiple: "Waiting on {{count}} tasks · {{summary}}",
+    daemon: "Daemon",
+    steerHint: "Send a message to steer without pressing Esc or stopping background tasks",
+    kind: {
+      schedule: "Schedule",
+      shell: "Shell",
+      task: "Task",
+    },
+  },
   configResultUnknown:
     "The configuration result is unknown and may still be applied later. Check the session before changing it again.",
 };

@@ -165,6 +165,20 @@ export const agentControls = {
     model: "Changer de modèle",
     mode: "Changer de mode",
   },
+  backgroundTasks: {
+    title: "Tâches en arrière-plan",
+    waitingPill: "En attente ({{count}})",
+    activePill: "Arrière-plan ({{count}})",
+    waitingSingle: "En attente de {{summary}}",
+    waitingMultiple: "En attente de {{count}} tâches · {{summary}}",
+    daemon: "Démon",
+    steerHint: "Envoyez un message pour intervenir sans appuyer sur Échap ni arrêter les tâches",
+    kind: {
+      schedule: "Planifié",
+      shell: "Commande",
+      task: "Tâche",
+    },
+  },
   configResultUnknown:
     "Le résultat de la configuration est inconnu et peut être appliqué plus tard. Vérifiez la session avant de la modifier à nouveau.",
 };

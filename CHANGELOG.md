@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Improved native **Antigravity (`agy`)** integration for background tasks, rich mid-turn steering,
+  and cancellation. Mid-turn steering now supports text attachments, inline images, and image-only
+  prompts over the local harness—including waking an AGY session that is waiting on a `schedule`
+  timer or background command without pressing `Esc`. Active background tasks and waiting states
+  are projected to the composer pill and running turn footer, daemon `schedule` tasks
+  (`IsDaemon: true`) detach cleanly across turns, and clean `session/cancel` completions reuse the
+  existing ACP connection while displaying interrupted tools with neutral `canceled` status instead
+  of errors. Update the Host daemon and clients to use it.
+
 - Fixed **Antigravity** mid-turn steering stalling in the queue while a command is still running,
   and stopped the steer send button from turning disabled mid-turn. Ait now captures the active
   turn's ACP `userConfig` from AGY's streamed or paged steps while `executorMetadatas` is not yet

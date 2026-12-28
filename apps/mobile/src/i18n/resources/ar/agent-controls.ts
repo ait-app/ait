@@ -161,5 +161,19 @@ export const agentControls = {
     model: "تغيير النموذج",
     mode: "تغيير الوضع",
   },
+  backgroundTasks: {
+    title: "المهام في الخلفية",
+    waitingPill: "بانتظار ({{count}})",
+    activePill: "في الخلفية ({{count}})",
+    waitingSingle: "بانتظار {{summary}}",
+    waitingMultiple: "بانتظار {{count}} مهام · {{summary}}",
+    daemon: "دائم",
+    steerHint: "أرسل رسالة للتوجيه مباشرةً دون الضغط على Esc أو إيقاف المهام في الخلفية",
+    kind: {
+      schedule: "مؤقت",
+      shell: "أمر",
+      task: "مهمة",
+    },
+  },
   configResultUnknown: "نتيجة الإعدادات غير معروفة وقد تُطبَّق لاحقًا. تحقق من الجلسة قبل تغييرها مجددًا.",
 };

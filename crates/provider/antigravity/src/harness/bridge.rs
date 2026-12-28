@@ -18,7 +18,7 @@ use tokio::{
     task::JoinSet,
 };
 
-use super::{CascadeConfig, Client, children, orchestration};
+use super::{CascadeConfig, Client, SteerInput, background, children, orchestration};
 
 const MAX_SEEN_EXECUTIONS: usize = 4096;
 const MAX_EXECUTION_ID_BYTES: usize = 512;
@@ -38,6 +38,7 @@ struct ActiveTurn {
 struct State {
     children: BTreeMap<String, NativeSubagent>,
     orchestration: Option<Value>,
+    background: Option<Value>,
     connected: bool,
     calls: BTreeMap<String, BTreeSet<String>>,
     root_seen_executions: BTreeSet<String>,
@@ -124,6 +125,7 @@ impl Bridge {
             updates,
             streams: JoinSet::new(),
             orchestration: orchestration::Observation::default(),
+            background: background::Observation::default(),
             children: children::Projection::default(),
             history_source,
             resumed,
@@ -161,16 +163,18 @@ impl Bridge {
 
     /// Merge observed facts without changing the user's selected native configuration.
     pub(crate) fn runtime(&self, runtime: &mut StoredAgentRuntimeInfo) {
-        if let Some(value) = &self
-            .state
-            .lock()
-            .expect("harness state lock poisoned")
-            .orchestration
-        {
+        let state = self.state.lock().expect("harness state lock poisoned");
+        if let Some(value) = &state.orchestration {
             runtime
                 .extra
                 .get_or_insert_default()
                 .insert("orchestration".into(), value.clone());
+        }
+        if let Some(value) = &state.background {
+            runtime
+                .extra
+                .get_or_insert_default()
+                .insert("backgroundTasks".into(), value.clone());
         }
     }
 
@@ -242,21 +246,15 @@ impl Bridge {
         state.root_turn = None;
     }
 
-    /// Deliver one text-only steering message to the root conversation via the owned harness.
+    /// Deliver one text or media steering message to the root conversation via the owned harness.
     /// Returns `Busy` when the harness is disconnected or the active turn's ACP `cascadeConfig`
     /// has not been observed yet so the host leaves the message safely queued.
-    pub(crate) async fn steer_root(
-        &self,
-        message: &str,
-        client_message_id: Option<&str>,
-    ) -> Result<(), AgentSessionError> {
+    pub(crate) async fn steer_root(&self, input: &SteerInput<'_>) -> Result<(), AgentSessionError> {
         if !self.connected() {
             return Err(AgentSessionError::Busy);
         }
         let config = self.resolve_root_turn_config().await?;
-        self.client
-            .steer_root(message, client_message_id, &config)
-            .await
+        self.client.steer_root(input, &config).await
     }
 
     async fn resolve_root_turn_config(&self) -> Result<CascadeConfig, AgentSessionError> {
@@ -429,6 +427,7 @@ struct Actor {
     updates: mpsc::Sender<(String, StreamMessage)>,
     streams: JoinSet<()>,
     orchestration: orchestration::Observation,
+    background: background::Observation,
     children: children::Projection,
     history_source: Option<(PathBuf, PathBuf)>,
     resumed: bool,
@@ -622,6 +621,9 @@ impl Actor {
             {
                 self.publish_runtime(value).await;
             }
+            if let Some(value) = self.background.update(update) {
+                self.publish_background(value).await;
+            }
             for entry in self.orchestration.handoffs() {
                 let _ = self.events.send(AgentTurnEvent::Timeline(entry)).await;
             }
@@ -695,6 +697,35 @@ impl Actor {
             .await;
     }
 
+    async fn publish_background(&mut self, value: Value) {
+        let next = (!value.is_null()).then_some(value);
+        self.state
+            .lock()
+            .expect("harness state lock poisoned")
+            .background
+            .clone_from(&next);
+        match next {
+            Some(snapshot) => {
+                self.runtime
+                    .extra
+                    .get_or_insert_default()
+                    .insert("backgroundTasks".into(), snapshot);
+            }
+            None => {
+                if let Some(extra) = &mut self.runtime.extra {
+                    extra.remove("backgroundTasks");
+                    if extra.is_empty() {
+                        self.runtime.extra = None;
+                    }
+                }
+            }
+        }
+        let _ = self
+            .events
+            .send(AgentTurnEvent::RuntimeInfo(self.runtime.clone()))
+            .await;
+    }
+
     async fn disconnected(&mut self, id: &str) {
         if id == self.client.root {
             {
@@ -706,6 +737,9 @@ impl Actor {
             self.restore_history().await;
             if let Some(value) = self.orchestration.unknown() {
                 self.publish_runtime(value).await;
+            }
+            if let Some(value) = self.background.clear() {
+                self.publish_background(value).await;
             }
         } else {
             self.state
