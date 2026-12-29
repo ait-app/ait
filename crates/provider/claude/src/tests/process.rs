@@ -429,6 +429,42 @@ async fn permission_and_question_roundtrips_are_scoped_and_stale_responses_rejec
 }
 
 #[tokio::test]
+async fn safety_checks_are_marked_only_while_the_session_bypasses_permissions() {
+    let (_root, client, spec) = fixture();
+    let mut session = client.create_session(&spec).await.unwrap();
+    for (mode, marked) in [
+        ("default", false),
+        ("bypassPermissions", true),
+        ("auto", false),
+    ] {
+        let mut config = spec.config.clone();
+        config.mode_id = Some(mode.to_owned());
+        session.start_turn("permission", &config).await.unwrap();
+        let request = loop {
+            if let AgentTurnEvent::PermissionRequested(request) =
+                next(session.as_mut()).await.unwrap()
+            {
+                break request;
+            }
+        };
+        assert_eq!(
+            request["metadata"]["decisionReason"],
+            "Fixture safety check"
+        );
+        assert_eq!(request["metadata"]["bypassSafetyCheck"] == true, marked);
+        session
+            .respond_permission(
+                request["id"].as_str().unwrap(),
+                &json!({"behavior":"allow"}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(finish(session.as_mut()).await, "Allowed");
+    }
+    session.close().await.unwrap();
+}
+
+#[tokio::test]
 async fn cancellation_reaps_query_and_next_turn_resumes_same_session() {
     let (root, client, spec) = fixture();
     let mut session = client.create_session(&spec).await.unwrap();

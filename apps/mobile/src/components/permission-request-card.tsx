@@ -142,6 +142,25 @@ export function PermissionRequestCard({
       ? t("taskBoard.runCommand")
       : (presentation.title ?? request.name ?? t("agentStream.permission.required"));
   const description = presentation.description ?? "";
+  // Kept apart from the description, which replaces the input in the compact summary.
+  const decisionReason = request.metadata?.decisionReason;
+  const reason = (
+    <>
+      {typeof decisionReason === "string" ? (
+        <Text testID="permission-request-reason" style={permissionStyles.description}>
+          {decisionReason}
+        </Text>
+      ) : null}
+      {/* Without this the request looks like the session's mode was ignored. */}
+      {request.metadata?.bypassSafetyCheck === true ? (
+        <Text testID="permission-request-safety-note" style={permissionStyles.description}>
+          {t("agentStream.permission.bypassSafetyCheck", {
+            mode: t("schedules.modeLabels.bypass"),
+          })}
+        </Text>
+      ) : null}
+    </>
+  );
   const resolvedToolCallDetail = useMemo<ToolCallDetail>(() => {
     // Unrecognized command arguments fall through to the raw input so none are hidden.
     if (
@@ -476,6 +495,7 @@ export function PermissionRequestCard({
             {summary && summary !== title ? ` · ${summary}` : ""}
           </Text>
         </Pressable>
+        {reason}
         {footer}
       </View>
     );
@@ -500,6 +520,7 @@ export function PermissionRequestCard({
       <Text style={permissionStyles.title}>{title}</Text>
 
       {description ? <Text style={permissionStyles.description}>{description}</Text> : null}
+      {reason}
 
       {planMarkdown ? (
         <PlanCard

@@ -272,7 +272,8 @@ for line in sys.stdin:
             call = str(uuid.uuid4())
             pending = (call, prompt)
             assistant([{"type":"tool_use", "id":call, "name":tool, "input":tool_input}])
-            emit({"type":"control_request", "request_id":"permission", "request":{"subtype":"can_use_tool", "tool_name":tool, "input":tool_input, "tool_use_id":call}})
+            reason = {} if prompt == "question" else {"decision_reason":"Fixture safety check", "decision_reason_type":"safetyCheck"}
+            emit({"type":"control_request", "request_id":"permission", "request":{"subtype":"can_use_tool", "tool_name":tool, "input":tool_input, "tool_use_id":call, **reason}})
             if prompt == "withdraw-permission":
                 pending = None
                 emit({"type":"control_cancel_request", "request_id":"unrelated"})
