@@ -22,6 +22,7 @@ import { HostFilter } from "@/components/hosts/host-filter";
 import { ALL_HOSTS_OPTION_ID } from "@/components/hosts/host-picker";
 import { AdaptiveModalSheet } from "@/components/adaptive-modal-sheet";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { SearchField } from "@/components/ui/search-field";
 import { SelectField } from "@/components/ui/select-field";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -238,7 +239,7 @@ function TasksScreenContent() {
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       testID="task-board"
     >
-      <MenuHeader title={t("taskBoard.title")} />
+      <MenuHeader section={t("schedules.form.workspace")} title={t("taskBoard.title")} />
       <View style={styles.body}>
         <View style={styles.main}>
           <View style={styles.toolbar} testID="task-board-toolbar">
@@ -403,21 +404,18 @@ function TasksScreenContent() {
                     contentContainerStyle={styles.tabsContent}
                     showsHorizontalScrollIndicator={false}
                   >
-                    {TASK_LANES.map((lane) => (
-                      <Pressable
-                        key={lane}
-                        accessibilityRole="tab"
-                        accessibilityState={{ selected: mobileLane === lane }}
-                        style={[styles.tab, mobileLane === lane && styles.activeTab]}
-                        onPress={() => setMobileLane(lane)}
-                        testID={`task-tab-${lane}`}
-                      >
-                        <TaskStatusIcon bucket={laneStatusBucket(lane)} size={10} />
-                        <Text style={[styles.tabText, mobileLane === lane && styles.activeTabText]}>
-                          {t(`taskBoard.lanes.${lane}`)} {lanes[lane].length}
-                        </Text>
-                      </Pressable>
-                    ))}
+                    <SegmentedControl
+                      size="xs"
+                      value={mobileLane}
+                      onValueChange={setMobileLane}
+                      style={styles.segmentedTabs}
+                      options={TASK_LANES.map((lane) => ({
+                        value: lane,
+                        label: `${t(`taskBoard.lanes.${lane}`)} ${lanes[lane].length}`,
+                        testID: `task-tab-${lane}`,
+                        icon: () => <TaskStatusIcon bucket={laneStatusBucket(lane)} size={10} />,
+                      }))}
+                    />
                   </ScrollView>
                 ) : null}
                 <ScrollView
@@ -645,6 +643,8 @@ const styles = StyleSheet.create((theme) => ({
     minWidth: 0,
     backgroundColor: theme.colors.surface1,
     borderRadius: theme.borderRadius.lg,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
   },
   laneHeader: {
     flexDirection: "row",
@@ -685,29 +685,26 @@ const styles = StyleSheet.create((theme) => ({
   list: { flex: 1 },
   listContent: { paddingHorizontal: theme.spacing[2], paddingBottom: theme.spacing[3] },
   emptyLane: {
-    padding: theme.spacing[4],
+    paddingVertical: theme.spacing[6],
+    paddingHorizontal: theme.spacing[4],
     alignItems: "center",
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderStyle: "dashed",
-    borderRadius: theme.borderRadius.lg,
   },
   detail: { width: DETAIL_WIDTH, borderLeftWidth: 1, borderLeftColor: theme.colors.border },
-  tabs: { flexGrow: 0, flexShrink: 0, maxHeight: 52 },
-  tabsContent: { paddingHorizontal: theme.spacing[4], alignItems: "center", gap: theme.spacing[2] },
-  tab: {
+  tabs: { flexGrow: 0, flexShrink: 0 },
+  tabsContent: {
     paddingHorizontal: theme.spacing[3],
-    paddingVertical: theme.spacing[3],
-    flexDirection: "row",
+    paddingTop: 10,
+    paddingBottom: theme.spacing[1],
     alignItems: "center",
-    gap: theme.spacing[1],
-    borderBottomWidth: 2,
-    borderBottomColor: "transparent",
   },
-  activeTab: { borderBottomColor: theme.colors.accent },
-  tabText: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
-  activeTabText: { color: theme.colors.accent, fontWeight: theme.fontWeight.semibold },
+  segmentedTabs: {
+    padding: 2,
+    borderRadius: theme.borderRadius.md,
+    backgroundColor: theme.colors.surface1,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
   compactLanes: { padding: theme.spacing[3] },
-  compactLane: { minWidth: 0 },
+  compactLane: { minWidth: 0, backgroundColor: "transparent", borderWidth: 0 },
   sheetBody: { padding: 0, flex: 1, minHeight: 0 },
 }));

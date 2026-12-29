@@ -62,8 +62,9 @@ const styles = StyleSheet.create((theme) => ({
   },
   title: {
     color: theme.colors.foreground,
-    fontSize: theme.fontSize["3xl"],
-    fontWeight: theme.fontWeight.semibold,
+    fontSize: theme.fontSize["2xl"],
+    fontWeight: theme.fontWeight.medium,
+    letterSpacing: -0.3,
   },
   description: {
     color: theme.colors.foregroundMuted,

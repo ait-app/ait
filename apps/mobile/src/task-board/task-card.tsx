@@ -6,16 +6,12 @@ import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import {
   Archive,
   ArrowUpRight,
-  Brain,
   Check,
   ChevronDown,
   ChevronRight,
-  Clock3,
   GitBranch,
   GitFork,
-  Hourglass,
   MessageSquare,
-  Monitor,
   Power,
   WifiOff,
 } from "lucide-react-native";
@@ -52,12 +48,7 @@ export function TaskProvider({ task }: { task: BoardTask }) {
         <Text style={styles.badgeText} numberOfLines={1}>
           {model || task.agent.provider}
         </Text>
-        {effort ? (
-          <>
-            <Brain size={12} color={theme.colors.foregroundMuted} />
-            <Text style={styles.badgeText}>{effort}</Text>
-          </>
-        ) : null}
+        {effort ? <Text style={styles.badgeText}>{`· ${effort}`}</Text> : null}
       </View>
       {task.branchName ? (
         <View style={styles.branchBadge}>
@@ -73,7 +64,6 @@ export function TaskProvider({ task }: { task: BoardTask }) {
 
 function TaskTime({ task }: { task: BoardTask }) {
   const { t, i18n } = useTranslation();
-  const { theme } = useUnistyles();
   const startedAt =
     task.ownBucket === "running" && task.agent.turn.phase === "open"
       ? task.agent.turn.startedAt
@@ -88,25 +78,17 @@ function TaskTime({ task }: { task: BoardTask }) {
   }, [started]);
   const ago = useCompactTimeAgo(new Date(task.activityAt));
   const time = ago === "now" ? t("schedules.time.now") : ago;
+  const primaryTime = startedAt
+    ? startedAt.toLocaleTimeString(i18n.language, {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      })
+    : time;
   return (
-    <View style={styles.line}>
-      <Clock3 size={12} color={theme.colors.foregroundMuted} />
-      <Text style={styles.meta}>
-        {startedAt
-          ? startedAt.toLocaleTimeString(i18n.language, {
-              hour: "2-digit",
-              minute: "2-digit",
-              hour12: false,
-            })
-          : time}
-      </Text>
-      {started != null ? (
-        <>
-          <Hourglass size={12} color={theme.colors.foregroundMuted} />
-          <Text style={styles.meta}>{formatDuration(now - started)}</Text>
-        </>
-      ) : null}
-    </View>
+    <Text style={[styles.meta, styles.tabularMeta]} numberOfLines={1}>
+      {started != null ? `${primaryTime} · ${formatDuration(now - started)}` : primaryTime}
+    </Text>
   );
 }
 
@@ -251,12 +233,9 @@ export const TaskCard = memo(function TaskCard({
           <TaskProvider task={task} />
           <View style={styles.metadata}>
             <TaskTime task={task} />
+            <Text style={styles.metaSeparator}>·</Text>
             <View style={styles.host}>
-              {online ? (
-                <Monitor size={12} color={theme.colors.foregroundMuted} />
-              ) : (
-                <WifiOff size={12} color={theme.colors.statusWarning} />
-              )}
+              {!online ? <WifiOff size={11} color={theme.colors.statusWarning} /> : null}
               <Text style={[styles.meta, !online && styles.warning]} numberOfLines={1}>
                 {task.hostLabel}
                 {!online ? ` · ${t("taskBoard.offline")}` : ""}
@@ -284,7 +263,6 @@ export const TaskCard = memo(function TaskCard({
               size="xs"
               variant="outline"
               leftIcon={Power}
-              style={styles.stopButton}
               textStyle={styles.danger}
               disabled={disabled}
               loading={action.isPending && action.variables === "stop"}
@@ -399,6 +377,14 @@ const styles = StyleSheet.create((theme) => ({
     lineHeight: 16,
     flexShrink: 1,
   },
+  tabularMeta: {
+    fontVariant: ["tabular-nums"],
+  },
+  metaSeparator: {
+    color: theme.colors.foregroundExtraMuted,
+    fontSize: theme.fontSize.sm,
+    lineHeight: 16,
+  },
   readOnly: {
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
@@ -409,10 +395,12 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[1],
-    backgroundColor: theme.colors.surface2,
-    paddingHorizontal: theme.spacing[1.5],
-    paddingVertical: theme.spacing[0.5],
-    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.surface1,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: theme.borderRadius.base,
     maxWidth: "100%",
     flexShrink: 1,
   },
@@ -426,10 +414,12 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[1],
-    backgroundColor: `${theme.colors.statusDotRunning}15`,
-    paddingHorizontal: theme.spacing[1.5],
-    paddingVertical: theme.spacing[0.5],
-    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.surface1,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: theme.borderRadius.base,
     maxWidth: "100%",
     flexShrink: 1,
   },
@@ -443,8 +433,8 @@ const styles = StyleSheet.create((theme) => ({
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
-    gap: theme.spacing[2],
-    marginTop: theme.spacing[1],
+    gap: 5,
+    marginTop: theme.spacing[0.5],
   },
   host: { flexDirection: "row", alignItems: "center", gap: theme.spacing[1], flexShrink: 1 },
   permission: { paddingHorizontal: theme.spacing[3], paddingBottom: theme.spacing[2] },
@@ -456,7 +446,6 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.spacing[3],
     paddingBottom: theme.spacing[3],
   },
-  stopButton: { borderColor: theme.colors.statusDanger },
   danger: { color: theme.colors.statusDanger },
   success: { color: theme.colors.statusSuccess },
   warning: { color: theme.colors.statusWarning },

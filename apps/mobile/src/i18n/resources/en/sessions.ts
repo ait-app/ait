@@ -3,7 +3,7 @@ export const sessions = {
   empty: "No sessions yet",
   emptyForHost: "No sessions for this host",
   noMatches: "No sessions match",
-  tooManyMatches: "Too many matches — narrow your search",
+  tooManyMatches: "Too many matches. Narrow your search.",
   searchPlaceholder: "Search history",
   actions: {
     loadMore: "Load more",

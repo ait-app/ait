@@ -1,6 +1,14 @@
 import { UsageSidebarItem } from "@/usage/sidebar-item";
 import { router } from "expo-router";
-import { FolderPlus, GitBranch, Import, Server, Settings, X } from "lucide-react-native";
+import {
+  ChevronsLeft,
+  FolderPlus,
+  GitBranch,
+  Import,
+  Server,
+  Settings,
+  X,
+} from "lucide-react-native";
 import { useTranslation } from "react-i18next";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
@@ -16,6 +24,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { TitlebarDragRegion } from "@/components/desktop/titlebar-drag-region";
+import { AitLogo } from "@/components/icons/ait-logo";
 import { resolveDesktopSidebarWidth } from "@/components/desktop-sidebar-layout";
 import {
   SIDEBAR_RESIZE_ACTIVATION_OFFSET,
@@ -633,6 +642,14 @@ function DesktopSidebar({
   const hasActiveHostFilter = useSidebarViewStore((state) => state.hostFilters.length > 0);
   const sidebarWidth = usePanelStore((state) => state.sidebarWidth);
   const setSidebarWidth = usePanelStore((state) => state.setSidebarWidth);
+  const closeAgentListForLayout = usePanelStore(
+    (state) =>
+      (state as { closeAgentListForLayout?: (input: { isCompact: boolean }) => void })
+        .closeAgentListForLayout,
+  );
+  const handleCollapseDesktopSidebar = useCallback(() => {
+    closeAgentListForLayout?.({ isCompact: false });
+  }, [closeAgentListForLayout]);
   const { width: viewportWidth } = useWindowDimensions();
   const visibleSidebarWidth = resolveDesktopSidebarWidth({
     requestedWidth: sidebarWidth,
@@ -706,8 +723,8 @@ function DesktopSidebar({
     [insetsTop],
   );
   const sidebarHeaderGroupStyle = useMemo(
-    () => [styles.sidebarHeaderGroup, ownsTopLeft && styles.sidebarHeaderGroupBelowChrome],
-    [ownsTopLeft],
+    () => [styles.sidebarHeaderGroup, styles.sidebarHeaderGroupBelowChrome],
+    [],
   );
   return (
     <Animated.View
@@ -718,9 +735,19 @@ function DesktopSidebar({
     >
       <View style={desktopSidebarBorderStyle}>
         <View style={styles.sidebarDragArea}>
-          {ownsTopLeft || DEV_BUILD_LABEL ? (
-            <View style={styles.desktopChromeRow}>
-              <TitlebarDragRegion />
+          <View style={styles.desktopChromeRow}>
+            <TitlebarDragRegion />
+            {!ownsTopLeft ? (
+              <View pointerEvents="none" style={styles.desktopBrandRow}>
+                <AitLogo size={16} variant="mark" />
+                <Text numberOfLines={1} style={styles.desktopBrandText}>
+                  Ait
+                </Text>
+              </View>
+            ) : (
+              <View />
+            )}
+            <View style={styles.desktopChromeTrailing}>
               {DEV_BUILD_LABEL ? (
                 <View
                   pointerEvents="none"
@@ -734,10 +761,32 @@ function DesktopSidebar({
                   </Text>
                 </View>
               ) : null}
+              {closeAgentListForLayout ? (
+                <Pressable
+                  onPress={handleCollapseDesktopSidebar}
+                  accessibilityRole="button"
+                  accessibilityLabel={labels.closeSidebar}
+                  hitSlop={6}
+                  style={({ hovered, pressed }) => [
+                    styles.desktopCollapseButton,
+                    (Boolean(hovered) || pressed) && styles.desktopCollapseButtonHovered,
+                  ]}
+                  testID="sidebar-desktop-collapse"
+                >
+                  {({ hovered, pressed }) => (
+                    <ChevronsLeft
+                      size={13}
+                      color={
+                        Boolean(hovered) || pressed
+                          ? theme.colors.foreground
+                          : theme.colors.foregroundMuted
+                      }
+                    />
+                  )}
+                </Pressable>
+              ) : null}
             </View>
-          ) : (
-            <TitlebarDragRegion />
-          )}
+          </View>
           <SidebarNavRows style={sidebarHeaderGroupStyle} />
         </View>
 
@@ -811,7 +860,7 @@ const styles = StyleSheet.create((theme) => ({
     borderBottomColor: theme.colors.border,
   },
   sidebarHeaderGroupBelowChrome: {
-    paddingTop: 0,
+    paddingTop: theme.spacing[1.5],
   },
   sidebarContent: {
     flex: 1,
@@ -850,19 +899,50 @@ const styles = StyleSheet.create((theme) => ({
     height: HEADER_INNER_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "flex-end",
+    justifyContent: "space-between",
     paddingHorizontal: theme.spacing[3],
     borderBottomWidth: theme.borderWidth[1],
-    borderBottomColor: "transparent",
+    borderBottomColor: theme.colors.border,
+  },
+  desktopBrandRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1.5],
+  },
+  desktopBrandText: {
+    color: theme.colors.foreground,
+    fontSize: theme.fontSize.sm + 1,
+    fontWeight: theme.fontWeight.semibold,
+    letterSpacing: -0.2,
+  },
+  desktopChromeTrailing: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1.5],
+    marginLeft: "auto",
+  },
+  desktopCollapseButton: {
+    width: 22,
+    height: 22,
+    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface0,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  desktopCollapseButtonHovered: {
+    backgroundColor: theme.colors.surfaceSidebarHover,
+    borderColor: theme.colors.foregroundExtraMuted,
   },
   devBuildBadge: {
-    maxWidth: "60%",
+    maxWidth: 150,
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[1],
-    paddingHorizontal: theme.spacing[2],
+    paddingHorizontal: theme.spacing[1.5],
     paddingVertical: 2,
-    borderRadius: theme.borderRadius.full,
+    borderRadius: 5,
     backgroundColor: theme.colors.accent,
   },
   devBuildBadgeText: {

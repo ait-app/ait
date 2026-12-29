@@ -46,14 +46,12 @@ export function SidebarHeaderRow({
     [variant],
   );
   const buttonStyle = useCallback(
-    ({ hovered }: PressableStateCallbackType & { hovered?: boolean }) => {
-      const highlighted = Boolean(hovered) || isActive;
-      return [
-        styles.button,
-        variant === "compact" && styles.buttonCompact,
-        highlighted && styles.buttonHovered,
-      ];
-    },
+    ({ hovered }: PressableStateCallbackType & { hovered?: boolean }) => [
+      styles.button,
+      variant === "compact" && styles.buttonCompact,
+      Boolean(hovered) && !isActive && styles.buttonHovered,
+      isActive && styles.buttonSelected,
+    ],
     [isActive, variant],
   );
 
@@ -66,7 +64,7 @@ export function SidebarHeaderRow({
             size={ICON_SIZE.sm}
             uniProps={isHighlighted ? foregroundIconColorMapping : mutedIconColorMapping}
           />
-          <SidebarHeaderRowLabel label={label} isHighlighted={isHighlighted} />
+          <SidebarHeaderRowLabel label={label} isHighlighted={isHighlighted} isActive={isActive} />
           {trailingText ? <Text style={styles.trailingText}>{trailingText}</Text> : null}
           {trailing ? <View style={styles.trailing}>{trailing}</View> : null}
           {shortcutKeys && Boolean(state.hovered) ? (
@@ -102,13 +100,15 @@ export function SidebarHeaderRow({
 function SidebarHeaderRowLabel({
   label,
   isHighlighted,
+  isActive,
 }: {
   label: string;
   isHighlighted: boolean;
+  isActive: boolean;
 }) {
   const labelStyle = useMemo(
-    () => [styles.label, isHighlighted && styles.labelHighlighted],
-    [isHighlighted],
+    () => [styles.label, isHighlighted && styles.labelHighlighted, isActive && styles.labelActive],
+    [isActive, isHighlighted],
   );
   return <Text style={labelStyle}>{label}</Text>;
 }
@@ -140,7 +140,7 @@ const styles = StyleSheet.create((theme) => ({
     minHeight: 36,
     paddingVertical: theme.spacing[2],
     paddingHorizontal: theme.spacing[3],
-    borderRadius: theme.borderRadius.lg,
+    borderRadius: theme.borderRadius.md,
   },
   // Compact header entries (New workspace / History) sit tighter than the
   // workspace-row shape the base button mirrors.
@@ -154,13 +154,21 @@ const styles = StyleSheet.create((theme) => ({
   buttonHovered: {
     backgroundColor: theme.colors.surfaceSidebarHover,
   },
+  buttonSelected: {
+    backgroundColor: theme.colors.surfaceSidebarSelected,
+  },
   label: {
     fontSize: theme.fontSize.base,
     fontWeight: theme.fontWeight.normal,
-    color: theme.colors.foregroundMuted,
+    color: theme.colors.foreground,
+    opacity: 0.86,
   },
   labelHighlighted: {
-    color: theme.colors.foreground,
+    opacity: 1,
+  },
+  labelActive: {
+    opacity: 1,
+    fontWeight: theme.fontWeight.medium,
   },
   trailingText: {
     marginLeft: "auto",

@@ -353,7 +353,9 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.spacing[1.5],
     paddingVertical: 2,
     paddingHorizontal: theme.spacing[2],
-    borderRadius: theme.borderRadius.full,
+    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface2,
   },
   statusDot: {

@@ -3,7 +3,7 @@ export const sessions = {
   empty: "还没有会话",
   emptyForHost: "该主机暂无会话",
   noMatches: "没有匹配的会话",
-  tooManyMatches: "匹配过多 — 请缩小搜索范围",
+  tooManyMatches: "匹配过多，请缩小搜索范围",
   searchPlaceholder: "搜索历史",
   actions: {
     loadMore: "加载更多",

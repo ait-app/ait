@@ -875,9 +875,7 @@ const styles = StyleSheet.create((theme) => {
     sectionTitle: {
       color: theme.colors.foregroundMuted,
       fontSize: theme.fontSize.sm,
-      fontWeight: theme.fontWeight.semibold,
-      textTransform: "uppercase",
-      letterSpacing: 0.5,
+      fontWeight: theme.fontWeight.medium,
     },
     diffContainer: {
       borderWidth: theme.borderWidth[1],

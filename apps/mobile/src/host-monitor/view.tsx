@@ -521,7 +521,7 @@ const styles = StyleSheet.create((theme) => ({
   hostIcon: {
     width: 36,
     height: 36,
-    borderRadius: 10,
+    borderRadius: theme.borderRadius.md,
     backgroundColor: theme.colors.surface2,
     alignItems: "center",
     justifyContent: "center",
@@ -561,7 +561,7 @@ const styles = StyleSheet.create((theme) => ({
     flex: 1,
     minWidth: 0,
     padding: 10,
-    borderRadius: 10,
+    borderRadius: theme.borderRadius.lg,
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface0,

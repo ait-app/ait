@@ -146,7 +146,7 @@ export const schedules = {
     executionAgentHint:
       "Choose an unarchived agent in this workspace or create a new one for each run.",
     startAt: "First trigger (optional)",
-    startAtPlaceholder: "YYYY-MM-DD HH:mm — defaults to one interval from now",
+    startAtPlaceholder: "YYYY-MM-DD HH:mm (defaults to one interval from now)",
     expiresAt: "Stop after (optional)",
     invalidMaxRuns: "Enter a positive whole number or leave empty.",
     maxRunsHint:

@@ -103,7 +103,7 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     gap: theme.spacing[1],
     paddingHorizontal: theme.spacing[2],
-    borderRadius: theme.borderRadius["2xl"],
+    borderRadius: theme.borderRadius.md,
     backgroundColor: "transparent",
   },
   toolbarIconOnly: {
@@ -127,7 +127,7 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.spacing[2],
     marginHorizontal: -theme.spacing[1],
     paddingHorizontal: theme.spacing[4],
-    borderRadius: theme.borderRadius["2xl"],
+    borderRadius: theme.borderRadius.lg,
     backgroundColor: theme.colors.surface1,
   },
   sheetRowInteractive: {

@@ -1,9 +1,9 @@
 import { useToggleAgentList } from "@/components/use-toggle-agent-list";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { View, type StyleProp, type ViewStyle } from "react-native";
+import { Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
-import { PanelLeft } from "lucide-react-native";
+import { ChevronRight, PanelLeft } from "lucide-react-native";
 import { ScreenHeader } from "./screen-header";
 import { ScreenTitle } from "./screen-title";
 import { HeaderToggleButton, headerIconSlotStyle } from "./header-toggle-button";
@@ -14,6 +14,7 @@ import { useHasWindowChromeObstruction, useOwnsWindowChromeCorner } from "@/desk
 import { iconButtonChromeGlyphSize } from "@/components/ui/icon-button-chrome";
 
 interface MenuHeaderProps {
+  section?: string;
   title?: string;
   borderless?: boolean;
 }
@@ -117,13 +118,26 @@ export function WindowSidebarMenuToggle({ style }: { style?: StyleProp<ViewStyle
   );
 }
 
-export function MenuHeader({ title, borderless }: MenuHeaderProps) {
+export function MenuHeader({ section, title, borderless }: MenuHeaderProps) {
+  const isMobile = useIsCompactFormFactor();
+  const showSection = !isMobile && Boolean(section) && Boolean(title);
+
   return (
     <ScreenHeader
       left={
         <>
           <SidebarMenuToggle />
-          {title && <ScreenTitle>{title}</ScreenTitle>}
+          {showSection ? (
+            <View style={styles.breadcrumb}>
+              <Text style={styles.sectionText} numberOfLines={1}>
+                {section}
+              </Text>
+              <ChevronRight size={13} color={styles.breadcrumbChevron.color} />
+              <ScreenTitle>{title}</ScreenTitle>
+            </View>
+          ) : (
+            title && <ScreenTitle>{title}</ScreenTitle>
+          )}
         </>
       }
       leftStyle={styles.left}
@@ -141,6 +155,20 @@ const styles = StyleSheet.create((theme) => ({
   },
   left: {
     gap: theme.spacing[2],
+  },
+  breadcrumb: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minWidth: 0,
+    flexShrink: 1,
+  },
+  sectionText: {
+    fontSize: theme.fontSize.base,
+    color: theme.colors.foregroundMuted,
+  },
+  breadcrumbChevron: {
+    color: theme.colors.foregroundExtraMuted,
   },
   mobileMenuIcon: {
     width: MOBILE_MENU_LINE_WIDTH,

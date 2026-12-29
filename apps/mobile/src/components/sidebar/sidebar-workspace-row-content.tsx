@@ -4,7 +4,7 @@ import { SidebarPinIndicator } from "@/components/sidebar/sidebar-pin-indicator"
 import { memo, useMemo, useState, type ReactNode } from "react";
 import { Text, View, type ViewProps, type ViewStyle } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { CircleAlert, Folder, FolderGit2, Monitor } from "lucide-react-native";
+import { CircleAlert, Folder, FolderGit2, GitBranch, Monitor } from "lucide-react-native";
 import { ProjectStatusIndicator } from "@/components/sidebar/project-leading-visual";
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import {
@@ -44,6 +44,7 @@ const ThemedCircleAlert = withUnistyles(CircleAlert);
 const ThemedMonitor = withUnistyles(Monitor);
 const ThemedFolder = withUnistyles(Folder);
 const ThemedFolderGit2 = withUnistyles(FolderGit2);
+const ThemedGitBranch = withUnistyles(GitBranch);
 
 export function SidebarWorkspaceRowFrame({
   workspace,
@@ -224,13 +225,17 @@ function WorkspaceStatusIndicator({
   }
 
   if (bucket === "done") {
-    // An idle row still gets a dot rather than an empty slot. Nested rows are marked as
-    // workspaces by indentation alone, and with nothing in the leading slot the rail has no
-    // edge to read against — a workspace carrying its own glyph starts looking like a project
-    // header. The dot is muted to half opacity so it holds the rail without reporting status.
+    const IdleGlyph =
+      workspaceKind === "worktree"
+        ? ThemedGitBranch
+        : workspaceKind === "local_checkout"
+          ? ThemedFolderGit2
+          : ThemedFolder;
     return (
       <View style={styles.workspaceStatusDot} testID="workspace-status-indicator-done">
-        <View style={styles.idleStatusDot} />
+        <View style={styles.idleWorkspaceGlyph}>
+          <IdleGlyph size={12} uniProps={mutedIconColorMapping} />
+        </View>
       </View>
     );
   }
@@ -528,12 +533,10 @@ const styles = StyleSheet.create((theme) => ({
     borderRadius: theme.borderRadius.full,
     backgroundColor: getStatusDotColor({ theme, bucket: "attention" }) ?? undefined,
   },
-  idleStatusDot: {
-    width: STATUS_INDICATOR_FILLED_DOT_SIZE,
-    height: STATUS_INDICATOR_FILLED_DOT_SIZE,
-    borderRadius: theme.borderRadius.full,
-    backgroundColor: theme.colors.foregroundExtraMuted,
-    opacity: 0.3,
+  idleWorkspaceGlyph: {
+    opacity: 0.65,
+    alignItems: "center",
+    justifyContent: "center",
   },
   // The title owns the first line outright now that the host, change request and CI moved
   // to the meta row, so it takes the full width the trailing slot leaves behind.
@@ -542,7 +545,7 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.base,
     fontWeight: "400",
     lineHeight: 20,
-    opacity: 0.76,
+    opacity: 0.88,
     flexShrink: 1,
     minWidth: 0,
   },

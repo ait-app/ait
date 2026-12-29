@@ -216,7 +216,7 @@ function SchedulesScreenContent(): ReactElement {
 
   return (
     <View style={styles.container}>
-      <MenuHeader title={t("schedules.title")} />
+      <MenuHeader section={t("schedules.form.workspace")} title={t("schedules.title")} />
       <SchedulesScreenBody
         key={selectedHost}
         runnableRows={runnableRows}
@@ -382,11 +382,14 @@ const styles = StyleSheet.create((theme) => ({
   body: {
     flex: 1,
     minHeight: 0,
-    padding: theme.spacing[4],
-    paddingTop: theme.spacing[6],
+    paddingHorizontal: {
+      xs: theme.spacing[3],
+      md: theme.spacing[6],
+    },
+    paddingTop: theme.spacing[4],
+    paddingBottom: theme.spacing[4],
     width: "100%",
-    maxWidth: 720,
-    alignSelf: "center",
+    maxWidth: 960,
   },
   centered: {
     flex: 1,

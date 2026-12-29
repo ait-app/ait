@@ -20,10 +20,19 @@ export function StatusBadge({ label, variant = "muted", leading }: StatusBadgePr
     ],
     [variant],
   );
+  const dotStyle = useMemo(
+    () => [
+      styles.dot,
+      variant === "success" && styles.dotSuccess,
+      variant === "warning" && styles.dotWarning,
+      variant === "error" && styles.dotError,
+    ],
+    [variant],
+  );
 
   return (
     <View style={styles.pill}>
-      {leading}
+      {leading ?? (variant !== "muted" ? <View style={dotStyle} /> : null)}
       <Text style={textStyle}>{label}</Text>
     </View>
   );
@@ -33,17 +42,32 @@ const styles = StyleSheet.create((theme) => ({
   pill: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    borderRadius: theme.borderRadius.full,
+    gap: 5,
+    borderRadius: 5,
     borderWidth: 1,
     borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface3,
-    paddingHorizontal: theme.spacing[2],
-    paddingVertical: 3,
+    backgroundColor: theme.colors.surface2,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  dot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: theme.colors.foregroundMuted,
+  },
+  dotSuccess: {
+    backgroundColor: theme.colors.statusDotSuccess,
+  },
+  dotWarning: {
+    backgroundColor: theme.colors.statusWarning,
+  },
+  dotError: {
+    backgroundColor: theme.colors.statusDanger,
   },
   pillText: {
     fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.normal,
+    fontWeight: theme.fontWeight.medium,
     color: theme.colors.foregroundMuted,
   },
   pillTextSuccess: {

@@ -80,7 +80,7 @@ function BotsScreenContent(): ReactElement {
 
   return (
     <View style={styles.container}>
-      <MenuHeader title={t("bots.directory.title")} />
+      <MenuHeader section={t("schedules.form.workspace")} title={t("bots.directory.title")} />
       {experimentalFeatures ? (
         <BotsScreenBody
           status={directory.status}
@@ -318,11 +318,14 @@ const styles = StyleSheet.create((theme) => ({
   body: {
     flex: 1,
     minHeight: 0,
-    padding: theme.spacing[4],
-    paddingTop: theme.spacing[6],
+    paddingHorizontal: {
+      xs: theme.spacing[3],
+      md: theme.spacing[6],
+    },
+    paddingTop: theme.spacing[4],
+    paddingBottom: theme.spacing[4],
     width: "100%",
-    maxWidth: 720,
-    alignSelf: "center",
+    maxWidth: 960,
   },
   centered: {
     flex: 1,

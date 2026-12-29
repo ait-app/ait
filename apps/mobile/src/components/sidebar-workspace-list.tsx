@@ -1026,14 +1026,21 @@ function ProjectWorkspaceList({
     <>
       <View
         testID={`sidebar-workspace-list-${projectViewKey}`}
-        style={styles.workspaceListContainer}
+        style={styles.workspaceTreeContainer}
       >
-        {workspaces.slice(0, visibleCount).map(renderWorkspaceRow)}
+        <View pointerEvents="none" style={styles.workspaceTreeRail} />
+        {workspaces.slice(0, visibleCount).map((workspaceItem) => (
+          <View key={workspaceItem.workspaceKey} style={styles.workspaceTreeBranchItem}>
+            <View pointerEvents="none" style={styles.workspaceTreeElbow} />
+            {renderWorkspaceRow(workspaceItem)}
+          </View>
+        ))}
       </View>
       {visibleCount < workspaces.length ? (
         <SidebarGroupToggleRow
           expanded={false}
           onPress={showMore}
+          indented
           testID={`sidebar-project-show-more-${projectViewKey}`}
         />
       ) : null}
@@ -1693,6 +1700,29 @@ const styles = StyleSheet.create((theme) => ({
     paddingBottom: theme.spacing[3],
   },
   workspaceListContainer: {},
+  workspaceTreeContainer: {
+    position: "relative",
+    paddingLeft: 20,
+  },
+  workspaceTreeRail: {
+    position: "absolute",
+    left: 15.5,
+    top: 0,
+    bottom: 16,
+    width: 1,
+    backgroundColor: theme.colors.border,
+  },
+  workspaceTreeBranchItem: {
+    position: "relative",
+  },
+  workspaceTreeElbow: {
+    position: "absolute",
+    left: -4.5,
+    top: 17,
+    width: 5,
+    height: 1,
+    backgroundColor: theme.colors.border,
+  },
   // Kept in step with `workspaceRow` above. It stands in a project's list where a workspace row
   // would be, so it takes that row's geometry and both of its fills.
   //
@@ -1705,7 +1735,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingVertical: theme.spacing[2],
     paddingLeft: theme.spacing[4],
     paddingRight: theme.spacing[3],
-    borderRadius: theme.borderRadius.lg,
+    borderRadius: theme.borderRadius.md,
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[2],
@@ -1740,11 +1770,11 @@ const styles = StyleSheet.create((theme) => ({
   },
   projectRow: {
     position: "relative",
-    minHeight: 36,
-    paddingVertical: theme.spacing[2],
+    minHeight: 34,
+    paddingVertical: theme.spacing[1.5],
     paddingHorizontal: theme.spacing[2],
-    borderRadius: theme.borderRadius.lg,
-    marginBottom: theme.spacing[1],
+    borderRadius: theme.borderRadius.md,
+    marginBottom: 2,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -1779,9 +1809,9 @@ const styles = StyleSheet.create((theme) => ({
     minWidth: 0,
   },
   projectTitle: {
-    color: theme.colors.foregroundMuted,
+    color: theme.colors.foreground,
     fontSize: theme.fontSize.base,
-    fontWeight: "400",
+    fontWeight: theme.fontWeight.medium,
     minWidth: 0,
     flexShrink: 1,
   },
@@ -1841,16 +1871,16 @@ const styles = StyleSheet.create((theme) => ({
   },
   projectActionTooltipShortcut: {},
   workspaceRow: {
-    minHeight: 36,
+    minHeight: 34,
     marginBottom: theme.spacing[0.5],
-    paddingVertical: theme.spacing[2],
+    paddingVertical: theme.spacing[1.5],
     paddingLeft: theme.spacing[2],
-    paddingRight: theme.spacing[3],
-    borderRadius: theme.borderRadius.lg,
+    paddingRight: 10,
+    borderRadius: theme.borderRadius.md,
     flexDirection: "column",
     alignItems: "stretch",
     justifyContent: "center",
-    gap: theme.spacing[1],
+    gap: 2,
     userSelect: "none",
   },
   workspaceRowHovered: {

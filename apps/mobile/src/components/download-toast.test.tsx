@@ -79,7 +79,7 @@ describe("download toast", () => {
     [{ status: "complete" }, "Download complete"],
     [
       { status: "browser_handoff" },
-      "Sent to browser — check your browser’s downloads to finish saving.",
+      "Sent to browser. Check your browser’s downloads to finish saving.",
     ],
     [{ status: "error" }, "Download failed"],
     [{ status: "error", message: "Disk is full" }, "Disk is full"],

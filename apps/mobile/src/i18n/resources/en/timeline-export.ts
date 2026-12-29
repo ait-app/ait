@@ -8,5 +8,5 @@ export const timelineExport = {
   cancel: "Cancel export",
   unavailable: "Export unavailable. Connect to a host that supports timeline exports.",
   tooLarge: "Export exceeds the 16 MiB limit. Nothing was truncated.",
-  browserHandoff: "Sent to browser — check your browser’s downloads to finish saving.",
+  browserHandoff: "Sent to browser. Check your browser’s downloads to finish saving.",
 };

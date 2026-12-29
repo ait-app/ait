@@ -126,7 +126,7 @@ function SessionsScreenContent() {
 
   return (
     <View style={styles.container}>
-      <MenuHeader title={t("sessions.title")} />
+      <MenuHeader section={t("schedules.form.workspace")} title={t("sessions.title")} />
       <View style={styles.pageHeader}>
         <PageHeader
           title={t("sessions.title")}

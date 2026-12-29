@@ -50,11 +50,12 @@ function DayBar({ entry, peak, locale }: { entry: DailyTokens; peak: number; loc
   const label = `${formatLedgerDay(entry.day, locale)} · ${copy.tokens(formatLedgerCount(entry.tokens, locale))}`;
   // A day with any tokens keeps a visible sliver; a day with none draws nothing above the baseline.
   const height = entry.tokens > 0 ? Math.max(2, (entry.tokens / peak) * CHART_HEIGHT) : 0;
+  const isPeakTier = entry.tokens > 0 && entry.tokens >= peak * 0.75;
   return (
     <Tooltip delayDuration={0} enabledOnDesktop enabledOnMobile={false}>
       <TooltipTrigger asChild>
         <View style={styles.column} accessible accessibilityLabel={label}>
-          <View style={[styles.bar, { height }]} />
+          <View style={[styles.bar, isPeakTier && styles.barPeak, { height }]} />
         </View>
       </TooltipTrigger>
       <TooltipContent side="top">
@@ -100,8 +101,11 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: 1,
   },
   bar: {
-    borderTopLeftRadius: 4,
-    borderTopRightRadius: 4,
+    borderTopLeftRadius: 2,
+    borderTopRightRadius: 2,
+    backgroundColor: theme.colors.surface3,
+  },
+  barPeak: {
     backgroundColor: theme.colors.accent,
   },
   axis: {
