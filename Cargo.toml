@@ -71,6 +71,8 @@ chrono-tz = "0.10.4"
 clap = { version = "4.6.6", features = ["derive"] }
 futures-util = "0.3.34"
 getrandom = "0.4.3"
+# LayerFS-backed Git worktrees, shared with the `git layerfs` command.
+git-layerfs = { git = "https://github.com/KirisameLonnet/git-layerfs", rev = "3500506ad6db18d3fc84d99bb5791d5732ba2efb" }
 icu_collator = "2.3.0"
 icu_locale_core = "2.3.0"
 indexmap = "2.14.2"

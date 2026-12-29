@@ -1,25 +1,17 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::time::{Duration, Instant};
 
 use domain::workspace::worktrees::{
-    ManagedWorktreeCreate, OwnedSuperWorkspace, OwnedWorktree, SuperWorkspaceSlot,
-    WorktreeCreateMode, WorktreeError,
+    ManagedWorktreeCreate, OwnedSuperWorkspace, SuperWorkspaceSlot, WorktreeCreateMode,
+    WorktreeError,
 };
 use model::storage::daemon_config::DaemonConfigStore;
 use model::workspace::worktrees::{ChangeRequestResolver, ManagedWorktrees};
 use persistence::storage::daemon_config::FileDaemonConfigStore;
 use serde_json::json;
 
-use super::cli::parse_cli_output;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use super::cli::{LayerFsCli, TIMED_OUT};
-use super::mounts::{
-    MountEntry, export_port, may_hold_mount, parse_linux_mountinfo, parse_macos_mount,
-    path_has_mount,
-};
 use crate::git::local::worktrees::LocalManagedWorktrees;
 
 #[derive(Debug)]
@@ -75,7 +67,6 @@ fn init_repository(dir: &Path) -> PathBuf {
     repo.canonicalize().expect("canonical repo")
 }
 
-#[cfg(unix)]
 fn write_mock_layerfs(
     dir: &Path,
     log_path: &Path,
@@ -176,146 +167,6 @@ esac
 }
 
 #[test]
-fn linux_mountinfo_parser_classifies_layerfs_and_unescapes_paths() {
-    let sample =
-        b"55 95 0:56 / /worktrees/super/repo\\040a rw,noatime shared:170 - fuse layerfs rw\n\
-                   56 95 0:57 / /worktrees/a\\134b rw - fuse.layerfs layerfs rw\n\
-                   57 95 0:58 / /worktrees/other rw - fuse sshfs rw\n\
-                   58 95 8:1 / / rw - ext4 /dev/sda1 rw\n";
-    let entries = parse_linux_mountinfo(sample);
-    assert_eq!(
-        entries,
-        vec![
-            MountEntry {
-                device: "0:56".to_owned(),
-                path: PathBuf::from("/worktrees/super/repo a"),
-                layerfs: true,
-            },
-            MountEntry {
-                device: "0:57".to_owned(),
-                path: PathBuf::from(r"/worktrees/a\b"),
-                layerfs: true,
-            },
-            MountEntry {
-                device: "0:58".to_owned(),
-                path: PathBuf::from("/worktrees/other"),
-                layerfs: false,
-            },
-            MountEntry {
-                device: "8:1".to_owned(),
-                path: PathBuf::from("/"),
-                layerfs: false,
-            },
-        ]
-    );
-    assert!(path_has_mount(Path::new("/worktrees/super"), &entries[..2]));
-    assert!(path_has_mount(
-        Path::new("/worktrees/super/repo a"),
-        &entries[..2]
-    ));
-    assert!(!path_has_mount(Path::new("/worktrees/sup"), &entries[..2]));
-    assert!(!path_has_mount(
-        Path::new("/worktrees/super/repo b"),
-        &entries[..2]
-    ));
-}
-
-#[test]
-fn macos_mount_parser_identifies_loopback_nfs_layerfs_mounts() {
-    let sample = "\
-/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)
-127.0.0.1:/ on /Users/dev/worktrees/hash/feat (nfs, nodev, nosuid, mounted by dev)
-127.0.0.1:/ on /Users/dev/my worktrees/a (nfs, nodev, nosuid, mounted by dev)
-10.0.0.5:/export on /Volumes/nas (nfs, nodev, nosuid)
-127.0.0.1:/tunnel on /Volumes/other (nfs, nodev, nosuid)
-";
-    let entries = parse_macos_mount(sample);
-    assert_eq!(
-        entries,
-        vec![
-            MountEntry {
-                device: "/dev/disk3s1s1".to_owned(),
-                path: PathBuf::from("/"),
-                layerfs: false,
-            },
-            MountEntry {
-                device: "127.0.0.1:/".to_owned(),
-                path: PathBuf::from("/Users/dev/worktrees/hash/feat"),
-                layerfs: true,
-            },
-            MountEntry {
-                device: "127.0.0.1:/".to_owned(),
-                path: PathBuf::from("/Users/dev/my worktrees/a"),
-                layerfs: true,
-            },
-            MountEntry {
-                device: "10.0.0.5:/export".to_owned(),
-                path: PathBuf::from("/Volumes/nas"),
-                layerfs: false,
-            },
-            MountEntry {
-                device: "127.0.0.1:/tunnel".to_owned(),
-                path: PathBuf::from("/Volumes/other"),
-                layerfs: false,
-            },
-        ]
-    );
-    assert!(path_has_mount(
-        Path::new("/Users/dev/worktrees/hash"),
-        &entries[1..3]
-    ));
-    assert!(!path_has_mount(
-        Path::new("/Users/dev/worktrees/ha"),
-        &entries[1..3]
-    ));
-}
-
-#[test]
-fn an_unreadable_mount_table_counts_as_a_mount() {
-    let path = Path::new("/worktrees/hash/feat");
-    let unreadable = Err(WorktreeError::Io("no mount table".to_owned()));
-
-    assert!(may_hold_mount(path, unreadable));
-    assert!(!may_hold_mount(path, Ok(Vec::new())));
-}
-
-#[test]
-fn macos_export_port_is_the_one_of_the_last_mount_at_the_path() {
-    let text = b"/a from 127.0.0.1:/\n  -- Original mount options:\n     NFS parameters: \
-          vers=3,port=1,mountport=2\n/a b from 127.0.0.1:/\n     mountport=4,port=3,soft\n\
-          /c from 127.0.0.1:/\n     port=5\n/c from 127.0.0.1:/\n     port=6\n";
-
-    assert_eq!(export_port(b"/a", text), Some(1));
-    assert_eq!(export_port(b"/a b", text), Some(3));
-    assert_eq!(export_port(b"/b", text), None);
-    assert_eq!(export_port(b"/c", text), Some(6));
-}
-
-#[test]
-fn parse_cli_output_handles_success_structured_refusal_and_plain_stderr() {
-    let ok = parse_cli_output(&["home", "init"], true, br#"{"ok":true}"#, b"").unwrap();
-    assert_eq!(ok["ok"], json!(true));
-
-    let bad = parse_cli_output(&["home", "init"], true, b"not json", b"").unwrap_err();
-    assert_eq!(bad.kind, "BadAnswer");
-
-    let refusal = parse_cli_output(
-        &["workspace", "unmount"],
-        false,
-        b"",
-        b"warning line\n{\"error\":\"Busy\",\"message\":\"mount in use\"}\n",
-    )
-    .unwrap_err();
-    assert_eq!(refusal.kind, "Busy");
-    assert_eq!(refusal.message, "mount in use");
-
-    let plain = parse_cli_output(&["store", "compact"], false, b"", b"boom\n").unwrap_err();
-    assert_eq!(plain.kind, "");
-    assert_eq!(plain.message, "boom");
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-#[test]
 fn missing_layerfs_binary_returns_install_hint() {
     let temp = tempfile::tempdir().expect("tempdir");
     let repo = init_repository(temp.path());
@@ -347,7 +198,6 @@ fn missing_layerfs_binary_returns_install_hint() {
     );
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn branch_off_input(repo: &Path, slug: &str) -> ManagedWorktreeCreate {
     ManagedWorktreeCreate {
         cwd: repo.to_string_lossy().into_owned(),
@@ -359,7 +209,6 @@ fn branch_off_input(repo: &Path, slug: &str) -> ManagedWorktreeCreate {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn assert_mock_layerfs_log(log: &str) {
     let expected_machine = if cfg!(target_os = "macos") {
         "macos-host"
@@ -394,7 +243,6 @@ fn assert_mock_layerfs_log(log: &str) {
     );
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn mock_layerfs_full_lifecycle_shares_base_switches_config_and_compacts_when_idle() {
     let temp = tempfile::tempdir().expect("tempdir");
@@ -472,7 +320,6 @@ fn mock_layerfs_full_lifecycle_shares_base_switches_config_and_compacts_when_idl
     assert_mock_layerfs_log(&log);
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn mock_layerfs_mount_failure_rolls_back_branch_and_registration() {
     let temp = tempfile::tempdir().expect("tempdir");
@@ -518,7 +365,6 @@ fn mock_layerfs_mount_failure_rolls_back_branch_and_registration() {
     );
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn unmount_real_workspace_directly(managed_root: &Path, wt_path: &Path) {
     let git_dir = super::super::linked_git_dir(wt_path).expect("linked git dir");
     let record_bytes = std::fs::read(git_dir.join("layerfs.json")).expect("read layerfs.json");
@@ -548,7 +394,6 @@ fn unmount_real_workspace_directly(managed_root: &Path, wt_path: &Path) {
     );
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 #[ignore = "requires official layerfs 2.0.1+ binary via AIT_LAYERFS_PROGRAM (or PATH)"]
 fn official_layerfs_end_to_end_lifecycle_checkpoint_remount_and_super_workspace() {
@@ -620,7 +465,6 @@ fn official_layerfs_end_to_end_lifecycle_checkpoint_remount_and_super_workspace(
     assert!(!super::contains_mount(Path::new(&super_dir)));
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn layerfs_adapter(directory: &Path) -> LocalManagedWorktrees {
     let config = Arc::new(FileDaemonConfigStore::with_defaults(
         directory.join("config.json"),
@@ -633,10 +477,8 @@ fn layerfs_adapter(directory: &Path) -> LocalManagedWorktrees {
 }
 
 /// Makes every mock command hang until it is dropped.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 struct HangingMock(PathBuf);
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl HangingMock {
     fn start(directory: &Path) -> Self {
         let pipe = directory.join("hang");
@@ -646,7 +488,6 @@ impl HangingMock {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl Drop for HangingMock {
     fn drop(&mut self) {
         // Opened for both, the pipe needs no reader; closing it ends the read of a waiting one.
@@ -659,25 +500,6 @@ impl Drop for HangingMock {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-#[test]
-fn a_hanging_layerfs_command_is_stopped_at_its_limit() {
-    let temp = tempfile::tempdir().expect("tempdir");
-    let absent = temp.path().join("absent");
-    let mock = write_mock_layerfs(temp.path(), &temp.path().join("log"), &absent, &absent);
-    let _hanging = HangingMock::start(temp.path());
-    let cli = LayerFsCli::for_worktrees_root(&temp.path().join("worktrees"), Some(&mock))
-        .expect("layerfs runner")
-        .with_limit(Duration::from_millis(100));
-
-    let refusal = cli
-        .unmount_discard("w-1")
-        .expect_err("must not wait forever");
-
-    assert_eq!(refusal.kind, TIMED_OUT, "{refusal:?}");
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn startup_goes_on_while_a_hanging_layerfs_remounts() {
     let temp = tempfile::tempdir().expect("tempdir");
@@ -715,39 +537,6 @@ fn startup_goes_on_while_a_hanging_layerfs_remounts() {
     );
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-#[test]
-fn removal_stops_while_a_remount_holds_the_repository() {
-    let temp = tempfile::tempdir().expect("tempdir");
-    let repo = init_repository(temp.path());
-    let absent = temp.path().join("absent");
-    let mock = write_mock_layerfs(temp.path(), &temp.path().join("log"), &absent, &absent);
-    let layerfs = layerfs_adapter(temp.path()).with_layerfs_program(mock.clone());
-    let created = layerfs
-        .create(&branch_off_input(&repo, "being-mounted"))
-        .expect("create worktree");
-    let checkout = PathBuf::from(&created.worktree_path);
-    std::fs::remove_file(checkout.join(".git")).expect("not mounted yet");
-    let plain =
-        LocalManagedWorktrees::new(temp.path().join("worktrees"), Arc::new(NoChangeRequests))
-            .with_layerfs_program(mock);
-    let _held = super::repo::Repo::open(repo.join(".git")).expect("hold the repository");
-
-    for repo_root in [Some(created.repo_root.clone()), None] {
-        let removed = plain.remove_worktree(
-            &OwnedWorktree {
-                path: created.worktree_path.clone(),
-                repo_root,
-            },
-            "worktree",
-        );
-
-        assert!(removed.is_err(), "{removed:?}");
-        assert!(checkout.join("README.md").is_file());
-    }
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn prune_keeps_a_checkpoint_whose_folder_is_missing() {
     let temp = tempfile::tempdir().expect("tempdir");
@@ -781,7 +570,6 @@ fn prune_keeps_a_checkpoint_whose_folder_is_missing() {
 }
 
 /// Process ids of the real `LayerFS` daemons that serve `managed_root`.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn real_daemons(managed_root: &Path) -> Vec<String> {
     let found = Command::new("pgrep")
         .arg("-f")
@@ -792,7 +580,6 @@ fn real_daemons(managed_root: &Path) -> Vec<String> {
     ids.lines().map(str::to_owned).collect()
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn kill_real_daemons(managed_root: &Path) {
     let ids = real_daemons(managed_root);
     assert!(!ids.is_empty(), "no LayerFS daemon found");
@@ -856,7 +643,6 @@ fn official_layerfs_keeps_unsaved_files_while_its_daemon_is_only_slow() {
         .expect("remove worktree");
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 #[ignore = "requires official layerfs 2.0.1+ binary via AIT_LAYERFS_PROGRAM (or PATH)"]
 fn official_layerfs_remounts_the_last_checkpoint_after_its_daemon_was_killed() {
@@ -890,7 +676,6 @@ fn official_layerfs_remounts_the_last_checkpoint_after_its_daemon_was_killed() {
         .expect("remove worktree");
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 #[ignore = "requires official layerfs 2.0.1+ binary via AIT_LAYERFS_PROGRAM (or PATH)"]
 fn official_layerfs_does_not_show_old_files_under_a_newer_commit() {

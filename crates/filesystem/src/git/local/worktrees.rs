@@ -165,7 +165,7 @@ impl LocalManagedWorktrees {
     /// # Returns
     /// Whether the remount ended within `limit`.
     pub fn remount_worktrees_within(&self, limit: Duration) -> bool {
-        if let Err(error) = layerfs::protect_unmounted(&self.root) {
+        if let Err(error) = self.layerfs().protect_unmounted() {
             tracing::warn!(%error, "could not protect unmounted layerfs worktrees");
         }
         let (done, ended) = std::sync::mpsc::channel();
@@ -190,30 +190,22 @@ impl LocalManagedWorktrees {
         ended
     }
 
-    /// Remount managed `LayerFS` worktrees when `layerfs` is configured or previously registered
-    /// repositories still exist under this managed root.
+    /// The `LayerFS` backend of this managed root, whatever subcommand is configured now.
+    fn layerfs(&self) -> layerfs::LayerFs {
+        layerfs::LayerFs::new(&self.root, self.layerfs_program.as_deref())
+    }
+
+    /// Remount every `LayerFS` worktree under this managed root; without any this does nothing.
     fn remount_worktrees(&self) {
-        let configured = self
-            .subcommand()
-            .is_ok_and(|command| layerfs::is_layerfs_subcommand(command.as_str()));
-        if !configured && !layerfs::has_registered_repositories(&self.root) {
-            return;
-        }
-        if let Err(error) = layerfs::mount_all(&self.root, self.layerfs_program.as_deref()) {
+        if let Err(error) = self.layerfs().mount_all() {
             tracing::warn!(%error, "could not remount layerfs worktrees at startup");
         }
     }
 
     /// Periodically checkpoint live `LayerFS` worktrees, drop deferred branches, and compact
-    /// idle Stores using the built-in `LayerFS` backend.
+    /// idle Stores; without any this does nothing.
     pub fn sync_worktrees(&self) {
-        let configured = self
-            .subcommand()
-            .is_ok_and(|command| layerfs::is_layerfs_subcommand(command.as_str()));
-        if !configured && !layerfs::has_registered_repositories(&self.root) {
-            return;
-        }
-        if let Err(error) = layerfs::sync_all(&self.root, self.layerfs_program.as_deref()) {
+        if let Err(error) = self.layerfs().maintain() {
             tracing::warn!(%error, "could not sync layerfs worktrees");
         }
     }
@@ -276,13 +268,8 @@ impl LocalManagedWorktrees {
         }
         let target_text = path_text(target)?;
         if layerfs::is_layerfs_subcommand(subcommand) {
-            layerfs::add(
-                &self.root,
-                self.layerfs_program.as_deref(),
-                &repository.repo_root,
-                target,
-                &plan.arguments,
-            )?;
+            self.layerfs()
+                .add(&repository.repo_root, target, &plan.arguments)?;
         } else {
             let mut git_arguments = Vec::with_capacity(3 + plan.arguments.len());
             git_arguments.extend([subcommand, "add", target_text.as_str()]);
@@ -628,11 +615,15 @@ impl ManagedWorktrees for LocalManagedWorktrees {
 
 impl LocalManagedWorktrees {
     fn prune_worktrees(&self, repo_root: &Path, subcommand: &str) {
-        if layerfs::is_layerfs_subcommand(subcommand) {
-            let _ = layerfs::prune(&self.root, self.layerfs_program.as_deref(), repo_root);
-        } else {
-            let _ = git(repo_root, &[subcommand, "prune"], READ_TIMEOUT, &[0]);
+        // The library also prunes plain worktrees, but only where `LayerFS` runs.
+        if layerfs::is_layerfs_subcommand(subcommand) && layerfs::SUPPORTED {
+            if let Err(error) = self.layerfs().prune(repo_root) {
+                tracing::warn!(%error, "could not prune layerfs worktrees");
+            }
+            return;
         }
+        let arguments = [list_subcommand(subcommand), "prune"];
+        let _ = git(repo_root, &arguments, READ_TIMEOUT, &[0]);
     }
 
     fn super_directory_has_layerfs_member(
@@ -640,7 +631,8 @@ impl LocalManagedWorktrees {
         directory: &Path,
         repo_roots: &[String],
     ) -> Result<bool, WorktreeError> {
-        if !layerfs::has_registered_repositories(&self.root) {
+        let layerfs = self.layerfs();
+        if !layerfs.is_used() {
             return Ok(false);
         }
         let Ok(entries) = std::fs::read_dir(directory) else {
@@ -656,8 +648,7 @@ impl LocalManagedWorktrees {
             }
             let repositories = repo_roots.iter().map(|repo| Some(Path::new(repo)));
             for repository in std::iter::once(None).chain(repositories) {
-                let program = self.layerfs_program.as_deref();
-                if layerfs::owns_worktree(&self.root, program, repository, &path)? {
+                if layerfs.owns(repository, &path)? {
                     return Ok(true);
                 }
             }
@@ -748,21 +739,7 @@ impl LocalManagedWorktrees {
             .as_deref()
             .or(owned.repo_root.as_deref())
             .map(PathBuf::from);
-        if (layerfs::is_layerfs_subcommand(subcommand)
-            || layerfs::owns_worktree(
-                &self.root,
-                self.layerfs_program.as_deref(),
-                repo_root.as_deref(),
-                &path,
-            )?)
-            && layerfs::remove(
-                &self.root,
-                self.layerfs_program.as_deref(),
-                repo_root.as_deref(),
-                &path,
-                true,
-            )?
-        {
+        if self.layerfs().remove(repo_root.as_deref(), &path)? {
             return Ok(());
         }
         if let Some(trashed) = removal::move_aside(&self.root, &path) {
@@ -1275,7 +1252,7 @@ fn unique_branch(repo_root: &Path, candidate: &str) -> String {
         .expect("unbounded branch suffix iterator")
 }
 
-/// Map the built-in `layerfs` backend to standard `worktree` for `git ... list --porcelain`.
+/// Map the `layerfs` backend to standard `worktree` for `git ... list --porcelain`.
 pub(super) fn list_subcommand(subcommand: &str) -> &str {
     if layerfs::is_layerfs_subcommand(subcommand) {
         "worktree"

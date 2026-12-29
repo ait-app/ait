@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-- Setting **Git worktree subcommand** to `layerfs` on Linux or macOS now uses Ait's built-in
-  LayerFS worktree backend directly against the official `layerfs` CLI (2.0.1+) on `PATH`, with
-  no separate `git-layerfs` helper required. Ait isolates its LayerFS stores under the managed
-  worktrees directory, shares a clean base per repository, guards mounts across both Linux FUSE
+- Setting **Git worktree subcommand** to `layerfs` on Linux or macOS now keeps worktrees in
+  LayerFS. Ait includes the `git-layerfs` library for this, so a Host only needs the official
+  `layerfs` CLI (2.0.1+) on `PATH`, not the `git layerfs` command. Ait isolates its LayerFS stores
+  under the managed worktrees directory, shares a clean base per repository, guards mounts across both Linux FUSE
   and macOS loopback NFS, remounts worktrees on daemon startup, periodically checkpoints live
   worktrees and compacts idle stores, and continues to unmount existing LayerFS worktrees safely
   even if you switch the setting back to `worktree`. A LayerFS that hangs does not keep the
