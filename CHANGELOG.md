@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.4.2 - 2026-12-30
 
 - **Claude Code** approval requests now show why Claude Code asked. When one of its safety checks
   asks although the session bypasses permissions, for example for an `rm` it cannot analyze, the
