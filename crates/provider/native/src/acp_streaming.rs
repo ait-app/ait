@@ -323,6 +323,7 @@ impl Stream {
             Some("pending" | "in_progress") => "running",
             Some("completed") => "completed",
             Some("failed") => "failed",
+            Some("cancelled" | "canceled") => "canceled",
             _ => return Err(AgentSessionError::Failed),
         };
         let item = json!({"type":"tool_call","callId":id,"name":snapshot["title"],"status":status,

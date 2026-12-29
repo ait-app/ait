@@ -11,11 +11,24 @@
   worktrees safely even if you switch the setting back to `worktree`. A LayerFS that hangs does not
   keep the daemon from starting, and removing a worktree stops, keeping its files, when it cannot be
   unmounted. Update the Host daemon to use it.
+- Improved native **Antigravity (`agy`)** integration for background tasks, rich mid-turn steering,
+  and cancellation. Mid-turn steering now supports text attachments, inline images, and image-only
+  prompts over the local harness—including waking an AGY session that is waiting on a `schedule`
+  timer or background command without pressing `Esc`. Active background tasks and waiting states
+  are projected to the composer pill and running turn footer, daemon `schedule` tasks
+  (`IsDaemon: true`) detach cleanly across turns, and clean `session/cancel` completions reuse the
+  existing ACP connection while displaying interrupted tools with neutral `canceled` status instead
+  of errors. Update the Host daemon and clients to use it.
+
 - Fixed **Antigravity** showing `agent_io` or `provider session failed` when AGY 1.6.4 is signed
   out. Creating or restoring an Agent, switching its model, sending a queued message, the model
   list and the usage page now say that the provider is signed out on this Host and needs a
   sign-in with its CLI. Custom clients receive the new error code `provider_sign_in_required`.
   Update the Host daemon to use it.
+- Fixed **Antigravity** showing every MCP call as `Call mcp tool` with only the server name. Tool
+  cards now name the tool that ran, such as an Ait agent prompt or status check, and show its own
+  arguments. Calls recorded before the update keep the old card until the Agent is reloaded, and
+  calls inside native subagents keep it. Update the Host daemon to use it.
 
 ## 0.4.1 - 2026-12-29
 

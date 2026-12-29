@@ -165,6 +165,20 @@ export const agentControls = {
     model: "Изменить модель",
     mode: "Изменить режим",
   },
+  backgroundTasks: {
+    title: "Фоновые задачи",
+    waitingPill: "Ожидание ({{count}})",
+    activePill: "Фон ({{count}})",
+    waitingSingle: "Ожидание: {{summary}}",
+    waitingMultiple: "Ожидание {{count}} задач · {{summary}}",
+    daemon: "Демон",
+    steerHint: "Отправьте сообщение напрямую, не нажимая Esc и не прерывая фоновые задачи",
+    kind: {
+      schedule: "Таймер",
+      shell: "Команда",
+      task: "Задача",
+    },
+  },
   configResultUnknown:
     "Результат изменения неизвестен; оно может примениться позже. Проверьте сеанс перед повторным изменением.",
 };

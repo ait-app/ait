@@ -130,6 +130,23 @@ describe("TurnFooter", () => {
     expect(screen.getByTestId("fork-menu")).toBeTruthy();
   });
 
+  it("renders a waiting status label while the turn is open on background tasks", () => {
+    render(
+      <TurnFooter
+        isRunning
+        inFlightTurnStartedAt={at(30)}
+        waitingStatusLabel="Waiting on 60m timer"
+        host={null}
+        strategy={strategy}
+        supportsTimelineCursor={false}
+      />,
+    );
+
+    expect(screen.getByTestId("turn-working-waiting-status").textContent).toBe(
+      "Waiting on 60m timer",
+    );
+  });
+
   it("stands the completed footer under the latest response once the turn is over", () => {
     render(
       <TurnFooter

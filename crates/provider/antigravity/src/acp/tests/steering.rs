@@ -38,7 +38,15 @@ fn projection_emits_steered_user_message_only_when_pending_and_flushes_assistant
     steers.lock().unwrap().push_back(PendingSteer {
         client_message_id: Some("client-steer-1".to_owned()),
         text: "change course".to_owned(),
+        image_sources: vec!["/images/red.png".to_owned()],
     });
+    // An unrelated user_message_chunk while a steer is pending must not corrupt matching.
+    projection
+        .update(&json!({
+            "sessionUpdate": "user_message_chunk",
+            "content": { "type": "text", "text": "unrelated noise" }
+        }))
+        .unwrap();
     projection
         .update(&json!({
             "sessionUpdate": "user_message_chunk",
@@ -73,8 +81,60 @@ fn projection_emits_steered_user_message_only_when_pending_and_flushes_assistant
     assert_eq!(timeline[1].item["type"], "user_message");
     assert_eq!(timeline[1].item["text"], "change course");
     assert_eq!(timeline[1].item["clientMessageId"], "client-steer-1");
+    assert_eq!(timeline[1].item["imageSources"], json!(["/images/red.png"]));
     assert_eq!(timeline[2].key, "native:antigravity:sess-1:step-5");
     assert!(steers.lock().unwrap().is_empty());
+}
+
+#[test]
+fn image_only_steer_flushes_preceding_assistant_message_and_preserves_sources() {
+    let dir = TempDir::new().unwrap();
+    let images = ImageStore::new(dir.path().to_path_buf());
+    let mut projection = Projection::new("turn-img", images).with_session("sess-img");
+
+    projection
+        .update(&json!({
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "step-2",
+            "content": { "type": "text", "text": "waiting on timer" }
+        }))
+        .unwrap();
+    projection.emit_steered_user_message(
+        "",
+        &["/images/only.png".to_owned()],
+        Some("img-only-1"),
+        None,
+    );
+    projection
+        .update(&json!({
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": "step-4",
+            "content": { "type": "text", "text": "saw red" }
+        }))
+        .unwrap();
+    projection.finish(false);
+
+    let timeline: Vec<_> = projection
+        .stream
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            AgentTurnEvent::Timeline(item) => Some(item),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(timeline.len(), 3);
+    assert_eq!(timeline[0].item["type"], "assistant_message");
+    assert_eq!(timeline[0].item["text"], "waiting on timer");
+    assert_eq!(timeline[1].item["type"], "user_message");
+    assert_eq!(timeline[1].item["text"], "");
+    assert_eq!(timeline[1].item["clientMessageId"], "img-only-1");
+    assert_eq!(
+        timeline[1].item["imageSources"],
+        json!(["/images/only.png"])
+    );
+    assert_eq!(timeline[2].item["type"], "assistant_message");
+    assert_eq!(timeline[2].item["text"], "saw red");
 }
 
 #[test]

@@ -200,6 +200,30 @@ fn groups_adjacent_chunks_and_keeps_tool_snapshots_complete() {
 }
 
 #[test]
+fn cancelled_tool_status_projects_to_canceled_without_error_payload() {
+    let mut stream = Stream::default();
+    stream.begin("turn-cancel".to_owned());
+    stream
+        .update(&json!({"sessionUpdate":"tool_call","toolCallId":"timer","title":"schedule","status":"in_progress","rawInput":{"DurationSeconds":60}}))
+        .unwrap();
+    stream
+        .update(
+            &json!({"sessionUpdate":"tool_call_update","toolCallId":"timer","status":"cancelled"}),
+        )
+        .unwrap();
+    let tool = stream
+        .events
+        .iter()
+        .find_map(|event| match event {
+            AgentTurnEvent::Timeline(entry) if entry.item["type"] == "tool_call" => Some(entry),
+            _ => None,
+        })
+        .expect("cancelled tool timeline entry");
+    assert_eq!(tool.item["status"], "canceled");
+    assert!(tool.item["error"].is_null());
+}
+
+#[test]
 fn rejects_invalid_usage_and_oversized_text() {
     let mut stream = Stream::default();
     stream.begin("turn".to_owned());
