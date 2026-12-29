@@ -13,6 +13,7 @@ mod audit;
 mod compatibility;
 mod daemons;
 mod edit_detail;
+mod mcp_calls;
 mod native;
 mod permissions;
 mod questions;

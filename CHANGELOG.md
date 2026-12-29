@@ -16,6 +16,10 @@
   list and the usage page now say that the provider is signed out on this Host and needs a
   sign-in with its CLI. Custom clients receive the new error code `provider_sign_in_required`.
   Update the Host daemon to use it.
+- Fixed **Antigravity** showing every MCP call as `Call mcp tool` with only the server name. Tool
+  cards now name the tool that ran, such as an Ait agent prompt or status check, and show its own
+  arguments. Calls recorded before the update keep the old card until the Agent is reloaded, and
+  calls inside native subagents keep it. Update the Host daemon to use it.
 
 ## 0.4.1 - 2026-12-29
 
