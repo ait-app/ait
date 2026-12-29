@@ -20,6 +20,11 @@ fn provider_failures_keep_public_codes_messages_and_retry_semantics() {
         ),
         (ProviderError::MethodNotFound, "method_not_found", false),
         (ProviderError::AgentIo, "agent_io", true),
+        (
+            ProviderError::ProviderSignInRequired,
+            "provider_sign_in_required",
+            false,
+        ),
         (ProviderError::AgentNotFound, "agent_not_found", false),
         (
             ProviderError::IdempotencyConflict,

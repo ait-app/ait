@@ -737,6 +737,7 @@ fn map_session_error(error: AgentSessionError) -> ErrorCode {
             ErrorCode::CatalogBusy
         }
         AgentSessionError::Rejected => ErrorCode::InvalidMessage,
+        AgentSessionError::SignInRequired => ErrorCode::ProviderSignInRequired,
         AgentSessionError::Failed | AgentSessionError::History(_) => ErrorCode::AgentIo,
     }
 }

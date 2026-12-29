@@ -1,5 +1,12 @@
 # Ait changelog
 
+## Unreleased
+
+- Fixed **Antigravity** showing `agent_io` or `provider session failed` when AGY 1.6.4 is signed
+  out. Creating an Agent, sending a queued message, the model list and the usage page now say that
+  the provider is signed out on this Host and needs a sign-in with its CLI. Custom clients receive
+  the new error code `provider_sign_in_required`. Update the Host daemon to use it.
+
 ## 0.4.1 - 2026-12-29
 
 - Fixed **Antigravity** mid-turn steering stalling in the queue while a command is still running,

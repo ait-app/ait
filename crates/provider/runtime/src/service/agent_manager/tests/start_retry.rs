@@ -200,6 +200,32 @@ async fn a_start_that_keeps_failing_fails_the_input_after_five_attempts() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_start_that_stays_signed_out_is_retried_and_then_asks_for_sign_in() {
+    let (mut manager, registry, timeline, client) = closed().await;
+    client.0.lock().unwrap().resume_error = Some(AgentSessionError::SignInRequired);
+    manager
+        .deliver("agent-1", &message("m1"), ActiveTurnBehavior::Queue)
+        .await
+        .unwrap();
+
+    for wait in [2, 4, 8, 16] {
+        assert_eq!(state(&timeline, "m1").as_deref(), Some("queued"));
+        tokio::time::advance(Duration::from_secs(wait)).await;
+        manager.dispatch_pending_inputs().await.unwrap();
+    }
+
+    assert_eq!(resumes(&client), 5);
+    assert_eq!(state(&timeline, "m1").as_deref(), Some("rejected"));
+    let record = registry.get("agent-1").unwrap().unwrap();
+    assert_eq!(
+        record.last_error,
+        Some(format!(
+            "Queued input could not be admitted: {SIGN_IN_REQUIRED}"
+        ))
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_start_the_provider_rejects_fails_the_input_at_once() {
     let (mut manager, registry, timeline, client) = closed().await;
     let mut attention = manager.events().subscribe_committed_attention();

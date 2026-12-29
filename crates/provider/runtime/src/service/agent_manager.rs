@@ -49,7 +49,7 @@ use crate::service::bot_execution::TimelineCursor;
 use crate::support::time::now_timestamp;
 use provider_core::ports::agent_session::{
     AgentClient, AgentResumePurpose, AgentSession, AgentSessionError, AgentSessionSpec,
-    AgentTurnEvent,
+    AgentTurnEvent, SIGN_IN_REQUIRED,
 };
 use provider_core::ports::native_history::CwdLookup;
 use provider_core::protocol::agent_config::ConfigPatch;
@@ -101,6 +101,9 @@ pub enum AgentManagerError {
     /// The provider rejected the requested session operation or configuration.
     #[error("provider rejected the Agent session operation or configuration")]
     SessionRejected,
+    /// The provider's own login is missing or unusable on this host.
+    #[error("{SIGN_IN_REQUIRED}")]
+    SignInRequired,
     /// Durable Agent state could not be read or written.
     #[error("Agent runtime registry failed")]
     Registry,
@@ -1356,6 +1359,7 @@ fn map_session(error: AgentSessionError) -> AgentManagerError {
     match error {
         AgentSessionError::Busy => AgentManagerError::Busy,
         AgentSessionError::Rejected => AgentManagerError::SessionRejected,
+        AgentSessionError::SignInRequired => AgentManagerError::SignInRequired,
         AgentSessionError::CommandCatalogChanged => AgentManagerError::CommandCatalogChanged,
         AgentSessionError::Unavailable | AgentSessionError::Failed => AgentManagerError::Session,
         AgentSessionError::History(error) => AgentManagerError::History(error.to_string()),
