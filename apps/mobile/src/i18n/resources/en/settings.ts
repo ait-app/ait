@@ -546,7 +546,7 @@ export const settings = {
       unavailable: "Connect to this host to manage workspaces",
       worktreeSubcommand: {
         title: "Git worktree subcommand",
-        hint: "Enter cow to use git cow with the same arguments. Enter layerfs to keep worktrees in LayerFS (Linux or macOS, needs the official layerfs 2.0.1 or later on the host). Enter worktree to restore the default.",
+        hint: "Enter cow to use git cow with the same arguments. Enter layerfs to keep worktrees in LayerFS (needs the official layerfs 2.0.1 or later on the host). Enter worktree to restore the default.",
         invalid: "Enter only a subcommand name, such as cow.",
       },
       archiveMergedPr: {

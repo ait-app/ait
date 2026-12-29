@@ -514,7 +514,7 @@ export const settings = {
       unavailable: "워크스페이스를 관리하려면 이 호스트에 연결하세요",
       worktreeSubcommand: {
         title: "Git 작업 트리 하위 명령",
-        hint: "cow를 입력하면 같은 인수로 git cow를 사용합니다. layerfs를 입력하면 작업 트리를 LayerFS에 저장합니다(Linux 또는 macOS, 호스트에 공식 layerfs 2.0.1 이상 필요). 기본값으로 되돌리려면 worktree를 입력하세요.",
+        hint: "cow를 입력하면 같은 인수로 git cow를 사용합니다. layerfs를 입력하면 작업 트리를 LayerFS에 저장합니다(호스트에 공식 layerfs 2.0.1 이상 필요). 기본값으로 되돌리려면 worktree를 입력하세요.",
         invalid: "cow처럼 하위 명령 이름만 입력하세요.",
       },
       archiveMergedPr: {
