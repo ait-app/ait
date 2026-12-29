@@ -12,6 +12,10 @@ use domain::agent_runtime::{AgentPersistenceHandle, StoredAgentConfig, StoredAge
 use crate::ports::bot_session::{BotSessionSupport, InstructionDelivery};
 use crate::ports::native_history::CwdLookup;
 
+/// Explanation shown when the provider's own login is missing or unusable.
+pub const SIGN_IN_REQUIRED: &str =
+    "the provider is signed out on this host; sign in with its CLI there, then retry";
+
 /// Provider failure safe to expose at the application boundary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum AgentSessionError {
@@ -30,6 +34,9 @@ pub enum AgentSessionError {
     /// The native session is already owned by another interactive writer.
     #[error("provider session is in use")]
     Busy,
+    /// The provider's own login is missing or unusable, so no session can start.
+    #[error("{SIGN_IN_REQUIRED}")]
+    SignInRequired,
     /// A native history read failed with payload-free page and budget context.
     #[error(transparent)]
     History(super::native_history::HistoryError),

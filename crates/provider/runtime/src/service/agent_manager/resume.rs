@@ -50,7 +50,7 @@ impl AgentManager {
         client
             .validate_selection(&spec)
             .await
-            .map_err(|_| AgentManagerError::InvalidRequest)?;
+            .map_err(super::map_selection)?;
         let handle = record
             .persistence
             .as_ref()
@@ -184,8 +184,13 @@ impl AgentManager {
         overrides: &Overrides,
     ) -> Result<(), AgentManagerError> {
         let client = self.available_client(&spec.provider).await?;
-        if client.validate_selection(spec).await.is_ok() {
-            return Ok(());
+        match client
+            .validate_selection(spec)
+            .await
+            .map_err(super::map_selection)
+        {
+            Err(AgentManagerError::InvalidRequest) => {}
+            settled => return settled,
         }
         if overrides.config.thinking_option_id.is_some() || spec.config.thinking_option_id.is_none()
         {
@@ -196,7 +201,7 @@ impl AgentManager {
         client
             .validate_selection(&defaulted)
             .await
-            .map_err(|_| AgentManagerError::InvalidRequest)
+            .map_err(super::map_selection)
     }
 }
 

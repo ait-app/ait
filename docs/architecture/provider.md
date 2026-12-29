@@ -549,6 +549,9 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   条目身份在重试间稳定。原生声明仍在重试的诊断不作为最终失败原因
   （[ADR-144](../decisions/providers/adr-144-provider-error-reporting.md)，展示策略已由
   [ADR-185](../decisions/providers/adr-185-native-provider-failure-details.md) 修订）。
+- 会话启动前就确认 Provider 自身未登录时，adapter 返回 `AgentSessionError::SignInRequired`：RPC 错误码为
+  `provider_sign_in_required`，排队输入的失败说明、Provider 快照与额度页给出同一条登录提示。
+  排队输入仍按启动重试处理，因为钥匙串可能稍后解锁。目前由 Antigravity 上报。
 - 订阅额度拒绝只在轮次最终失败、没有后续排队输入且有可恢复身份时产生接力提示。优先使用
   adapter 上报的拒绝窗口。没有重置时间时，在关闭前限时读取该 Session 的用量，沿用账号退避，
   不用 Host 登录替代。多个适用窗口同时耗尽时取最晚的有效重置时间。仅有通用限流或余额错误时，

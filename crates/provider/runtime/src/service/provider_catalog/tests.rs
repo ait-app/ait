@@ -3,7 +3,7 @@ use std::sync::Arc;
 use super::*;
 use domain::agent_runtime::AgentPersistenceHandle;
 use provider_core::ports::agent_session::{
-    AgentResumePurpose, AgentSession, AgentSessionError, AgentSessionSpec,
+    AgentResumePurpose, AgentSession, AgentSessionError, AgentSessionSpec, SIGN_IN_REQUIRED,
 };
 use provider_core::ports::bot_session::{BotSessionSupport, InstructionDelivery};
 
