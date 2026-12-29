@@ -43,6 +43,7 @@ export type InFlightTurnForkHandler = (target: AssistantForkTarget) => Promise<v
 export const TurnFooter = memo(function TurnFooter({
   isRunning,
   inFlightTurnStartedAt,
+  waitingStatusLabel,
   orchestrationPhaseLabel,
   host,
   changes = null,
@@ -53,6 +54,7 @@ export const TurnFooter = memo(function TurnFooter({
 }: {
   isRunning: boolean;
   inFlightTurnStartedAt: Date | null;
+  waitingStatusLabel?: string | null;
   orchestrationPhaseLabel?: string | null;
   host: TurnFooterHost | null;
   /** Files this turn changed: the in-flight turn while running, otherwise the host's turn. */
@@ -68,6 +70,7 @@ export const TurnFooter = memo(function TurnFooter({
         <TurnChangesSlot changes={changes} />
         <RunningTurnFooter
           inFlightTurnStartedAt={inFlightTurnStartedAt}
+          waitingStatusLabel={waitingStatusLabel}
           orchestrationPhaseLabel={orchestrationPhaseLabel}
           onForkInFlightTurn={onForkInFlightTurn}
         />
@@ -152,10 +155,12 @@ export const CompletedTurnFooterRow = memo(function CompletedTurnFooterRow({
 
 const WorkingIndicator = memo(function WorkingIndicator({
   inFlightTurnStartedAt = null,
+  waitingStatusLabel,
   orchestrationPhaseLabel,
   onForkInFlightTurn,
 }: {
   inFlightTurnStartedAt?: Date | null;
+  waitingStatusLabel?: string | null;
   orchestrationPhaseLabel?: string | null;
   onForkInFlightTurn?: InFlightTurnForkHandler;
 }) {
@@ -175,6 +180,15 @@ const WorkingIndicator = memo(function WorkingIndicator({
           testID="turn-working-elapsed"
         />
       ) : null}
+      {waitingStatusLabel ? (
+        <Text
+          style={stylesheet.workingPhase}
+          numberOfLines={1}
+          testID="turn-working-waiting-status"
+        >
+          {waitingStatusLabel}
+        </Text>
+      ) : null}
       {orchestrationPhaseLabel ? (
         <Text
           style={stylesheet.workingPhase}
@@ -190,10 +204,12 @@ const WorkingIndicator = memo(function WorkingIndicator({
 
 function RunningTurnFooter({
   inFlightTurnStartedAt,
+  waitingStatusLabel,
   orchestrationPhaseLabel,
   onForkInFlightTurn,
 }: {
   inFlightTurnStartedAt: Date | null;
+  waitingStatusLabel?: string | null;
   orchestrationPhaseLabel?: string | null;
   onForkInFlightTurn?: InFlightTurnForkHandler;
 }) {
@@ -201,6 +217,7 @@ function RunningTurnFooter({
     <View style={stylesheet.turnFooterSlot} testID="turn-working-indicator">
       <WorkingIndicator
         inFlightTurnStartedAt={inFlightTurnStartedAt}
+        waitingStatusLabel={waitingStatusLabel}
         orchestrationPhaseLabel={orchestrationPhaseLabel}
         onForkInFlightTurn={onForkInFlightTurn}
       />

@@ -164,6 +164,20 @@ export const agentControls = {
     model: "モデルを変更",
     mode: "権限モードを変更",
   },
+  backgroundTasks: {
+    title: "バックグラウンドタスク",
+    waitingPill: "待機中（{{count}}）",
+    activePill: "バックグラウンド（{{count}}）",
+    waitingSingle: "待機中 · {{summary}}",
+    waitingMultiple: "{{count}} 件のタスクを待機中 · {{summary}}",
+    daemon: "常駐",
+    steerHint: "Esc を押して中断しなくても、そのままメッセージを送って指示できます",
+    kind: {
+      schedule: "タイマー",
+      shell: "コマンド",
+      task: "タスク",
+    },
+  },
   configResultUnknown:
     "設定結果は不明で、後から適用される可能性があります。再度変更する前にセッションを確認してください。",
 };

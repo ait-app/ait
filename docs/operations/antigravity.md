@@ -126,10 +126,14 @@ ACP 参数见[官方说明](https://antigravity.google/docs/ide/extensions/acp)�
 
 ACP 工具卡片保留原生状态和错误。交互审批被拒绝后，Ait 显示普通权限拒绝信息卡片；
 原生正常结束时，即使没有文字回复也正常结束本轮。原生认证、连接或协议故障仍显示失败。
-开发服务器等常驻命令可以跨轮运行，见 [AGY 1.5.15 更新记录](https://antigravity.google/docs/changelog.md)。
-AGY 明确将 `run_command` 标记为 `IsDaemon: true` 且已开始运行时，正常结束本轮只确认启动，
-卡片不会预填退出码。同一连接稍后收到退出结果时，原卡片会更新，即使已进入下一轮。
-仅设置 `WaitMsBeforeAsync` 的普通后台命令仍需返回结束状态。关闭或重连后，Ait 无法继续从旧连接获取退出结果。
+开发服务器与常驻定时任务可以跨轮运行，见 [AGY 1.5.15 更新记录](https://antigravity.google/docs/changelog.md)。
+AGY 明确将 `run_command`（非空 `CommandLine`）或 `schedule`（非空 `CronExpression`）标记为
+`IsDaemon: true` 且已开始运行时，正常结束本轮只确认启动，卡片不会预填退出码。
+同一连接稍后收到退出结果时，原卡片会更新，即使已进入下一轮。
+仅设置 `WaitMsBeforeAsync` 的普通后台命令与一次性 `schedule` 定时器（`DurationSeconds`）
+会由 AGY 保持本轮打开直至结束，运行期间同进程 harness 会将后台任务与等待状态实时投影到
+`runtimeInfo.extra.backgroundTasks`（在输入框上方胶囊与运行页脚显示等待原因，提示可直接插话）。
+关闭或重连后，Ait 无法继续从旧连接获取退出结果。
 
 AGY 的 stderr 与 RPC 错误会做有界分类诊断，仅公开权限、登录、额度、模型/API 或协议失败说明；
 原始诊断不进入 Ait 日志或快照。更详细的原生日志位于 `~/.gemini/antigravity-cli/log/`，
@@ -162,8 +166,10 @@ Ait 关闭或重启不会删除原生 conversation，已存 Ait 时间线也会�
 agy --conversation <conversation-id>
 ```
 
-取消发送 `session/cancel`，等待关联 prompt 的原生终态；确认后下一轮重新连接同一 conversation。
-取消超时或进程提前退出时显示失败并清理活动轮次，下一条用户消息仍可重连。
+取消发送 `session/cancel`，等待关联 prompt 的原生终态。在 AGY 1.5.15 及更新版本上，
+原生确认 `stopReason: "cancelled"` 后 Ait 复用当前 `agy acp` 连接与同进程 harness，
+将取消的工具卡显示为中性的 `canceled` 状态，并吸收连接上迟到的旧工具收尾更新而不污染下一轮；
+取消超时、旧版（低于 1.5.15）或进程提前退出时则回收连接并显示失败，下一条用户消息仍可重连。
 原生错误、协议错误和进程崩溃同样会回收连接，避免重复结束事件；发送失败的消息不会自动重发。
 Windows ACP 的真实取消行为尚未验证。关闭仍会回收拥有的原生进程。
 
@@ -219,11 +225,11 @@ Ait 不使用后者：print 模式在静默刷新登录失败或超时（例如�
 
 单轮 JSON schema、system prompt、stdio 与 SSE 的会话级 MCP 配置、
 导入前分页预览与 rewind 尚未接入。
-活跃轮次的纯文本 steer 在同进程 harness 已连接时经 `SendUserCascadeMessage` 提交（见 ADR-1174）；
-带图片或附件的输入以及 harness 断开时保留在排队队列等待下一轮。
-实测 AGY 1.6.1 起，其内部 Connect HTTP 服务对 `GetConversationMetadata` 返回
-`401 unauthenticated: missing CSRF token`，且 ACP 握手与 `--log-file` 未提供公开令牌参数；
-在该限制下 harness 会安全降级为不可用（`supportsSteer: false`，同时影响 `/btw`、子代理控制与 orchestration 阶段观测）。
+活跃轮次的轮中插话（纯文本、文本附件、图文混排及纯图片）在同进程 harness 已连接时经
+`SendUserCascadeMessage`（携带本轮锁存的 ACP `cascadeConfig` 与原生 `media`）直接提交，
+在等待后台命令或 `schedule` 定时器期间也可立即唤醒模型而不打断后台任务（见 ADR-1174）；
+启动受管进程时自动注入 `ANTIGRAVITY_SERVER_CSRF_TOKEN` 以通过 AGY 1.6+ 的本地校验。
+仅在 harness 断开、`cascadeConfig` 尚未就绪或目标不支持图片/结构化输出约束时退回排队队列。
 原生历史列举与导入通过官方 ACP 的 `session/list` 与 `session/load` 完成（自动过滤 Ait 辅助摘要会话）；
 从 AGY 1.6.4 起，新的 headless 运行（`agy -p` 与 `--input-format stream-json`）不在列表中，
 在 AGY 交互终端或 ACP 会话中继续发送一轮后才可导入；

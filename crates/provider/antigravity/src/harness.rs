@@ -1,6 +1,7 @@
 //! A bounded connection to the native server inside our own ACP process.
 //! Endpoint discovery reads only the private log supplied when launching that process.
 
+pub(super) mod background;
 pub(super) mod bridge;
 mod children;
 pub(super) mod history;
@@ -11,7 +12,7 @@ mod stream;
 
 use std::{io::Read, path::Path, sync::Arc, time::Duration};
 
-use provider_core::ports::agent_session::AgentSessionError;
+use provider_core::{ports::agent_session::AgentSessionError, protocol::prompt::PROMPT_TEXT_BYTES};
 use reqwest::{
     Client as HttpClient, Response,
     header::{HeaderMap, HeaderName, HeaderValue},
@@ -37,6 +38,7 @@ pub(super) struct Prepared {
 
 impl Prepared {
     /// Create an owner-only log in the native state directory already allowed by confinement.
+    /// Creates the `log` subdirectory if the AGY state root already exists.
     pub(super) fn new(home: &Path) -> Result<Self, AgentSessionError> {
         let root = home.join(".gemini/antigravity-cli");
         let directory = root.join("log");
@@ -223,6 +225,36 @@ impl CascadeConfig {
     pub(super) fn as_value(&self) -> &Value {
         &self.0
     }
+}
+
+/// One inline raster image forwarded alongside a root steering message.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct SteerMedia {
+    /// Validated raster media type (e.g. `image/png`).
+    pub(crate) mime_type: String,
+    /// Strict base64 payload matching `mime_type`.
+    pub(crate) inline_data: String,
+}
+
+impl std::fmt::Debug for SteerMedia {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SteerMedia")
+            .field("mime_type", &self.mime_type)
+            .field("bytes", &self.inline_data.len())
+            .finish()
+    }
+}
+
+/// Validated text and inline media submitted to `SendUserCascadeMessage`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SteerInput<'a> {
+    /// Combined user text and rendered text attachments (may be empty when `media` is non-empty).
+    pub(crate) text: &'a str,
+    /// Inline images attached to this mid-turn steer.
+    pub(crate) media: &'a [SteerMedia],
+    /// Optional client idempotency ID forwarded as `clientMessageId`.
+    pub(crate) client_message_id: Option<&'a str>,
 }
 
 /// The endpoint is private and carries no account credentials or persisted network locator.
@@ -421,26 +453,46 @@ impl Client {
     /// Ask the owning harness to steer the root conversation once; transport errors are never retried.
     pub(crate) async fn steer_root(
         &self,
-        message: &str,
-        client_message_id: Option<&str>,
+        input: &SteerInput<'_>,
         cascade_config: &CascadeConfig,
     ) -> Result<(), AgentSessionError> {
-        if message.trim().is_empty() || message.len() > 64 * 1024 {
+        let has_text = !input.text.trim().is_empty();
+        if (!has_text && input.media.is_empty())
+            || input.text.len() > PROMPT_TEXT_BYTES
+            || input.media.len() > 50
+        {
             return Err(AgentSessionError::Rejected);
         }
-        let request_id = client_message_id
+        let request_id = input
+            .client_message_id
             .filter(|id| !id.is_empty() && id.len() <= 128 && !id.chars().any(char::is_control))
             .map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned);
-        self.request(
-            "SendUserCascadeMessage",
-            json!({
-                "cascadeId": self.root,
-                "items": [{"text": message}],
-                "clientMessageId": request_id,
-                "cascadeConfig": cascade_config.as_value(),
-            }),
-        )
-        .await?;
+        let items = if has_text {
+            json!([{"text": input.text}])
+        } else {
+            json!([])
+        };
+        let mut body = json!({
+            "cascadeId": self.root,
+            "items": items,
+            "clientMessageId": request_id,
+            "cascadeConfig": cascade_config.as_value(),
+        });
+        if !input.media.is_empty() {
+            body["media"] = Value::Array(
+                input
+                    .media
+                    .iter()
+                    .map(|item| {
+                        json!({
+                            "mimeType": item.mime_type,
+                            "inlineData": item.inline_data,
+                        })
+                    })
+                    .collect(),
+            );
+        }
+        self.request("SendUserCascadeMessage", body).await?;
         Ok(())
     }
 

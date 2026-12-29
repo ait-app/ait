@@ -1,4 +1,8 @@
-//! AGY can end a prompt while a shell explicitly launched as a daemon keeps running.
+//! AGY can end a prompt while an explicitly daemonized shell or cron schedule keeps running.
+//!
+//! When a clean `session/cancel` reuses the same ACP connection, this module also absorbs late
+//! `tool_call_update` frames for tools cancelled in the previous turn so they cannot leak into
+//! subsequent turns as phantom cards.
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -13,85 +17,182 @@ use super::projection::shell_output;
 
 /// Mirror the shared ACP stream's bound on simultaneous tools across prompt boundaries.
 const MAX_DAEMONS: usize = 128;
+/// Maximum recently cancelled tool IDs retained on a reused connection to absorb late updates.
+const MAX_RETIRED_CANCELLED: usize = 256;
+
+/// Native AGY tools explicitly allowed to outlive their launching prompt when `IsDaemon: true`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DaemonKind {
+    Shell,
+    Schedule,
+}
+
+impl DaemonKind {
+    const fn tool_name(self) -> &'static str {
+        match self {
+            Self::Shell => "run_command",
+            Self::Schedule => "schedule",
+        }
+    }
+
+    const fn launch_output(self) -> &'static str {
+        match self {
+            Self::Shell => "AGY left this command running in the background when the turn ended.",
+            Self::Schedule => {
+                "AGY left this schedule running in the background when the turn ended."
+            }
+        }
+    }
+
+    const fn failure_message(self) -> &'static str {
+        match self {
+            Self::Shell => "AGY background command failed",
+            Self::Schedule => "AGY background schedule failed",
+        }
+    }
+}
 
 /// ACP reports both pending and executing tools as running cards. Only the latter can detach.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Daemon {
+pub(super) enum DaemonState {
     Pending,
     Running,
 }
 
+/// Tracked daemon tool kind and execution phase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Daemon {
+    pub(super) kind: DaemonKind,
+    pub(super) state: DaemonState,
+}
+
 impl Daemon {
-    /// Require a native `run_command` with an explicit boolean flag. A title, a wait time or
-    /// assistant text cannot establish that a command is meant to outlive its prompt.
+    /// Require an explicit `IsDaemon: true` flag on `run_command` (with non-empty `CommandLine`)
+    /// or `schedule` (with non-empty `CronExpression`). One-shot timers (`DurationSeconds`),
+    /// titles, wait times or assistant text never establish daemon ownership.
     pub(super) fn track(previous: Option<Self>, update: &Value) -> Option<Self> {
         let initial = update["sessionUpdate"] == "tool_call";
         if !initial && previous.is_none() {
             return None;
         }
-        if (initial || update.get("name").is_some()) && update["name"] != "run_command" {
-            return None;
-        }
+        let kind = match update.get("name").and_then(Value::as_str) {
+            Some("run_command") => {
+                if previous.is_some_and(|prev| prev.kind != DaemonKind::Shell) {
+                    return None;
+                }
+                DaemonKind::Shell
+            }
+            Some("schedule") => {
+                if previous.is_some_and(|prev| prev.kind != DaemonKind::Schedule) {
+                    return None;
+                }
+                DaemonKind::Schedule
+            }
+            Some(_) => return None,
+            None => previous?.kind,
+        };
         let input = update.get("rawInput").or_else(|| update.get("args"));
         if initial || input.is_some() {
             let input = input?;
-            if input["IsDaemon"] != true || input["CommandLine"].as_str()?.trim().is_empty() {
+            if input["IsDaemon"] != true {
+                return None;
+            }
+            let required_field = match kind {
+                DaemonKind::Shell => "CommandLine",
+                DaemonKind::Schedule => "CronExpression",
+            };
+            if input[required_field].as_str()?.trim().is_empty() {
                 return None;
             }
         }
-        Some(match update["status"].as_str() {
-            Some("in_progress") => Self::Running,
-            Some("pending") => Self::Pending,
-            _ => previous.unwrap_or(Self::Pending),
-        })
+        let state = match update["status"].as_str() {
+            Some("in_progress") => DaemonState::Running,
+            Some("pending") => DaemonState::Pending,
+            _ => previous.map_or(DaemonState::Pending, |prev| prev.state),
+        };
+        Some(Self { kind, state })
     }
+}
+
+#[derive(Debug)]
+struct TrackedDaemon {
+    kind: DaemonKind,
+    entry: NativeItem,
 }
 
 /// Bounded to one ACP connection. A new native process cannot confirm old process exits.
 #[derive(Debug, Default)]
 pub(super) struct Daemons {
-    commands: BTreeMap<String, NativeItem>,
+    commands: BTreeMap<String, TrackedDaemon>,
+    /// Tool IDs cancelled on this reused connection whose late updates must not leak forward.
+    retired_cancelled: VecDeque<String>,
     /// Idle polling must leave unrelated frames for the next prompt's normal validation.
     deferred: Option<Value>,
 }
 
 impl Daemons {
-    /// Keep at most one live stream's worth of bounded shell cards across all turns.
+    /// Keep at most one live stream's worth of bounded daemon cards across all turns.
     pub(super) fn remaining_capacity(&self) -> usize {
         MAX_DAEMONS - self.commands.len()
     }
 
+    /// Record tool IDs cancelled in the just-finished turn so late updates arriving on the
+    /// reused connection are absorbed instead of creating phantom cards in the next turn.
+    pub(super) fn retire_cancelled(&mut self, ids: impl IntoIterator<Item = String>) {
+        for id in ids {
+            if self.commands.contains_key(&id) || self.retired_cancelled.iter().any(|k| k == &id) {
+                continue;
+            }
+            if self.retired_cancelled.len() >= MAX_RETIRED_CANCELLED {
+                self.retired_cancelled.pop_front();
+            }
+            self.retired_cancelled.push_back(id);
+        }
+    }
+
     /// Close the launch card without inventing an exit status. Later updates have a distinct
     /// immutable key, but the same turn and call identity merge them into this card.
-    pub(super) fn launch(&mut self, turn: &str, id: String, mut entry: NativeItem) -> NativeItem {
+    pub(super) fn launch(
+        &mut self,
+        turn: &str,
+        id: String,
+        kind: DaemonKind,
+        mut entry: NativeItem,
+    ) -> NativeItem {
         let mut launch = entry.clone();
         launch.item["status"] = json!("completed");
         if launch.item["detail"]["output"]
             .as_str()
             .is_none_or(str::is_empty)
         {
-            launch.item["detail"]["output"] =
-                json!("AGY left this command running in the background when the turn ended.");
+            launch.item["detail"]["output"] = json!(kind.launch_output());
         }
         entry.key = format!("native:{turn}:daemon-exit:{id}");
-        self.commands.insert(id, entry);
+        self.commands.insert(id, TrackedDaemon { kind, entry });
         launch
     }
 
-    /// Consume only known daemon updates. Keep late exits out of the new turn's text stream,
-    /// tool accounting and terminal decision. Invalid states fail just as foreground ones do.
+    /// Consume known daemon updates and absorb late updates for previously cancelled calls.
+    /// Keep late exits out of the new turn's text stream, tool accounting and terminal decision.
     pub(super) fn observe(
         &mut self,
         update: &Value,
         events: &mut VecDeque<AgentTurnEvent>,
     ) -> Result<bool, AgentSessionError> {
-        if self.commands.is_empty() {
-            return Ok(false);
-        }
         let Some(id) = update["toolCallId"].as_str() else {
             return Ok(false);
         };
-        let Some(entry) = self.commands.get_mut(id) else {
+        if let Some(pos) = self.retired_cancelled.iter().position(|item| item == id) {
+            return match update["sessionUpdate"].as_str() {
+                Some("tool_call_update") => Ok(true),
+                Some("tool_call") => {
+                    self.retired_cancelled.remove(pos);
+                    Ok(false)
+                }
+                _ => Ok(false),
+            };
+        }
+        let Some(tracked) = self.commands.get_mut(id) else {
             return Ok(false);
         };
         match update["sessionUpdate"].as_str() {
@@ -100,25 +201,40 @@ impl Daemons {
             Some("tool_call") => return Err(AgentSessionError::Failed),
             _ => return Ok(false),
         }
-        if update.get("name").is_some_and(|name| name != "run_command") {
+        if update
+            .get("name")
+            .is_some_and(|name| name != tracked.kind.tool_name())
+        {
             return Err(AgentSessionError::Failed);
         }
         // ACP updates can carry output and final status in separate frames.
-        shell_output(&mut entry.item["detail"], &update["rawOutput"]);
+        match tracked.kind {
+            DaemonKind::Shell => {
+                shell_output(&mut tracked.entry.item["detail"], &update["rawOutput"]);
+            }
+            DaemonKind::Schedule => {
+                if let Some(output) = update.get("rawOutput").filter(|value| !value.is_null()) {
+                    tracked.entry.item["detail"]["output"] = output.clone();
+                }
+            }
+        }
         let status = match update["status"].as_str() {
             None if update.get("status").is_none() => return Ok(true),
             Some("pending" | "in_progress") => return Ok(true),
             Some("completed") => "completed",
-            Some("failed" | "cancelled") => "failed",
+            Some("cancelled" | "canceled") => "canceled",
+            Some("failed") => "failed",
             _ => return Err(AgentSessionError::Failed),
         };
-        let mut entry = self.commands.remove(id).ok_or(AgentSessionError::Failed)?;
-        entry.timestamp = chrono::Utc::now().to_rfc3339();
-        entry.item["status"] = json!(status);
-        if status == "failed" {
-            entry.item["error"] = json!({"message":"AGY background command failed"});
-        }
-        events.push_back(AgentTurnEvent::Timeline(entry));
+        let mut tracked = self.commands.remove(id).ok_or(AgentSessionError::Failed)?;
+        tracked.entry.timestamp = chrono::Utc::now().to_rfc3339();
+        tracked.entry.item["status"] = json!(status);
+        tracked.entry.item["error"] = if status == "failed" {
+            json!({"message": tracked.kind.failure_message()})
+        } else {
+            Value::Null
+        };
+        events.push_back(AgentTurnEvent::Timeline(tracked.entry));
         Ok(true)
     }
 
@@ -131,7 +247,9 @@ impl Daemons {
         events: &mut VecDeque<AgentTurnEvent>,
     ) -> Result<(), AgentSessionError> {
         for _ in 0..MAX_DAEMONS {
-            if self.commands.is_empty() || self.deferred.is_some() {
+            if (self.commands.is_empty() && self.retired_cancelled.is_empty())
+                || self.deferred.is_some()
+            {
                 break;
             }
             let Some(message) = transport.poll()? else {

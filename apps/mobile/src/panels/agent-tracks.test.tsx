@@ -99,3 +99,89 @@ it.each(["directory", "details"])(
     expect(screen.queryByTestId("agent-vibe-pill")).toBeNull();
   },
 );
+
+it("keeps background tasks visible without tasks, vibe, goal, children or a diff", async () => {
+  vi.stubGlobal("React", React);
+  await i18n.changeLanguage("zh-CN");
+  const serverId = "background-tasks-only";
+  const agent = normalizeAgentSnapshot(
+    {
+      id: "agy-agent",
+      provider: "antigravity",
+      cwd: "/repo",
+      model: null,
+      status: "running",
+      createdAt: "2026-12-28T10:00:00Z",
+      updatedAt: "2026-12-28T10:00:00Z",
+      lastUserMessageAt: null,
+      currentModeId: null,
+      availableModes: [],
+      pendingPermissions: [],
+      persistence: null,
+      title: "AGY",
+      labels: {},
+      capabilities: {
+        supportsStreaming: true,
+        supportsSessionPersistence: true,
+        supportsDynamicModes: false,
+        supportsMcpServers: false,
+        supportsReasoningStream: false,
+        supportsToolInvocations: true,
+        supportsSteer: true,
+      },
+      runtimeInfo: {
+        provider: "antigravity",
+        sessionId: "native-agy",
+        extra: {
+          backgroundTasks: {
+            waiting: true,
+            tasks: [
+              {
+                id: "task-1",
+                kind: "schedule",
+                summary: "60-min check",
+                isDaemon: false,
+              },
+            ],
+          },
+        },
+      },
+    },
+    serverId,
+  );
+  const store = useSessionStore.getState();
+  store.initializeSession(serverId, null);
+  store.setAgents(serverId, new Map([[agent.id, agent]]));
+
+  render(
+    <AgentTracks
+      serverId={serverId}
+      agentId={agent.id}
+      workspaceId="workspace"
+      cwd="/repo"
+      subagentRows={[]}
+      tasks={undefined}
+      archiveFinishedStatus={{ kind: "idle" }}
+      onArchiveFinished={vi.fn()}
+    />,
+  );
+
+  fireEvent.click(await screen.findByTestId("agent-background-tasks-pill"));
+  expect(await screen.findByText("60-min check")).toBeTruthy();
+
+  act(() => {
+    store.setAgents(
+      serverId,
+      new Map([
+        [
+          agent.id,
+          {
+            ...agent,
+            runtimeInfo: { ...agent.runtimeInfo!, extra: {} },
+          },
+        ],
+      ]),
+    );
+  });
+  expect(screen.queryByTestId("agent-background-tasks-pill")).toBeNull();
+});

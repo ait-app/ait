@@ -165,6 +165,20 @@ export const agentControls = {
     model: "Alterar modelo",
     mode: "Alterar modo de permissão",
   },
+  backgroundTasks: {
+    title: "Tarefas em segundo plano",
+    waitingPill: "Aguardando ({{count}})",
+    activePill: "Segundo plano ({{count}})",
+    waitingSingle: "Aguardando {{summary}}",
+    waitingMultiple: "Aguardando {{count}} tarefas · {{summary}}",
+    daemon: "Daemon",
+    steerHint: "Envie uma mensagem para redirecionar sem pressionar Esc nem encerrar as tarefas",
+    kind: {
+      schedule: "Agendamento",
+      shell: "Comando",
+      task: "Tarefa",
+    },
+  },
   configResultUnknown:
     "O resultado da configuração é desconhecido e ela ainda pode ser aplicada. Verifique a sessão antes de alterá-la novamente.",
 };

@@ -36,10 +36,17 @@ struct Answer {
     confirmation: oneshot::Sender<Result<(), AgentSessionError>>,
 }
 
+#[derive(Debug)]
+struct CommittedImageSteer {
+    client_message_id: Option<String>,
+    image_sources: Vec<String>,
+}
+
 struct Controls {
     pending: Pending,
     answers: mpsc::Receiver<Answer>,
     cancel: mpsc::Receiver<()>,
+    image_steers: mpsc::Receiver<CommittedImageSteer>,
 }
 
 impl Controls {
@@ -93,6 +100,7 @@ impl Controls {
         session: &str,
         projection: &mut Projection,
     ) -> Result<(), AgentSessionError> {
+        projection.cancelling = true;
         let pending = self.take_pending()?;
         projection.stream.events.extend(
             pending
@@ -152,17 +160,24 @@ pub(super) struct Running {
     pub(super) cancel: mpsc::Sender<()>,
     pending: Pending,
     pending_steers: PendingSteers,
+    image_steers: mpsc::Sender<CommittedImageSteer>,
     answers: mpsc::Sender<Answer>,
     task: Option<JoinHandle<Option<(Transport, Daemons)>>>,
 }
 
 impl Running {
     /// Register an in-flight mid-turn steering prompt before sending it to the harness.
-    pub(super) fn push_pending_steer(&self, client_message_id: Option<String>, text: &str) {
+    pub(super) fn push_pending_steer(
+        &self,
+        client_message_id: Option<String>,
+        text: &str,
+        image_sources: Vec<String>,
+    ) {
         if let Ok(mut queue) = self.pending_steers.lock() {
             queue.push_back(PendingSteer {
                 client_message_id,
                 text: text.to_owned(),
+                image_sources,
             });
         }
     }
@@ -176,6 +191,18 @@ impl Running {
         {
             queue.remove(pos);
         }
+    }
+
+    /// Emit a durable timeline entry for an admitted image-only steer (AGY emits no text echo).
+    pub(super) fn emit_image_steer(
+        &self,
+        client_message_id: Option<String>,
+        image_sources: Vec<String>,
+    ) {
+        let _ = self.image_steers.try_send(CommittedImageSteer {
+            client_message_id,
+            image_sources,
+        });
     }
     /// Return live native approvals and questions, including their original choices, for
     /// client snapshots.
@@ -271,6 +298,7 @@ pub(super) fn spawn(
     let (session, turn, rpc) = identity;
     let (send, events) = mpsc::channel(128);
     let (cancel, receive_cancel) = mpsc::channel(1);
+    let (image_steers, receive_image_steers) = mpsc::channel(32);
     let pending = Arc::new(Mutex::new(BTreeMap::new()));
     let pending_steers = Arc::new(Mutex::new(std::collections::VecDeque::new()));
     let (answers, receive_answers) = mpsc::channel(128);
@@ -278,6 +306,7 @@ pub(super) fn spawn(
         pending: pending.clone(),
         answers: receive_answers,
         cancel: receive_cancel,
+        image_steers: receive_image_steers,
     };
     let session = session.to_owned();
     let turn = turn.to_owned();
@@ -309,7 +338,8 @@ pub(super) fn spawn(
             AgentTurnEvent::Failed
         });
         projection.finish(terminal == AgentTurnEvent::Cancelled);
-        let reusable = matches!(terminal, AgentTurnEvent::Completed(_));
+        let reusable = matches!(terminal, AgentTurnEvent::Completed(_))
+            || (completion_fixes && terminal == AgentTurnEvent::Cancelled);
         if !reusable {
             let _ = transport.close().await;
         }
@@ -323,6 +353,7 @@ pub(super) fn spawn(
         cancel,
         pending,
         pending_steers,
+        image_steers,
         answers,
         task: Some(task),
     }
@@ -343,6 +374,15 @@ async fn receive(
             _ = controls.cancel.recv(), if cancellation.is_none() => {
                 controls.cancel(transport, session, projection).await?;
                 cancellation = Some(tokio::time::Instant::now() + Duration::from_secs(5));
+                continue;
+            }
+            Some(steer) = controls.image_steers.recv() => {
+                projection.emit_steered_user_message(
+                    "",
+                    &steer.image_sources,
+                    steer.client_message_id.as_deref(),
+                    None,
+                );
                 continue;
             }
             Some(answer) = controls.answers.recv() => {

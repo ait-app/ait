@@ -1,11 +1,11 @@
 //! AGY tool semantics layered on the shared bounded ACP stream projection.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use provider_core::{
     ports::agent_session::{AgentSessionError, AgentTurnEvent},
-    protocol::timeline::NativeItem,
+    protocol::{prompt::PROMPT_TEXT_BYTES, timeline::NativeItem},
 };
 use provider_native::{
     acp_streaming::Stream,
@@ -14,7 +14,7 @@ use provider_native::{
 };
 use serde_json::{Value, json};
 
-use super::daemons::{Daemon, Daemons};
+use super::daemons::{Daemon, DaemonKind, DaemonState, Daemons};
 
 /// Byte budget for each text field copied from a tool's full arguments into its card.
 const FIELD_BYTES: usize = 32 * 1024;
@@ -34,6 +34,7 @@ struct ActiveTool {
 pub(super) struct PendingSteer {
     pub(super) client_message_id: Option<String>,
     pub(super) text: String,
+    pub(super) image_sources: Vec<String>,
 }
 
 pub(super) type PendingSteers = Arc<Mutex<VecDeque<PendingSteer>>>;
@@ -45,8 +46,11 @@ pub(super) struct Projection {
     pub(super) stream: Stream,
     /// Only releases with verified native background-work completion avoid compatibility notices.
     pub(super) completion_fixes: bool,
+    /// True once the host has requested `session/cancel` for this turn.
+    pub(super) cancelling: bool,
     tools: BTreeMap<String, ActiveTool>,
-    /// Shell processes explicitly allowed to outlive their prompt on this ACP connection.
+    cancelled_ids: BTreeSet<String>,
+    /// Processes and cron schedules explicitly allowed to outlive their prompt on this connection.
     pub(super) daemons: Daemons,
     /// Bounded card arguments of still-running tools, built from the full native `rawInput`.
     pub(super) inputs: BTreeMap<String, Value>,
@@ -72,7 +76,9 @@ impl Projection {
         Self {
             stream,
             completion_fixes: true,
+            cancelling: false,
             tools: BTreeMap::new(),
+            cancelled_ids: BTreeSet::new(),
             daemons: Daemons::default(),
             inputs: BTreeMap::new(),
             turn: turn.to_owned(),
@@ -136,13 +142,37 @@ impl Projection {
             if let Some(name) = update["name"].as_str() {
                 update["title"] = json!(name);
             }
-            // ACP uses failed for a cancelled tool; the adapter closes any remaining cards.
-            if update["status"] == "cancelled" {
-                update["status"] = json!("failed");
+            // When `session/cancel` is in flight, AGY closes open tools with synthetic
+            // `status: "failed"` (or `status: "completed"` for cancelled `schedule` timers)
+            // updates carrying no output before returning `stopReason: "cancelled"`.
+            // Project them as neutral `"canceled"` cards and remember their IDs so late post-cancel
+            // settlement updates on a reused connection are absorbed cleanly.
+            let call_id = update["toolCallId"].as_str().map(str::to_owned);
+            let cancelling_schedule = self.cancelling
+                && update["status"] == "completed"
+                && call_id.as_deref().is_some_and(|id| {
+                    self.tools
+                        .get(id)
+                        .is_some_and(|tool| tool.entry.item["name"] == "schedule")
+                });
+            if self.cancelling
+                && update["sessionUpdate"] == "tool_call_update"
+                && (update["status"] == "failed" || cancelling_schedule)
+                && update.get("rawOutput").is_none_or(Value::is_null)
+                && call_id
+                    .as_deref()
+                    .is_some_and(|id| self.tools.contains_key(id))
+            {
+                update["status"] = json!("cancelled");
+            }
+            if matches!(update["status"].as_str(), Some("cancelled" | "canceled"))
+                && let Some(id) = call_id.as_ref()
+            {
+                self.cancelled_ids.insert(id.clone());
             }
             // The shared stream previews rawInput within 32 KiB; keep the full arguments'
             // card fields.
-            if let (Some(id), Some(raw)) = (update["toolCallId"].as_str(), update.get("rawInput")) {
+            if let (Some(id), Some(raw)) = (call_id.as_deref(), update.get("rawInput")) {
                 self.inputs.insert(id.to_owned(), bounded_input(raw));
             }
             self.stream.update(&update)
@@ -216,56 +246,84 @@ impl Projection {
         if text.is_empty() {
             return;
         }
+        let direct = self.take_matching_steer(text.trim());
+        if let Some(steer) = direct {
+            self.steer_buffer.clear();
+            self.emit_steered_user_message(
+                text,
+                &steer.image_sources,
+                steer.client_message_id.as_deref(),
+                update["messageId"].as_str(),
+            );
+            return;
+        }
         let has_pending = self
             .pending_steers
             .lock()
             .is_ok_and(|queue| !queue.is_empty());
         if !has_pending {
+            self.steer_buffer.clear();
             return;
         }
+        if self.steer_buffer.len().saturating_add(text.len()) > PROMPT_TEXT_BYTES {
+            self.steer_buffer.clear();
+        }
         self.steer_buffer.push_str(text);
-        let matched = self.pending_steers.lock().ok().and_then(|mut queue| {
-            let candidate = self.steer_buffer.trim();
-            let pos = queue
-                .iter()
-                .position(|steer| steer.text.trim() == candidate)?;
-            queue.remove(pos)
-        });
-        let Some(steer) = matched else {
+        if let Some(steer) = self.take_matching_steer(self.steer_buffer.trim()) {
+            let body = std::mem::take(&mut self.steer_buffer);
+            self.emit_steered_user_message(
+                &body,
+                &steer.image_sources,
+                steer.client_message_id.as_deref(),
+                update["messageId"].as_str(),
+            );
             return;
-        };
-        let body = std::mem::take(&mut self.steer_buffer);
+        }
+        if !self.matches_any_steer_prefix(self.steer_buffer.trim()) {
+            self.steer_buffer.clear();
+            if text.len() <= PROMPT_TEXT_BYTES && self.matches_any_steer_prefix(text.trim()) {
+                self.steer_buffer.push_str(text);
+            }
+        }
+    }
+
+    fn take_matching_steer(&self, candidate: &str) -> Option<PendingSteer> {
+        let mut queue = self.pending_steers.lock().ok()?;
+        let pos = queue
+            .iter()
+            .position(|steer| steer.text.trim() == candidate)?;
+        queue.remove(pos)
+    }
+
+    fn matches_any_steer_prefix(&self, candidate: &str) -> bool {
+        !candidate.is_empty()
+            && self.pending_steers.lock().is_ok_and(|queue| {
+                queue
+                    .iter()
+                    .any(|steer| steer.text.trim().starts_with(candidate))
+            })
+    }
+
+    /// Commit an admitted mid-turn steer after flushing preceding assistant output.
+    pub(super) fn emit_steered_user_message(
+        &mut self,
+        text: &str,
+        image_sources: &[String],
+        client_message_id: Option<&str>,
+        message_id: Option<&str>,
+    ) {
         self.flush_with_assistant_key();
         self.steer_seq += 1;
         let session = self.session_id.as_deref().unwrap_or(&self.turn);
-        let key = update["messageId"]
-            .as_str()
-            .filter(|id| !id.is_empty())
-            .map_or_else(
-                || {
-                    format!(
-                        "native:antigravity:{session}:{}:steer:{}",
-                        self.turn, self.steer_seq
-                    )
-                },
-                |msg_id| format!("native:antigravity:{session}:user:{msg_id}"),
-            );
-        let mut item = json!({
-            "type": "user_message",
-            "messageId": key,
-            "text": body,
-        });
-        if let Some(id) = steer.client_message_id {
-            item["clientMessageId"] = json!(id);
-        }
-        self.stream
-            .events
-            .push_back(AgentTurnEvent::Timeline(NativeItem {
-                key,
-                turn_id: Some(self.turn.clone()),
-                timestamp: chrono::Utc::now().to_rfc3339(),
-                item,
-            }));
+        self.stream.events.extend(crate::input::steered(
+            session,
+            &self.turn,
+            text,
+            image_sources,
+            client_message_id,
+            message_id,
+            self.steer_seq,
+        ));
     }
 
     /// Commit buffered text under the same native step key as its streamed chunks.
@@ -305,18 +363,31 @@ impl Projection {
             }));
     }
 
-    /// A normal prompt end acknowledges only the launch of a running daemon. Keep every
-    /// unresolved card for failure cleanup if this connection cannot be reused.
+    /// A normal prompt end acknowledges only the launch of a running daemon shell or cron
+    /// schedule. Keep every unresolved card for failure cleanup if this connection cannot be
+    /// reused.
     pub(super) fn detach_daemons(&mut self) {
+        let can_detach = |tool: &ActiveTool| match tool.daemon {
+            Some(Daemon {
+                kind: DaemonKind::Shell,
+                state: DaemonState::Running,
+            }) => tool.entry.item["detail"]["type"] == "shell",
+            Some(Daemon {
+                kind: DaemonKind::Schedule,
+                state: DaemonState::Running,
+            }) => tool.entry.item["name"] == "schedule",
+            _ => false,
+        };
         if self.tools.len() > self.daemons.remaining_capacity()
-            || self.tools.values().any(|tool| {
-                tool.daemon != Some(Daemon::Running) || tool.entry.item["detail"]["type"] != "shell"
-            })
+            || !self.tools.values().all(can_detach)
         {
             return;
         }
         for (id, tool) in std::mem::take(&mut self.tools) {
-            let launch = self.daemons.launch(&self.turn, id, tool.entry);
+            let Some(daemon) = tool.daemon else {
+                continue;
+            };
+            let launch = self.daemons.launch(&self.turn, id, daemon.kind, tool.entry);
             self.stream
                 .events
                 .push_back(AgentTurnEvent::Timeline(launch));
@@ -329,12 +400,23 @@ impl Projection {
         self.stream.finish_compactions();
         self.inputs.clear();
         self.steer_buffer.clear();
-        for ActiveTool { mut entry, .. } in std::mem::take(&mut self.tools).into_values() {
-            entry.item["status"] = json!(if cancelled { "canceled" } else { "failed" });
-            entry.item["error"] = json!({"message":if cancelled {"AGY tool cancelled"} else {"AGY tool ended without a completion update"}});
+        for (id, ActiveTool { mut entry, .. }) in std::mem::take(&mut self.tools) {
+            if cancelled {
+                self.cancelled_ids.insert(id);
+                entry.item["status"] = json!("canceled");
+                entry.item["error"] = Value::Null;
+            } else {
+                entry.item["status"] = json!("failed");
+                entry.item["error"] =
+                    json!({"message": "AGY tool ended without a completion update"});
+            }
             self.stream
                 .events
                 .push_back(AgentTurnEvent::Timeline(entry));
+        }
+        let cancelled_ids = std::mem::take(&mut self.cancelled_ids);
+        if cancelled {
+            self.daemons.retire_cancelled(cancelled_ids);
         }
     }
 }
