@@ -326,3 +326,18 @@ async fn failures_back_off_no_longer_than_the_cache_keeps_a_snapshot() {
         assert!(cache.get("codex", &account, false).is_none());
     }
 }
+
+#[test]
+fn a_signed_out_account_asks_for_sign_in_instead_of_a_generic_read_error() {
+    for (error, expected) in [
+        (AgentSessionError::SignInRequired, SIGN_IN_REQUIRED),
+        (
+            AgentSessionError::Failed,
+            "Unable to read native account usage",
+        ),
+    ] {
+        let report = failure("antigravity", error);
+        assert_eq!(report["status"], "error");
+        assert_eq!(report["error"], expected);
+    }
+}

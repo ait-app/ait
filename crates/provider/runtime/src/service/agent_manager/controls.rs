@@ -203,7 +203,10 @@ impl AgentManager {
         let diagnostic = client
             .diagnostic()
             .await
-            .unwrap_or_else(|_| "Provider inspection unavailable".to_owned());
+            .unwrap_or_else(|error| match error {
+                AgentSessionError::SignInRequired => error.to_string(),
+                _ => "Provider inspection unavailable".to_owned(),
+            });
         Ok(json!({"provider":provider,"diagnostic":diagnostic}))
     }
 

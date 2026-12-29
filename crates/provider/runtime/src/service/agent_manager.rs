@@ -553,7 +553,7 @@ impl AgentManager {
                 workspace_id: None,
             })
             .await
-            .map_err(|_| AgentManagerError::InvalidRequest)
+            .map_err(map_selection)
     }
 
     /// Create a native session and persist its initial Agent snapshot.
@@ -1352,6 +1352,14 @@ const fn map_timeline(error: &AgentManagerError) -> model::ErrorCode {
             ErrorCode::UnsupportedCapability
         }
         _ => ErrorCode::AgentIo,
+    }
+}
+
+/// A failed selection check refuses the request, unless the provider could not be asked at all.
+fn map_selection(error: AgentSessionError) -> AgentManagerError {
+    match error {
+        AgentSessionError::SignInRequired => AgentManagerError::SignInRequired,
+        _ => AgentManagerError::InvalidRequest,
     }
 }
 
