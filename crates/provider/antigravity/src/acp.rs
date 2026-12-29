@@ -52,9 +52,14 @@ pub(super) enum OpenError {
 
 impl OpenError {
     /// Convert startup failures to the stable provider port error without retrying input.
-    pub(super) const fn session(self) -> AgentSessionError {
+    pub(super) fn session(self) -> AgentSessionError {
         match self {
             Self::Unsupported => AgentSessionError::Rejected,
+            Self::Diagnosed { diagnostic, .. }
+                if diagnostic.category == Category::Authentication =>
+            {
+                AgentSessionError::SignInRequired
+            }
             Self::Session(error) | Self::Diagnosed { error, .. } => error,
         }
     }
@@ -357,6 +362,8 @@ impl Session {
                     self.input_error = Some(
                         "This AGY version does not support the requested model, thinking level, mode or conversation recovery over ACP. Upgrade agy to 1.5.15 or newer. The previous configuration is retained; no input was sent.",
                     );
+                } else if matches!(error, OpenError::Session(AgentSessionError::SignInRequired)) {
+                    self.input_error = Some(super::diagnostics::Failure::Authentication.message());
                 } else {
                     self.input_error = Some(
                         "AGY could not confirm the requested model, thinking level, mode or MCP servers on the original conversation. The previous configuration is retained; no input was sent.",
@@ -565,10 +572,11 @@ impl AgentSession for Session {
         prompt: &AgentPrompt,
     ) -> Result<(), AgentSessionError> {
         prompt.validate()?;
-        if self.active.as_deref() != Some(turn_id) || self.closed {
+        if self.active.as_deref() != Some(turn_id) || self.closed || prompt.output_schema.is_some()
+        {
             return Err(AgentSessionError::Busy);
         }
-        if !prompt.images.is_empty() || !prompt.attachments.is_empty() {
+        if !prompt.images.is_empty() && !self.accepts_images() {
             return Err(AgentSessionError::Busy);
         }
         let Some(harness) = self.harness.as_ref().filter(|bridge| bridge.connected()) else {
@@ -577,15 +585,55 @@ impl AgentSession for Session {
         let Some(running) = &self.running else {
             return Err(AgentSessionError::Busy);
         };
-        running.push_pending_steer(prompt.client_message_id.clone(), &prompt.text);
-        match harness
-            .steer_root(&prompt.text, prompt.client_message_id.as_deref())
-            .await
-        {
-            Ok(()) => Ok(()),
+        let blocks = prompt.blocks()?;
+        let (text, image_blocks) = provider_native::prompt_blocks::split(blocks);
+        let mut image_sources = Vec::with_capacity(image_blocks.len());
+        let mut media = Vec::with_capacity(image_blocks.len());
+        for block in &image_blocks {
+            let source = self
+                .client
+                .images
+                .source(block)
+                .map(Cow::into_owned)
+                .map_err(|_| AgentSessionError::Busy)?;
+            let Some(mime_type) = block["mimeType"].as_str() else {
+                return Err(AgentSessionError::Busy);
+            };
+            let Some(inline_data) = block["data"].as_str() else {
+                return Err(AgentSessionError::Busy);
+            };
+            image_sources.push(source);
+            media.push(super::harness::SteerMedia {
+                mime_type: mime_type.to_owned(),
+                inline_data: inline_data.to_owned(),
+            });
+        }
+        let has_text = !text.trim().is_empty();
+        if !has_text && media.is_empty() {
+            return Err(AgentSessionError::Busy);
+        }
+        if has_text {
+            running.push_pending_steer(
+                prompt.client_message_id.clone(),
+                &text,
+                image_sources.clone(),
+            );
+        }
+        let input = super::harness::SteerInput {
+            text: if has_text { &text } else { "" },
+            media: &media,
+            client_message_id: prompt.client_message_id.as_deref(),
+        };
+        match harness.steer_root(&input).await {
+            Ok(()) => {
+                if !has_text {
+                    running.emit_image_steer(prompt.client_message_id.clone(), image_sources);
+                }
+                Ok(())
+            }
             Err(AgentSessionError::Busy | AgentSessionError::Rejected) => {
-                if let Some(running) = &self.running {
-                    running.remove_pending_steer(prompt.client_message_id.as_deref(), &prompt.text);
+                if has_text && let Some(running) = &self.running {
+                    running.remove_pending_steer(prompt.client_message_id.as_deref(), &text);
                 }
                 Err(AgentSessionError::Busy)
             }

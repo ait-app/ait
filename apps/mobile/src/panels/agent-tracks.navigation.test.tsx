@@ -154,6 +154,7 @@ describe("hasAgentTracks", () => {
   });
 
   it.each([
+    ["background tasks", { hasBackgroundTasks: true }],
     ["a goal", { hasGoal: true }],
     ["a vibe", { hasVibe: true }],
     ["subagents", { subagentRows: rows }],

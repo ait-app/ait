@@ -740,6 +740,7 @@ impl AgentManager {
             Err(
                 error @ (AgentSessionError::Failed
                 | AgentSessionError::Unavailable
+                | AgentSessionError::SignInRequired
                 | AgentSessionError::History(_)),
             ) => {
                 agent.pending = Some(AgentTurnEvent::Failed);

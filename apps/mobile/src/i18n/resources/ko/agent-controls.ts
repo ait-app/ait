@@ -163,6 +163,20 @@ export const agentControls = {
     model: "모델 변경",
     mode: "모드 변경",
   },
+  backgroundTasks: {
+    title: "백그라운드 작업",
+    waitingPill: "대기 중 ({{count}})",
+    activePill: "백그라운드 ({{count}})",
+    waitingSingle: "대기 중 · {{summary}}",
+    waitingMultiple: "{{count}}개 작업 대기 중 · {{summary}}",
+    daemon: "상주",
+    steerHint: "Esc로 중단하지 않고 바로 메시지를 보내 방향을 조정할 수 있습니다",
+    kind: {
+      schedule: "예약",
+      shell: "명령",
+      task: "작업",
+    },
+  },
   configResultUnknown:
     "설정 결과를 알 수 없으며 나중에 적용될 수 있습니다. 다시 변경하기 전에 세션을 확인하세요.",
 };

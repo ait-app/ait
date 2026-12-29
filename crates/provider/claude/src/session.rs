@@ -355,7 +355,8 @@ impl ClaudeSession {
                 if self.closed || self.history_only || self.permissions.len() >= 32 {
                     return Err(AgentSessionError::Failed);
                 }
-                let pending = permissions::capture(message)?;
+                let bypass = self.info.mode_id.as_deref() == Some("bypassPermissions");
+                let pending = permissions::capture(message, bypass)?;
                 if self
                     .permissions
                     .values()

@@ -915,14 +915,19 @@ fn compose_directory(
     Ok((directory.with_runtime_source(Arc::new(runtime)), forge))
 }
 
+/// How long daemon startup waits for `LayerFS` worktrees to be mounted again.
+const STARTUP_REMOUNT_LIMIT: Duration = Duration::from_secs(20);
+
 fn compose_worktrees(
     managed: LocalManagedWorktrees,
     projects: &FileBackedProjectRegistry,
     workspaces: &FileBackedWorkspaceRegistry,
     server_id: &str,
 ) -> Worktrees {
+    managed.remount_worktrees_within(STARTUP_REMOUNT_LIMIT);
     adopt_saved_bases(&managed, workspaces);
     purge_removed_worktrees(managed.clone());
+    sync_layerfs_worktrees(managed.clone());
     let worktrees = Worktrees::new(
         Box::new(projects.clone()),
         Box::new(workspaces.clone()),
@@ -941,6 +946,25 @@ fn purge_removed_worktrees(managed: LocalManagedWorktrees) {
         .spawn(move || managed.purge_removed());
     if let Err(error) = spawned {
         tracing::warn!(%error, "could not start trashed worktree purge");
+    }
+}
+
+/// Periodically run built-in `LayerFS` worktree checkpointing and idle Store compaction.
+fn sync_layerfs_worktrees(managed: LocalManagedWorktrees) {
+    const INTERVAL: Duration = Duration::from_secs(120);
+    let spawned = std::thread::Builder::new()
+        .name("worktree-layerfs-sync".to_owned())
+        .spawn(move || {
+            let (_tx, rx) = std::sync::mpsc::channel::<()>();
+            while matches!(
+                rx.recv_timeout(INTERVAL),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+            ) {
+                managed.sync_worktrees();
+            }
+        });
+    if let Err(error) = spawned {
+        tracing::warn!(%error, "could not start layerfs worktree sync loop");
     }
 }
 

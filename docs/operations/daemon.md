@@ -58,12 +58,14 @@ daemon 加载配置后把进程工作目录切到数据目录，启动它的目�
 
 ### Git 工作树子命令
 
-在「设置 → 对应主机 → 工作区 → Git 工作树子命令」中填写 `cow` 并保存，Host 就会用
-`git cow` 执行工作树操作。例如，`git worktree list --porcelain` 会变为 `git cow list --porcelain`。
-只填子命令名，省略 `git` 和参数。填回 `worktree` 即可恢复默认设置。保存后下一次操作生效，无需重启。
+在「设置 → 对应主机 → 工作区 → Git 工作树」中选择 Git（默认，配置值 `worktree`）、LayerFS（`layerfs`）或 cow（`cow`）。
+选择 cow 时，Host 用 `git cow` 执行工作树操作。例如，`git worktree list --porcelain` 会变为 `git cow list --porcelain`。
+保存后下一次操作生效，无需重启。
 
-也可以通过 `daemon.config.set.request` 发送 `{"config":{"gitWorktreeSubcommand":"cow"}}`。
-请先确认该主机上的 Git 能找到这个子命令，且它兼容 `worktree` 的参数和 `list --porcelain` 输出格式。
+选择 LayerFS（配置值 `layerfs`）会启用 LayerFS 工作树后端（支持 Linux 与 macOS）。daemon 已包含 `git-layerfs` 库，因此只需在本机 `PATH` 中安装原版官方 `layerfs`（2.0.1 及以上），无需安装 `git layerfs` 命令；自行安装的 `git layerfs` 与 Ait 各用各的数据，互不管理对方的工作树。Ait 会在 `<worktrees>/.layerfs` 下维护独立的 LayerFS home 与按仓库隔离的 Store，共享干净基线加速创建，启动时自动重挂已有工作树（最多等 20 秒，之后在后台继续，不妨碍 daemon 启动），后台定期保存工作区检查点并在仓库空闲后压缩 Store；即使之后把配置切回 `worktree`，已创建的 LayerFS 工作树仍会按元数据安全卸载和清理。单条 `layerfs` 命令超过 120 秒（保存和压缩为 15 分钟）会被终止并报错；卸载失败，或读不到系统挂载表时，删除会停下来，保留文件。LayerFS 2.0.1 的进程意外结束后，工作树恢复到最近一次检查点（每 2 分钟一次）；若此后有过提交或暂存，则改为检出 `HEAD`，检查点里被覆盖的未提交文件另存到仓库的 `.git/layerfs/saved`。
+
+也可以通过 `daemon.config.set.request` 发送 `{"config":{"gitWorktreeSubcommand":"layerfs"}}`。
+配置也接受其他子命令名（省略 `git` 和参数），只能这样设置。使用 cow 或其他子命令前，请先确认该主机上的 Git 能找到它，且它兼容 `worktree` 的参数和 `list --porcelain` 输出格式。
 这项设置只影响 daemon 发起的工作树操作，终端和项目脚本中的命令保持原样。
 
 ### MCP 配置与跨主机接受

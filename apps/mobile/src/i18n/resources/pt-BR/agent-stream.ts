@@ -25,6 +25,8 @@ export const agentStream = {
     accept: "Aceitar",
     implement: "Implementar",
     question: "Como você quer prosseguir?",
+    bypassSafetyCheck:
+      "Verificação de segurança do Claude Code: sua aprovação ainda é necessária no modo “{{mode}}”.",
     proposedPlan: "Plano proposto",
   },
 };

@@ -404,6 +404,36 @@ describe("shared permission card", () => {
     expect(screen.getByTestId("permission-request-cwd").textContent).toBe("/repo");
   });
 
+  it("explains a safety check that asks although the session skips approvals", async () => {
+    await i18n.changeLanguage("zh-CN");
+    const decisionReason = "This shell -c script runs rm and could not be checked";
+    const note = "Claude Code 安全检查：在“跳过权限确认”模式下仍需你确认。";
+    const command = "sudo bash -c 'rm -rf \"$s\"'";
+    const request = {
+      ...permission.request,
+      provider: "claude",
+      name: "Bash",
+      title: undefined,
+      input: { command },
+    };
+    const marked = {
+      ...permission,
+      request: { ...request, metadata: { decisionReason, bypassSafetyCheck: true } },
+    };
+
+    for (const options of [{ panel: false }, { panel: true }, { compact: true }]) {
+      const card = mount(null, marked, options);
+      expect(screen.getByText(decisionReason)).toBeTruthy();
+      expect(screen.getByText(note)).toBeTruthy();
+      expect(card.container.textContent).toContain(JSON.stringify(command));
+      card.unmount();
+    }
+
+    mount(null, { ...permission, request: { ...request, metadata: { decisionReason } } });
+    expect(screen.getByText(decisionReason)).toBeTruthy();
+    expect(screen.queryByTestId("permission-request-safety-note")).toBeNull();
+  });
+
   it("fills only the primary chat action and keeps the provider's action order", () => {
     mount(null, permission, { panel: false });
     const buttons = screen.getAllByRole("button");

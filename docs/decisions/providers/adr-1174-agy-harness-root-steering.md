@@ -33,6 +33,13 @@ paths:
 子代理自身的 `cascadeConfig`。见 [harness.rs](../../../crates/provider/antigravity/src/harness.rs)
 与 [bridge.rs](../../../crates/provider/antigravity/src/harness/bridge.rs)。
 
+补充修订（2026-12-28）：实测 AGY 1.6.4 的 `SendUserCascadeMessage` 在携带 `media: [{mimeType, inlineData}]`
+与合并附件后的 `items` 时支持完整富输入插话（包括在等待非 daemon `schedule` / 后台命令期间立即唤醒，
+以及纯图片插话）；`Session::steer_input` 现支持文本、文本附件与图片，并持久化 `imageSources`。
+受管进程干净确认 `session/cancel` 后复用同一 ACP 连接与 harness（吸收迟到取消工具更新，
+将取消工具投影为 `canceled`），`daemons.rs` 同步支持 `IsDaemon: true` 的常驻 `schedule`，
+同进程 harness 将 `backgroundTasksUpdate` 投影到 `runtimeInfo.extra.backgroundTasks` 供前端展示等待状态。
+
 ## 背景
 
 实测 AGY 1.5.30 表明：在 `session/prompt` 运行中再发送第二个 `session/prompt` 虽然能插话，

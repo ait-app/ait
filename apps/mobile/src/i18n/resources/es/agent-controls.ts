@@ -165,6 +165,21 @@ export const agentControls = {
     model: "Cambiar modelo",
     mode: "Cambiar modo",
   },
+  backgroundTasks: {
+    title: "Tareas en segundo plano",
+    waitingPill: "Esperando ({{count}})",
+    activePill: "Segundo plano ({{count}})",
+    waitingSingle: "Esperando {{summary}}",
+    waitingMultiple: "Esperando {{count}} tareas · {{summary}}",
+    daemon: "Demonio",
+    steerHint:
+      "Envía un mensaje para redirigir sin pulsar Esc ni detener las tareas en segundo plano",
+    kind: {
+      schedule: "Programación",
+      shell: "Comando",
+      task: "Tarea",
+    },
+  },
   configResultUnknown:
     "El resultado de la configuración es desconocido y podría aplicarse más tarde. Comprueba la sesión antes de volver a cambiarla.",
 };

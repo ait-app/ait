@@ -24,6 +24,7 @@ export const agentStream = {
     accept: "수락",
     implement: "구현",
     question: "어떻게 진행할까요?",
+    bypassSafetyCheck: "Claude Code 안전 검사: ‘{{mode}}’ 모드에서도 승인이 필요합니다.",
     proposedPlan: "제안된 계획",
   },
 };

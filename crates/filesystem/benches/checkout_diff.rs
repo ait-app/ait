@@ -33,6 +33,8 @@ use tokio::runtime::Runtime as Tokio;
 // Cargo passes the complete package dependency set to this benchmark.
 use base64 as _;
 use chrono as _;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use git_layerfs as _;
 #[cfg(unix)]
 use libc as _;
 use memchr as _;

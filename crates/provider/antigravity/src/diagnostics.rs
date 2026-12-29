@@ -1,5 +1,6 @@
 use std::sync::{Arc, Mutex};
 
+use provider_core::ports::agent_session::AgentSessionError;
 use tokio::io::AsyncRead;
 
 /// Classified native failures; raw stderr never enters snapshots, logs or Debug output.
@@ -38,6 +39,14 @@ impl Failure {
         }
     }
 
+    /// The session error a failed start or query reports for this failure.
+    pub(super) const fn session(self) -> AgentSessionError {
+        match self {
+            Self::Authentication => AgentSessionError::SignInRequired,
+            _ => AgentSessionError::Failed,
+        }
+    }
+
     pub(super) fn classify(text: &str) -> Option<Self> {
         let text = text.to_ascii_lowercase();
         if text.contains("auto-denied")
@@ -51,6 +60,8 @@ impl Failure {
         } else if text.contains("authentication required")
             || text.contains("not logged into antigravity")
             || text.contains("authentication failed")
+            // AGY 1.6.4: "Please sign in to view available models." (or "account usage").
+            || text.contains("please sign in")
         {
             Some(Self::Authentication)
         } else if text.contains("agy_error:") {

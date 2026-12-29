@@ -13,6 +13,7 @@ mod audit;
 mod compatibility;
 mod daemons;
 mod edit_detail;
+mod mcp_calls;
 mod native;
 mod permissions;
 mod questions;
@@ -150,7 +151,13 @@ async fn missing_capabilities_and_errors_are_rejected_without_headless_fallback(
         "unknown-error",
     ] {
         let (directory, client, spec) = fixture(scenario);
-        assert!(client.create_session(&spec).await.is_err(), "{scenario}");
+        let error = client.create_session(&spec).await.err();
+        assert!(error.is_some(), "{scenario}");
+        assert_eq!(
+            error == Some(AgentSessionError::SignInRequired),
+            scenario == "auth",
+            "{scenario}"
+        );
         assert!(logs(&directory).iter().all(|frame| {
             frame["args"]
                 .as_array()

@@ -5,6 +5,14 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 const ROOT: &str = "00000000-0000-4000-8000-000000000001";
 const CHILD: &str = "00000000-0000-4000-8000-000000000002";
 
+fn text_steer<'a>(text: &'a str, id: &'a str) -> SteerInput<'a> {
+    SteerInput {
+        text,
+        media: &[],
+        client_message_id: Some(id),
+    }
+}
+
 #[tokio::test]
 async fn child_subscription_loads_existing_trajectory_before_queued_stream_updates() {
     let (client, server) = fixture().await;
@@ -28,6 +36,7 @@ async fn child_subscription_loads_existing_trajectory_before_queued_stream_updat
         updates,
         streams: JoinSet::new(),
         orchestration: orchestration::Observation::default(),
+        background: background::Observation::default(),
         children: children::Projection::default(),
         history_source: None,
         resumed: false,
@@ -607,7 +616,11 @@ async fn steer_root_forwards_first_turn_cascade_config_and_ignores_worker_overri
     let _ = next_bridge_event(&mut bridge).await;
 
     bridge
-        .steer_root("keep running full access", Some("msg-1"))
+        .steer_root(&SteerInput {
+            text: "keep running full access",
+            media: &[],
+            client_message_id: Some("msg-1"),
+        })
         .await
         .unwrap();
     let sent = tokio::time::timeout(Duration::from_secs(5), steer_rx)
@@ -692,13 +705,23 @@ async fn resumed_session_ignores_historical_cascade_config_and_fails_closed_unti
     bridge.begin_turn().await;
 
     assert_eq!(
-        bridge.steer_root("too early", Some("msg-early")).await,
+        bridge
+            .steer_root(&SteerInput {
+                text: "too early",
+                media: &[],
+                client_message_id: Some("msg-early"),
+            })
+            .await,
         Err(AgentSessionError::Busy)
     );
     assert!(bridge.connected());
 
     bridge
-        .steer_root("now ready", Some("msg-ready"))
+        .steer_root(&SteerInput {
+            text: "now ready",
+            media: &[],
+            client_message_id: Some("msg-ready"),
+        })
         .await
         .unwrap();
     let sent = tokio::time::timeout(Duration::from_secs(5), steer_rx)
@@ -766,7 +789,13 @@ async fn steer_root_defers_as_busy_when_trajectory_fallback_errors_without_faili
     bridge.begin_turn().await;
 
     assert_eq!(
-        bridge.steer_root("fallback error", Some("msg-err")).await,
+        bridge
+            .steer_root(&SteerInput {
+                text: "fallback error",
+                media: &[],
+                client_message_id: Some("msg-err"),
+            })
+            .await,
         Err(AgentSessionError::Busy)
     );
     assert!(bridge.connected());
@@ -1073,7 +1102,11 @@ async fn resumed_session_with_oversized_initial_trajectory_and_stream_frame_stay
     assert!(bridge.connected());
 
     bridge
-        .steer_root("steer after oversized snapshot", Some("msg-long-conv"))
+        .steer_root(&SteerInput {
+            text: "steer after oversized snapshot",
+            media: &[],
+            client_message_id: Some("msg-long-conv"),
+        })
         .await
         .unwrap();
     let sent = tokio::time::timeout(Duration::from_secs(5), steer_rx)
@@ -1202,7 +1235,11 @@ async fn steer_root_uses_active_turn_user_input_config_while_executor_metadata_i
     let _ = next_bridge_event(&mut bridge).await;
 
     bridge
-        .steer_root("steer while command runs", Some("msg-running-cmd"))
+        .steer_root(&SteerInput {
+            text: "steer while command runs",
+            media: &[],
+            client_message_id: Some("msg-running-cmd"),
+        })
         .await
         .unwrap();
     let sent = tokio::time::timeout(Duration::from_secs(5), steer_rx)
@@ -1333,12 +1370,22 @@ async fn resumed_oversized_session_steers_from_paged_steps_and_ignores_historica
     let _ = next_bridge_event(&mut bridge).await;
 
     assert_eq!(
-        bridge.steer_root("too early", Some("msg-early")).await,
+        bridge
+            .steer_root(&SteerInput {
+                text: "too early",
+                media: &[],
+                client_message_id: Some("msg-early"),
+            })
+            .await,
         Err(AgentSessionError::Busy)
     );
     step_ready.store(true, std::sync::atomic::Ordering::Release);
     bridge
-        .steer_root("now ready", Some("msg-ready"))
+        .steer_root(&SteerInput {
+            text: "now ready",
+            media: &[],
+            client_message_id: Some("msg-ready"),
+        })
         .await
         .unwrap();
     let sent = tokio::time::timeout(Duration::from_secs(5), steer_rx)
@@ -1414,7 +1461,10 @@ async fn multi_turn_session_advances_step_baseline_and_latches_each_turns_user_c
         .await
         .unwrap();
     let _ = next_bridge_event(&mut bridge).await;
-    bridge.steer_root("steer t1", Some("msg-1")).await.unwrap();
+    bridge
+        .steer_root(&text_steer("steer t1", "msg-1"))
+        .await
+        .unwrap();
     bridge.end_turn();
 
     bridge.begin_turn().await;
@@ -1437,7 +1487,10 @@ async fn multi_turn_session_advances_step_baseline_and_latches_each_turns_user_c
         .await
         .unwrap();
     let _ = next_bridge_event(&mut bridge).await;
-    bridge.steer_root("steer t2", Some("msg-2")).await.unwrap();
+    bridge
+        .steer_root(&text_steer("steer t2", "msg-2"))
+        .await
+        .unwrap();
 
     let first = tokio::time::timeout(Duration::from_secs(5), steer_rx.recv())
         .await
@@ -1451,6 +1504,94 @@ async fn multi_turn_session_advances_step_baseline_and_latches_each_turns_user_c
     assert_eq!(second["cascadeConfig"], turn2_cfg);
 
     drop(stream_tx);
+    drop(bridge);
+    if let Some(task) = server.await.unwrap() {
+        let _ = task.await;
+    }
+}
+
+#[tokio::test]
+async fn bridge_publishes_background_tasks_in_runtime_info_and_clears_on_disconnect() {
+    let (stream_tx, stream_rx) = mpsc::channel::<Value>(8);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+
+    let server = tokio::spawn(async move {
+        let mut stream_rx = Some(stream_rx);
+        let mut stream_task = None;
+        for _ in 0..2 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let (path, _) = read_http_json(&mut socket).await;
+            if path.ends_with("/StreamAgentStateUpdates") {
+                stream_task = Some(spawn_connect_stream(socket, stream_rx.take().unwrap()).await);
+            } else if path.ends_with("/GetCascadeTrajectory") {
+                write_http_json(
+                    &mut socket,
+                    "200 OK",
+                    &json!({"trajectory": {"cascadeId": ROOT}}),
+                )
+                .await;
+            }
+        }
+        stream_task
+    });
+
+    let mut bridge = Bridge::open(
+        test_client(origin),
+        "/workspace".into(),
+        runtime("gemini-helium"),
+        None,
+        false,
+    )
+    .await
+    .unwrap();
+
+    stream_tx
+        .send(json!({
+            "update": {
+                "status": "CASCADE_RUN_STATUS_IDLE",
+                "backgroundTasksUpdate": {
+                    "totalLength": 1,
+                    "indices": [0],
+                    "backgroundTasks": [{
+                        "taskSnapshot": {
+                            "taskId": "task-1",
+                            "toolName": "schedule",
+                            "toolSummary": "60m check",
+                            "description": "Timer: 3600s",
+                            "isDaemon": false
+                        }
+                    }]
+                }
+            }
+        }))
+        .await
+        .unwrap();
+
+    let AgentTurnEvent::RuntimeInfo(info) = next_bridge_event(&mut bridge).await else {
+        panic!("expected RuntimeInfo with backgroundTasks");
+    };
+    let bg = &info.extra.as_ref().unwrap()["backgroundTasks"];
+    assert_eq!(bg["waiting"], true);
+    assert_eq!(bg["tasks"][0]["summary"], "60m check");
+
+    let mut snapshot = runtime("gemini-helium");
+    bridge.runtime(&mut snapshot);
+    assert_eq!(snapshot.extra.unwrap()["backgroundTasks"], *bg);
+
+    // Closing the stream disconnects the bridge and clears backgroundTasks from runtimeInfo.
+    drop(stream_tx);
+    let AgentTurnEvent::RuntimeInfo(cleared) = next_bridge_event(&mut bridge).await else {
+        panic!("expected RuntimeInfo clearing backgroundTasks on disconnect");
+    };
+    assert!(
+        cleared
+            .extra
+            .as_ref()
+            .and_then(|extra| extra.get("backgroundTasks"))
+            .is_none()
+    );
+
     drop(bridge);
     if let Some(task) = server.await.unwrap() {
         let _ = task.await;

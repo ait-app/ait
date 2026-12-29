@@ -159,5 +159,19 @@ export const agentControls = {
     model: "切换模型",
     mode: "更改模式",
   },
+  backgroundTasks: {
+    title: "后台任务",
+    waitingPill: "等待后台任务（{{count}}）",
+    activePill: "后台任务（{{count}}）",
+    waitingSingle: "等待后台任务 · {{summary}}",
+    waitingMultiple: "等待 {{count}} 个后台任务 · {{summary}}",
+    daemon: "常驻",
+    steerHint: "可直接发送消息插话，无需按 Esc 中断后台任务",
+    kind: {
+      schedule: "定时",
+      shell: "命令",
+      task: "任务",
+    },
+  },
   configResultUnknown: "配置结果未知，后续仍可能生效。再次更改前请检查会话。",
 };

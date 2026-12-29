@@ -241,7 +241,14 @@ async fn every_request_carries_the_token_given_to_the_owned_process() {
     let config = CascadeConfig::from_value(&json!({"plannerConfig":{"planModel":"MODEL_TEST"}}))
         .expect("non-empty cascadeConfig object");
     client
-        .steer_root("adjust plan", None, &config)
+        .steer_root(
+            &SteerInput {
+                text: "adjust plan",
+                media: &[],
+                client_message_id: None,
+            },
+            &config,
+        )
         .await
         .unwrap();
     client.subscribe(ROOT).await.unwrap();
@@ -331,16 +338,39 @@ async fn steer_root_posts_once_with_client_message_id_and_validates_text() {
     }))
     .expect("non-empty cascadeConfig object");
     assert_eq!(
-        client.steer_root("   ", Some("msg-0"), &config).await,
+        client
+            .steer_root(
+                &SteerInput {
+                    text: "   ",
+                    media: &[],
+                    client_message_id: Some("msg-0"),
+                },
+                &config,
+            )
+            .await,
         Err(AgentSessionError::Rejected)
     );
     client
-        .steer_root("adjust plan", Some("msg-1"), &config)
+        .steer_root(
+            &SteerInput {
+                text: "adjust plan",
+                media: &[],
+                client_message_id: Some("msg-1"),
+            },
+            &config,
+        )
         .await
         .unwrap();
     assert_eq!(
         client
-            .steer_root("retry later", Some("msg-2"), &config)
+            .steer_root(
+                &SteerInput {
+                    text: "retry later",
+                    media: &[],
+                    client_message_id: Some("msg-2"),
+                },
+                &config,
+            )
             .await,
         Err(AgentSessionError::Failed)
     );
@@ -351,9 +381,111 @@ async fn steer_root_posts_once_with_client_message_id_and_validates_text() {
     assert_eq!(requests[0].1["cascadeId"], ROOT);
     assert_eq!(requests[0].1["clientMessageId"], "msg-1");
     assert_eq!(requests[0].1["items"], json!([{"text": "adjust plan"}]));
+    assert!(requests[0].1.get("media").is_none());
     assert_eq!(requests[0].1["cascadeConfig"], *config.as_value());
     assert_eq!(requests[1].1["clientMessageId"], "msg-2");
     assert_eq!(requests[1].1["cascadeConfig"], *config.as_value());
+}
+
+#[tokio::test]
+async fn steer_root_forwards_inline_media_with_text_or_image_only() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let captured = tokio::spawn(async move {
+        let mut bodies = Vec::new();
+        for _ in 0..2 {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buffer = Vec::new();
+            while !buffer.windows(4).any(|window| window == b"\r\n\r\n") {
+                buffer.push(stream.read_u8().await.unwrap());
+            }
+            let head = String::from_utf8_lossy(&buffer).into_owned();
+            let content_len = head
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse::<usize>().ok())?
+                })
+                .unwrap_or(0);
+            let mut body = vec![0; content_len];
+            stream.read_exact(&mut body).await.unwrap();
+            bodies.push(serde_json::from_slice::<Value>(&body).unwrap());
+            let reply = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
+            stream.write_all(reply.as_bytes()).await.unwrap();
+        }
+        bodies
+    });
+
+    let client = Client {
+        http: HttpClient::builder().no_proxy().build().unwrap(),
+        origin: format!("http://127.0.0.1:{port}"),
+        root: ROOT.to_owned(),
+        initial_num_steps: None,
+        _log: Arc::new(NamedTempFile::new().unwrap()),
+    };
+    let config = CascadeConfig::from_value(&json!({"plannerConfig":{}})).unwrap();
+    let media = vec![SteerMedia {
+        mime_type: "image/png".to_owned(),
+        inline_data: "aGVsbG8=".to_owned(),
+    }];
+    assert!(!format!("{media:?}").contains("aGVsbG8="));
+
+    client
+        .steer_root(
+            &SteerInput {
+                text: "inspect screenshot",
+                media: &media,
+                client_message_id: Some("msg-rich"),
+            },
+            &config,
+        )
+        .await
+        .unwrap();
+    client
+        .steer_root(
+            &SteerInput {
+                text: "   ",
+                media: &media,
+                client_message_id: Some("msg-img-only"),
+            },
+            &config,
+        )
+        .await
+        .unwrap();
+
+    let bodies = captured.await.unwrap();
+    assert_eq!(bodies[0]["items"], json!([{"text": "inspect screenshot"}]));
+    assert_eq!(
+        bodies[0]["media"],
+        json!([{"mimeType": "image/png", "inlineData": "aGVsbG8="}])
+    );
+    assert_eq!(bodies[1]["items"], json!([]));
+    assert_eq!(
+        bodies[1]["media"],
+        json!([{"mimeType": "image/png", "inlineData": "aGVsbG8="}])
+    );
+}
+
+#[test]
+fn prepared_creates_missing_log_dir_only_when_agy_state_root_exists() {
+    let empty = tempfile::tempdir().unwrap();
+    assert_eq!(
+        Prepared::new(empty.path()).unwrap_err(),
+        AgentSessionError::Unavailable
+    );
+    assert!(!empty.path().join(".gemini").exists());
+
+    let installed = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(installed.path().join(".gemini/antigravity-cli")).unwrap();
+    let prepared = Prepared::new(installed.path()).unwrap();
+    assert!(
+        installed
+            .path()
+            .join(".gemini/antigravity-cli/log")
+            .is_dir()
+    );
+    drop(prepared);
 }
 
 #[test]

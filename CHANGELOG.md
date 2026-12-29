@@ -6,6 +6,40 @@
   and the field for feedback. Before, Ait showed only the question. This needs MiniMax Code 0.9.3
   or newer, which sends the plan with the review. Update the Host daemon to use it.
 
+## 0.4.2 - 2026-12-30
+
+- **Claude Code** approval requests now show why Claude Code asked. When one of its safety checks
+  asks although the session bypasses permissions, for example for an `rm` it cannot analyze, the
+  card says that the check still needs your approval in that mode. Update the Host daemon and
+  clients to use it.
+- **Git worktrees** in the Host settings is now a choice of Git, LayerFS and cow instead of a text
+  field for the subcommand. **LayerFS** is new, on Linux and macOS. Ait includes the `git-layerfs`
+  library for this, so a Host only needs the official `layerfs` CLI (2.0.1+) on `PATH`, not the
+  `git layerfs` command. Ait isolates its LayerFS stores under the managed worktrees directory,
+  shares a clean base per repository, guards mounts across both Linux FUSE and macOS loopback NFS,
+  remounts worktrees on daemon startup, periodically checkpoints live worktrees and compacts idle
+  stores, and continues to unmount existing LayerFS worktrees safely even if you switch back to Git.
+  A LayerFS that hangs does not keep the daemon from starting, and removing a worktree stops,
+  keeping its files, when it cannot be unmounted. Update the Host daemon and clients to use it.
+- Improved native **Antigravity (`agy`)** integration for background tasks, rich mid-turn steering,
+  and cancellation. Mid-turn steering now supports text attachments, inline images, and image-only
+  prompts over the local harness—including waking an AGY session that is waiting on a `schedule`
+  timer or background command without pressing `Esc`. Active background tasks and waiting states
+  are projected to the composer pill and running turn footer, daemon `schedule` tasks
+  (`IsDaemon: true`) detach cleanly across turns, and clean `session/cancel` completions reuse the
+  existing ACP connection while displaying interrupted tools with neutral `canceled` status instead
+  of errors. Update the Host daemon and clients to use it.
+
+- Fixed **Antigravity** showing `agent_io` or `provider session failed` when AGY 1.6.4 is signed
+  out. Creating or restoring an Agent, switching its model, sending a queued message, the model
+  list and the usage page now say that the provider is signed out on this Host and needs a
+  sign-in with its CLI. Custom clients receive the new error code `provider_sign_in_required`.
+  Update the Host daemon to use it.
+- Fixed **Antigravity** showing every MCP call as `Call mcp tool` with only the server name. Tool
+  cards now name the tool that ran, such as an Ait agent prompt or status check, and show its own
+  arguments. Calls recorded before the update keep the old card until the Agent is reloaded, and
+  calls inside native subagents keep it. Update the Host daemon to use it.
+
 ## 0.4.1 - 2026-12-29
 
 - Fixed **Antigravity** mid-turn steering stalling in the queue while a command is still running,

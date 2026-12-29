@@ -1127,9 +1127,10 @@ fn worktree_for_branch(
 ) -> Result<Option<PathBuf>, CheckoutRuntimeError> {
     let subcommand = super::worktree_subcommand(config)
         .map_err(|error| checkout_error(CheckoutFailureKind::Unknown, error.to_string()))?;
+    let list_subcommand = super::worktrees::list_subcommand(subcommand.as_str());
     let output = git_required(
         cwd,
-        &[subcommand.as_str(), "list", "--porcelain"],
+        &[list_subcommand, "list", "--porcelain"],
         COMMIT_OUTPUT_LIMIT,
     )?;
     let wanted = format!("refs/heads/{branch}");
