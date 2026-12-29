@@ -203,6 +203,14 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
 - Host 的[工作树子命令设置](../operations/daemon.md#git-工作树子命令)同时用于托管工作树的创建、列举、
   归档和恢复，以及切换分支和合并时对分支占用情况的查询。只替换 `git worktree` 中的 `worktree`，
   参数顺序和输出解析保持不变。单次创建或恢复过程中，清理操作沿用开始时选定的子命令。
+- 子命令为 `layerfs` 时由 [`git-layerfs`](https://github.com/KirisameLonnet/git-layerfs) 库管理工作树，它调用官方
+  `layerfs` CLI；`filesystem` crate 的 `git/local/worktrees/layerfs` 只负责适配
+  （[ADR-1269](../decisions/workspace/adr-1269-layerfs-worktrees.md)）。Git 登记、列举仍用 `git worktree`。LayerFS home 位于 `<worktrees>/.layerfs`；
+  每个工作树的记录（`layerfs.json`、检查点快照）在其私有 Git 目录，每个仓库的 Store 和共享基线在公共 Git 目录的
+  `layerfs/`。归属按这些记录判断，与当前设置无关。
+- 删除托管工作树前先确认其中没有挂载：读不到挂载表、归属无法判断或卸载失败时返回错误并保留文件，不退回按普通目录删除。
+- daemon 启动时先把未挂载的工作树目录设为只读，再在后台重挂，最多等待 20 秒；之后每 2 分钟保存检查点，并重挂失去 LayerFS
+  进程的工作树。重挂后的文件只有在 HEAD、索引和未完成的合并状态都与该检查点一致时才沿用，否则检出 `HEAD`。
 - Workspace 的基础分支是 worktree 的属性，记在该 checkout 私有 Git 目录的 `ait-base` 文件中
   （[ADR-330](../decisions/workspace/adr-330-workspace-base-branch-record.md)）。checkout 状态的 `baseRef`、侧边栏计数、
   提交历史、未指定基准的 diff 与本地合并、未指定目标的 PR 创建和重置都先读它，没有记录、内容不合法或记录的分支在本地和 `origin` 都不存在时才用仓库默认分支

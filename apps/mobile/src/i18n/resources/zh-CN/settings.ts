@@ -540,10 +540,10 @@ export const settings = {
     },
     workspaces: {
       unavailable: "连接到这个主机以管理工作区",
-      worktreeSubcommand: {
-        title: "Git 工作树子命令",
-        hint: "填写 cow 即可使用 git cow，其他参数保持不变。填回 worktree 可恢复默认设置。",
-        invalid: "只填写子命令名称，例如 cow。",
+      worktrees: {
+        title: "Git 工作树",
+        hint: "创建和管理工作树的方式",
+        gitDefault: "Git（默认）",
       },
       archiveMergedPr: {
         title: "归档已合并 PR 的工作区",

@@ -1378,6 +1378,7 @@ dependencies = [
  "chrono",
  "criterion",
  "domain",
+ "git-layerfs",
  "libc",
  "memchr",
  "model",
@@ -1597,6 +1598,17 @@ dependencies = [
  "r-efi 6.0.0",
  "rand_core 0.10.1",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "git-layerfs"
+version = "0.2.0"
+source = "git+https://github.com/KirisameLonnet/git-layerfs?rev=3500506ad6db18d3fc84d99bb5791d5732ba2efb#3500506ad6db18d3fc84d99bb5791d5732ba2efb"
+dependencies = [
+ "log",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

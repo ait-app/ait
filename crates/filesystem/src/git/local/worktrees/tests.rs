@@ -132,6 +132,55 @@ fn worktree_subcommand_preserves_arguments_through_create_remove_and_restore() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn custom_subcommand_remove_failure_stops_without_deleting_worktree() {
+    use persistence::storage::daemon_config::FileDaemonConfigStore;
+    use serde_json::json;
+
+    let fixture = Fixture::new();
+    let root = fixture.root.path().canonicalize().unwrap();
+    let managed_root = root.join("managed");
+    let config = Arc::new(FileDaemonConfigStore::with_defaults(
+        root.join("config.json"),
+    ));
+    let adapter = managed(managed_root.clone()).with_daemon_config(config.clone());
+    run(
+        &fixture.repository,
+        &[
+            "config",
+            "alias.ait-busy-sub",
+            r#"!f() { if [ "$1" = "remove" ]; then echo "busy" >&2; exit 1; fi; git worktree "$@"; }; f"#,
+        ],
+    );
+    config
+        .patch(&json!({"gitWorktreeSubcommand":"ait-busy-sub"}))
+        .unwrap();
+    let created = adapter
+        .create(&ManagedWorktreeCreate {
+            cwd: path(&fixture.repository),
+            slug: "busy-topic".to_owned(),
+            mode: WorktreeCreateMode::BranchOff {
+                base_ref: Some("main".to_owned()),
+                branch_name: "busy-topic".to_owned(),
+            },
+        })
+        .unwrap();
+    let target = Path::new(&created.worktree_path);
+    std::fs::write(target.join("precious.txt"), "keep me\n").unwrap();
+    // Force in-place removal path (as when rename fails with EBUSY on a live mount).
+    std::fs::write(managed_root.join(".trash"), "").unwrap();
+
+    let error = adapter
+        .remove(&adapter.owned(&created.worktree_path).unwrap())
+        .unwrap_err();
+    assert!(matches!(error, WorktreeError::Io(_)), "{error:?}");
+    assert_eq!(
+        std::fs::read_to_string(target.join("precious.txt")).unwrap(),
+        "keep me\n"
+    );
+}
+
 #[test]
 fn creates_from_nested_cwd_maps_directory_and_seeds_untracked_config() {
     let fixture = Fixture::new();
