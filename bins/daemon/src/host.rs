@@ -915,13 +915,16 @@ fn compose_directory(
     Ok((directory.with_runtime_source(Arc::new(runtime)), forge))
 }
 
+/// How long daemon startup waits for `LayerFS` worktrees to be mounted again.
+const STARTUP_REMOUNT_LIMIT: Duration = Duration::from_secs(20);
+
 fn compose_worktrees(
     managed: LocalManagedWorktrees,
     projects: &FileBackedProjectRegistry,
     workspaces: &FileBackedWorkspaceRegistry,
     server_id: &str,
 ) -> Worktrees {
-    managed.remount_worktrees();
+    managed.remount_worktrees_within(STARTUP_REMOUNT_LIMIT);
     adopt_saved_bases(&managed, workspaces);
     purge_removed_worktrees(managed.clone());
     sync_layerfs_worktrees(managed.clone());
@@ -946,7 +949,7 @@ fn purge_removed_worktrees(managed: LocalManagedWorktrees) {
     }
 }
 
-/// Periodically trigger `git layerfs sync` on a background thread when `layerfs` is configured.
+/// Periodically run built-in `LayerFS` worktree checkpointing and idle Store compaction.
 fn sync_layerfs_worktrees(managed: LocalManagedWorktrees) {
     const INTERVAL: Duration = Duration::from_secs(120);
     let spawned = std::thread::Builder::new()

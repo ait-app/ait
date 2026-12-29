@@ -54,89 +54,12 @@ pub(super) fn purge(root: &Path) {
 
 /// Report whether `path` is a mountpoint or contains an active mount beneath it.
 ///
-/// On Linux this reads `/proc/self/mountinfo` so a managed worktree or super workspace backed
-/// by a mounted filesystem (such as `LayerFS` FUSE) is never renamed into `.trash/` or wiped
-/// with `remove_dir_all`.
+/// Delegates to the cross-platform mount table inspection in [`super::layerfs`] so a managed
+/// worktree or super workspace backed by a mounted filesystem (`LayerFS` FUSE on Linux or
+/// loopback `NFSv3` on macOS) is never renamed into `.trash/` or wiped with `remove_dir_all`.
+/// An unreadable mount table counts as an active mount.
 pub(super) fn contains_mount(path: &Path) -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        let Ok(content) = std::fs::read("/proc/self/mountinfo") else {
-            return false;
-        };
-        let mounts = parse_mountinfo_paths(&content);
-        path_has_mount(path, &mounts)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = path;
-        false
-    }
-}
-
-#[cfg(any(target_os = "linux", test))]
-fn path_has_mount(path: &Path, mounts: &[PathBuf]) -> bool {
-    let mut targets = Vec::with_capacity(2);
-    targets.push(path.to_path_buf());
-    if let Ok(canonical) = path.canonicalize()
-        && canonical != path
-    {
-        targets.push(canonical);
-    }
-    mounts.iter().any(|mount| {
-        targets
-            .iter()
-            .any(|target| mount == target || mount.starts_with(target))
-    })
-}
-
-/// Parse mountpoint paths (field 5, 1-indexed) from Linux `/proc/self/mountinfo` bytes.
-#[cfg(any(target_os = "linux", test))]
-fn parse_mountinfo_paths(content: &[u8]) -> Vec<PathBuf> {
-    content
-        .split(|byte| *byte == b'\n')
-        .filter_map(parse_mountinfo_line)
-        .collect()
-}
-
-#[cfg(any(target_os = "linux", test))]
-fn parse_mountinfo_line(line: &[u8]) -> Option<PathBuf> {
-    let mut words = line.split(|byte| *byte == b' ');
-    let mount_word = words.nth(4)?;
-    if mount_word.is_empty() {
-        return None;
-    }
-    let decoded = unescape_mount_path(mount_word);
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStringExt;
-        Some(PathBuf::from(std::ffi::OsString::from_vec(decoded)))
-    }
-    #[cfg(not(unix))]
-    {
-        String::from_utf8(decoded).ok().map(PathBuf::from)
-    }
-}
-
-/// Decode the three-digit octal escapes (`/proc/self/mountinfo` encodes space as `\040`, etc.).
-#[cfg(any(target_os = "linux", test))]
-fn unescape_mount_path(word: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(word.len());
-    let mut rest = word;
-    while let Some((first, tail)) = rest.split_first() {
-        let octal = (*first == b'\\')
-            .then(|| tail.get(..3))
-            .flatten()
-            .and_then(|digits| std::str::from_utf8(digits).ok())
-            .and_then(|digits| u8::from_str_radix(digits, 8).ok());
-        if let Some(byte) = octal {
-            out.push(byte);
-            rest = &tail[3..];
-        } else {
-            out.push(*first);
-            rest = tail;
-        }
-    }
-    out
+    super::layerfs::contains_mount(path)
 }
 
 fn delete(trashed: &Path) {

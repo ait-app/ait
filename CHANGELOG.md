@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Setting **Git worktree subcommand** to `layerfs` on Linux or macOS now uses Ait's built-in
+  LayerFS worktree backend directly against the official `layerfs` CLI (2.0.1+) on `PATH`, with
+  no separate `git-layerfs` helper required. Ait isolates its LayerFS stores under the managed
+  worktrees directory, shares a clean base per repository, guards mounts across both Linux FUSE
+  and macOS loopback NFS, remounts worktrees on daemon startup, periodically checkpoints live
+  worktrees and compacts idle stores, and continues to unmount existing LayerFS worktrees safely
+  even if you switch the setting back to `worktree`. A LayerFS that hangs does not keep the
+  daemon from starting, and removing a worktree stops, keeping its files, when it cannot be
+  unmounted. Update the Host daemon to use it.
+
 - Antigravity agents in Full Access (and other non-default modes) no longer fall back to asking
   for tool approval or drop session HTTP MCP servers after you send a mid-turn follow-up message.
   Ait now forwards the active turn's ACP `cascadeConfig` when steering through the local harness

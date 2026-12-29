@@ -32,28 +32,3 @@ fn purge_without_a_trash_directory_does_nothing() {
 
     assert!(!root.path().join(TRASH_DIRECTORY).exists());
 }
-
-#[test]
-fn mountinfo_parser_detects_exact_and_nested_mounts_without_false_prefix_matches() {
-    let sample =
-        b"55 95 0:56 / /worktrees/super/repo\\040a rw,noatime shared:170 - fuse layerfs rw\n\
-                   56 95 0:57 / /worktrees/a\\134b rw - fuse layerfs rw\n";
-    let mounts = parse_mountinfo_paths(sample);
-    assert_eq!(
-        mounts,
-        vec![
-            PathBuf::from("/worktrees/super/repo a"),
-            PathBuf::from(r"/worktrees/a\b"),
-        ]
-    );
-    assert!(path_has_mount(Path::new("/worktrees/super"), &mounts));
-    assert!(path_has_mount(
-        Path::new("/worktrees/super/repo a"),
-        &mounts
-    ));
-    assert!(!path_has_mount(Path::new("/worktrees/sup"), &mounts));
-    assert!(!path_has_mount(
-        Path::new("/worktrees/super/repo b"),
-        &mounts
-    ));
-}

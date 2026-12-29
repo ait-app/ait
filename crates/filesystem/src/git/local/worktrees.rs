@@ -3,6 +3,7 @@
 mod change_request;
 mod directory;
 mod include;
+mod layerfs;
 mod removal;
 
 use std::fs::{File, OpenOptions};
@@ -44,6 +45,7 @@ pub struct LocalManagedWorktrees {
     root: PathBuf,
     config: Option<Arc<dyn DaemonConfigStore>>,
     change_requests: Arc<dyn ChangeRequestResolver>,
+    layerfs_program: Option<PathBuf>,
 }
 
 impl LocalManagedWorktrees {
@@ -55,6 +57,7 @@ impl LocalManagedWorktrees {
             root,
             config: None,
             change_requests,
+            layerfs_program: None,
         }
     }
 
@@ -62,6 +65,12 @@ impl LocalManagedWorktrees {
     #[must_use]
     pub fn with_daemon_config(mut self, config: Arc<dyn DaemonConfigStore>) -> Self {
         self.config = Some(config);
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_layerfs_program(mut self, program: PathBuf) -> Self {
+        self.layerfs_program = Some(program);
         self
     }
 
@@ -148,37 +157,63 @@ impl LocalManagedWorktrees {
         removal::purge(&self.root);
     }
 
-    /// Remount managed worktrees on daemon startup when the configured worktree subcommand
-    /// requires explicit remounting after a host restart (currently `layerfs`).
-    pub fn remount_worktrees(&self) {
-        let Ok(command) = self.subcommand() else {
-            return;
-        };
-        if command.as_str() != "layerfs" {
+    /// Remount managed `LayerFS` worktrees on a background thread and wait at most `limit` for it.
+    ///
+    /// The daemon needs the folders of its worktrees, but a `LayerFS` that hangs must not keep it
+    /// from starting; the remount then goes on in the background.
+    ///
+    /// # Returns
+    /// Whether the remount ended within `limit`.
+    pub fn remount_worktrees_within(&self, limit: Duration) -> bool {
+        if let Err(error) = layerfs::protect_unmounted(&self.root) {
+            tracing::warn!(%error, "could not protect unmounted layerfs worktrees");
+        }
+        let (done, ended) = std::sync::mpsc::channel();
+        let managed = self.clone();
+        let spawned = std::thread::Builder::new()
+            .name("worktree-layerfs-remount".to_owned())
+            .spawn(move || {
+                managed.remount_worktrees();
+                let _ = done.send(());
+            });
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "could not start layerfs worktree remount");
+            return false;
+        }
+        let ended = ended.recv_timeout(limit).is_ok();
+        if !ended {
+            tracing::warn!(
+                seconds = limit.as_secs(),
+                "layerfs worktree remount is slow; it continues in the background"
+            );
+        }
+        ended
+    }
+
+    /// Remount managed `LayerFS` worktrees when `layerfs` is configured or previously registered
+    /// repositories still exist under this managed root.
+    fn remount_worktrees(&self) {
+        let configured = self
+            .subcommand()
+            .is_ok_and(|command| layerfs::is_layerfs_subcommand(command.as_str()));
+        if !configured && !layerfs::has_registered_repositories(&self.root) {
             return;
         }
-        let cwd = self.root.parent().unwrap_or(Path::new("/"));
-        if let Err(error) = git(cwd, &["layerfs", "mount", "--all"], WRITE_TIMEOUT, &[0]) {
+        if let Err(error) = layerfs::mount_all(&self.root, self.layerfs_program.as_deref()) {
             tracing::warn!(%error, "could not remount layerfs worktrees at startup");
         }
     }
 
-    /// Periodically commit idle, oversized `layerfs` worktree overlays so `LayerFS` deduplicates
-    /// incremental build output into its Store and shrinks overlays online.
+    /// Periodically checkpoint live `LayerFS` worktrees, drop deferred branches, and compact
+    /// idle Stores using the built-in `LayerFS` backend.
     pub fn sync_worktrees(&self) {
-        let Ok(command) = self.subcommand() else {
-            return;
-        };
-        if command.as_str() != "layerfs" {
+        let configured = self
+            .subcommand()
+            .is_ok_and(|command| layerfs::is_layerfs_subcommand(command.as_str()));
+        if !configured && !layerfs::has_registered_repositories(&self.root) {
             return;
         }
-        let cwd = self.root.parent().unwrap_or(Path::new("/"));
-        if let Err(error) = git(
-            cwd,
-            &["layerfs", "sync", "--all", "--min-mb", "64", "--idle", "15"],
-            WRITE_TIMEOUT,
-            &[0],
-        ) {
+        if let Err(error) = layerfs::sync_all(&self.root, self.layerfs_program.as_deref()) {
             tracing::warn!(%error, "could not sync layerfs worktrees");
         }
     }
@@ -240,10 +275,20 @@ impl LocalManagedWorktrees {
             create_private_directory(parent)?;
         }
         let target_text = path_text(target)?;
-        let mut git_arguments = Vec::with_capacity(3 + plan.arguments.len());
-        git_arguments.extend([subcommand, "add", target_text.as_str()]);
-        git_arguments.extend(plan.arguments.iter().map(String::as_str));
-        git(&repository.repo_root, &git_arguments, WRITE_TIMEOUT, &[0])?;
+        if layerfs::is_layerfs_subcommand(subcommand) {
+            layerfs::add(
+                &self.root,
+                self.layerfs_program.as_deref(),
+                &repository.repo_root,
+                target,
+                &plan.arguments,
+            )?;
+        } else {
+            let mut git_arguments = Vec::with_capacity(3 + plan.arguments.len());
+            git_arguments.extend([subcommand, "add", target_text.as_str()]);
+            git_arguments.extend(plan.arguments.iter().map(String::as_str));
+            git(&repository.repo_root, &git_arguments, WRITE_TIMEOUT, &[0])?;
+        }
 
         let result = (|| {
             let worktree_path = target
@@ -315,9 +360,10 @@ impl ManagedWorktrees for LocalManagedWorktrees {
     fn list(&self, cwd: &str) -> Result<Vec<ManagedWorktreeInfo>, WorktreeError> {
         let repository = Self::repository(cwd)?;
         let project_root = normalized_absolute(&self.project_root(&repository.repo_root))?;
+        let command = self.subcommand()?;
         let output = git(
             &repository.repo_root,
-            &[self.subcommand()?.as_str(), "list", "--porcelain"],
+            &[list_subcommand(command.as_str()), "list", "--porcelain"],
             READ_TIMEOUT,
             &[0],
         )?;
@@ -451,14 +497,7 @@ impl ManagedWorktrees for LocalManagedWorktrees {
         let taken =
             || WorktreeError::Invalid(format!("Branch name {branch_name} is taken in {repo_root}"));
         let command = self.subcommand()?;
-        let prune = || {
-            let _ = git(
-                Path::new(&repo_root),
-                &[command.as_str(), "prune"],
-                READ_TIMEOUT,
-                &[0],
-            );
-        };
+        let prune = || self.prune_worktrees(Path::new(&repo_root), command.as_str());
         if !new_branch {
             // A checkout deleted by hand must not keep its branch in use.
             prune();
@@ -555,23 +594,18 @@ impl ManagedWorktrees for LocalManagedWorktrees {
         let directory = self.super_directory(&owned.directory)?;
         // Once the directory is gone, each member's `.git` pointer no longer leads back.
         let command = self.subcommand()?;
-        if command.as_str() == "layerfs" || removal::contains_mount(&directory) {
+        if layerfs::is_layerfs_subcommand(command.as_str())
+            || removal::contains_mount(&directory)
+            || self.super_directory_has_layerfs_member(&directory, &owned.repo_roots)?
+        {
             self.remove_super_members(&directory, &owned.repo_roots, command.as_str())?;
             if removal::contains_mount(&directory) {
-                return Err(WorktreeError::Io(format!(
-                    "Refused to remove super workspace with active mount: {}",
-                    directory.display()
-                )));
+                return Err(mounted_error("super workspace", &directory));
             }
         }
         let unregister = || {
             for repo_root in &owned.repo_roots {
-                let _ = git(
-                    Path::new(repo_root),
-                    &[command.as_str(), "prune"],
-                    READ_TIMEOUT,
-                    &[0],
-                );
+                self.prune_worktrees(Path::new(repo_root), command.as_str());
             }
         };
         if let Some(trashed) = removal::move_aside(&self.root, &directory) {
@@ -580,10 +614,7 @@ impl ManagedWorktrees for LocalManagedWorktrees {
             return Ok(());
         }
         if removal::contains_mount(&directory) {
-            return Err(WorktreeError::Io(format!(
-                "Refused to remove super workspace with active mount: {}",
-                directory.display()
-            )));
+            return Err(mounted_error("super workspace", &directory));
         }
         match std::fs::remove_dir_all(&directory) {
             Ok(()) => {}
@@ -596,6 +627,44 @@ impl ManagedWorktrees for LocalManagedWorktrees {
 }
 
 impl LocalManagedWorktrees {
+    fn prune_worktrees(&self, repo_root: &Path, subcommand: &str) {
+        if layerfs::is_layerfs_subcommand(subcommand) {
+            let _ = layerfs::prune(&self.root, self.layerfs_program.as_deref(), repo_root);
+        } else {
+            let _ = git(repo_root, &[subcommand, "prune"], READ_TIMEOUT, &[0]);
+        }
+    }
+
+    fn super_directory_has_layerfs_member(
+        &self,
+        directory: &Path,
+        repo_roots: &[String],
+    ) -> Result<bool, WorktreeError> {
+        if !layerfs::has_registered_repositories(&self.root) {
+            return Ok(false);
+        }
+        let Ok(entries) = std::fs::read_dir(directory) else {
+            return Ok(false);
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path
+                .symlink_metadata()
+                .is_ok_and(|meta| meta.file_type().is_symlink() || !meta.is_dir())
+            {
+                continue;
+            }
+            let repositories = repo_roots.iter().map(|repo| Some(Path::new(repo)));
+            for repository in std::iter::once(None).chain(repositories) {
+                let program = self.layerfs_program.as_deref();
+                if layerfs::owns_worktree(&self.root, program, repository, &path)? {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     /// Remove every member worktree inside a super workspace directory individually via the
     /// configured subcommand before the parent directory is removed.
     fn remove_super_members(
@@ -604,11 +673,12 @@ impl LocalManagedWorktrees {
         repo_roots: &[String],
         subcommand: &str,
     ) -> Result<(), WorktreeError> {
+        let list_cmd = list_subcommand(subcommand);
         let mut members: Vec<(PathBuf, Option<String>)> = Vec::new();
         for repo_root in repo_roots {
             let Ok(output) = git(
                 Path::new(repo_root),
-                &[subcommand, "list", "--porcelain"],
+                &[list_cmd, "list", "--porcelain"],
                 READ_TIMEOUT,
                 &[0],
             ) else {
@@ -678,32 +748,53 @@ impl LocalManagedWorktrees {
             .as_deref()
             .or(owned.repo_root.as_deref())
             .map(PathBuf::from);
+        if (layerfs::is_layerfs_subcommand(subcommand)
+            || layerfs::owns_worktree(
+                &self.root,
+                self.layerfs_program.as_deref(),
+                repo_root.as_deref(),
+                &path,
+            )?)
+            && layerfs::remove(
+                &self.root,
+                self.layerfs_program.as_deref(),
+                repo_root.as_deref(),
+                &path,
+                true,
+            )?
+        {
+            return Ok(());
+        }
         if let Some(trashed) = removal::move_aside(&self.root, &path) {
             // The moved checkout's `.git` pointer no longer leads back, so prune unregisters it.
             if let Some(repo_root) = &repo_root {
-                let _ = git(repo_root, &[subcommand, "prune"], READ_TIMEOUT, &[0]);
+                self.prune_worktrees(repo_root, subcommand);
             }
             removal::delete_in_background(trashed);
             return Ok(());
         }
+        let git_subcommand = list_subcommand(subcommand);
+        // Git would delete the files in a mounted filesystem one by one. Only a custom subcommand
+        // can know how to end its own mount.
+        if git_subcommand == "worktree" && removal::contains_mount(&path) {
+            return Err(mounted_error("worktree directory", &path));
+        }
         if let Some(repo_root) = &repo_root {
             let removed = git(
                 repo_root,
-                &[subcommand, "remove", &owned.path, "--force"],
+                &[git_subcommand, "remove", &owned.path, "--force"],
                 WRITE_TIMEOUT,
                 &[0],
             );
             if let Err(error) = removed
-                && (removal::contains_mount(&path) || (subcommand != "worktree" && path.exists()))
+                && (removal::contains_mount(&path)
+                    || (git_subcommand != "worktree" && path.exists()))
             {
                 return Err(error);
             }
         }
         if removal::contains_mount(&path) {
-            return Err(WorktreeError::Io(format!(
-                "Refused to remove worktree directory with active mount: {}",
-                path.display()
-            )));
+            return Err(mounted_error("worktree directory", &path));
         }
         match std::fs::remove_dir_all(&path) {
             Ok(()) => {}
@@ -717,7 +808,7 @@ impl LocalManagedWorktrees {
             )));
         }
         if let Some(repo_root) = repo_root {
-            let _ = git(&repo_root, &[subcommand, "prune"], READ_TIMEOUT, &[0]);
+            self.prune_worktrees(&repo_root, subcommand);
         }
         Ok(())
     }
@@ -765,12 +856,7 @@ impl WorkspaceRecoveryRuntime for LocalManagedWorktrees {
             .to_owned();
         let command = self.subcommand().map_err(map_recovery_error)?;
         let subcommand = command.as_str();
-        let _ = git(
-            Path::new(&input.source_repo_root),
-            &[subcommand, "prune"],
-            READ_TIMEOUT,
-            &[0],
-        );
+        self.prune_worktrees(Path::new(&input.source_repo_root), subcommand);
         let created = self
             .create_worktree(
                 &ManagedWorktreeCreate {
@@ -1189,6 +1275,15 @@ fn unique_branch(repo_root: &Path, candidate: &str) -> String {
         .expect("unbounded branch suffix iterator")
 }
 
+/// Map the built-in `layerfs` backend to standard `worktree` for `git ... list --porcelain`.
+pub(super) fn list_subcommand(subcommand: &str) -> &str {
+    if layerfs::is_layerfs_subcommand(subcommand) {
+        "worktree"
+    } else {
+        subcommand
+    }
+}
+
 fn branch_checked_out(
     repo_root: &Path,
     branch: &str,
@@ -1196,7 +1291,7 @@ fn branch_checked_out(
 ) -> Result<bool, WorktreeError> {
     let output = git(
         repo_root,
-        &[subcommand, "list", "--porcelain"],
+        &[list_subcommand(subcommand), "list", "--porcelain"],
         READ_TIMEOUT,
         &[0],
     )?;
@@ -1502,6 +1597,13 @@ fn git_bounded(
         stdout: String::from_utf8(output.stdout)
             .map_err(|error| WorktreeError::Io(error.to_string()))?,
     })
+}
+
+fn mounted_error(kind: &str, path: &Path) -> WorktreeError {
+    WorktreeError::Io(format!(
+        "Refused to remove {kind} that has, or may have, an active mount: {}",
+        path.display()
+    ))
 }
 
 fn normalized_absolute(path: &Path) -> Result<PathBuf, WorktreeError> {

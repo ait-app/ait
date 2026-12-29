@@ -373,9 +373,11 @@ fn members_are_added_and_unregistered_with_the_host_worktree_subcommand() {
     assert_eq!(registered(&fixture.repository).len(), 1);
 }
 
-#[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn layerfs_super_workspace_removes_members_individually_and_stops_on_failure() {
+    use std::os::unix::fs::PermissionsExt;
+
     use persistence::storage::daemon_config::FileDaemonConfigStore;
     use serde_json::json;
 
@@ -383,20 +385,71 @@ fn layerfs_super_workspace_removes_members_individually_and_stops_on_failure() {
     let config = Arc::new(FileDaemonConfigStore::with_defaults(
         fixture.root.path().join("config.json"),
     ));
-    let adapter = fixture.adapter().with_daemon_config(config.clone());
-    // Simulate `git layerfs` via a repo-local alias that logs calls and can refuse `remove`.
-    let fail_flag = fixture.root.path().join("refuse-remove");
-    run(
-        &fixture.repository,
-        &[
-            "config",
-            "alias.layerfs",
-            &format!(
-                r#"!f() {{ printf '%s\n' "$1" >>.git/calls; if [ "$1" = "remove" ] && [ -e "{}" ]; then echo "busy" >&2; exit 1; fi; git worktree "$@"; }}; f"#,
-                fail_flag.display()
-            ),
-        ],
-    );
+    let log_path = fixture.root.path().join("layerfs.log");
+    let fail_flag = fixture.root.path().join("refuse-unmount");
+    let mock = fixture.root.path().join("mock-layerfs");
+    std::fs::write(
+        &mock,
+        format!(
+            r#"#!/bin/sh
+set -eu
+LOG="{log}"
+FAIL="{fail}"
+printf '%s\n' "$*" >>"$LOG"
+STATE="${{LAYERFS_ROOT}}/mock-state"
+mkdir -p "$STATE/workspaces"
+case "${{1:-}} ${{2:-}}" in
+  "home init"|"machine update"|"store create"|"project init"|"branch fork"|"branch remove"|"workspace commit")
+    printf '{{}}\n'
+    ;;
+  "workspace mount")
+    name=""
+    shift 2
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --name) name="$2"; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    : >"$STATE/workspaces/$name"
+    printf '{{}}\n'
+    ;;
+  "workspace list")
+    items=""
+    for file in "$STATE/workspaces"/*; do
+      [ -f "$file" ] || continue
+      ws="$(basename "$file")"
+      entry="{{\"workspace\":\"host:$ws\"}}"
+      items="${{items:+$items,}}$entry"
+    done
+    printf '{{"items":[%s],"kept":[]}}\n' "$items"
+    ;;
+  "workspace unmount")
+    if [ -e "$FAIL" ]; then
+      printf '{{"error":"Busy","message":"busy"}}\n' >&2
+      exit 1
+    fi
+    handle="${{3:-}}"
+    rm -f "$STATE/workspaces/${{handle#host:}}"
+    printf '{{}}\n'
+    ;;
+  *)
+    printf '{{"error":"Unsupported","message":"%s"}}\n' "$*" >&2
+    exit 1
+    ;;
+esac
+"#,
+            log = log_path.display(),
+            fail = fail_flag.display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&mock, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let adapter = fixture
+        .adapter()
+        .with_daemon_config(config.clone())
+        .with_layerfs_program(mock);
     config
         .patch(&json!({"gitWorktreeSubcommand":"layerfs"}))
         .unwrap();
@@ -409,8 +462,6 @@ fn layerfs_super_workspace_removes_members_individually_and_stops_on_failure() {
         .unwrap();
     let member_path = PathBuf::from(&created.worktree_path);
     std::fs::write(member_path.join("precious.txt"), "keep\n").unwrap();
-    // Force in-place member removal so `remove` runs (as on a live mount).
-    std::fs::write(fixture.managed_root.join(".trash"), "").unwrap();
     std::fs::write(&fail_flag, "").unwrap();
 
     let owned = OwnedSuperWorkspace {
@@ -424,15 +475,18 @@ fn layerfs_super_workspace_removes_members_individually_and_stops_on_failure() {
         "keep\n"
     );
 
-    // Once the member is no longer busy, removal succeeds cleanly via `remove` + `prune`.
+    // Once the member is no longer busy, removal succeeds cleanly via unmount + branch remove.
     std::fs::remove_file(&fail_flag).unwrap();
     adapter.remove_super_directory(&owned).unwrap();
     assert!(!Path::new(&directory).exists());
-    let calls = std::fs::read_to_string(fixture.repository.join(".git/calls")).unwrap();
-    let lines = calls.lines().collect::<Vec<_>>();
+    let log = std::fs::read_to_string(&log_path).unwrap();
     assert!(
-        lines.contains(&"remove"),
-        "expected per-member remove: {lines:?}"
+        log.contains("workspace unmount "),
+        "expected per-member layerfs unmount:\n{log}"
+    );
+    assert!(
+        log.contains("branch remove "),
+        "expected per-member branch removal:\n{log}"
     );
     assert_eq!(registered(&fixture.repository).len(), 1);
 }
