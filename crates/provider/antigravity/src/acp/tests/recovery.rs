@@ -279,13 +279,44 @@ async fn old_and_unknown_versions_keep_basic_chat_and_resume_available() {
 }
 
 pub(super) fn set_version(client: &mut AntigravityClient, version: &str) {
+    set_variable(client, "AGY_ACP_VERSION", version);
+}
+
+fn set_variable(client: &mut AntigravityClient, name: &str, value: &str) {
     let mut environment: BTreeMap<String, String> = client
         .environment
         .entries()
         .map(|(key, value)| (key.to_owned(), value.to_owned()))
         .collect();
-    environment.insert("AGY_ACP_VERSION".to_owned(), version.to_owned());
+    environment.insert(name.to_owned(), value.to_owned());
     client.environment = AgentEnvironment::try_from(environment).unwrap();
+}
+
+#[tokio::test]
+async fn a_configuration_change_after_sign_out_asks_for_sign_in_without_sending() {
+    let (directory, client, spec) = fixture("");
+    let mut session = open(&client, &spec, None).await.unwrap();
+    session.start_turn("first", &spec.config).await.unwrap();
+    finish(&mut session).await;
+    set_variable(&mut session.client, "AGY_FIXTURE_SCENARIO", "signed-out");
+    let config = StoredAgentConfig {
+        model: Some("plain-test".to_owned()),
+        ..spec.config.clone()
+    };
+
+    assert_eq!(
+        session.start_turn("not submitted", &config).await,
+        Err(AgentSessionError::SignInRequired)
+    );
+
+    assert!(session.failure_message().unwrap().contains("sign in again"));
+    assert_eq!(
+        logs(&directory)
+            .iter()
+            .filter(|frame| frame["rpc"]["method"] == "session/prompt")
+            .count(),
+        1
+    );
 }
 
 #[tokio::test]

@@ -123,3 +123,46 @@ async fn available_list_exposes_native_unavailability_guidance() {
     assert_eq!(value["providers"][0]["available"], false);
     assert_eq!(value["providers"][0]["error"], guidance);
 }
+
+/// Installed, but its own login is missing.
+#[derive(Debug)]
+struct SignedOutClient;
+
+#[async_trait::async_trait]
+impl AgentClient for SignedOutClient {
+    fn provider(&self) -> &'static str {
+        "antigravity"
+    }
+
+    async fn is_available(&self) -> Result<bool, AgentSessionError> {
+        Ok(true)
+    }
+
+    async fn discover(&self, _cwd: &str) -> Result<Details, AgentSessionError> {
+        Err(AgentSessionError::SignInRequired)
+    }
+
+    async fn create_session(
+        &self,
+        _spec: &AgentSessionSpec,
+    ) -> Result<Box<dyn AgentSession>, AgentSessionError> {
+        Err(AgentSessionError::SignInRequired)
+    }
+
+    async fn resume_session(
+        &self,
+        _handle: &AgentPersistenceHandle,
+        _spec: &AgentSessionSpec,
+        _purpose: AgentResumePurpose,
+    ) -> Result<Box<dyn AgentSession>, AgentSessionError> {
+        Err(AgentSessionError::SignInRequired)
+    }
+}
+
+#[tokio::test]
+async fn a_signed_out_provider_asks_for_sign_in_instead_of_a_generic_failure() {
+    let entry = discover(&SignedOutClient, "/tmp").await;
+
+    assert_eq!(entry.value["status"], "error");
+    assert_eq!(entry.value["error"], SIGN_IN_REQUIRED);
+}

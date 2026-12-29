@@ -24,13 +24,15 @@ const FIRST_DELAY: Duration = Duration::from_secs(2);
 ///
 /// Only failures of the start itself qualify: the provider is not available right now, the
 /// adapter could not start or resume the session in time (start-up timeout, transport not
-/// ready), or every session slot is taken. A request the provider or the host refuses for what
+/// ready), the provider reads no login (a desktop keyring may still be locked after boot), or
+/// every session slot is taken. A request the provider or the host refuses for what
 /// it is (unknown Agent, no resumable session, rejected configuration, unsupported confinement)
 /// fails the same way on every attempt, and storage failures keep their existing handling.
 pub(super) const fn transient(error: &AgentManagerError) -> bool {
     match error {
         AgentManagerError::ProviderUnavailable(_)
         | AgentManagerError::Session
+        | AgentManagerError::SignInRequired
         | AgentManagerError::Busy => true,
         AgentManagerError::InvalidRequest
         | AgentManagerError::NotFound(_)

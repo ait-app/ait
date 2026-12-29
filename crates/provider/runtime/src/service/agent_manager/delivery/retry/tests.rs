@@ -5,6 +5,7 @@ fn only_failures_of_the_start_itself_are_transient() {
     for error in [
         AgentManagerError::ProviderUnavailable("codex".to_owned()),
         AgentManagerError::Session,
+        AgentManagerError::SignInRequired,
         AgentManagerError::Busy,
     ] {
         assert!(transient(&error), "{error}");

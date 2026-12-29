@@ -93,6 +93,7 @@ impl From<model::ErrorCode> for ErrorCode {
             | model::ErrorCode::TerminalIo
             | model::ErrorCode::TerminalNotFound
             | model::ErrorCode::WorkingDirectoryUnavailable
+            | model::ErrorCode::ProviderSignInRequired
             | model::ErrorCode::IncompatibleVersion
             | model::ErrorCode::NotImplemented
             | model::ErrorCode::SubscriptionNotFound

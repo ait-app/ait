@@ -52,9 +52,14 @@ pub(super) enum OpenError {
 
 impl OpenError {
     /// Convert startup failures to the stable provider port error without retrying input.
-    pub(super) const fn session(self) -> AgentSessionError {
+    pub(super) fn session(self) -> AgentSessionError {
         match self {
             Self::Unsupported => AgentSessionError::Rejected,
+            Self::Diagnosed { diagnostic, .. }
+                if diagnostic.category == Category::Authentication =>
+            {
+                AgentSessionError::SignInRequired
+            }
             Self::Session(error) | Self::Diagnosed { error, .. } => error,
         }
     }
@@ -357,6 +362,8 @@ impl Session {
                     self.input_error = Some(
                         "This AGY version does not support the requested model, thinking level, mode or conversation recovery over ACP. Upgrade agy to 1.5.15 or newer. The previous configuration is retained; no input was sent.",
                     );
+                } else if matches!(error, OpenError::Session(AgentSessionError::SignInRequired)) {
+                    self.input_error = Some(super::diagnostics::Failure::Authentication.message());
                 } else {
                     self.input_error = Some(
                         "AGY could not confirm the requested model, thinking level, mode or MCP servers on the original conversation. The previous configuration is retained; no input was sent.",

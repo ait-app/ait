@@ -55,6 +55,23 @@ fn provider_rejections_remain_distinct_from_provider_failures() {
     );
 }
 
+#[test]
+fn a_selection_check_reports_a_missing_login_apart_from_a_refused_selection() {
+    for (error, expected) in [
+        (
+            AgentSessionError::SignInRequired,
+            AgentManagerError::SignInRequired,
+        ),
+        (
+            AgentSessionError::Rejected,
+            AgentManagerError::InvalidRequest,
+        ),
+        (AgentSessionError::Failed, AgentManagerError::InvalidRequest),
+    ] {
+        assert_eq!(map_selection(error), expected);
+    }
+}
+
 #[derive(Debug, Default)]
 struct RegistryState {
     records: BTreeMap<String, PersistedAgentRuntimeRecord>,

@@ -11,6 +11,14 @@
   existing ACP connection while displaying interrupted tools with neutral `canceled` status instead
   of errors. Update the Host daemon and clients to use it.
 
+- Fixed **Antigravity** showing `agent_io` or `provider session failed` when AGY 1.6.4 is signed
+  out. Creating or restoring an Agent, switching its model, sending a queued message, the model
+  list and the usage page now say that the provider is signed out on this Host and needs a
+  sign-in with its CLI. Custom clients receive the new error code `provider_sign_in_required`.
+  Update the Host daemon to use it.
+
+## 0.4.1 - 2026-12-29
+
 - Fixed **Antigravity** mid-turn steering stalling in the queue while a command is still running,
   and stopped the steer send button from turning disabled mid-turn. Ait now captures the active
   turn's ACP `userConfig` from AGY's streamed or paged steps while `executorMetadatas` is not yet
