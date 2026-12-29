@@ -563,7 +563,7 @@ async fn node_shares_reach_every_project_and_host_management() {
     for method in [
         "share.list.request",
         "share.set.request",
-        "relay.status.request",
+        "publication.status.request",
         "publication.authorize.request",
         "push.unregister.request",
     ] {

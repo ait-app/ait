@@ -17,7 +17,7 @@ use crate::workspace::records::PersistedWorkspaceRecord;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkspaceSandbox {
-    /// On a Paseo-owned linked worktree: Agent processes may write only the worktree, its
+    /// On a managed linked worktree: Agent processes may write only the worktree, its
     /// Git metadata and provider state.
     WorktreeWrites,
     /// On an existing directory: Agent processes may write no project or user file, only

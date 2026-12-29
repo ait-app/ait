@@ -174,7 +174,7 @@ async fn a_start_that_keeps_failing_fails_the_input_after_five_attempts() {
     manager.dispatch_pending_inputs().await.unwrap();
 
     assert_eq!(resumes(&client), 5);
-    assert_eq!(state(&timeline, "m1").as_deref(), Some("uncertain"));
+    assert_eq!(state(&timeline, "m1").as_deref(), Some("rejected"));
     assert_eq!(manager.input_queue("agent-1").unwrap().next_turn, []);
     let final_events = drain_queue_events(&mut events);
     assert_eq!(final_events.last().unwrap()["nextTurn"], json!([]));
@@ -202,6 +202,7 @@ async fn a_start_that_keeps_failing_fails_the_input_after_five_attempts() {
 #[tokio::test(start_paused = true)]
 async fn a_start_the_provider_rejects_fails_the_input_at_once() {
     let (mut manager, registry, timeline, client) = closed().await;
+    let mut attention = manager.events().subscribe_committed_attention();
     client.0.lock().unwrap().resume_error = Some(AgentSessionError::Rejected);
 
     let delivered = manager
@@ -209,12 +210,36 @@ async fn a_start_the_provider_rejects_fails_the_input_at_once() {
         .await;
 
     assert_eq!(delivered, Err(ErrorCode::AgentIo));
-    assert_eq!(state(&timeline, "m1").as_deref(), Some("uncertain"));
+    // No part of the input reached the provider, so the receipt is a definitive rejection.
+    assert_eq!(state(&timeline, "m1").as_deref(), Some("rejected"));
     assert!(!manager.has_pending_input("agent-1").unwrap());
     let record = registry.get("agent-1").unwrap().unwrap();
     assert_eq!(record.last_status, AgentRuntimeStatus::Error);
+    assert_eq!(
+        record.last_error.as_deref(),
+        Some(
+            "Queued input could not be admitted: provider rejected the Agent session operation or configuration",
+        )
+    );
+    let (_, payload) = attention.try_recv().expect("the failure is reported");
+    assert_eq!(payload["reason"], "error");
     tokio::time::advance(Duration::from_mins(1)).await;
     manager.dispatch_pending_inputs().await.unwrap();
+    assert_eq!(resumes(&client), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn idle_input_is_not_kept_when_its_session_is_rejected() {
+    let (mut manager, _, timeline, client) = closed().await;
+    client.0.lock().unwrap().resume_error = Some(AgentSessionError::Rejected);
+
+    let delivered = manager
+        .deliver("agent-1", &message("notice-1"), ActiveTurnBehavior::Idle)
+        .await;
+
+    assert_eq!(delivered, Err(ErrorCode::AgentIo));
+    assert_eq!(state(&timeline, "notice-1").as_deref(), Some("rejected"));
+    assert!(!manager.has_pending_input("agent-1").unwrap());
     assert_eq!(resumes(&client), 1);
 }
 
@@ -234,7 +259,7 @@ async fn a_missing_native_session_fails_the_input_at_once() {
         .await;
 
     assert_eq!(delivered, Err(ErrorCode::AgentIo));
-    assert_eq!(state(&timeline, "m1").as_deref(), Some("uncertain"));
+    assert_eq!(state(&timeline, "m1").as_deref(), Some("rejected"));
 }
 
 #[tokio::test(start_paused = true)]
@@ -266,7 +291,7 @@ async fn idle_input_is_not_kept_when_its_session_cannot_start() {
 
     // The sender of idle input retries by itself; nothing waits in the queue meanwhile.
     assert_eq!(delivered, Err(ErrorCode::AgentIo));
-    assert_eq!(state(&timeline, "notice-1").as_deref(), Some("uncertain"));
+    assert_eq!(state(&timeline, "notice-1").as_deref(), Some("rejected"));
     assert!(!manager.has_pending_input("agent-1").unwrap());
 }
 

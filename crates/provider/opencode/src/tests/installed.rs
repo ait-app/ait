@@ -23,7 +23,6 @@ mod robustness;
 mod settlement;
 mod side_questions;
 mod subagents;
-mod usage;
 mod v2;
 mod workflows;
 
@@ -68,7 +67,6 @@ async fn installed_at(root: TempDir, project: Option<&str>, question: bool) -> I
         ("OPENCODE_DISABLE_AUTOUPDATE".into(), "true".into()),
         ("OPENCODE_DISABLE_MODELS_FETCH".into(), "true".into()),
     ]);
-    let version = launcher::version(&client, &cwd).await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let (sender, requests) = mpsc::unbounded_channel();
@@ -82,15 +80,9 @@ async fn installed_at(root: TempDir, project: Option<&str>, question: bool) -> I
     let server = AbortOnDropHandle::new(tokio::spawn(async move {
         axum::serve(listener, router).await.unwrap();
     }));
-    let configuration = if version.starts_with("1.") {
-        json!({"model":"local/test-model","provider":{"local":{"name":"Local test","npm":"@ai-sdk/openai-compatible",
-            "options":{"baseURL":format!("http://{address}/v1"),"apiKey":"local-only"},
-            "models":{"test-model":{"name":"Test","limit":{"context":32000,"output":2000}}}}}})
-    } else {
-        json!({"model":"local/test-model","providers":{"local":{"name":"Local test","package":"@opencode/ai/providers/openai-compatible",
+    let configuration = json!({"model":"local/test-model","providers":{"local":{"name":"Local test","package":"@opencode/ai/providers/openai-compatible",
             "settings":{"baseURL":format!("http://{address}/v1"),"apiKey":"local-only"},
-            "models":{"test-model":{"name":"Test","limit":{"context":32000,"output":2000}}}}}})
-    };
+            "models":{"test-model":{"name":"Test","limit":{"context":32000,"output":2000}}}}}});
     std::fs::write(directory.join("opencode.json"), configuration.to_string()).unwrap();
     let spec = AgentSessionSpec {
         provider: "opencode".into(),
@@ -118,16 +110,6 @@ async fn model(State(state): State<Arc<Model>>, Json(request): Json<Value>) -> R
         return response;
     }
     let calls = &state.calls;
-    if request["messages"]
-        .to_string()
-        .contains("Legacy ACP question")
-    {
-        assert!(!request["tools"].as_array().is_some_and(|tools| {
-            tools
-                .iter()
-                .any(|tool| tool["function"]["name"] == "question")
-        }));
-    }
     if request["messages"]
         .to_string()
         .contains("Summarize metadata")
@@ -219,20 +201,20 @@ async fn workflow_response(request: &Value, state: &Model) -> Option<Response> {
     if let Some(response) = compaction::model_response(request, state) {
         return Some(response);
     }
-    if let Some(response) = usage::model_response(request).await {
+    if let Some(response) = v2::model_response(request).await {
         return Some(response);
     }
     controlled_response(request).await
 }
 
 fn streamed_response(delta: &Value, tool_call: bool) -> Response {
-    streamed_response_with_usage(delta, tool_call, 10)
+    streamed_response_with_usage(delta, if tool_call { "tool_calls" } else { "stop" }, 10)
 }
 
-fn streamed_response_with_usage(delta: &Value, tool_call: bool, input_tokens: u64) -> Response {
+fn streamed_response_with_usage(delta: &Value, finish: &str, input_tokens: u64) -> Response {
     let chunks = [
         json!({"choices":[{"index":0,"delta":delta,"finish_reason":null}]}),
-        json!({"choices":[{"index":0,"delta":{},"finish_reason":if tool_call {"tool_calls"} else {"stop"}}],"usage":{"prompt_tokens":input_tokens,"completion_tokens":5,"total_tokens":input_tokens + 5}}),
+        json!({"choices":[{"index":0,"delta":{},"finish_reason":finish}],"usage":{"prompt_tokens":input_tokens,"completion_tokens":5,"total_tokens":input_tokens + 5}}),
     ];
     (
         [("content-type", "text/event-stream")],
@@ -356,15 +338,7 @@ async fn installed_acp_five_sessions_and_native_model_error_preserve_history_and
     assert_eq!(history[0].item["clientMessageId"], "model-error-input");
     let handle = session.persistence().unwrap();
     session.close().await.unwrap();
-    let expected = if launcher::version(&client, &spec.cwd)
-        .await
-        .unwrap()
-        .starts_with("1.")
-    {
-        "OpenCode's free tier can only be used from within OpenCode"
-    } else {
-        provider_core::ports::diagnostics::Category::Authentication.message()
-    };
+    let expected = provider_core::ports::diagnostics::Category::Authentication.message();
     assert!(
         session.failure_message().unwrap().contains(expected),
         "native failure: {:?}",
@@ -623,46 +597,6 @@ async fn installed_acp_native_permission_rejection_and_next_turn() {
 }
 
 #[tokio::test]
-#[ignore = "requires OpenCode 1.18.4+ in AIT_TEST_OPENCODE_BIN; isolated XDG and loopback model"]
-async fn installed_acp_without_native_forms_disables_unanswerable_questions() {
-    let Installed {
-        root: _root,
-        mut client,
-        spec,
-        _server,
-        ..
-    } = installed(false).await;
-    let version = launcher::version(&client, &spec.cwd).await.unwrap();
-    assert!(version.starts_with("1."));
-    client
-        .environment
-        .insert("OPENCODE_ENABLE_QUESTION_TOOL".into(), "true".into());
-    let mut session = client.create_session(&spec).await.unwrap();
-    session
-        .start_turn("Legacy ACP question: choose a language.", &spec.config)
-        .await
-        .unwrap();
-    completed(session.as_mut()).await;
-    session.close().await.unwrap();
-    let options = provider_core::ports::native_history::ListOptions {
-        cwd: Some(spec.cwd.clone()),
-        scan_limit: 10,
-    };
-    let before = client.list_sessions(&options).await.unwrap();
-    assert_eq!(
-        client
-            .generate_summary(&spec, "metadata", &json!({"type":"object"}))
-            .await
-            .unwrap_err(),
-        AgentSessionError::Unavailable
-    );
-    assert_eq!(
-        client.list_sessions(&options).await.unwrap().len(),
-        before.len()
-    );
-}
-
-#[tokio::test]
 #[ignore = "requires OpenCode 2.0.25+ in AIT_TEST_OPENCODE_BIN; isolated XDG and loopback model"]
 async fn installed_acp_auxiliary_model_has_no_tools_and_removes_native_history() {
     let Installed {
@@ -703,7 +637,7 @@ async fn installed_acp_broken_v2_catalog_reports_an_upgrade_without_creating_a_s
         _server,
         ..
     } = installed(false).await;
-    let version = launcher::version(&client, &spec.cwd).await.unwrap();
+    let version = launcher::refresh_version(&client, &spec.cwd).await.unwrap();
     assert!(version.starts_with("2."));
     assert!(!launcher::supported(&version));
 

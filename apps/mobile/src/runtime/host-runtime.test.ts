@@ -360,7 +360,7 @@ function makeFetchAgentsEntry(input: {
         currentBranch: null,
         remoteUrl: null,
         worktreeRoot: null,
-        isPaseoOwnedWorktree: false,
+        isManagedWorktree: false,
         mainRepoRoot: null,
       },
     },

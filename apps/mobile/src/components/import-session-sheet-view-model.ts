@@ -41,7 +41,6 @@ export interface SessionsQueryResult {
 }
 
 export function resolveProvidersToFetch(
-  supportsSnapshot: boolean,
   snapshotEntries:
     | ReadonlyArray<{
         provider: string;
@@ -51,11 +50,6 @@ export function resolveProvidersToFetch(
       }>
     | undefined,
 ): AgentProvider[] | null {
-  // COMPAT(providersSnapshot): the import-recent-sessions feature ships alongside
-  // providersSnapshot (v0.1.48, 2026-04-05). Daemons older than that lack both —
-  // we render an "update host" empty state instead of degrading. Drop this gate
-  // when the supported daemon floor is >= v0.1.48 (target: 2026-10-05).
-  if (!supportsSnapshot) return null;
   if (!snapshotEntries) return null;
   const providers = snapshotEntries.filter(
     (entry) =>

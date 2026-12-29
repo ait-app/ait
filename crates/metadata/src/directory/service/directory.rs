@@ -1203,7 +1203,7 @@ fn workspace_record(
                 .unwrap_or_else(|| checkout.cwd.clone())
         }),
         base_branch: None,
-        is_paseo_owned_worktree: checkout.is_git && checkout.is_paseo_owned_worktree,
+        is_managed_worktree: checkout.is_git && checkout.is_managed_worktree,
         main_repo_root: checkout
             .is_git
             .then(|| checkout.main_repo_root.clone())
@@ -1248,18 +1248,18 @@ fn placement(
         .is_git
         .then(|| checkout.main_repo_root.clone())
         .flatten();
-    let owned = checkout.is_git && checkout.is_paseo_owned_worktree;
+    let owned = checkout.is_git && checkout.is_managed_worktree;
     if workspace.kind != kind
         || workspace.branch != branch
         || workspace.worktree_root != worktree_root
         || workspace.main_repo_root != main_repo_root
-        || workspace.is_paseo_owned_worktree != owned
+        || workspace.is_managed_worktree != owned
     {
         workspace.kind = kind;
         workspace.branch = branch;
         workspace.worktree_root = worktree_root;
         workspace.main_repo_root = main_repo_root;
-        workspace.is_paseo_owned_worktree = owned;
+        workspace.is_managed_worktree = owned;
         timestamp.clone_into(&mut workspace.updated_at);
     }
     workspace

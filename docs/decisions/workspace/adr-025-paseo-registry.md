@@ -8,6 +8,8 @@ paths:
 
 # ADR-025：先移植 Paseo Project / Workspace 模型与 registry
 
+- 修订说明（2026-12-27）：0.4.0 项目与 Workspace 使用统一的类型取值，托管归属只写 `isManagedWorktree`，读取旧文件时仍识别原键。见[关键字段](../../architecture/workspace.md#关键字段)。
+
 > [ADR-029](adr-029-daemon-metadata.md) 延续本决策的 Paseo 模型，
 > 将协议、记录、端口、用例和文件存储统一迁入 `metadata`，并废除早期 Project 租约服务。
 > 下文的旧模块位置和过渡共存安排已被该决策替代。

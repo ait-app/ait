@@ -16,27 +16,8 @@ with (root / "pids.txt").open("a") as output:
 if sys.argv[1:] == ["--version"]:
     print(os.environ.get("AIT_ACP_VERSION", "2.0.25"))
     sys.exit(0)
-if sys.argv[1:2] in (["models"], ["agent"]) and os.environ.get("AIT_ACP_SCENARIO") == "catalog-parallel":
-    phase, other = ("models", "agents") if sys.argv[1] == "models" else ("agents", "models")
-    (root / (phase + ".entered")).touch()
-    deadline = time.monotonic() + 5
-    while not (root / (other + ".entered")).exists():
-        if time.monotonic() >= deadline:
-            sys.exit(1)
-        time.sleep(0.01)
-if sys.argv[1:2] == ["models"]:
-    print("local/model")
-    if "--verbose" in sys.argv:
-        print(json.dumps({"name": "Local model", "variants": {"high": {}, "disabled": {"disabled": True}}}))
-        print("local/second")
-        print(json.dumps({"name": "Second model"}))
-    sys.exit(0)
-if sys.argv[1:] == ["agent", "list"]:
-    print('build (primary)\n  []\nplan (primary)\n  []\ncustom (all)\n  []\nsummary (primary)\n  []\nexplore (subagent)\n  []')
-    sys.exit(0)
-if sys.argv[1:3] == ["debug", "agent"]:
-    print(json.dumps({"name": sys.argv[-1], "hidden": sys.argv[-1] == "summary", "description": "Native agent"}))
-    sys.exit(0)
+
+
 def confinement():
     """Workspace and write-confinement evidence of this native process."""
     evidence = {"workspace": os.environ.get("AIT_WORKSPACE_ID")}
@@ -72,11 +53,9 @@ if sys.argv[1:4] == ["api", "--standalone", "session.fork"]:
         "type": "before", "messageID": before}}, "location": {"directory": os.getcwd()},
         "title": "External session (fork #1)"}}))
     sys.exit(0)
-assert sys.argv[1:2] == ["acp"], sys.argv
-assert len(sys.argv) == 2 or sys.argv[2:4] == ["--hostname", "127.0.0.1"], sys.argv
+assert sys.argv[1:] == ["acp"], sys.argv
 with (root / "launch.jsonl").open("a") as output:
     output.write(json.dumps({"config": json.loads(os.environ.get("OPENCODE_CONFIG_CONTENT", "{}")),
-                             "question": os.environ.get("OPENCODE_ENABLE_QUESTION_TOOL"),
                              **confinement()}) + "\n")
 scenario_file = root / "scenario"
 scenario = os.environ.get("AIT_ACP_SCENARIO", scenario_file.read_text().strip() if scenario_file.exists() else "normal")
@@ -199,10 +178,6 @@ def complete(stop="end_turn"):
     active = None
 
 
-if "--port" in sys.argv:
-    from opencode_observation import serve
-    serve(root, int(sys.argv[sys.argv.index("--port") + 1]), lambda: state_path, lambda: session_id)
-
 for line in sys.stdin:
     message = json.loads(line)
     with log_path.open("a") as output:
@@ -257,7 +232,7 @@ for line in sys.stdin:
             capabilities.pop("resume")
         if scenario == "no-history":
             capabilities.pop("list")
-        if not os.environ.get("AIT_ACP_VERSION", "2.0.25").startswith("1.") and scenario != "no-delete":
+        if scenario != "no-delete":
             capabilities["delete"] = {}
         reply(identity, {"protocolVersion": 1, "agentCapabilities": {"loadSession": scenario != "no-history",
             "promptCapabilities": {"image": scenario != "no-images"}, "sessionCapabilities": capabilities,

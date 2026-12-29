@@ -133,11 +133,11 @@ pub(super) fn compose<
     worktrees: Arc<dyn WorktreeProvisioning>,
 ) -> anyhow::Result<Bots> {
     let root = data_layout::workspace_bots(data);
-    let bots = Bots::spawn(Dependencies {
+    Bots::spawn(Dependencies {
         store: Arc::new(FileStore::new(root.clone())),
         workspaces: Arc::new(workspaces.clone()),
         projects: Arc::new(projects.clone()),
-        executor: Arc::new(execution.clone()),
+        executor: Arc::new(execution),
         credentials: Arc::new(HostCredentials {
             secrets: SecretFiles::new(root.join("credentials")),
             github_keys: root.join("github-keys"),
@@ -146,17 +146,7 @@ pub(super) fn compose<
         image_directory: Some(data_layout::provider_images(data)),
         worktrees,
     })
-    .context("start Bot service")?;
-    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-        // Removed in 0.4.0 with `bot::legacy` (docs/plans/README.md, compatibility cleanup).
-        let legacy = data_layout::legacy_bots(data);
-        runtime.spawn(async move {
-            bot::legacy::discard(&legacy, &execution).await;
-        });
-    } else {
-        tracing::warn!("no async runtime; skipped discarding the legacy Bot store");
-    }
-    Ok(bots)
+    .context("start Bot service")
 }
 
 #[cfg(test)]

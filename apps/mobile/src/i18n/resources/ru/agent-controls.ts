@@ -31,6 +31,7 @@ export const agentControls = {
     roleModelDetail: "{{role}}: {{model}}",
   },
   cloud: {
+    modelLocked: "Чтобы выбрать другую модель, создайте нового агента CodexCloud.",
     label: "Облачная среда",
     auto: "GitHub (автоматически)",
     enter: "Ввести ID среды…",

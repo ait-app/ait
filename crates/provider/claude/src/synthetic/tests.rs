@@ -77,3 +77,74 @@ fn prompts_that_mention_transcript_markers_stay_user_text() {
             .is_some()
     );
 }
+
+#[test]
+fn queued_user_prompt_matches_only_user_mid_turn_steers() {
+    let steer = json!({
+        "type": "attachment",
+        "uuid": "att-1",
+        "isSidechain": false,
+        "attachment": {
+            "type": "queued_command",
+            "commandMode": "prompt",
+            "rowSource": "local",
+            "source_uuid": "src-1",
+            "prompt": "adjust the approach"
+        }
+    });
+    assert_eq!(
+        queued_user_prompt(&steer),
+        Some(("src-1", &json!("adjust the approach")))
+    );
+    let fallback_uuid = json!({
+        "type": "attachment",
+        "uuid": "att-2",
+        "attachment": {
+            "type": "queued_command",
+            "commandMode": "prompt",
+            "prompt": [{"type": "text", "text": "part one"}]
+        }
+    });
+    assert_eq!(
+        queued_user_prompt(&fallback_uuid).map(|(id, _)| id),
+        Some("att-2")
+    );
+    for ignored in [
+        json!({"type":"attachment","uuid":"a","attachment":{"type":"queued_command","commandMode":"task-notification","source_uuid":"s","prompt":"<task-notification>"}}),
+        json!({"type":"attachment","uuid":"a","attachment":{"type":"queued_command","commandMode":"prompt","origin":{"kind":"peer"},"isMeta":true,"source_uuid":"s","prompt":"<agent-message>"}}),
+        json!({"type":"attachment","uuid":"a","isSidechain":true,"attachment":{"type":"queued_command","commandMode":"prompt","source_uuid":"s","prompt":"child"}}),
+        json!({"type":"attachment","uuid":"a","parent_tool_use_id":"call-1","attachment":{"type":"queued_command","commandMode":"prompt","source_uuid":"s","prompt":"child"}}),
+        json!({"type":"attachment","uuid":"a","attachment":{"type":"critical_system_reminder","content":"slow"}}),
+    ] {
+        assert_eq!(queued_user_prompt(&ignored), None, "{ignored}");
+    }
+}
+
+#[test]
+fn synthetic_closing_text_hides_only_non_error_placeholders() {
+    let closing = json!({
+        "type": "assistant",
+        "isApiErrorMessage": false,
+        "message": {"model": "<synthetic>"}
+    });
+    assert!(synthetic_closing_text(&closing, "No response requested."));
+    assert!(!synthetic_closing_text(&closing, "Actual reply"));
+    let api_error = json!({
+        "type": "assistant",
+        "isApiErrorMessage": true,
+        "message": {"model": "<synthetic>"}
+    });
+    assert!(!synthetic_closing_text(
+        &api_error,
+        "No response requested."
+    ));
+    let real_model = json!({
+        "type": "assistant",
+        "isApiErrorMessage": false,
+        "message": {"model": "claude-opus-5-6"}
+    });
+    assert!(!synthetic_closing_text(
+        &real_model,
+        "No response requested."
+    ));
+}

@@ -307,14 +307,7 @@ impl AgentManager {
             .ok_or(ErrorCode::UnsupportedCapability)?
             .commands(spec)
             .await
-            .map_err(|error| match error {
-                AgentSessionError::Unavailable => ErrorCode::UnsupportedCapability,
-                AgentSessionError::Busy | AgentSessionError::CommandCatalogChanged => {
-                    ErrorCode::CatalogBusy
-                }
-                AgentSessionError::Rejected => ErrorCode::InvalidMessage,
-                AgentSessionError::Failed | AgentSessionError::History(_) => ErrorCode::AgentIo,
-            })
+            .map_err(map_session_error)
     }
 
     pub(crate) async fn permission(
@@ -539,12 +532,22 @@ impl AgentManager {
 
     pub(crate) async fn rewind(&mut self, id: &str, message: &str) -> Result<(), ErrorCode> {
         let record = self.control_record(id)?;
-        if record.observation.is_some() {
+        if record.observation.is_some() || record.persistence.is_none() {
             return Err(ErrorCode::UnsupportedCapability);
         }
         if record.archived_at.is_some() {
             return Err(ErrorCode::CatalogBusy);
         }
+        let config = record.config.clone().unwrap_or_default();
+        let client = self
+            .clients
+            .get(&record.provider)
+            .ok_or(ErrorCode::UnsupportedCapability)?;
+        if client.settings(&config)["capabilities"]["supportsRewindConversation"] != true {
+            return Err(ErrorCode::UnsupportedCapability);
+        }
+        self.stop_native(id).await?;
+        let record = self.control_record(id)?;
         let handle = record
             .persistence
             .as_ref()
@@ -560,21 +563,21 @@ impl AgentManager {
             },
             record.workspace_id.as_deref(),
         )?;
-        let client = self
-            .clients
-            .get(&record.provider)
-            .ok_or(ErrorCode::UnsupportedCapability)?;
-        if client.settings(&spec.config)["capabilities"]["supportsRewindConversation"] != true {
-            return Err(ErrorCode::UnsupportedCapability);
-        }
-        self.stop_native(id).await?;
         let history = self
             .clients
             .get(&record.provider)
             .ok_or(ErrorCode::UnsupportedCapability)?
             .rewind(handle, &spec, message)
             .await
-            .map_err(|_| ErrorCode::AgentIo)?;
+            .map_err(|error| {
+                tracing::warn!(
+                    provider = %record.provider,
+                    agent_id = %id,
+                    error_kind = %error,
+                    "Conversation rewind failed"
+                );
+                map_session_error(error)
+            })?;
         if history.descriptor.provider_id != record.provider
             || history.descriptor.provider_handle_id == handle.session_id
             || history.active
@@ -624,7 +627,7 @@ impl AgentManager {
             return Err(ErrorCode::InvalidMessage);
         }
         let record = self.control_record(id)?;
-        if record.observation.is_some() {
+        if record.observation.is_some() || record.persistence.is_none() {
             return Err(ErrorCode::UnsupportedCapability);
         }
         if record.archived_at.is_some() {
@@ -644,6 +647,7 @@ impl AgentManager {
             return Err(ErrorCode::UnsupportedCapability);
         }
         self.stop_native(id).await?;
+        let record = self.control_record(id)?;
         let handle = record
             .persistence
             .as_ref()
@@ -652,7 +656,7 @@ impl AgentManager {
             AgentSessionSpec {
                 provider: record.provider.clone(),
                 cwd: record.cwd.clone(),
-                config,
+                config: record.config.clone().unwrap_or_default(),
                 confinement: None,
                 prompt_suggestions: false,
                 workspace_id: None,
@@ -664,7 +668,16 @@ impl AgentManager {
             .ok_or(ErrorCode::UnsupportedCapability)?
             .rewind_files(handle, &spec, message)
             .await
-            .map_err(|_| ErrorCode::AgentIo)?;
+            .map_err(|error| {
+                tracing::warn!(
+                    provider = %record.provider,
+                    agent_id = %id,
+                    mode,
+                    error_kind = %error,
+                    "File rewind failed"
+                );
+                map_session_error(error)
+            })?;
         if mode == "both" {
             self.rewind(id, message).await?;
         } else {
@@ -714,6 +727,17 @@ impl AgentManager {
             .get(id)
             .map_err(|_| ErrorCode::AgentIo)?
             .ok_or(ErrorCode::AgentNotFound)
+    }
+}
+
+fn map_session_error(error: AgentSessionError) -> ErrorCode {
+    match error {
+        AgentSessionError::Unavailable => ErrorCode::UnsupportedCapability,
+        AgentSessionError::Busy | AgentSessionError::CommandCatalogChanged => {
+            ErrorCode::CatalogBusy
+        }
+        AgentSessionError::Rejected => ErrorCode::InvalidMessage,
+        AgentSessionError::Failed | AgentSessionError::History(_) => ErrorCode::AgentIo,
     }
 }
 

@@ -6,7 +6,7 @@ import { i18n } from "@/i18n/i18next";
 import { ChangelogHost, openChangelog } from "./index";
 import type { ChangelogState } from "./internal/changelog-source";
 import { useChangelogStore } from "./internal/changelog-store";
-import type { ChangelogRelease } from "./internal/parse-changelog";
+import { formatChangelogDate, type ChangelogRelease } from "./internal/parse-changelog";
 
 configure({ defaultHidden: true });
 
@@ -153,7 +153,7 @@ describe("ChangelogHost", () => {
 
     const current = within(getByTestId("changelog-release-1.2.0"));
     expect(current.getByText("Installed")).toBeTruthy();
-    expect(current.getByText("March 4, 2026")).toBeTruthy();
+    expect(current.getByText(formatChangelogDate("2026-03-04"))).toBeTruthy();
     expect(current.getAllByText("Fixed")).toHaveLength(2);
     expect(current.getByText("Removed")).toBeTruthy();
     expect(current.getAllByTestId("markdown").map((node) => node.textContent)).toEqual([

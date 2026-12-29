@@ -90,7 +90,7 @@ fn api(link: &Arc<Link>) -> crate::Api {
 
 /// Route `agent_get` to the Host of `link` without a caller Agent.
 async fn routed(api: crate::Api, link: Arc<Link>) -> Value {
-    let (tool, _) = catalog::resolve("agent_get").unwrap();
+    let tool = catalog::resolve("agent_get").unwrap();
     let host = link.target.server_id.to_string();
     let request = ToolCall {
         tool,
@@ -121,7 +121,7 @@ async fn a_long_agent_wait_extends_both_the_peer_and_call_deadlines() {
     let link = link(Some(listing), None);
     let api = api(&link);
     let host = link.target.server_id.to_string();
-    let (tool, _) = catalog::resolve("agent_wait").unwrap();
+    let tool = catalog::resolve("agent_wait").unwrap();
     let request = ToolCall {
         tool,
         arguments: json!({"agentId":"x","timeoutMs":600_000}),
@@ -234,8 +234,8 @@ async fn only_host_callers_of_marked_tools_are_routed() {
     let api = api(&link);
     let host = link.target.server_id.to_string();
     let named = || json!({"agentId":"x","hostId":host});
-    let (marked, _) = catalog::resolve("agent_get").unwrap();
-    let (unmarked, _) = catalog::resolve("agent_update").unwrap();
+    let marked = catalog::resolve("agent_get").unwrap();
+    let unmarked = catalog::resolve("agent_update").unwrap();
     let subtree = Scope {
         caller: Caller {
             root: "wks_root".to_owned(),

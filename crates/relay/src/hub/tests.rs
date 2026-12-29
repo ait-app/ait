@@ -164,11 +164,7 @@ async fn granted(
     api: Arc<crate::test_support::FakeApi>,
 ) -> (crate::Connector, Connector, TcpListener) {
     let center = TcpListener::bind("127.0.0.1:0").await.expect("bind center");
-    let relay = crate::Connector::new(
-        local,
-        Uuid::new_v4().to_string(),
-        Uuid::new_v4().to_string(),
-    );
+    let relay = crate::Connector::new(local);
     relay.attach_api(api);
     let hub = relay.hub().clone();
     hub.start(Grant {
@@ -297,11 +293,7 @@ async fn refused_resume_ends_the_link_until_a_new_grant() {
 
 #[tokio::test]
 async fn malformed_grants_never_dial() {
-    let relay = crate::Connector::new(
-        "127.0.0.1:9".parse().expect("address"),
-        Uuid::new_v4().to_string(),
-        Uuid::new_v4().to_string(),
-    );
+    let relay = crate::Connector::new("127.0.0.1:9".parse().expect("address"));
     let hub = relay.hub().clone();
     for (center_url, ticket) in [
         ("https://example.com", "short"),

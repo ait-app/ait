@@ -3,7 +3,7 @@ import React from "react";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeFilePathForPathSegment } from "@/utils/host-routes";
-import HostWorkspaceIndexRoute from "./h/[serverId]/workspace/[workspaceId]/index";
+import HostWorkspaceIndexRoute from "@/app/h/[serverId]/workspace/[workspaceId]/index";
 
 interface Selection {
   serverId: string;

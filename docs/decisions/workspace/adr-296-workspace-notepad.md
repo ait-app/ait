@@ -17,6 +17,8 @@ paths:
 
 # ADR-296：每个 Workspace 一份由 daemon 保存的记事本
 
+- 修订说明（2026-12-27）：0.4.0 新记事本在数据目录中创建为空文件，不再导入检出目录的 `.ait-notebook.md`。见[Workspace 记事本](../../architecture/workspace.md#workspace-记事本)。
+
 ## 背景
 
 同一 Workspace 的 Agent 之间没有被动的共享通道：`agent_prompt` 是点对点的并且会开启对方新的一轮，`ticket_report` 只从工作者到 Bot，

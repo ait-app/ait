@@ -12,6 +12,80 @@
   daemon from starting, and removing a worktree stops, keeping its files, when it cannot be
   unmounted. Update the Host daemon to use it.
 
+## 0.4.1 - 2026-12-29
+
+- Fixed **Antigravity** mid-turn steering stalling in the queue while a command is still running,
+  and stopped the steer send button from turning disabled mid-turn. Ait now captures the active
+  turn's ACP `userConfig` from AGY's streamed or paged steps while `executorMetadatas` is not yet
+  written, preserves cached live `supportsSteer` capabilities across mid-turn usage and telemetry
+  updates, and creates a missing `~/.gemini/antigravity-cli/log` directory before binding the
+  local harness. Update the Host daemon to use it.
+
+- Fixed **Claude Code** conversation and file rewind failing with `AgentIo` when reverting a
+  mid-turn follow-up message (whether absorbed by Claude Code or cancelled before absorption) or
+  when a prior tool call was interrupted. Absorbed mid-turn prompts now replay with their message
+  ID, newly submitted prompts record a bounded rewind anchor until confirmed, and rejected rewind
+  targets report `InvalidMessage` instead of `AgentIo`. Update the Host daemon to use it.
+
+## 0.4.0 - 2026-12-27
+
+- **Before upgrading**, stop Ait and back up your Host data directory. If you are coming from
+  an older release, start 0.3.30 once with that same directory. Open each workspace notepad
+  whose contents still live in `.ait-notebook.md` so 0.3.30 can import it. Shut down cleanly,
+  then upgrade your clients before your Hosts. Version 0.4.0 no longer imports those files,
+  rewrites stored Agent labels, reads bare arrays in `agents.json`, or removes hidden Agents
+  from the v1 multi-Bot store. If startup fails with `invalid Agent runtime registry`,
+  keep the original file and check whether it is still a bare array before retrying the upgrade.
+- **Move project automation to `ait.json`** in each project and checkout. Save the settings
+  with 0.3.30 or rename `paseo.json` before upgrading. If both files exist, merge any settings
+  you want to keep into `ait.json`. Ait only reads, protects and copies the new file.
+- **OpenCode requires 2.x from 2.0.25 onward.** Follow the
+  [OpenCode installation guide](https://opencode.ai/docs/) and check `opencode --version`
+  on the Host. For CLI-managed credentials, sign in with `opencode auth login`. Quota checks
+  now use the CLI's credential export and no longer read `auth.json` directly.
+- Update MCP prompts, scripts and allowlists, then refresh `tools/list`. Use `agent_create`
+  for `create_agent` and `agent_archive` for `kill_agent`. Pass `title` to `agent_update`,
+  `scheduleId` or `heartbeatId` to target the corresponding resource, and `modeId` to
+  `schedule_update`. The Host no longer translates old names or arguments.
+- Update bookmarks for Sessions and Open Project to `/sessions` and `/open-project`.
+  The old `/h/<serverId>/sessions` and `/h/<serverId>/open-project` redirects have been removed.
+- For custom clients, use `publication.*` or `/api/device/authorization` for machine
+  authorization, and the desktop bridge for editors. The old Relay control API and daemon
+  editor stubs have been removed. Daemon status no longer includes the empty `relay` field.
+  Send `focusedTerminalId` as `null` when no terminal is focused.
+  Pass `workspaceId` or let the Host resolve `cwd` when calling `createTerminal`. The SDK now
+  rejects the obsolete `agentId` option before sending a command.
+- Workspace responses use `isManagedWorktree`. Use `git` or `non_git` for projects and
+  `local_checkout`, `worktree` or `directory` for workspaces. Supply `workspaceDirectory`
+  explicitly and include both `worktreeRoot` and `mainRepoRoot` in checkout summaries,
+  using `null` when a root is unavailable. For worktree creation, put the initial prompt and
+  attachments in `firstAgentContext`. Archive requests use `scope` and `workspaceId`. The Host
+  decides whether to remove a managed checkout from its remaining active references.
+
+- **DeepSeek Harness** agents no longer mix up replies after a background subagent finishes.
+  DeepSeek Harness then starts a turn of its own to handle the result, and a message you sent
+  during that turn was marked finished or failed with that turn's outcome, which also shifted
+  every later reply by one. That follow-up turn now appears in the conversation as it runs, and
+  its approval requests reach you. If it fails or you stop it while your message is still
+  waiting, your message is withdrawn and marked failed or cancelled; send it again to run it.
+  Update the Host daemon to use it.
+
+- You can now choose a model for a new **CodexCloud** agent before sending the first message.
+  Update the Host daemon to see the models listed by its Codex CLI, or keep **Cloud default** to
+  let Cloud choose. Existing Cloud threads keep their original model.
+
+- Fixed a client validation error that could prevent **CodexCloud** agents from opening after
+  creation. Existing drafts and threads can still be resumed.
+
+## 0.3.30 - 2026-12-27
+
+- Long Antigravity conversations (whose full trajectory exceeds 16 MiB) no longer lose mid-turn
+  steering, subagent controls, or live orchestration updates after reconnecting. Ait now skips
+  oversized initial stream snapshot frames in constant memory instead of dropping the harness
+  stream, and reads execution metadata through AGY's paginated
+  `GetCascadeTrajectoryExecutorMetadatas` RPC (falling back to `GetCascadeTrajectory` on older
+  AGY builds). Update the Host daemon to use it.
+
 - Antigravity agents in Full Access (and other non-default modes) no longer fall back to asking
   for tool approval or drop session HTTP MCP servers after you send a mid-turn follow-up message.
   Ait now forwards the active turn's ACP `cascadeConfig` when steering through the local harness
@@ -235,6 +309,10 @@
 
 ## 0.3.25 - 2026-12-22
 
+- Agents in a sandboxed Workspace can no longer read the Host's daemon data directory:
+  `local-api.token`, Bot and Hub credentials and timeline databases are hidden. Managed
+  worktrees, uploaded files, provider images and notepads stay readable. Restart running
+  Agents after upgrading the Host daemon.
 - Hover over or click the context indicator in a chat or on the desktop status bar to see
   token usage and cache reads and writes for the current session, plus generation speed
   and response times for the current or last turn. On mobile, tap the context ring.
@@ -272,10 +350,6 @@
 
 ## 0.3.24 - 2026-12-20
 
-- Agents in a sandboxed Workspace can no longer read the Host's daemon data directory:
-  `local-api.token`, Bot and Hub credentials and timeline databases are hidden. Managed
-  worktrees, uploaded files, provider images and notepads stay readable. Restart running
-  Agents after upgrading the Host daemon.
 - **Oh My Pi** turns that stop producing output now fail after ten minutes instead of
   staying running forever. Extension requests Ait cannot show are cancelled so they no
   longer leave the turn waiting.

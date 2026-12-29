@@ -36,7 +36,6 @@ export {
 import { TerminalProfileSchema } from "./terminal-profile.js";
 export { TerminalProfileSchema, type TerminalProfile } from "./terminal-profile.js";
 import { z } from "zod";
-import { RelayStatusRequestSchema, RelayStatusResponseSchema } from "./relay.js";
 import { TerminalActivitySchema } from "./terminal-activity.js";
 import { AGENT_LIFECYCLE_STATUSES } from "./agent-lifecycle.js";
 import { MAX_EXPLICIT_AGENT_TITLE_CHARS } from "./agent-title-limits.js";
@@ -3167,22 +3166,10 @@ export const PaseoWorktreeArchiveRequestSchema = z.object({
   worktreePath: z.string().optional(),
   repoRoot: z.string().optional(),
   branchName: z.string().optional(),
-  // COMPAT(worktreeArchiveWorkspaceId): added in v0.1.97, drop the optional gate when floor >= v0.1.97.
-  // Explicit workspace record to archive. A directory can back multiple workspaces
-  // (Model B), so resolving the target by cwd alone picks the wrong record. When
-  // present the daemon archives this exact workspace; when absent it falls back to
-  // resolving by worktreePath, preferring the worktree-kind record on a cwd tie.
+  // Several workspace records can share a directory. Use the ID to target an exact record.
   workspaceId: z.string().optional(),
-  // COMPAT(worktreeArchiveScope): added in v0.1.97, drop the gate when floor >= v0.1.97.
-  // Scope of the archive operation. "workspace" archives a single workspace record
-  // (today's default UI behavior). "worktree" archives every active workspace whose
-  // cwd resolves to the target directory, then removes the directory if it is
-  // Paseo-owned. Omitted/unknown values default to "workspace" for old-client safety.
+  // Deletion depends on ownership and active references after the requested archive.
   scope: z.enum(["workspace", "worktree"]).optional().default("workspace"),
-  // COMPAT(worktreeDiskDeletion): added in v0.1.97, ignored as of v0.1.97
-  // (disk removal derived from scope + last-reference + ownership); field
-  // retained for wire parse-compat, drop when floor >= v0.1.97.
-  deleteWorktreeFromDisk: z.boolean().optional().default(false),
   requestId: z.string(),
 });
 
@@ -3196,8 +3183,6 @@ export const CreatePaseoWorktreeRequestSchema = z.object({
   cwd: z.string(),
   projectId: z.string().optional(),
   worktreeSlug: z.string().optional(),
-  nameContext: z.string().optional(),
-  attachments: AgentAttachmentsSchema.optional(),
   firstAgentContext: FirstAgentContextSchema.optional(),
   refName: z.string().min(1).optional(),
   action: z.enum(["branch-off", "checkout"]).optional(),
@@ -3229,21 +3214,6 @@ export const WorkspaceSetupSummaryRequestSchema = z.object({
 export const WorkspaceSetupRunRequestSchema = z.object({
   type: z.literal("workspace.setup.run.request"),
   workspaceId: z.string(),
-  requestId: z.string(),
-});
-
-// COMPAT(desktopEditorBridge): added in v0.1.88, remove after 2026-12-03 once old clients no longer call daemon editor RPCs.
-export const LegacyListAvailableEditorsRequestSchema = z.object({
-  type: z.literal("editor.available.list.request"),
-  requestId: z.string(),
-});
-
-export const LegacyOpenInEditorRequestSchema = z.object({
-  type: z.literal("editor.open.request"),
-  path: z.string(),
-  editorId: z.string().trim().min(1),
-  mode: z.enum(["open", "reveal"]).optional(),
-  cwd: z.string().optional(),
   requestId: z.string(),
 });
 
@@ -3304,7 +3274,7 @@ export const ArchiveWorkspaceRequestSchema = z.object({
   requestId: z.string(),
 });
 
-// OS-enforced Agent write confinement layered on a Paseo-owned worktree (ADR-215).
+// OS-enforced Agent write confinement layered on a managed worktree (ADR-215).
 // `worktree_writes` limits every Agent process tree to the worktree, its Git
 // metadata, provider state and temporary directories.
 export const WorkspaceSandboxSchema = z.enum(["worktree_writes"]);
@@ -3317,7 +3287,7 @@ export const WorkspaceDirectorySandboxSchema = z.enum(["read_only"]);
 
 // Create a new workspace record. Unlike open_project, this never deduplicates by
 // directory: it always produces a fresh workspace. The source discriminates
-// between an existing local directory, a newly created paseo worktree, and a
+// between an existing local directory, a newly created managed worktree, and a
 // super workspace holding one new worktree per selected project.
 export const WorkspaceCreateRequestSchema = z.object({
   type: z.literal("workspace.create.request"),
@@ -3556,8 +3526,7 @@ export const ClientHeartbeatMessageSchema = z.object({
   type: z.literal("session.heartbeat"),
   deviceType: z.enum(["web", "mobile"]),
   focusedAgentId: z.string().nullable(),
-  // COMPAT(terminalFocusHeartbeat): added in v0.1.97, remove optional default after 2026-12-13 once old clients no longer send heartbeats without terminal focus.
-  focusedTerminalId: z.string().nullable().optional().default(null),
+  focusedTerminalId: z.string().nullable(),
   lastActivityAt: z.string(),
   appVisible: z.boolean(),
   appVisibilityChangedAt: z.string().optional(),
@@ -3637,12 +3606,12 @@ export const UnsubscribeTerminalsRequestSchema = z.object({
   workspaceId: z.string().optional(),
 });
 
-export const CreateTerminalRequestSchema = z.object({
+// Reject retired ownership options before an unscoped command could reach the Host.
+export const CreateTerminalRequestSchema = z.strictObject({
   type: z.literal("terminal.create.request"),
   cwd: z.string(),
   workspaceId: z.string().optional(),
   name: z.string().optional(),
-  agentId: z.string().optional(),
   command: z.string().optional(),
   args: z.array(z.string()).optional(),
   // Initial PTY size. Added in v0.1.107; the app no longer sends it (the estimate cache that fed
@@ -3851,7 +3820,6 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   WorkspaceStorageGetRequestSchema,
   WorkspaceStorageScanRequestSchema,
   DaemonGetStatusRequestSchema,
-  RelayStatusRequestSchema,
   PublicationStatusRequestSchema,
   PublicationAuthorizeRequestSchema,
   PublicationStopRequestSchema,
@@ -3964,8 +3932,6 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   WorkspaceSetupSubscribeRequestSchema,
   WorkspaceSetupSummaryRequestSchema,
   WorkspaceSetupRunRequestSchema,
-  LegacyListAvailableEditorsRequestSchema,
-  LegacyOpenInEditorRequestSchema,
   OpenProjectRequestSchema,
   ProjectAddRequestSchema,
   ProjectCreateDirectoryRequestSchema,
@@ -4294,8 +4260,6 @@ export const ServerInfoStatusPayloadSchema = z
         // and github_search fallback after 2027-01-17 once the supported daemon
         // floor is >= v0.2.0.
         forgeSearch: z.boolean().optional(),
-        // COMPAT(daemonStatusRpc): added in v0.1.76, remove gate after 2026-11-18.
-        daemonStatusRpc: z.boolean().optional(),
         hostStats: z.boolean().optional(),
         onlineServiceSync: z.boolean().optional(),
         // COMPAT(daemonConfigReload): added in v0.4.0, remove gate after 2027-02-14.
@@ -4307,8 +4271,6 @@ export const ServerInfoStatusPayloadSchema = z
         pluginTimelineItems: z.boolean().optional(),
         // COMPAT(skillManagement): added in v0.4.0, remove gate after 2027-08-16.
         skillManagement: z.boolean().optional(),
-        // COMPAT(terminalRestoreModes): added in v0.1.81, remove gate after 2026-11-23.
-        "terminal-restore-modes": z.boolean().optional(),
         // COMPAT(terminalInputModeReplay): added in v0.2.6, remove gate after 2027-02-02.
         "terminal-input-mode-replay": z.boolean().optional(),
         // COMPAT(terminalSizeOwnership): added in v0.2.6, remove gate after 2027-02-02.
@@ -4319,7 +4281,6 @@ export const ServerInfoStatusPayloadSchema = z
         agentTimelinePromptIndex: z.boolean().optional(),
         // COMPAT(agentHistorySearch): added in v0.3.0, remove gate after 2027-02-07.
         agentHistorySearch: z.boolean().optional(),
-        // COMPAT(checkoutRefresh): added in v0.1.86, remove gate after 2026-11-29.
         checkoutRefresh: z.boolean().optional(),
         // COMPAT(workspaceMultiplicity): added in v0.1.97, drop the gate when floor >= v0.1.97
         workspaceMultiplicity: z.boolean().optional(),
@@ -4339,14 +4300,10 @@ export const ServerInfoStatusPayloadSchema = z
         // COMPAT(providerUsageLedger): added in v0.2.8, remove gate after 2027-02-11.
         providerUsageLedger: z.boolean().optional(),
         agentStatistics: z.boolean().optional(),
-        // COMPAT(agentDetach): added in v0.1.98, remove gate after 2026-12-19 once daemon floor >= v0.1.98.
         agentDetach: z.boolean().optional(),
         // COMPAT(agentThinkingUpdate): added in v0.2.4, remove gate after 2027-01-28.
         agentThinkingUpdate: z.boolean().optional(),
-        // COMPAT(daemonDiagnostics): added in v0.1.100, remove gate after 2026-12-25 once daemon floor >= v0.1.100.
         daemonDiagnostics: z.boolean().optional(),
-        // COMPAT(daemonSelfUpdate): added in v0.1.93, remove gate after 2026-12-13.
-        daemonSelfUpdate: z.boolean().optional(),
         // COMPAT(agentForkContext): added in v0.1.102, remove gate after 2026-12-28.
         agentForkContext: z.boolean().optional(),
         // COMPAT(agentForkContextCursor): added in v0.1.108, remove gate after 2027-01-14.
@@ -4556,56 +4513,52 @@ export const ArtifactMessageSchema = z.object({
   }),
 });
 
-export const ProjectCheckoutLiteNotGitPayloadSchema = z
-  .object({
-    cwd: z.string(),
-    isGit: z.literal(false),
-    currentBranch: z.null(),
-    remoteUrl: z.null(),
-    worktreeRoot: z.null().optional(),
-    isPaseoOwnedWorktree: z.literal(false),
-    mainRepoRoot: z.null(),
-  })
-  .transform((value) => ({
-    ...value,
-    worktreeRoot: null,
-  }));
+// COMPAT(0.5.0): accept the 0.3.x host's ownership key on inbound observations.
+// The compiled WebSocket validator keeps unknown keys, so strip the alias here.
+function readWorktreeOwnership(value: unknown): unknown {
+  if (!value || typeof value !== "object" || !("isPaseoOwnedWorktree" in value)) {
+    return value;
+  }
+  const { isPaseoOwnedWorktree, ...current } = value;
+  return "isManagedWorktree" in current
+    ? current
+    : { ...current, isManagedWorktree: isPaseoOwnedWorktree };
+}
 
-export const ProjectCheckoutLiteGitNonPaseoPayloadSchema = z
-  .object({
-    cwd: z.string(),
-    isGit: z.literal(true),
-    currentBranch: z.string().nullable(),
-    remoteUrl: z.string().nullable(),
-    worktreeRoot: z.string().optional(),
-    isPaseoOwnedWorktree: z.literal(false),
-    mainRepoRoot: z.string().nullable().optional().default(null),
-  })
-  .transform((value) => ({
-    ...value,
-    worktreeRoot: value.worktreeRoot ?? value.cwd,
-  }));
+export const ProjectCheckoutLiteNotGitPayloadSchema = z.object({
+  cwd: z.string(),
+  isGit: z.literal(false),
+  currentBranch: z.null(),
+  remoteUrl: z.null(),
+  worktreeRoot: z.null(),
+  isManagedWorktree: z.literal(false),
+  mainRepoRoot: z.null(),
+});
 
-export const ProjectCheckoutLiteGitPaseoPayloadSchema = z
-  .object({
-    cwd: z.string(),
-    isGit: z.literal(true),
-    currentBranch: z.string().nullable(),
-    remoteUrl: z.string().nullable(),
-    worktreeRoot: z.string().optional(),
-    isPaseoOwnedWorktree: z.literal(true),
+export const ProjectCheckoutLiteUnmanagedGitPayloadSchema = z.object({
+  cwd: z.string(),
+  isGit: z.literal(true),
+  currentBranch: z.string().nullable(),
+  remoteUrl: z.string().nullable(),
+  worktreeRoot: z.string(),
+  isManagedWorktree: z.literal(false),
+  mainRepoRoot: z.string().nullable(),
+});
+
+export const ProjectCheckoutLiteManagedGitPayloadSchema =
+  ProjectCheckoutLiteUnmanagedGitPayloadSchema.extend({
+    isManagedWorktree: z.literal(true),
     mainRepoRoot: z.string(),
-  })
-  .transform((value) => ({
-    ...value,
-    worktreeRoot: value.worktreeRoot ?? value.cwd,
-  }));
+  });
 
-export const ProjectCheckoutLitePayloadSchema = z.union([
-  ProjectCheckoutLiteNotGitPayloadSchema,
-  ProjectCheckoutLiteGitNonPaseoPayloadSchema,
-  ProjectCheckoutLiteGitPaseoPayloadSchema,
-]);
+export const ProjectCheckoutLitePayloadSchema = z.preprocess(
+  readWorktreeOwnership,
+  z.union([
+    ProjectCheckoutLiteNotGitPayloadSchema,
+    ProjectCheckoutLiteUnmanagedGitPayloadSchema,
+    ProjectCheckoutLiteManagedGitPayloadSchema,
+  ]),
+);
 
 export const ProjectPlacementPayloadSchema = z.object({
   projectKey: z.string(),
@@ -4629,21 +4582,24 @@ export const WorkspaceScriptPayloadSchema = z.object({
 });
 
 const WorkspaceGitRuntimePayloadSchema = z
-  .object({
-    currentBranch: z.string().nullable().optional(),
-    remoteUrl: z.string().nullable().optional(),
-    isPaseoOwnedWorktree: z.boolean().optional(),
-    isDirty: z.boolean().nullable().optional(),
-    aheadBehind: z
-      .object({
-        ahead: z.number(),
-        behind: z.number(),
-      })
-      .nullable()
-      .optional(),
-    aheadOfOrigin: z.number().nullable().optional(),
-    behindOfOrigin: z.number().nullable().optional(),
-  })
+  .preprocess(
+    readWorktreeOwnership,
+    z.object({
+      currentBranch: z.string().nullable().optional(),
+      remoteUrl: z.string().nullable().optional(),
+      isManagedWorktree: z.boolean().optional(),
+      isDirty: z.boolean().nullable().optional(),
+      aheadBehind: z
+        .object({
+          ahead: z.number(),
+          behind: z.number(),
+        })
+        .nullable()
+        .optional(),
+      aheadOfOrigin: z.number().nullable().optional(),
+      behindOfOrigin: z.number().nullable().optional(),
+    }),
+  )
   .optional()
   .nullable();
 
@@ -4693,84 +4649,78 @@ export const WorkspaceGitHubRuntimePayloadSchema = z
   .optional()
   .nullable();
 
-export const WorkspaceDescriptorPayloadSchema = z
-  .object({
-    id: z.string(),
-    projectId: z.string(),
-    projectDisplayName: z.string(),
-    // COMPAT(projectCustomName): added in v0.1.76, drop the optional gate when floor >= v0.1.76.
-    // When the user has renamed a project, projectDisplayName carries the resolved
-    // value (customName) and projectCustomName mirrors the raw override so the
-    // settings UI can prefill its input and offer a "reset" action.
-    projectCustomName: z.string().nullable().optional(),
-    // Identifies the project's stored custom icon; null means automatic.
-    // COMPAT(projectCustomIcon): added in v0.2.0, remove after 2027-01-20.
-    projectCustomIconRevision: z.string().nullable().optional(),
-    projectRootPath: z.string(),
-    workspaceDirectory: z.string().optional(),
-    // COMPAT(worktreeSlug): added in v0.2.6, remove optional after 2027-01-31.
-    // Present only for Paseo-owned worktrees; this is the basename of their root directory.
-    worktreeSlug: z.string().optional(),
-    initialBranch: z.string().optional(),
-    projectKind: z.enum(["git", "non_git", "directory"]),
-    // COMPAT(workspaces): keep legacy directory workspace kind parseable.
-    workspaceKind: z.enum(["directory", "local_checkout", "checkout", "worktree"]),
-    // Present only for sandboxed worktrees; absent means Agents write unconfined.
-    sandbox: WorkspaceSandboxSchema.optional(),
-    // Present (true) only for read-only workspaces, whose Agents cannot write
-    // the project directory or the rest of the user's files.
-    readOnly: z.boolean().optional(),
-    // Present only for super workspaces, whose workspaceKind stays "directory":
-    // shipped clients parse that enum as closed.
-    superWorkspace: SuperWorkspaceSchema.optional(),
-    name: z.string(),
-    // COMPAT(workspaceTitles): added in v0.1.97, drop the optional gate when floor >= v0.1.97.
-    // When the user has titled a workspace, `name` carries the resolved value
-    // (title) and `title` mirrors the raw override so the rename UI can prefill
-    // its input and offer a "reset to branch name" action. Null means the name
-    // is derived from the branch/directory.
-    title: z.string().nullable().optional(),
-    // COMPAT(workspacePinning): added in v0.1.107, remove optional after 2027-01-12.
-    pinnedAt: z.string().nullable().optional(),
-    // COMPAT(workspaceLabels): added in v0.5.0, remove optional after 2027-08-14.
-    labels: z.array(z.string()).optional(),
-    archivingAt: z.string().nullable().optional().default(null),
-    status: WorkspaceStateBucketSchema,
-    // Best-effort workspace status entry timestamp. Old daemons omit the
-    // field; old clients treat missing and null equivalently. The transform
-    // coerces a missing field to `null` so downstream code never has to
-    // handle `undefined`.
-    statusEnteredAt: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? null),
-    activityAt: z.string().nullable(),
-    diffStat: z
-      .object({
-        additions: z.number(),
-        deletions: z.number(),
-      })
-      .nullable()
-      .optional(),
-    scripts: z.array(WorkspaceScriptPayloadSchema).default([]),
-    gitRuntime: WorkspaceGitRuntimePayloadSchema,
-    // COMPAT(githubRuntimeName): legacy wire-field name now carries
-    // forge-neutral runtime data. Introduce and migrate to a neutral
-    // forgeRuntime field before consumers stop using this name. Target cleanup
-    // after 2027-01-17 once the supported client floor is >= v0.2.0.
-    githubRuntime: WorkspaceGitHubRuntimePayloadSchema,
-    // COMPAT(forge): added in v0.2.0-beta.1. Treat an absent forge as GitHub
-    // until 2027-01-17; remove the consumer fallback once the supported daemon
-    // floor is >= v0.2.0.
-    forge: z.string().optional(),
-    project: ProjectPlacementPayloadSchema.optional(),
-    // COMPAT(directorySync): sequence of this latest directory projection.
-    syncSeq: z.number().int().positive().optional(),
-  })
-  .transform((workspace) => ({
-    ...workspace,
-    workspaceDirectory: workspace.workspaceDirectory ?? workspace.projectRootPath,
-  }));
+export const WorkspaceDescriptorPayloadSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  projectDisplayName: z.string(),
+  // COMPAT(projectCustomName): added in v0.1.76, drop the optional gate when floor >= v0.1.76.
+  // When the user has renamed a project, projectDisplayName carries the resolved
+  // value (customName) and projectCustomName mirrors the raw override so the
+  // settings UI can prefill its input and offer a "reset" action.
+  projectCustomName: z.string().nullable().optional(),
+  // Identifies the project's stored custom icon; null means automatic.
+  // COMPAT(projectCustomIcon): added in v0.2.0, remove after 2027-01-20.
+  projectCustomIconRevision: z.string().nullable().optional(),
+  projectRootPath: z.string(),
+  workspaceDirectory: z.string(),
+  // COMPAT(worktreeSlug): added in v0.2.6, remove optional after 2027-01-31.
+  // Present only for managed worktrees; this is the basename of their root directory.
+  worktreeSlug: z.string().optional(),
+  initialBranch: z.string().optional(),
+  projectKind: z.enum(["git", "non_git"]),
+  workspaceKind: z.enum(["directory", "local_checkout", "worktree"]),
+  // Present only for sandboxed worktrees; absent means Agents write unconfined.
+  sandbox: WorkspaceSandboxSchema.optional(),
+  // Present (true) only for read-only workspaces, whose Agents cannot write
+  // the project directory or the rest of the user's files.
+  readOnly: z.boolean().optional(),
+  // Present only for super workspaces, whose workspaceKind stays "directory":
+  // shipped clients parse that enum as closed.
+  superWorkspace: SuperWorkspaceSchema.optional(),
+  name: z.string(),
+  // COMPAT(workspaceTitles): added in v0.1.97, drop the optional gate when floor >= v0.1.97.
+  // When the user has titled a workspace, `name` carries the resolved value
+  // (title) and `title` mirrors the raw override so the rename UI can prefill
+  // its input and offer a "reset to branch name" action. Null means the name
+  // is derived from the branch/directory.
+  title: z.string().nullable().optional(),
+  // COMPAT(workspacePinning): added in v0.1.107, remove optional after 2027-01-12.
+  pinnedAt: z.string().nullable().optional(),
+  // COMPAT(workspaceLabels): added in v0.5.0, remove optional after 2027-08-14.
+  labels: z.array(z.string()).optional(),
+  archivingAt: z.string().nullable().optional().default(null),
+  status: WorkspaceStateBucketSchema,
+  // Best-effort workspace status entry timestamp. Old daemons omit the
+  // field; old clients treat missing and null equivalently. The transform
+  // coerces a missing field to `null` so downstream code never has to
+  // handle `undefined`.
+  statusEnteredAt: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? null),
+  activityAt: z.string().nullable(),
+  diffStat: z
+    .object({
+      additions: z.number(),
+      deletions: z.number(),
+    })
+    .nullable()
+    .optional(),
+  scripts: z.array(WorkspaceScriptPayloadSchema).default([]),
+  gitRuntime: WorkspaceGitRuntimePayloadSchema,
+  // COMPAT(githubRuntimeName): legacy wire-field name now carries
+  // forge-neutral runtime data. Introduce and migrate to a neutral
+  // forgeRuntime field before consumers stop using this name. Target cleanup
+  // after 2027-01-17 once the supported client floor is >= v0.2.0.
+  githubRuntime: WorkspaceGitHubRuntimePayloadSchema,
+  // COMPAT(forge): added in v0.2.0-beta.1. Treat an absent forge as GitHub
+  // until 2027-01-17; remove the consumer fallback once the supported daemon
+  // floor is >= v0.2.0.
+  forge: z.string().optional(),
+  project: ProjectPlacementPayloadSchema.optional(),
+  // COMPAT(directorySync): sequence of this latest directory projection.
+  syncSeq: z.number().int().positive().optional(),
+});
 
 export const AgentUpdateMessageSchema = z.object({
   type: z.literal("agent.update"),
@@ -4926,7 +4876,7 @@ export const WorkspaceProjectDescriptorPayloadSchema = z.object({
   // COMPAT(projectIconCache): added in v0.2.7, remove optional after 2027-02-12.
   projectIconRevision: z.string().optional(),
   projectRootPath: z.string(),
-  projectKind: z.enum(["git", "non_git", "directory"]),
+  projectKind: z.enum(["git", "non_git"]),
   // COMPAT(directorySync): sequence of this latest directory projection.
   syncSeq: z.number().int().positive().optional(),
 });
@@ -5365,29 +5315,6 @@ export const WorkspaceScriptStartResponseMessageSchema = z.object({
 export const WorkspaceScriptStopResponseMessageSchema = z.object({
   type: z.literal("workspace.script.stop.response"),
   payload: WorkspaceScriptOperationPayloadSchema,
-});
-
-// COMPAT(desktopEditorBridge): added in v0.1.88, remove after 2026-12-03 once old clients no longer parse daemon editor RPC responses.
-export const LegacyListAvailableEditorsResponseMessageSchema = z.object({
-  type: z.literal("editor.available.list.response"),
-  payload: z.object({
-    requestId: z.string(),
-    editors: z.array(
-      z.object({
-        id: z.string().trim().min(1),
-        label: z.string(),
-      }),
-    ),
-    error: z.string().nullable(),
-  }),
-});
-
-export const LegacyOpenInEditorResponseMessageSchema = z.object({
-  type: z.literal("editor.open.response"),
-  payload: z.object({
-    requestId: z.string(),
-    error: z.string().nullable(),
-  }),
 });
 
 export const ArchiveWorkspaceResponseMessageSchema = z.object({
@@ -5901,16 +5828,6 @@ export const DaemonGetStatusResponseSchema = z.object({
       nodePath: z.string(),
       startedAt: z.string().nullable().optional(),
       listen: z.string().nullable(),
-      relay: z
-        .object({
-          enabled: z.boolean(),
-          endpoint: z.string(),
-          publicEndpoint: z.string(),
-          useTls: z.boolean(),
-          publicUseTls: z.boolean(),
-        })
-        .nullable()
-        .optional(),
       providers: z.array(
         z.object({
           provider: z.string(),
@@ -6083,7 +6000,7 @@ const CheckoutStatusCommonSchema = z.object({
 
 const CheckoutStatusNotGitSchema = CheckoutStatusCommonSchema.extend({
   isGit: z.literal(false),
-  isPaseoOwnedWorktree: z.literal(false),
+  isManagedWorktree: z.literal(false),
   repoRoot: z.null(),
   currentBranch: z.null(),
   isDirty: z.null(),
@@ -6095,9 +6012,9 @@ const CheckoutStatusNotGitSchema = CheckoutStatusCommonSchema.extend({
   remoteUrl: z.null(),
 });
 
-const CheckoutStatusGitNonPaseoSchema = CheckoutStatusCommonSchema.extend({
+const CheckoutStatusUnmanagedGitSchema = CheckoutStatusCommonSchema.extend({
   isGit: z.literal(true),
-  isPaseoOwnedWorktree: z.literal(false),
+  isManagedWorktree: z.literal(false),
   repoRoot: z.string(),
   mainRepoRoot: z.string().nullable().optional().default(null),
   currentBranch: z.string().nullable(),
@@ -6110,9 +6027,9 @@ const CheckoutStatusGitNonPaseoSchema = CheckoutStatusCommonSchema.extend({
   remoteUrl: z.string().nullable(),
 });
 
-const CheckoutStatusGitPaseoSchema = CheckoutStatusCommonSchema.extend({
+const CheckoutStatusManagedGitSchema = CheckoutStatusCommonSchema.extend({
   isGit: z.literal(true),
-  isPaseoOwnedWorktree: z.literal(true),
+  isManagedWorktree: z.literal(true),
   repoRoot: z.string(),
   mainRepoRoot: z.string(),
   currentBranch: z.string().nullable(),
@@ -6125,13 +6042,18 @@ const CheckoutStatusGitPaseoSchema = CheckoutStatusCommonSchema.extend({
   remoteUrl: z.string().nullable(),
 });
 
+const CheckoutStatusPayloadSchema = z.preprocess(
+  readWorktreeOwnership,
+  z.union([
+    CheckoutStatusNotGitSchema,
+    CheckoutStatusUnmanagedGitSchema,
+    CheckoutStatusManagedGitSchema,
+  ]),
+);
+
 export const CheckoutStatusResponseSchema = z.object({
   type: z.literal("checkout.status.get.response"),
-  payload: z.union([
-    CheckoutStatusNotGitSchema,
-    CheckoutStatusGitNonPaseoSchema,
-    CheckoutStatusGitPaseoSchema,
-  ]),
+  payload: CheckoutStatusPayloadSchema,
 });
 
 const CheckoutPrGithubAutoMergeRequestSchema = z
@@ -6268,13 +6190,7 @@ const CheckoutStatusUpdateMetadataSchema = z.object({
 
 export const CheckoutStatusUpdateSchema = z.object({
   type: z.literal("checkout.status.update"),
-  payload: z
-    .union([
-      CheckoutStatusNotGitSchema,
-      CheckoutStatusGitNonPaseoSchema,
-      CheckoutStatusGitPaseoSchema,
-    ])
-    .and(CheckoutStatusUpdateMetadataSchema),
+  payload: CheckoutStatusPayloadSchema.and(CheckoutStatusUpdateMetadataSchema),
 });
 
 const CheckoutDiffSubscriptionPayloadSchema = z.object({
@@ -7770,8 +7686,6 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   WorkspaceScriptListResponseMessageSchema,
   WorkspaceScriptStartResponseMessageSchema,
   WorkspaceScriptStopResponseMessageSchema,
-  LegacyListAvailableEditorsResponseMessageSchema,
-  LegacyOpenInEditorResponseMessageSchema,
   ArchiveWorkspaceResponseMessageSchema,
   FetchAgentResponseMessageSchema,
   AgentTimelineExportResponseMessageSchema,
@@ -7808,7 +7722,6 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   WorkspaceStorageGetResponseSchema,
   WorkspaceStorageScanResponseSchema,
   DaemonGetStatusResponseSchema,
-  RelayStatusResponseSchema,
   PublicationStatusResponseSchema,
   PublicationAuthorizeResponseSchema,
   PublicationStopResponseSchema,

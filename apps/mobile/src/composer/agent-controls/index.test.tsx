@@ -383,6 +383,65 @@ describe("AgentControls for a live agent", () => {
     ]);
   });
 
+  it.each([false, true])(
+    "allows model selection until the Cloud thread starts (compact: %s)",
+    async (compact) => {
+      h.compact = compact;
+      const provider = "codex-cloud";
+      h.snapshot = snapshot({
+        entries: [
+          {
+            provider,
+            status: "ready",
+            enabled: true,
+            models: [
+              { provider, id: "default", label: "Cloud default", isDefault: true },
+              { provider, id: "cloud-model", label: "Cloud Model" },
+            ],
+          },
+        ],
+      });
+      seedAgent({
+        provider,
+        features: [],
+        model: "default",
+        persistence: { provider, sessionId: "draft:local" },
+        runtimeInfo: { provider, sessionId: null },
+      });
+      mountLive();
+      const picker = (compact ? h.modelSheet : h.modelSelector) as ModelSelectorProps;
+      expect(picker.selectedModel).toBe("default");
+      await act(async () => picker.onSelect(provider, "cloud-model"));
+      expect(client.setAgentModel).toHaveBeenCalledWith(AGENT, "cloud-model");
+
+      const draft = {
+        provider,
+        features: [],
+        model: "cloud-model",
+        persistence: { provider, sessionId: "draft:local" },
+      };
+      seedAgent({ ...draft, status: "running" });
+      expect(commandCenter().controls.models).toMatchObject({ providers: [] });
+      seedAgent({ ...draft, status: "error" });
+      expect(screen.getByTestId(compact ? "compact-model-sheet" : "model-selector")).toBeTruthy();
+
+      seedAgent({
+        provider,
+        features: [],
+        model: "cloud-model",
+        runtimeInfo: { provider, sessionId: "d9c823b4-d6be-44e4-8f04-6fbeff1381b3" },
+      });
+      expect(screen.queryByTestId("model-selector")).toBeNull();
+      expect(screen.queryByTestId("compact-model-sheet")).toBeNull();
+      expect(commandCenter().controls.models).toMatchObject({ providers: [] });
+      const hint = "Start a new CodexCloud agent to choose a different model.";
+      fireEvent.click(screen.getByRole("button", { name: `Cloud Model. ${hint}` }));
+      expect((h.toast as { show: unknown }).show).toHaveBeenCalledWith(hint, { variant: "info" });
+      await act(async () => commandCenter().controls.models.select(provider, "default"));
+      expect(client.setAgentModel).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("shows inherited Codex effort and switches away from Persistent in one request", async () => {
     useSessionStore.getState().updateSessionServerInfo(SERVER, {
       serverId: SERVER,

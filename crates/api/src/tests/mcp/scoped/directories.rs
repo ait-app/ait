@@ -174,7 +174,7 @@ async fn scoped_agent_creation_recovers_from_directory_and_model_argument_errors
     }
     let mut arguments = json!({"provider":"codex","title":"Inspect errors","initialPrompt":"work","cwd":scoped.cwd});
     let directory_error = scoped
-        .call(&bot, None, "create_agent", arguments.clone())
+        .call(&bot, None, "agent_create", arguments.clone())
         .await;
     assert_eq!(directory_error["error"]["code"], -32602);
     assert!(

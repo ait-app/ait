@@ -99,6 +99,96 @@ async fn moved_native_session_settles_resumes_and_inspects_at_its_new_directory(
 }
 
 #[tokio::test]
+async fn resume_keeps_the_parent_model_refresh_emitted_while_replaying_a_child() {
+    let root = tempfile::tempdir().unwrap();
+    let cwd = root
+        .path()
+        .canonicalize()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let binary = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src/tests/fixtures/resume_config_refresh.py");
+    let mut client = OpenCodeClient::new(binary);
+    client.environment = BTreeMap::from([("AIT_ACP_FIXTURE_ROOT".into(), cwd.clone())]);
+    let spec = AgentSessionSpec {
+        provider: "opencode".into(),
+        cwd,
+        config: StoredAgentConfig {
+            model: Some("local/second".into()),
+            mode_id: Some("build".into()),
+            ..StoredAgentConfig::default()
+        },
+        confinement: None,
+        prompt_suggestions: false,
+        workspace_id: None,
+    };
+    let task = json!({
+        "type": "tool", "id": "task-ses_child", "title": "task", "kind": "other",
+        "input": {"description": "Explore", "subagent_type": "explore"},
+        "output": {"metadata": {"sessionId": "ses_child", "parentSessionId": "ses_one",
+            "model": {"providerID": "local", "modelID": "model"}}}
+    });
+    std::fs::write(
+        root.path().join("native-fixture.json"),
+        json!({"seq":1,"history":[
+            {"id":"task-message","type":"assistant","content":[task]}
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        root.path().join("ses_child.json"),
+        json!({"seq":1,"history":[
+            {"id":"user-child","type":"user","text":"child"},
+            {"id":"answer-child","type":"assistant",
+                "content":[{"type":"text","text":"child answer"}]}
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    let handle = domain::agent_runtime::AgentPersistenceHandle {
+        provider: spec.provider.clone(),
+        session_id: "ses_one".into(),
+        native_handle: None,
+        metadata: None,
+    };
+
+    let mut session = client
+        .resume_session(&handle, &spec, AgentResumePurpose::Interactive)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        session.runtime_info().await.unwrap().model.as_deref(),
+        Some("local/second")
+    );
+    session.close().await.unwrap();
+    let log = requests(&root);
+    let child_load = log
+        .iter()
+        .position(|request| {
+            request["method"] == "session/load" && request["params"]["sessionId"] == "ses_child"
+        })
+        .unwrap();
+    let select = log
+        .iter()
+        .position(|request| {
+            request["method"] == "session/set_config_option"
+                && request["params"]["configId"] == "model"
+        })
+        .unwrap();
+    assert!(child_load < select);
+    assert_eq!(
+        log.iter()
+            .filter(|request| request["method"] == "session/set_config_option"
+                && request["params"]["configId"] == "model")
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
 async fn long_replay_settles_only_the_new_turn_after_restart() {
     let (root, client, spec) = fixture("normal");
     let history = (1..=120).map(|index|json!({"id":format!("user{index}"),"type":"user","text":format!("prompt {index}")})).collect::<Vec<_>>();

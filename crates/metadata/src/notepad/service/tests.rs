@@ -64,7 +64,7 @@ fn workspace(id: &str, checkout: &Path) -> PersistedWorkspaceRecord {
         branch: None,
         worktree_root: None,
         base_branch: None,
-        is_paseo_owned_worktree: false,
+        is_managed_worktree: false,
         main_repo_root: None,
         created_at: NOW.to_owned(),
         updated_at: NOW.to_owned(),
@@ -168,14 +168,11 @@ fn a_refused_write_stores_nothing_and_returns_the_current_notepad() {
 }
 
 #[test]
-fn a_new_notepad_starts_with_the_notebook_file_of_the_checkout() {
+fn a_new_notepad_starts_empty_even_when_the_checkout_contains_notes() {
     let fixture = fixture();
     let legacy = fixture.root.path().join("wks_a/.ait-notebook.md");
     std::fs::write(&legacy, "old notes").unwrap();
-    assert_eq!(
-        fixture.notepads.notepad("wks_a").unwrap().text(),
-        "old notes"
-    );
+    assert_eq!(fixture.notepads.notepad("wks_a").unwrap().text(), "");
     assert_eq!(std::fs::read_to_string(&legacy).unwrap(), "old notes");
     assert_eq!(fixture.notepads.notepad("wks_b").unwrap().text(), "");
 }
@@ -232,9 +229,8 @@ impl NotepadStore for Contended {
     fn open(
         &self,
         workspace_id: &str,
-        legacy: Option<&Path>,
     ) -> Result<domain::workspace::notepad::Notepad, NotepadStoreError> {
-        self.0.open(workspace_id, legacy)
+        self.0.open(workspace_id)
     }
 
     fn save(

@@ -8,7 +8,7 @@ import RootLayout, {
   useEarliestOnlineHostServerId,
   useHostRuntimeBootstrapState,
   useStoreReady,
-} from "./_layout";
+} from "@/app/_layout";
 
 interface NotificationHandler {
   handleNotification: (notification: {

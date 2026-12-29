@@ -89,6 +89,8 @@ Agent、终端 ──attention──> Workspace 活动状态、通知、Bot
 - 经[分享](share.md)连进来的访客是一种受限的 Client，走同一套协议，每个请求受分享范围约束。
 - Agent 直接保存 Provider 名称和一份会话配置，没有独立的“执行配置”记录可供引用。
   它按身份引用的只有[模型预设](model-preset.md)。
+  Host 重启后，即使 Session 尚未恢复，Provider 的 adapter 也可以依据持久句柄拒绝与原生会话冲突的配置
+  （[ADR-1260](../decisions/providers/adr-1260-saved-session-config-validation.md)）。
 - 执行分三层：Agent 是持久的身份和记录，Session 是它存活时持有的活动原生会话（`AgentSession`），
   原生会话是 Provider 一侧可恢复的持久会话。客户端、Bot 和 Schedule 都按 Agent 寻址，只有运行时创建 Session，
   见 [Agent 与 Session](agent.md#agent-与-session)。
@@ -129,7 +131,7 @@ Provider 预测的下一条提示词由 adapter 上报、运行时保存在 Agen
 | `provider-deepseek-harness` | DeepSeek Harness 原生 Web Host 与 ACP 适配器    | `provider-core`、`provider-native`、`domain`                                                                                                                                                                         |
 | `provider-minimax`          | MiniMax Code 官方 ACP 适配器                    | `provider-core`、`provider-native`、`domain`                                                                                                                                                                         |
 | `provider-omp`              | Oh My Pi 原生 RPC 适配器                        | `provider-core`、`provider-native`、`domain`                                                                                                                                                                         |
-| `provider-opencode`         | OpenCode 官方 ACP 适配器                        | `provider-core`、`provider-native`、`domain`                                                                                                                                                                         |
+| `provider-opencode`         | OpenCode 2.x 官方 ACP 适配器                    | `provider-core`、`provider-native`、`domain`                                                                                                                                                                         |
 | `provider-pi`               | Pi 原生 JSONL RPC 适配器                        | `provider-core`、`provider-native`、`domain`                                                                                                                                                                         |
 | `provider-builtin`          | 内置 adapter 列表、可执行文件默认值与覆盖变量   | `provider`、`provider-ait`、`provider-antigravity`、`provider-claude`、`provider-codex`、`provider-codex-cloud`、`provider-deepseek-harness`、`provider-minimax`、`provider-omp`、`provider-opencode`、`provider-pi` |
 | `terminal`                  | PTY、快照、活动与订阅                           | `domain`、`model`                                                                                                                                                                                                    |
@@ -191,7 +193,8 @@ RPC envelope 的 JSON 编解码由 `model::rpc` 统一提供；metadata 与 file
   连接 envelope、协议版本、错误码和预算归 `model::server`，方法元数据归 `model::methods`。
 - `persistence` 实现 Registry、配置、push token、Agent runtime、Bot 和 schedule 的文件存储，以及创建回执的 SQLite 存储。
   功能服务负责流程，daemon 注入具体适配器；共享契约不执行文件 I/O。
-- `agents/agents.json` 由 `AgentsStatus` 缓存在内存：结构性变更立即写入，用量、runtime 信息与输入
+- `agents/agents.json` 只接受含 `agents` 数组的文档，读取时保留原标签。`AgentsStatus` 缓存整份文档。
+  结构性变更立即写入，用量、runtime 信息与输入
   时间戳经 `update_status` 延迟，每分钟或关闭时写出；未正常关闭的文件按 `lastChangedAt` 由
   daemon 启动时从 Timeline 补齐输入时间戳（[ADR-288](../decisions/daemon/adr-288-deferred-agent-status-writes.md)）。
 - Provider 模型预设由 `provider-core` 定义端口、`provider` 按 `AgentClient::preset_backend` 分派：
@@ -246,7 +249,7 @@ Completion 把匿名 artifact 交给 API/Files 既有一次性下载管线，不
 [ADR-239](../decisions/providers/adr-239-persisted-timeline-export-downloads.md)。
 
 Provider 拥有摘要生成、主机级技能安装与原生会话 MCP 注入。daemon 注入配置、资源和端点；
-API 的 `/mcp/agents` 适配到已有 Rust RPC，不另建业务服务或存储。工具名为 `<域>[_<子对象>]_<动作>`，旧名字作为别名继续接受
+API 的 `/mcp/agents` 适配到已有 Rust RPC，不另建业务服务或存储。工具名为 `<域>[_<子对象>]_<动作>`，只接受目录中公开的名字和参数
 （[ADR-295](../decisions/daemon/adr-295-mcp-tool-naming-and-aliases.md)）。
 经 MCP 创建、提示或等待另一个 Agent 的本机 Agent 登记在目标的 `ait.agent.waiters` 标签上；目标结束、失败、被停止、被归档或等待审批时，
 daemon 的通知组件（`bins/daemon/src/host/agent_notices`）在等待者空闲时送入一条 `agent_notice` 输入，不打断进行中的一轮。
@@ -317,7 +320,8 @@ daemon 先预绑定 TCP 端口，再以 `instance.lock` 排他持有数据目录
 启动配置、身份、故障证据及服务组装归 daemon。SIGINT/SIGTERM 与关闭 RPC 停止接纳、回收所属资源并释放锁。
 本地 API token 自动持久化，显式 `AIT_SERVER_TOKEN` 优先；详细路径和恢复方式见[daemon 手册](../operations/daemon.md)。
 
-所有 daemon 通过 `host-link` 自主管理机器授权、节点注册、续租和 Hub serve；daemon 不再建立 Relay control 或下载 Relay。
+所有 daemon 通过 `host-link` 自主管理机器授权、节点注册、续租和 Hub serve。
+客户端协商 `publication.status/authorize/stop.request` 管理发布。0.4.0 已移除旧 Relay 控制接口。
 Desktop/移动客户端批准 device authorization 后把待领取授权交给 daemon；客户端只维护自身 access 节点。
 [用户登录续期](../operations/authing-client-login.md#登录保持)由共享客户端管理。中心保管 Authing 续期凭据，
 客户端用新的 Ait 令牌更新自身 access 节点的授权期限。

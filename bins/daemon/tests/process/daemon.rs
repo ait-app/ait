@@ -39,7 +39,7 @@ fn assert_provider_diagnostics(report: &str, status: &Value) {
 }
 
 #[tokio::test]
-async fn missing_provider_is_reported_and_editors_return_migration_responses() {
+async fn missing_provider_is_reported_and_editor_stubs_are_retired() {
     let root = tempfile::tempdir().unwrap();
     let log = root.path().join("server.log");
     let mut process = start_with_path(
@@ -50,12 +50,7 @@ async fn missing_provider_is_reported_and_editors_return_migration_responses() {
     let address = ready(&mut process, &log).await;
     let mut socket = connect(
         &address,
-        &[
-            "daemon.get_status.request",
-            "diagnostics.request",
-            "editor.available.list.request",
-            "editor.open.request",
-        ],
+        &["daemon.get_status.request", "diagnostics.request"],
     )
     .await;
     let status = request(&mut socket, "daemon.get_status.request", json!({})).await;
@@ -74,21 +69,12 @@ async fn missing_provider_is_reported_and_editors_return_migration_responses() {
     assert!(report.contains("Harness: pi"));
     assert!(report.contains("UTC window:"));
     assert!(!report.contains(TOKEN));
-    let editors = request(&mut socket, "editor.available.list.request", json!({})).await;
-    assert_eq!(editors["result"]["editors"], json!([]));
-    let opened = request(
-        &mut socket,
-        "editor.open.request",
-        json!({"path":"/missing","editorId":"code"}),
-    )
-    .await;
-    assert_eq!(opened["result"]["error"], editors["result"]["error"]);
-    assert!(
-        opened["result"]["error"]
-            .as_str()
-            .unwrap()
-            .contains("desktop app")
-    );
+    for method in ["editor.available.list.request", "editor.open.request"] {
+        assert_eq!(
+            request(&mut socket, method, json!({})).await["code"],
+            "method_not_found"
+        );
+    }
     drop(socket);
     terminate(&mut process).await;
 }
@@ -230,7 +216,7 @@ async fn daemon_status_config_diagnostics_and_update_match_canonical_contract() 
             { "provider":"omp", "available":false,
                 "error":"Oh My Pi executable is unavailable; check PATH or AIT_SERVER_OMP_BIN." },
             { "provider":"opencode", "available":false,
-                "error":"OpenCode ACP requires an installed OpenCode 1.x or 2.x release." },
+                "error":"OpenCode ACP requires OpenCode 2.x starting at 2.0.25." },
             { "provider":"pi", "available":false,
                 "error":"Pi executable is unavailable; check PATH or AIT_SERVER_PI_BIN." }
         ])

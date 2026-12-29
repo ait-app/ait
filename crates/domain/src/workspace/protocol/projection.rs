@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use super::workspace::{
-    ProjectKind, SuperWorkspaceMemberPayload, SuperWorkspacePayload, WorkspaceDescriptorPayload,
-    WorkspaceKind, WorkspaceProjectDescriptorPayload,
+    SuperWorkspaceMemberPayload, SuperWorkspacePayload, WorkspaceDescriptorPayload,
+    WorkspaceProjectDescriptorPayload,
 };
 use crate::workspace::activity::WorkspaceStateBucket;
 use crate::workspace::records::{
@@ -23,7 +23,7 @@ pub fn project_descriptor(project: &PersistedProjectRecord) -> WorkspaceProjectD
         project_custom_icon_revision: project.custom_icon_revision.clone(),
         project_icon_revision: None,
         project_root_path: project.root_path.clone(),
-        project_kind: project_kind(project.kind),
+        project_kind: project.kind,
         sync_seq: None,
     }
 }
@@ -56,25 +56,25 @@ pub fn workspace_descriptor(
         project_root_path,
         workspace_directory: workspace.cwd.clone(),
         worktree_slug: workspace
-            .is_paseo_owned_worktree
+            .is_managed_worktree
             .then_some(workspace.worktree_root.as_deref())
             .flatten()
             .and_then(|root| Path::new(root).file_name())
             .and_then(|name| name.to_str())
             .map(str::to_owned),
         initial_branch: workspace
-            .is_paseo_owned_worktree
+            .is_managed_worktree
             .then(|| workspace.display_name.clone()),
         project_kind: project.map_or_else(
             || match workspace.kind {
-                PersistedWorkspaceKind::Directory => ProjectKind::NonGit,
+                PersistedWorkspaceKind::Directory => PersistedProjectKind::NonGit,
                 PersistedWorkspaceKind::LocalCheckout | PersistedWorkspaceKind::Worktree => {
-                    ProjectKind::Git
+                    PersistedProjectKind::Git
                 }
             },
-            |project| project_kind(project.kind),
+            |project| project.kind,
         ),
-        workspace_kind: workspace_kind(workspace.kind),
+        workspace_kind: workspace.kind,
         super_workspace: workspace.super_workspace.as_ref().map(super_workspace),
         sandbox: workspace.sandbox,
         name: workspace.display_name().to_owned(),
@@ -107,21 +107,6 @@ fn super_workspace(recorded: &SuperWorkspace) -> SuperWorkspacePayload {
                 branch: member.branch.clone(),
             })
             .collect(),
-    }
-}
-
-const fn project_kind(kind: PersistedProjectKind) -> ProjectKind {
-    match kind {
-        PersistedProjectKind::Git => ProjectKind::Git,
-        PersistedProjectKind::NonGit => ProjectKind::NonGit,
-    }
-}
-
-const fn workspace_kind(kind: PersistedWorkspaceKind) -> WorkspaceKind {
-    match kind {
-        PersistedWorkspaceKind::LocalCheckout => WorkspaceKind::LocalCheckout,
-        PersistedWorkspaceKind::Worktree => WorkspaceKind::Worktree,
-        PersistedWorkspaceKind::Directory => WorkspaceKind::Directory,
     }
 }
 

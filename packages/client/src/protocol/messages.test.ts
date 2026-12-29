@@ -143,7 +143,6 @@ it("advertises the compatibility feature aliases supported by the daemon methods
     "fs.entry.rename.request",
     "fs.entry.delete.request",
     "fs.entry.duplicate.request",
-    "daemon.update.request",
     "workspace.mark_unread.request",
     "agent.fork_context.request",
     "checkout.github.set_auto_merge.request",
@@ -167,7 +166,6 @@ it("advertises the compatibility feature aliases supported by the daemon methods
     commitBaseClassification: true,
     fsEntryOps: true,
     fsEntryDuplicate: true,
-    daemonSelfUpdate: true,
     workspaceMarkUnread: true,
     agentForkContext: true,
     agentForkContextCursor: true,
@@ -259,9 +257,19 @@ describe("Ait host capabilities", () => {
       providerUsageLedger: false,
     });
   });
-  it("enables online-service sync with only the relay status method", () => {
-    expect(info(["relay.status.request"])?.features?.onlineServiceSync).toBe(true);
-    expect(info([])?.features?.onlineServiceSync).toBe(false);
+  it("requires all publication methods to enable online-service sync", () => {
+    const methods = [
+      "publication.status.request",
+      "publication.authorize.request",
+      "publication.stop.request",
+    ];
+    expect(info(methods)?.features?.onlineServiceSync).toBe(true);
+    for (const missing of methods) {
+      expect(
+        info(methods.filter((method) => method !== missing))?.features?.onlineServiceSync,
+      ).toBe(false);
+    }
+    expect(info(["relay.status.request"])?.features?.onlineServiceSync).toBe(false);
   });
   it("enables cached timeline reads only with the versioned feature and timeline method", () => {
     for (const supported of [false, true]) {
@@ -587,7 +595,7 @@ it("adapts post-fetch checkout status events into the SDK schema", () => {
     behindOfOrigin: 1,
     hasRemote: true,
     remoteUrl: "https://example.test/repo.git",
-    isPaseoOwnedWorktree: false,
+    isManagedWorktree: false,
     error: null,
     subscriptionId: "checkout-events",
   };

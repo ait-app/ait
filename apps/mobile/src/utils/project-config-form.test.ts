@@ -249,23 +249,6 @@ describe("applyDraftToConfig", () => {
     });
   });
 
-  it("does not expose legacy agentTitle as a metadata prompt", () => {
-    const draft = configToDraft(
-      PaseoConfigRawSchema.parse({
-        metadataGeneration: {
-          agentTitle: { instructions: "Use mb/." },
-          branchName: { instructions: "feat/<slug>" },
-        },
-      }),
-    );
-
-    expect(draft.metadataPrompts).toEqual({
-      branchName: "feat/<slug>",
-      commitMessage: "",
-      pullRequest: "",
-    });
-  });
-
   it("writes only metadata prompt entries with non-empty text", () => {
     const base: PaseoConfigRaw = {};
     const draft = configToDraft(base);
@@ -290,10 +273,9 @@ describe("applyDraftToConfig", () => {
     expect(next.metadataGeneration).toBeUndefined();
   });
 
-  it("preserves legacy and unknown sibling fields inside metadataGeneration on round-trip", () => {
+  it("preserves unknown sibling fields inside metadataGeneration on round-trip", () => {
     const base = PaseoConfigRawSchema.parse({
       metadataGeneration: {
-        agentTitle: { instructions: "Use mb/." },
         futureField: 42,
       },
     });
@@ -301,7 +283,6 @@ describe("applyDraftToConfig", () => {
     draft.metadataPrompts.branchName = "Use prefix mb/ on branches.";
     const next = applyDraftToConfig({ draft, base });
     const metadata = next.metadataGeneration as Record<string, unknown>;
-    expect(metadata.agentTitle).toEqual({ instructions: "Use mb/." });
     expect(metadata.branchName).toEqual({ instructions: "Use prefix mb/ on branches." });
     expect(metadata.futureField).toBe(42);
   });

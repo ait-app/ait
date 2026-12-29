@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
 
-use super::{MAX_WAITERS, add_waiter, migrate, remove_waiter, waiters, with_legacy_mirror};
+use super::{
+    MAX_WAITERS, add_waiter, normalize_rpc_input, remove_waiter, waiters, with_legacy_mirror,
+};
 
 #[test]
-fn migrate_rewrites_every_legacy_key() {
+fn rpc_input_rewrites_every_legacy_key() {
     let mut labels = BTreeMap::from([
         ("paseo.parent-agent-id".to_owned(), "p".to_owned()),
         ("paseo.schedule-id".to_owned(), "s".to_owned()),
@@ -14,7 +16,7 @@ fn migrate_rewrites_every_legacy_key() {
         ),
         ("paseo.open-agent-tab.c1".to_owned(), "true".to_owned()),
     ]);
-    assert!(migrate(&mut labels));
+    normalize_rpc_input(&mut labels);
     assert_eq!(labels["ait.agent.parent-id"], "p");
     assert_eq!(labels["ait.schedule-id"], "s");
     assert_eq!(labels["ait.schedule-run"], "r");
@@ -28,20 +30,22 @@ fn migrate_rewrites_every_legacy_key() {
 }
 
 #[test]
-fn migrate_keeps_the_new_value_when_both_exist() {
+fn rpc_input_keeps_the_new_value_when_both_exist() {
     let mut labels = BTreeMap::from([
         ("paseo.parent-agent-id".to_owned(), "old".to_owned()),
         ("ait.agent.parent-id".to_owned(), "new".to_owned()),
     ]);
-    assert!(migrate(&mut labels));
+    normalize_rpc_input(&mut labels);
     assert_eq!(labels.len(), 1);
     assert_eq!(labels["ait.agent.parent-id"], "new");
 }
 
 #[test]
-fn migrate_reports_no_change_for_current_labels() {
+fn rpc_input_keeps_current_labels() {
     let mut labels = BTreeMap::from([("ait.agent.parent-id".to_owned(), "p".to_owned())]);
-    assert!(!migrate(&mut labels));
+    let original = labels.clone();
+    normalize_rpc_input(&mut labels);
+    assert_eq!(labels, original);
 }
 
 #[test]

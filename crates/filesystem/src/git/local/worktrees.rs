@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Utc};
 use domain::storage::daemon_config::GitWorktreeSubcommand;
-use domain::workspace::provisioning::{LEGACY_PROJECT_CONFIG_FILE_NAME, PROJECT_CONFIG_FILE_NAME};
+use domain::workspace::provisioning::PROJECT_CONFIG_FILE_NAME;
 use domain::workspace::records::PersistedWorkspaceRecord;
 use sha2::{Digest, Sha256};
 
@@ -123,7 +123,7 @@ impl LocalManagedWorktrees {
     }
 
     fn adopt_saved_base(&self, workspace: &PersistedWorkspaceRecord) -> bool {
-        if workspace.is_archived() || !workspace.is_paseo_owned_worktree {
+        if workspace.is_archived() || !workspace.is_managed_worktree {
             return false;
         }
         let (Some(root), Some(saved)) = (&workspace.worktree_root, &workspace.base_branch) else {
@@ -988,7 +988,7 @@ fn create_plan(
                 .map_or_else(|| default_branch(repo_root), Ok)?;
             if base_name == "HEAD" {
                 return Err(WorktreeError::Invalid(
-                    "Base branch cannot be HEAD when creating a Paseo worktree".to_owned(),
+                    "Base branch cannot be HEAD when creating a managed worktree".to_owned(),
                 ));
             }
             let resolved_base = resolve_base(repo_root, &base_name)?;
@@ -1316,20 +1316,8 @@ fn copies_local_files(mode: &WorktreeCreateMode) -> bool {
 }
 
 fn seed_config(source_cwd: &Path, target_cwd: &Path) -> Result<(), WorktreeError> {
-    let mut source = source_cwd.join(PROJECT_CONFIG_FILE_NAME);
+    let source = source_cwd.join(PROJECT_CONFIG_FILE_NAME);
     let target = target_cwd.join(PROJECT_CONFIG_FILE_NAME);
-    if matches!(source.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
-    {
-        // A checked-out legacy config remains authoritative until the project saves ait.json.
-        if target_cwd
-            .join(LEGACY_PROJECT_CONFIG_FILE_NAME)
-            .symlink_metadata()
-            .is_ok()
-        {
-            return Ok(());
-        }
-        source = source_cwd.join(LEGACY_PROJECT_CONFIG_FILE_NAME);
-    }
     let metadata = match source.symlink_metadata() {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),

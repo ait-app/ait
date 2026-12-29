@@ -55,7 +55,7 @@ impl FileBackedAgentRuntimeRegistry {
 
     /// Return the loaded file's last change time when its writer did not close it, as a UTC
     /// RFC 3339 timestamp. Deferred status updates made after that time may be missing. A
-    /// cleanly closed, legacy or missing file reports `None`.
+    /// cleanly closed or missing file reports `None`.
     ///
     /// # Errors
     /// Returns load failures.

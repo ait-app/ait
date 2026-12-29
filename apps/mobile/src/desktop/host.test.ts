@@ -72,18 +72,11 @@ describe("window chrome mode", () => {
     },
   );
 
-  it("derives the mode from the platform for desktop builds that predate the field", () => {
+  it("ignores an absent or invalid mode instead of guessing from the platform", () => {
     stubDesktop({ platform: "darwin", windowChromeMode: "frameless" });
-    expect(getDesktopWindowChromeMode()).toBe("native-mac");
-
-    stubDesktop({ platform: "Linux" });
-    expect(getDesktopWindowChromeMode()).toBe("custom-linux");
-
-    stubDesktop({ platform: "win32" });
-    expect(getDesktopWindowChromeMode()).toBe("custom-windows");
-
-    stubDesktop({});
-    expect(getDesktopWindowChromeMode()).toBe("custom-windows");
+    expect(getDesktopWindowChromeMode()).toBeNull();
+    stubDesktop({ platform: "linux" });
+    expect(getDesktopWindowChromeMode()).toBeNull();
   });
 });
 

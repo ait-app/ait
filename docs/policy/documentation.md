@@ -107,5 +107,7 @@ paths:
 移动文档时修正入站链接、文档自身的相对路径和相关附件引用；更新所属分类索引。
 运行 `npm run check:docs` 检查本地链接与 ADR 元数据，并对改动文件运行适用的格式检查与 `git diff --check`。
 `npm run check:docs` 还拒绝 `docs/README.md` 链接单篇 ADR（改链规格、操作文档或 `decisions/README.md`）以及 `docs/reports/` 中 README 以外的文件（证据写进 PR 描述）。
-链接检查不访问外部网站，也不验证页面锚点，修改标题时需另行检查锚点引用。
+从 `docs/README.md` 出发，通过 Markdown 行内链接应能到达 `architecture/`、`operations/`、`plans/` 和 `policy/` 下的每一页。
+检查还覆盖这些页面之间指向常规井号标题的锚点，以及行首或行内代码开头的 `npm run` 根脚本名（跳过指定 workspace 的命令）。
+不执行示例命令，不访问外部网站。自定义 HTML 锚点、复杂标题和范围外页面的引用仍需人工核对。
 仅修改文档且未改动 `bins/` 或 `crates/` 的 Rust 代码时，不运行 Rust 测试。

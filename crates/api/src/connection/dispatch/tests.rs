@@ -44,7 +44,7 @@ async fn binary_terminal_rejection_keeps_its_uncorrelated_error_envelope() {
 }
 
 const OWNED_METHODS: &[&str] = &[
-    "relay.status.request",
+    "publication.status.request",
     "schedule.list.request",
     "browser.host.register.request",
     "voice.abort.request",
@@ -204,7 +204,7 @@ async fn request_reaches_each_owner_and_replies_once_for_unknown_namespaces() {
             assert_eq!(response["code"], "not_implemented");
         } else if [
             "connection.ping",
-            "relay.status.request",
+            "publication.status.request",
             "agent.list.request",
             "terminal.list.request",
         ]
@@ -282,7 +282,7 @@ async fn workspace_composition_owns_its_requests_before_metadata() {
         let mut context = context(&api.shared, &outbound);
         context.request.params = params;
         assert_ne!(
-            owner(&Method::from(method), &context.request.params, false),
+            owner(&Method::from(method), &context.request.params),
             Some(Owner::Metadata),
             "{method}"
         );
@@ -346,19 +346,20 @@ async fn metadata_followup_finishes_before_the_consumed_request_returns() {
 }
 
 #[test]
-fn unknown_namespaces_have_no_owner_and_relay_stop_follows_publication_control() {
-    for method in ["unknown.request", "dictation.stream.chunk", "future"] {
-        assert_eq!(owner_of(method, false), None, "{method}");
+fn unknown_and_retired_namespaces_have_no_owner() {
+    for method in [
+        "unknown.request",
+        "dictation.stream.chunk",
+        "future",
+        "relay.stop.request",
+    ] {
+        assert_eq!(owner_of(method), None, "{method}");
     }
-    let stop = "relay.stop.request";
-    assert_eq!(owner_of(stop, false), Some(Owner::Relay));
-    assert_eq!(owner_of(stop, true), Some(Owner::Publication));
-    assert_eq!(owner_of("relay.status.request", true), Some(Owner::Relay));
 }
 
 /// Resolve the owner of a method whose parameters carry no routing facts.
-fn owner_of(method: &str, publication: bool) -> Option<Owner> {
-    owner(&Method::from(method), &json!({}), publication)
+fn owner_of(method: &str) -> Option<Owner> {
+    owner(&Method::from(method), &json!({}))
 }
 
 #[tokio::test]
@@ -412,7 +413,6 @@ async fn every_declared_request_routes_to_the_component_that_declares_it() {
             names(terminal::capabilities::implemented_methods()),
             Owner::Terminal,
         ),
-        (names(relay::rpc::METHODS.iter().copied()), Owner::Relay),
         (
             names(crate::shares::rpc::METHODS.iter().copied()),
             Owner::Shares,
@@ -428,7 +428,7 @@ async fn every_declared_request_routes_to_the_component_that_declares_it() {
             if entry.spec.kind != methods::InboundKind::Request {
                 continue;
             }
-            assert_eq!(owner_of(method, false), Some(expected), "{method}");
+            assert_eq!(owner_of(method), Some(expected), "{method}");
             let (_offline, api) = api();
             let (outbound, mut receiver) = Outbound::new();
             let mut subscriptions = ConnectionSubscriptions::default();
@@ -463,7 +463,7 @@ async fn workspace_creation_without_an_agent_continues_to_metadata() {
             context.request.params["agent"] = agent;
         }
         assert_eq!(
-            owner(&Method::from(method), &context.request.params, false),
+            owner(&Method::from(method), &context.request.params),
             Some(Owner::Metadata)
         );
         let mut subscriptions = ConnectionSubscriptions::default();

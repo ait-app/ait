@@ -1386,30 +1386,29 @@ async fn acp_auxiliary_generation_cleans_up_on_success_and_future_cancellation()
 #[cfg(unix)]
 #[tokio::test]
 async fn acp_refuses_unrecognized_config_families_before_creating_sessions() {
-    for version in ["0.9.0", "3.0.0", "not-a-version"] {
+    for version in ["0.9.0", "1.18.4", "1.19.6", "3.0.0", "not-a-version"] {
         let (root, mut client, spec) = fixture("normal");
         client
             .environment
             .insert("AIT_ACP_VERSION".into(), version.into());
+        assert!(!client.is_available().await.unwrap());
+        assert!(client.diagnostic().await.unwrap().contains("2.0.25"));
         assert!(client.create_session(&spec).await.is_err());
+        assert!(client.discover(&spec.cwd).await.is_err());
+        assert!(!root.path().join("launch.jsonl").exists());
         assert!(!root.path().join("native-fixture.json").exists());
     }
 }
 
 #[cfg(unix)]
 #[tokio::test]
-async fn acp_both_major_versions_keep_conversation_and_configuration_compatible() {
-    for version in ["1.18.3", "1.18.4", "2.0.25", "2.0.26", "2.1.0"] {
+async fn acp_v2_preserves_conversation_and_configuration() {
+    for version in ["2.0.25", "2.0.26", "2.1.0"] {
         let (root, mut client, mut spec) = fixture("normal");
         client
             .environment
             .insert("AIT_ACP_VERSION".into(), version.into());
-        let legacy = version.starts_with("1.");
-        let native = if legacy {
-            json!({"agent":{"build":{"description":"preserved"}},"permission":{"edit":"deny"}})
-        } else {
-            json!({"agents":{"build":{"description":"preserved"}},"permissions":[]})
-        };
+        let native = json!({"agents":{"build":{"description":"preserved"}},"permissions":[]});
         client
             .environment
             .insert("OPENCODE_CONFIG_CONTENT".into(), native.to_string());
@@ -1429,49 +1428,28 @@ async fn acp_both_major_versions_keep_conversation_and_configuration_compatible(
         resumed.close().await.unwrap();
         let launches = std::fs::read_to_string(root.path().join("launch.jsonl")).unwrap();
         let launch: Value = serde_json::from_str(launches.lines().next().unwrap()).unwrap();
-        if legacy {
-            assert_eq!(
-                launch["config"]["permission"],
-                json!({"*":"ask","edit":"deny"})
-            );
-            assert_eq!(
-                launch["config"]["agent"]["build"]["prompt"],
-                "native prompt"
-            );
-            assert_eq!(
-                launch["config"]["agent"]["build"]["description"],
-                "preserved"
-            );
-            assert!(launch["config"]["agents"].is_null());
-            assert_eq!(launch["question"], "false");
-        } else {
-            assert_eq!(launch["config"]["permissions"][0]["effect"], "ask");
-            assert_eq!(
-                launch["config"]["agents"]["build"]["system"],
-                "native prompt"
-            );
-            assert_eq!(
-                launch["config"]["agents"]["build"]["description"],
-                "preserved"
-            );
-            assert!(launch["config"]["agent"].is_null());
-        }
+        assert_eq!(launch["config"]["permissions"][0]["effect"], "ask");
+        assert_eq!(
+            launch["config"]["agents"]["build"]["system"],
+            "native prompt"
+        );
+        assert_eq!(
+            launch["config"]["agents"]["build"]["description"],
+            "preserved"
+        );
+        assert!(launch["config"]["agent"].is_null());
     }
 }
 
 #[cfg(unix)]
 #[tokio::test]
 async fn acp_malformed_native_overlay_rejects_without_creating_a_session() {
-    for (version, overlay) in [
-        ("1.18.4", json!({"agent":[]})),
-        ("1.18.4", json!({"agent":{"build":"invalid"}})),
-        ("2.0.26", json!({"agents":[]})),
-        ("2.0.26", json!({"permissions":{}})),
+    for overlay in [
+        json!({"agents":[]}),
+        json!({"agents":{"build":"invalid"}}),
+        json!({"permissions":{}}),
     ] {
         let (root, mut client, mut spec) = fixture("normal");
-        client
-            .environment
-            .insert("AIT_ACP_VERSION".into(), version.into());
         client
             .environment
             .insert("OPENCODE_CONFIG_CONTENT".into(), overlay.to_string());
@@ -1487,24 +1465,17 @@ async fn acp_malformed_native_overlay_rejects_without_creating_a_session() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn acp_without_delete_discovers_without_creating_native_sessions() {
-    let (root, mut client, spec) = fixture("no-delete");
-    client
-        .environment
-        .insert("AIT_ACP_VERSION".into(), "1.18.4".into());
-    let details = client.discover(&spec.cwd).await.unwrap();
+async fn acp_without_delete_refuses_discovery_without_creating_native_sessions() {
+    let (root, client, spec) = fixture("no-delete");
+    assert_eq!(
+        client.discover(&spec.cwd).await.unwrap_err(),
+        AgentSessionError::Unavailable
+    );
     assert!(
         client
             .summary_model(&[json!({"id":"local/mini","isSelectable":true})])
             .is_none()
     );
-    assert_eq!(details.models[0]["id"], "local/model");
-    assert_eq!(
-        details.models[0]["thinkingOptions"],
-        json!([{"id":"high","label":"high"}])
-    );
-    assert_eq!(details.modes.len(), 3);
-    assert_eq!(details.modes[2]["id"], "custom");
     assert!(!root.path().join("native-fixture.json").exists());
     assert_eq!(
         client
@@ -1518,12 +1489,6 @@ async fn acp_without_delete_discovers_without_creating_native_sessions() {
             .iter()
             .any(|request| request["method"] == "session/new")
     );
-    let (root, client, spec) = fixture("no-delete");
-    assert_eq!(
-        client.discover(&spec.cwd).await.unwrap_err(),
-        AgentSessionError::Unavailable
-    );
-    assert!(!root.path().join("native-fixture.json").exists());
     assert!(client.is_available().await.unwrap());
     let (_root, client, _spec) = fixture("malformed");
     assert!(

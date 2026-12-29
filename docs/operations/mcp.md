@@ -10,6 +10,12 @@ daemon 在现有监听地址提供 Streamable HTTP MCP：`http://127.0.0.1:7316/
 服务端边界见 [ADR-148](../decisions/daemon/adr-148-daemon-mcp.md)，自动注入见
 [ADR-202](../decisions/providers/adr-202-agent-mcp-injection.md)，同账号其他主机的调用见[跨主机调用](#跨主机调用)。
 
+## 按任务接入
+
+- 外部客户端先[验证连接](#验证连接)，再查询[可用工具](#可用工具)。仅在需要本机套接字时配置 [Unix socket](#unix-socket-监听)。
+- 由 Ait 启动的 Agent 先检查[自动注入](#provider-自动注入)和[调用者权限](#调用者-agent-的权限上限)，再按[编排流程](#编排流程)创建子任务。
+- 排查委托失败时，先区分 [Bot 凭据范围](#bot-与子树凭据)和[跨主机失败码](#失败码)。任务已经启动但没有回报时，检查[等待与通知](#等待与通知)。
+
 ## 操作主机桌面
 
 在自己的工作区新建会话，选择 Codex 或 Claude Code，在输入框的「智能体功能」里勾选「桌面操作」，确认输入框上方显示的主机名，然后发送任务。例如，「请用 Cua 在计算器中算出 27 × 14，读回窗口里的结果」。手机或 Web 客户端发起的任务也在运行 Agent 的主机上执行。
@@ -266,11 +272,9 @@ Bot 会话与其启动的 Agent 只能看到已授权的工具，见上文“Bot
 
 ### 旧工具名
 
-0.2.23 及更早版本的名字（`create_agent`、`list_schedules`、`report_progress` 等）不再出现在 `tools/list` 中，但 `tools/call` 仍然接受：
-daemon 在授权判定和 Schema 校验之前把旧名字解析为现在的工具，并把旧参数名（`update_agent.name`、定时任务与心跳的 `id`、`update_schedule.mode`）
-改写为现在的名字。`kill_agent` 解析为 `agent_archive`，结果为归档的形状（`agentId`、`archivedAt`）。旧名字不比它对应的工具多授予任何权限。
-每个旧名字的调用次数在首次及每次翻倍时写入日志（`retired MCP tool name called`）。旧名字计划在 0.4.0 移除
-（[兼容性清理](../plans/README.md#兼容性清理)）。用户在自己的客户端里按旧名字保存的允许清单（如 Claude 的 `mcp__ait__create_agent`）需要自行改为新名字。
+从 0.4.0 起，`tools/call` 只接受 `tools/list` 公布的工具名和参数。升级前请更新脚本、提示词和客户端允许清单，
+例如把 `mcp__ait__create_agent` 改成 `mcp__ait__agent_create`。原 `kill_agent` 的操作使用 `agent_archive`。
+`agent_update` 的显示名用 `title`，定时任务和心跳的标识分别用 `scheduleId` 和 `heartbeatId`，`schedule_update` 的模式用 `modeId`。
 对照表见 [ADR-295](../decisions/daemon/adr-295-mcp-tool-naming-and-aliases.md#对照表)。
 
 ## 跨主机调用

@@ -105,9 +105,26 @@ SIGINT、SIGTERM 和关闭 RPC 会停止接纳新连接、释放订阅、回收�
 `main.log` 记录 `restart to update never began quitting`，更新留待下次安装；
 新版本接管的若是旧版本启动的 daemon，会每 30 秒确认一次没有 `running`／`initializing` 的 Agent、也没有活动状态为 `working` 的终端，
 确认空闲后才在同一地址与 token 上换用新二进制，查询失败按忙碌处理，见 [ADR-341](../decisions/clients/adr-341-desktop-daemon-survives-app-updates.md)。
+
+从 0.3.24 或更早版本升级时，先确认主机已换用 0.3.25 或更高版本的 daemon，再重启已有的沙箱 Agent。
+只有新 daemon 启动的进程才受[数据目录读取限制](../decisions/workspace/adr-1143-sandbox-daemon-state-read-boundary.md)保护。
+仅重启桌面应用可能仍在使用原进程。
+
 日志使用 `daemon ready listen=...` 表示监听就绪；客户端仍需通过认证握手确认服务可用。
 桌面就绪探测超时或断线不会关闭仍存活的 daemon；重试启动会连接同一进程，显式停止或重启仍有效。
 跨桌面会话接管失败时保留交接记录供重试，不启动竞争进程，见 [ADR-207](../decisions/clients/adr-207-desktop-daemon-readiness-ownership.md)。
+
+### 从 0.3.x 及更早版本升级到 0.4.0
+
+1. 停止使用该数据目录的 daemon 并备份整个目录。若启用了退出后继续运行，先确认 daemon 已停止。
+2. 先用 0.3.30 打开同一数据目录。逐个打开需要从 `.ait-notebook.md` 导入内容的 Workspace 记事本，
+   确认正文已保存到数据目录。启动一次只能完成 Agent 与旧 Bot 的清理，不能代替打开记事本。
+3. 按[项目配置迁移说明](workspace-automation.md#文件位置与读取规则)整理 `ait.json`，正常关闭 0.3.30。
+   如果有 `agents/agents.json`，检查它是带 `agents` 数组的对象。先更新客户端，再更新 Host。
+4. 若 0.4.0 报 `invalid Agent runtime registry`，先保留原文件。若顶层仍是数组，回到升级前的备份，
+   用 0.3.30 完成上述步骤。若已是对象，请按文件损坏排查，避免清空或手工覆盖记录。
+
+其他变更见 [0.4.0 变更日志](../../CHANGELOG.md#040---2026-12-27)，包括 [MCP 调用迁移](mcp.md#旧工具名)和 OpenCode 最低版本。
 
 ## HTTP 与浏览器认证
 
@@ -196,14 +213,20 @@ npm run dev:mobile
 - Codex 使用本机 `codex app-server`；`AIT_SERVER_CODEX_BIN` 覆盖程序路径。
 - [CodexCloud](../architecture/providers/README.md#codexcloud) 使用同一个可执行文件。用 Host 账号通过
   ChatGPT 登录 Codex，确认 `codex exec --help` 列出 `--cloud` 和 `--env`。新建 Agent 时选择
-  **CodexCloud**，在“云端环境”中自动识别 GitHub 仓库，或填入账号可访问的已保存环境 ID。
-  SDK 调用在 `featureValues.environmentId` 填写 ID，省略或传 `auto` 时自动识别。
+  **CodexCloud**，在发送第一条消息前选择模型，或保留 **Cloud default** 让云端选择。
+  如果只看到默认项，请在 Host 上确认 `codex exec --help` 列出 `--model`，且 `codex debug models` 能返回模型目录。
+  如果云端账号无法使用指定的模型，可在草稿里重新选择。已启动的云端线程沿用原模型，换模型请新建 Agent。
+  在“云端环境”中可自动识别 GitHub 仓库，或填入账号可访问的已保存环境 ID。
+  SDK 可通过 `listProviderModels("codex-cloud", { cwd })` 获取候选项，创建 Agent 时在 `model` 中传入模型 ID。
+  在 `featureValues.environmentId` 填写环境 ID，省略或传 `auto` 时自动识别。
   super workspace 会额外使用一轮核对所有成员，请确保云端有权读取每个仓库。提交前先推送需要的代码，
   云端修改不会自动写回本地。
 - [Claude Code](claude-code.md)使用本机认证与原生会话；`AIT_SERVER_CLAUDE_BIN` 覆盖路径。
 - [DeepSeek Harness](deepseek-harness.md)默认使用原生 Web Host；设置 `AIT_SERVER_DEEPSEEK_HARNESS_TRANSPORT=acp` 时改用 stdio ACP。
-- OpenCode 使用官方 `opencode acp`；`AIT_SERVER_OPENCODE_BIN` 覆盖程序路径，见
-  [ADR-115](../decisions/providers/adr-115-opencode-acp-provider.md)。
+- [OpenCode](https://opencode.ai/docs/) 需要 2.x（最低 2.0.25）。按官方方式安装，如 `npm install -g @opencode/cli`，
+  在 Host 上用 `opencode --version` 检查版本。`AIT_SERVER_OPENCODE_BIN` 可覆盖程序路径。
+  用 `opencode auth login` 配置 CLI 登录，配额查询不再直接读取旧 `auth.json`。
+  详见 [OpenCode 适配器](../architecture/providers/README.md#opencode)。
 - [Antigravity CLI](antigravity.md)使用官方或 Homebrew 安装的 AGY；`AIT_SERVER_ANTIGRAVITY_BIN` 覆盖路径。
 - [Pi](pi.md)使用本机 `pi --mode rpc`；`AIT_SERVER_PI_BIN` 覆盖程序路径。
 - [Oh My Pi](oh-my-pi.md)每个 Agent 运行一个官方 `omp --mode rpc-ui` 进程，直接使用原生 RPC；`AIT_SERVER_OMP_BIN` 覆盖程序路径。

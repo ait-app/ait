@@ -46,12 +46,56 @@ struct Routes {
     scopes: BTreeMap<String, BTreeSet<String>>,
 }
 
+#[derive(Clone, PartialEq)]
+struct PersistenceKey {
+    provider: String,
+    session_id: String,
+    native_handle: Option<Value>,
+}
+
+impl PersistenceKey {
+    fn from_handle(handle: &AgentPersistenceHandle) -> Self {
+        Self {
+            provider: handle.provider.clone(),
+            session_id: handle.session_id.clone(),
+            native_handle: handle.native_handle.clone(),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq)]
+struct RuntimeControlsKey {
+    provider: String,
+    session_id: Option<String>,
+    model: Option<String>,
+    thinking_option_id: Option<String>,
+    mode_id: Option<String>,
+    available_modes: Option<Value>,
+}
+
+impl RuntimeControlsKey {
+    fn from_runtime(info: &StoredAgentRuntimeInfo) -> Self {
+        Self {
+            provider: info.provider.clone(),
+            session_id: info.session_id.clone(),
+            model: info.model.clone(),
+            thinking_option_id: info.thinking_option_id.clone(),
+            mode_id: info.mode_id.clone(),
+            available_modes: info
+                .extra
+                .as_ref()
+                .and_then(|extra| extra.get("availableModes"))
+                .cloned(),
+        }
+    }
+}
+
 #[derive(Clone)]
 struct ControlSnapshot {
     provider: String,
-    persistence: Option<AgentPersistenceHandle>,
+    persistence: Option<PersistenceKey>,
     config: Option<StoredAgentConfig>,
-    runtime: Option<StoredAgentRuntimeInfo>,
+    runtime: Option<RuntimeControlsKey>,
     internal: bool,
     archived: bool,
     modes: Value,
@@ -85,9 +129,13 @@ impl std::fmt::Debug for ControlSnapshot {
 impl ControlSnapshot {
     fn matches(&self, record: &PersistedAgentRuntimeRecord) -> bool {
         self.provider == record.provider
-            && self.persistence == record.persistence
+            && self.persistence == record.persistence.as_ref().map(PersistenceKey::from_handle)
             && self.config == record.config
-            && self.runtime == record.runtime_info
+            && self.runtime
+                == record
+                    .runtime_info
+                    .as_ref()
+                    .map(RuntimeControlsKey::from_runtime)
             && self.internal == record.internal
             && self.archived == record.archived_at.is_some()
     }
@@ -220,9 +268,12 @@ impl Owners {
             record.id.clone(),
             ControlSnapshot {
                 provider: record.provider.clone(),
-                persistence: record.persistence.clone(),
+                persistence: record.persistence.as_ref().map(PersistenceKey::from_handle),
                 config: record.config.clone(),
-                runtime: record.runtime_info.clone(),
+                runtime: record
+                    .runtime_info
+                    .as_ref()
+                    .map(RuntimeControlsKey::from_runtime),
                 internal: record.internal,
                 archived: record.archived_at.is_some(),
                 modes: snapshot["availableModes"].clone(),

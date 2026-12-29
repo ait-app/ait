@@ -167,6 +167,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 ## Provider、Agent 与会话
 
+- [ADR-1260 恢复会话前由 adapter 校验配置与持久句柄的绑定](providers/adr-1260-saved-session-config-validation.md)
 - [ADR-1244：进程内调用 Agent 执行时直接传 `Operation`](providers/adr-1244-typed-in-process-agent-operations.md)
 - [ADR-1224：会话 lane 先提交运行时观测，再发出 Agent 事件](providers/adr-1224-agent-events-after-committed-observations.md)
 - [ADR-1207：排队输入投影暴露会话启动重试状态](providers/adr-1207-queued-input-start-retry-status.md)
@@ -199,7 +200,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 - [ADR-302：OMP 命令归属由活动会话裁决](providers/adr-302-omp-command-ownership.md)（经 [ADR-308](providers/adr-308-omp-host-orchestration.md) 修订）
 - [ADR-301：模型预设与普通模型的选择身份](providers/adr-301-preset-selection-identity.md)
 - [ADR-300：由父会话控制原生子 Agent](providers/adr-300-parent-owned-subagent-controls.md)（提议中；经 [ADR-331](providers/adr-331-agy-owned-harness-observation.md) 修订）
-- [ADR-299：运行时按 adapter 声明的能力决策，不比较 provider id](providers/adr-299-runtime-reads-adapter-capabilities.md)（经 [ADR-337](providers/adr-337-remove-agent-preset-catalog.md) 修订）
+- [ADR-299：运行时按 adapter 声明的能力决策，不比较 provider id](providers/adr-299-runtime-reads-adapter-capabilities.md)（经 [ADR-337](providers/adr-337-remove-agent-preset-catalog.md)、[ADR-1260](providers/adr-1260-saved-session-config-validation.md) 修订）
 - [ADR-298：Provider 测试回放真实 CLI 的 stdio 录制](providers/adr-298-provider-stdio-replay-transcripts.md)
 - [ADR-286：模型预设的备选链、供应商展示与选择器优先级](providers/adr-286-provider-preset-fallbacks-and-picker-priority.md)（经 [ADR-301](providers/adr-301-preset-selection-identity.md) 修订）
 - [ADR-285：账号用量查询遵守上游重试时间](providers/adr-285-account-usage-retry-delay.md)（经 [ADR-310](providers/adr-310-activity-driven-account-usage.md) 修订）

@@ -34,7 +34,18 @@ fn connection_methods_are_separate_from_business_methods() {
     let connections: Vec<_> = connection_methods().collect();
     let business: BTreeSet<_> = implemented_methods().map(|method| method.name).collect();
     let names: BTreeSet<_> = connections.iter().map(|method| method.name).collect();
-    assert_eq!(connections.len(), 9);
+    assert_eq!(
+        names,
+        BTreeSet::from([
+            "server.info",
+            "connection.ping",
+            "server.status.subscribe",
+            "subscription.release.request",
+            "session.heartbeat",
+            "session.events.set_subscription.request",
+            "creation.subscribe.request",
+        ])
+    );
     assert_eq!(connections.len(), names.len());
     assert!(names.is_disjoint(&business));
     assert!(connections.iter().all(|method| {

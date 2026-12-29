@@ -57,7 +57,7 @@ function createInput(overrides: Partial<BuildGitControlInput> = {}): BuildGitCon
     rememberedMergeMethod: null,
     onSelectMergeMethod: () => undefined,
     hasRemote: true,
-    isPaseoOwnedWorktree: false,
+    isManagedWorktree: false,
     initialBranchAvailable: false,
     isOnBaseBranch: true,
     branchLabel: "main",
@@ -99,7 +99,7 @@ function featureBranch(overrides: Partial<BuildGitControlInput> = {}): BuildGitC
   return createInput({
     isOnBaseBranch: false,
     branchLabel: "snobbish-lizard",
-    isPaseoOwnedWorktree: true,
+    isManagedWorktree: true,
     initialBranchAvailable: true,
     upstreamRef: "origin/snobbish-lizard",
     remoteRef: "origin/snobbish-lizard",
@@ -628,7 +628,7 @@ describe("buildGitControl panel", () => {
   });
 
   it("leaves the pull request and local groups out on the base branch", () => {
-    const ids = sectionIds(buildGitControl(createInput({ isPaseoOwnedWorktree: true })));
+    const ids = sectionIds(buildGitControl(createInput({ isManagedWorktree: true })));
     expect(ids).not.toContain("pull-request");
     expect(ids).not.toContain("local");
   });
@@ -640,7 +640,7 @@ describe("buildGitControl panel", () => {
   });
 
   it("leaves the danger group out of an unmanaged checkout", () => {
-    const ids = sectionIds(buildGitControl(featureBranch({ isPaseoOwnedWorktree: false })));
+    const ids = sectionIds(buildGitControl(featureBranch({ isManagedWorktree: false })));
     expect(ids).not.toContain("danger");
   });
 

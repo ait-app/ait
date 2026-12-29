@@ -11,6 +11,9 @@ import time
 root = Path.cwd()
 mode = (root / "mode").read_text() if (root / "mode").exists() else ""
 args = sys.argv[1:]
+if args == ["--version"]:
+    print("1.19.6" if mode == "old-cli" else "2.0.25")
+    sys.exit(0)
 port = int(args[args.index("--port") + 1])
 expected = "Basic " + base64.b64encode(("opencode:" + os.environ["OPENCODE_PASSWORD"]).encode()).decode()
 

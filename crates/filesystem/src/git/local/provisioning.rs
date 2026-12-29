@@ -32,7 +32,7 @@ impl DirectorySource for LocalDirectorySource {
                 current_branch: None,
                 remote_url: None,
                 worktree_root: None,
-                is_paseo_owned_worktree: false,
+                is_managed_worktree: false,
                 main_repo_root: None,
             });
         }
@@ -58,7 +58,7 @@ impl DirectorySource for LocalDirectorySource {
             current_branch,
             remote_url,
             worktree_root: Some(path_text(&worktree_root)?),
-            is_paseo_owned_worktree: false,
+            is_managed_worktree: false,
             main_repo_root,
         })
     }

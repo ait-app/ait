@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 expected = read_method_specs()
 client = "\n".join(
     (ROOT / "packages/client/src/protocol" / file).read_text()
-    for file in ["methods.ts", "relay-methods.ts", "connection.ts"]
+    for file in ["methods.ts", "connection.ts"]
 )
 actual = {
     name: (kind, method)
@@ -29,10 +29,20 @@ if not actual or any(
 snapshot = json.loads(
     (ROOT / "scripts/fixtures/paseo/paseo-api-contracts.json").read_text()
 )
+# Methods retired since the pinned audit must be absent from both active catalogs.
+excluded = {
+    line
+    for line in (ROOT / "scripts/fixtures/paseo/excluded-inbound.txt").read_text().splitlines()
+    if line and not line.startswith("#")
+}
 for entry in snapshot["entries"]:
     if entry["excluded"]:
         continue
     name = entry["canonical"]
+    if entry["name"] in excluded:
+        if name in expected or name in actual:
+            raise SystemExit(f"Retired Ait method is still available: {name}")
+        continue
     kind = entry["kind"]
     if expected.get(name) != kind or actual.get(name) != (kind, name):
         raise SystemExit(f"Missing or mismatched Ait method: {name}")

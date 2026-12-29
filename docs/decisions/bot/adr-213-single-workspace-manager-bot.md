@@ -12,6 +12,8 @@ paths:
 
 # ADR-213：单 Workspace 管理者 Bot 与 v2 接口
 
+- 修订说明（2026-12-27）：0.4.0 已移除启动时清退旧多 Bot 隐藏 Agent 和删除 `<data>/bots/` 的一次性操作。见[Bot 存储](../../architecture/bot.md#存储)。
+
 - 状态说明：接受（阶段 1 已随 0.1.30 发布；阶段 2 客户端见 ADR-214；阶段 3 权限与 MCP 见 ADR-215）
 - 关系：取代 [ADR-139](adr-139-workspace-bots-and-owned-channels.md) 中多 Bot、人格和 `botId` 寻址（第 1、2、5 条相关部分）以及记忆位置（第 7 条）；
   修订 [ADR-141](../clients/adr-141-experimental-workspace-bots.md) 的标签页身份与能力名（客户端见 [ADR-214](../clients/adr-214-workspace-bot-tab-v2.md)）；

@@ -35,7 +35,7 @@ export interface IsolationAvailability {
   canReadOnly: boolean;
 }
 
-/** True for every isolation level that places the workspace in one new Paseo-owned worktree. */
+/** True for every isolation level that places the workspace in one new managed worktree. */
 export function createsWorktree(isolation: WorkspaceIsolation): boolean {
   return isolation === "worktree" || isolation === "sandboxed-worktree";
 }

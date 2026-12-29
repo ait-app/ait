@@ -323,25 +323,17 @@ fn status_updates_reject_invalid_records_and_identity_changes() {
 }
 
 #[test]
-fn legacy_labels_are_rewritten_on_load() {
-    let temp = tempfile::tempdir().expect("temporary directory");
+fn stored_label_keys_round_trip_unchanged() {
+    let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("agents.json");
-    let mut legacy = record("agent");
-    legacy
+    let mut agent = record("agent");
+    agent
         .labels
         .insert("paseo.parent-agent-id".to_owned(), "parent".to_owned());
-    std::fs::write(&path, serde_json::to_vec(&[legacy]).expect("encode")).expect("write");
-    let current = BTreeMap::from([("ait.agent.parent-id".to_owned(), "parent".to_owned())]);
+    FileBackedAgentRuntimeRegistry::new(path.clone())
+        .upsert(&agent)
+        .unwrap();
 
-    let registry = FileBackedAgentRuntimeRegistry::new(path.clone());
-    registry.initialize().expect("initialize");
-    assert_eq!(registry.get("agent").unwrap().unwrap().labels, current);
-    drop(registry);
-
-    let document: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("decode");
-    assert_eq!(
-        document["agents"][0]["labels"],
-        serde_json::json!({"ait.agent.parent-id": "parent"})
-    );
+    let registry = FileBackedAgentRuntimeRegistry::new(path);
+    assert_eq!(registry.get("agent").unwrap().unwrap().labels, agent.labels);
 }

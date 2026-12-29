@@ -91,7 +91,7 @@ fn partial_configuration_validates_nested_values_without_requiring_a_full_docume
 }
 
 #[test]
-fn status_and_pairing_shapes_match_paseo_payload_fields() {
+fn status_reports_process_and_providers_without_relay_settings() {
     let status = DaemonStatus {
         server_id: "srv-1".to_owned(),
         version: Some("1.2.3".to_owned()),
@@ -99,7 +99,6 @@ fn status_and_pairing_shapes_match_paseo_payload_fields() {
         node_path: "/bin/server".to_owned(),
         started_at: None,
         listen: Some("127.0.0.1:6767".to_owned()),
-        relay: None,
         providers: vec![ProviderAvailability {
             provider: "codex".to_owned(),
             available: false,
@@ -111,7 +110,7 @@ fn status_and_pairing_shapes_match_paseo_payload_fields() {
         json!({
             "serverId":"srv-1", "version":"1.2.3", "pid":42,
             "nodePath":"/bin/server", "startedAt":null,
-            "listen":"127.0.0.1:6767", "relay":null,
+            "listen":"127.0.0.1:6767",
             "providers":[{"provider":"codex","available":false,"error":"missing"}]
         })
     );

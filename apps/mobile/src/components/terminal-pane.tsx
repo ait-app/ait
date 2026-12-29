@@ -144,9 +144,6 @@ export function TerminalPane({
   const hostReady = client !== null && isConnected;
   const isTerminalPresented = retainedPanelActive && isWorkspaceFocused;
   const hasServerInfo = useSessionStore((state) => Boolean(state.sessions[serverId]?.serverInfo));
-  const supportsTerminalRestoreModes = useSessionStore(
-    (state) => state.sessions[serverId]?.serverInfo?.features?.["terminal-restore-modes"] === true,
-  );
   const supportsTerminalInputModeReplay = useSessionStore(
     (state) =>
       state.sessions[serverId]?.serverInfo?.features?.["terminal-input-mode-replay"] === true,
@@ -453,7 +450,6 @@ export function TerminalPane({
 
   const getStreamRestoreOptions = useStableEvent(() =>
     resolveTerminalRestoreOptions({
-      supportsTerminalRestoreModes,
       canClaimSize: canClaimPresentedTerminalSize(),
       size: measuredTerminalSizeRef.current,
     }),

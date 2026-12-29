@@ -1,5 +1,5 @@
 export const PARENT_AGENT_ID_LABEL = "ait.agent.parent-id";
-/** What daemons that predate the rename write; still read so those connections keep their tree. */
+// COMPAT(0.5.0): keep older hosts’ parent links until the label cutover, no earlier than 2027-03-01.
 export const LEGACY_PARENT_AGENT_ID_LABEL = "paseo.parent-agent-id";
 /** Written by a daemon that was called from another host: that host's `serverId` and the caller agent. */
 export const PARENT_SERVER_ID_LABEL = "ait.parent.server-id";

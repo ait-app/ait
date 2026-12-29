@@ -20,7 +20,6 @@ pub(super) fn implemented_methods() -> impl Iterator<Item = model::methods::Meth
         .chain(filesystem::implemented_methods())
         .chain(provider::implemented_methods())
         .chain(terminal::implemented_methods())
-        .chain(relay::rpc::METHODS.iter().copied())
         .chain(crate::publication::METHODS.iter().copied())
         .chain(crate::shares::rpc::METHODS.iter().copied())
 }

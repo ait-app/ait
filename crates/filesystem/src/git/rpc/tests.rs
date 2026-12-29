@@ -299,7 +299,7 @@ fn status_projection_preserves_managed_checkout_facts() {
     )
     .unwrap();
     assert_eq!(result["isGit"], true);
-    assert_eq!(result["isPaseoOwnedWorktree"], true);
+    assert_eq!(result["isManagedWorktree"], true);
     assert_eq!(result["mainRepoRoot"], "/main");
     assert_eq!(result["aheadBehind"], json!({"ahead":2,"behind":1}));
 }

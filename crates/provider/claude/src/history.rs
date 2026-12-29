@@ -97,7 +97,17 @@ pub(super) fn read(
         }
         Err(_) => return Err(AgentSessionError::Failed),
     };
-    let mut history = parse(&records, &handle.session_id, &client.images)?;
+    Ok(Some(parse_checked(client, handle, cwd, &records)?))
+}
+
+/// Validate `records` against `handle` and `cwd`, applying persisted host notes and metadata.
+pub(super) fn parse_checked(
+    client: &ClaudeClient,
+    handle: &AgentPersistenceHandle,
+    cwd: &str,
+    records: &[Value],
+) -> Result<SessionHistory, AgentSessionError> {
+    let mut history = parse(records, &handle.session_id, &client.images)?;
     if Path::new(&history.descriptor.cwd).canonicalize().ok() != Path::new(cwd).canonicalize().ok()
     {
         return Err(AgentSessionError::Rejected);
@@ -115,6 +125,12 @@ pub(super) fn read(
             .as_ref()
             .and_then(|metadata| metadata.get("clientMessageIds")),
     )?;
+    let anchors = super::rewind::Anchors::restore(
+        handle
+            .metadata
+            .as_ref()
+            .and_then(|metadata| metadata.get(super::rewind::ANCHORS)),
+    )?;
     for entry in &mut history.entries {
         inputs.decorate(entry);
     }
@@ -128,7 +144,12 @@ pub(super) fn read(
             .resume_metadata
             .insert("controlNotes".to_owned(), saved);
     }
-    Ok(Some(history))
+    if let Some(saved) = anchors.saved() {
+        history
+            .resume_metadata
+            .insert(super::rewind::ANCHORS.to_owned(), saved);
+    }
+    Ok(history)
 }
 
 pub(super) fn read_records(path: &Path) -> std::io::Result<Vec<Value>> {
@@ -187,6 +208,15 @@ pub(super) fn parse(
     id: &str,
     images: &provider_native::images::ImageStore,
 ) -> Result<SessionHistory, AgentSessionError> {
+    parse_with_open_tools(records, id, images).map(|(history, _)| history)
+}
+
+/// Replay `records` and also return any unanswered `tool_use` call IDs remaining at the end.
+pub(super) fn parse_with_open_tools(
+    records: &[Value],
+    id: &str,
+    images: &provider_native::images::ImageStore,
+) -> Result<(SessionHistory, Vec<String>), AgentSessionError> {
     let mut stream = Stream::replay(images.clone());
     let mut usage = provider_native::usage::ClaudeUsage::default();
     let mut entries = Vec::new();
@@ -218,7 +248,9 @@ pub(super) fn parse(
         {
             title = Some(value.to_owned());
         }
-        if record["type"] == "user" && !super::synthetic::injected(record) {
+        if (record["type"] == "user" && !super::synthetic::injected(record))
+            || super::synthetic::queued_user_prompt(record).is_some()
+        {
             active = true;
         }
         if record["type"] == "assistant" {
@@ -228,7 +260,8 @@ pub(super) fn parse(
             {
                 model = Some(value.to_owned());
             }
-            active = record["message"]["stop_reason"] == "tool_use";
+            active = record["message"]["stop_reason"] == "tool_use"
+                && record["isApiErrorMessage"] != true;
         }
         stream.record(record)?;
         usage.observe(record);
@@ -249,14 +282,14 @@ pub(super) fn parse(
         .filter_map(|entry| entry.item["text"].as_str().filter(|text| !text.is_empty()))
         .collect();
     let preview = |text: &&str| text.chars().take(300).collect::<String>();
-    Ok(SessionHistory {
-        resume_metadata: usage
-            .saved()
-            .map(|saved| std::collections::BTreeMap::from([("lastUsage".to_owned(), saved)]))
-            .unwrap_or_default(),
+    let open_tools: Vec<String> = stream.tools.into_keys().collect();
+    let history = SessionHistory {
+        resume_metadata: usage.saved().map_or_default(|saved| {
+            std::collections::BTreeMap::from([("lastUsage".to_owned(), saved)])
+        }),
         parent_id: None,
         created_at: created.ok_or(AgentSessionError::Failed)?,
-        active: active || !stream.tools.is_empty(),
+        active: active || !open_tools.is_empty(),
         config: StoredAgentConfig {
             model,
             ..StoredAgentConfig::default()
@@ -272,7 +305,8 @@ pub(super) fn parse(
             last_activity_at: updated.ok_or(AgentSessionError::Failed)?,
         },
         entries,
-    })
+    };
+    Ok((history, open_tools))
 }
 
 pub(super) fn list(

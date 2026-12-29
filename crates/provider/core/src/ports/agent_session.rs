@@ -755,6 +755,17 @@ pub trait AgentClient: Debug + Send + Sync {
         self.validate_config(&spec.config)
     }
 
+    /// Return whether `config` preserves the native session binding in `handle`.
+    /// Check the saved state without I/O or opening a writer. Most providers can apply
+    /// any otherwise valid selection when the session reopens.
+    fn accepts_saved_config(
+        &self,
+        _handle: &AgentPersistenceHandle,
+        _config: &StoredAgentConfig,
+    ) -> bool {
+        true
+    }
+
     /// Inspect launch and authentication availability without exposing credentials.
     /// Unavailable catalog snapshots may display this guidance; keep it within 4096 bytes.
     /// # Errors

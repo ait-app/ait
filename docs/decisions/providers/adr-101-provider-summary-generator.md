@@ -13,6 +13,8 @@ paths:
 
 # ADR-101：Provider 拥有摘要生成能力
 
+- 修订说明（2026-12-27）：0.4.0 项目配置只使用 `ait.json`，不再回退读取或复制 `paseo.json`。见[读取规则](../../operations/workspace-automation.md#文件位置与读取规则)。
+
 - 范围：辅助摘要生成接口、配置注入和跨组件消费。
 - 修订：[ADR-058](adr-058-daemon-metadata-generation.md) 的生成端口归属与 [ADR-089](adr-089-provider-owned-composition.md) 的生成器组装接口。
 

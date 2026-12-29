@@ -43,7 +43,7 @@ function checkoutStatus(overrides: Partial<CheckoutStatusPayload> = {}): Checkou
     error: null,
     requestId: "checkout-status-1",
     isGit: true,
-    isPaseoOwnedWorktree: false,
+    isManagedWorktree: false,
     repoRoot: cwd,
     currentBranch: "main",
     isDirty: false,
