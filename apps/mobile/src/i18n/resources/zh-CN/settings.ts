@@ -542,7 +542,7 @@ export const settings = {
       unavailable: "连接到这个主机以管理工作区",
       worktrees: {
         title: "Git 工作树",
-        hint: "用于新建的工作树",
+        hint: "创建和管理工作树的方式",
         gitDefault: "Git（默认）",
       },
       archiveMergedPr: {

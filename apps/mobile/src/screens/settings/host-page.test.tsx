@@ -197,6 +197,8 @@ vi.mock("@/components/settings", () => ({
           </option>
         ))}
       </select>
+      {/* Like the real select, a value without an option shows as it is. */}
+      {options.some((option) => option.value === value) ? null : value}
       {error}
     </div>
   ),
@@ -878,6 +880,13 @@ describe("HostWorkspacesPage", () => {
     const select = view.getByLabelText("Git worktrees") as HTMLSelectElement;
     const labels = Array.from(select.options).map((option) => option.textContent);
     expect(labels).toEqual(["Git (default)", "LayerFS", "cow"]);
+  });
+
+  it("shows and keeps a worktree subcommand that is not offered", () => {
+    mocks.config = configWith({ gitWorktreeSubcommand: "my-worktree" });
+    const view = render(<HostWorkspacesPage serverId="remote" />);
+    expect(view.getByText("my-worktree")).toBeTruthy();
+    expect(mocks.patchConfig).not.toHaveBeenCalled();
   });
 
   it("shows why a choice of worktrees was not saved", async () => {

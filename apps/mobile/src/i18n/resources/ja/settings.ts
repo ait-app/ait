@@ -517,7 +517,7 @@ export const settings = {
       unavailable: "ワークスペースを管理するにはこのホストに接続してください",
       worktrees: {
         title: "Git ワークツリー",
-        hint: "新しいワークツリーに使用します",
+        hint: "ワークツリーの作成と管理の方法",
         gitDefault: "Git（既定）",
       },
       archiveMergedPr: {

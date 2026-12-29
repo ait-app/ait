@@ -546,7 +546,7 @@ export const settings = {
       unavailable: "Connect to this host to manage workspaces",
       worktrees: {
         title: "Git worktrees",
-        hint: "Used for new worktrees",
+        hint: "How worktrees are created and managed",
         gitDefault: "Git (default)",
       },
       archiveMergedPr: {

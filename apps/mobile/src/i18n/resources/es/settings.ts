@@ -521,7 +521,7 @@ export const settings = {
       unavailable: "Conéctese a este host para administrar espacios de trabajo",
       worktrees: {
         title: "Árboles de trabajo de Git",
-        hint: "Se usa para los árboles de trabajo nuevos",
+        hint: "Cómo se crean y gestionan los árboles de trabajo",
         gitDefault: "Git (predeterminado)",
       },
       archiveMergedPr: {

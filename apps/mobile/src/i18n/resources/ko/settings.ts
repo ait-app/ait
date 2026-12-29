@@ -514,7 +514,7 @@ export const settings = {
       unavailable: "워크스페이스를 관리하려면 이 호스트에 연결하세요",
       worktrees: {
         title: "Git 작업 트리",
-        hint: "새 작업 트리에 사용합니다",
+        hint: "작업 트리를 만들고 관리하는 방식",
         gitDefault: "Git(기본값)",
       },
       archiveMergedPr: {

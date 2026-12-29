@@ -513,7 +513,7 @@ export const settings = {
       unavailable: "اتصل بهذا المضيف لإدارة مساحات العمل",
       worktrees: {
         title: "أشجار عمل Git",
-        hint: "تُستخدم لأشجار العمل الجديدة",
+        hint: "طريقة إنشاء أشجار العمل وإدارتها",
         gitDefault: "Git (افتراضي)",
       },
       archiveMergedPr: {
