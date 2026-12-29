@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Claude Code** approval requests now show why Claude Code asked. When one of its safety checks
+  asks although the session bypasses permissions, for example for an `rm` it cannot analyze, the
+  card says that the check still needs your approval in that mode. Update the Host daemon and
+  clients to use it.
 - **Git worktrees** in the Host settings is now a choice of Git, LayerFS and cow instead of a text
   field for the subcommand. **LayerFS** is new, on Linux and macOS. Ait includes the `git-layerfs`
   library for this, so a Host only needs the official `layerfs` CLI (2.0.1+) on `PATH`, not the

@@ -4,6 +4,9 @@ use uuid::Uuid;
 use super::config::text;
 use provider_core::ports::agent_session::AgentSessionError;
 
+/// Longest native approval reason shown on a request.
+const REASON_BYTES: usize = 2 * 1024;
+
 #[derive(Debug)]
 pub(super) struct Pending {
     pub(super) agent_id: Option<String>,
@@ -17,7 +20,12 @@ pub(super) struct Pending {
 /// The complete native input stays in [`Pending`] so an approval echoes it unchanged. Tool
 /// requests show bounded argument previews; questions and plans keep their complete input
 /// because the host answers or reviews it.
-pub(super) fn capture(message: &Value) -> Result<Pending, AgentSessionError> {
+///
+/// Tool requests carry Claude Code's reason for asking in `metadata.decisionReason`. It is not the
+/// request's description, which clients show in place of the input where space is short. `bypass`
+/// says that the session skips approvals: a safety check still asks there, so its request is
+/// marked with `metadata.bypassSafetyCheck` for clients to explain the prompt.
+pub(super) fn capture(message: &Value, bypass: bool) -> Result<Pending, AgentSessionError> {
     let native_id = text(message, "request_id")?.to_owned();
     let params = &message["request"];
     if params["subtype"] != "can_use_tool" || !params["input"].is_object() {
@@ -60,14 +68,43 @@ pub(super) fn capture(message: &Value) -> Result<Pending, AgentSessionError> {
                 "behavior":"allow","variant":"secondary"}));
         }
     }
+    let kind = if question {
+        "question"
+    } else if name == "ExitPlanMode" {
+        "plan"
+    } else {
+        "tool"
+    };
+    let mut request = json!({"id":Uuid::new_v4().to_string(),"provider":"claude","name":name,
+        "kind":kind,"input":input,"suggestions":suggestions,"actions":actions});
+    if kind == "tool"
+        && let Some(metadata) = reason_metadata(params, bypass)
+    {
+        request["metadata"] = metadata;
+    }
     Ok(Pending {
         agent_id: params["agent_id"].as_str().map(str::to_owned),
         native_id,
         input: params["input"].clone(),
-        request: json!({"id":Uuid::new_v4().to_string(),"provider":"claude","name":name,
-            "kind":if question {"question"} else if name=="ExitPlanMode" {"plan"} else {"tool"},"input":input,
-            "suggestions":suggestions,"actions":actions}),
+        request,
     })
+}
+
+/// Describe why Claude Code asked, or `None` when it gave no reason.
+fn reason_metadata(params: &Value, bypass: bool) -> Option<Value> {
+    let mut metadata = serde_json::Map::new();
+    if let Some(reason) = params["decision_reason"]
+        .as_str()
+        .map(str::trim)
+        .filter(|reason| !reason.is_empty())
+    {
+        let reason = provider_native::tool_detail::truncate(reason, REASON_BYTES, "…");
+        metadata.insert("decisionReason".to_owned(), json!(reason));
+    }
+    if bypass && params["decision_reason_type"] == "safetyCheck" {
+        metadata.insert("bypassSafetyCheck".to_owned(), json!(true));
+    }
+    (!metadata.is_empty()).then_some(Value::Object(metadata))
 }
 
 pub(super) fn resolve(pending: &Pending, response: &Value) -> Result<Value, AgentSessionError> {

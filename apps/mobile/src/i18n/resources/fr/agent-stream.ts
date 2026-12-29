@@ -25,6 +25,8 @@ export const agentStream = {
     accept: "Accepter",
     implement: "Mettre en œuvre",
     question: "Comment souhaitez-vous procéder ?",
+    bypassSafetyCheck:
+      "Contrôle de sécurité de Claude Code : votre approbation reste nécessaire en mode « {{mode}} ».",
     proposedPlan: "Plan proposé",
   },
 };
