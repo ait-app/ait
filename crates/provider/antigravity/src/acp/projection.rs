@@ -142,6 +142,7 @@ impl Projection {
             if let Some(name) = update["name"].as_str() {
                 update["title"] = json!(name);
             }
+            unwrap_mcp_call(&mut update);
             // When `session/cancel` is in flight, AGY closes open tools with synthetic
             // `status: "failed"` (or `status: "completed"` for cancelled `schedule` timers)
             // updates carrying no output before returning `stopReason: "cancelled"`.
@@ -419,6 +420,35 @@ impl Projection {
             self.daemons.retire_cancelled(cancelled_ids);
         }
     }
+}
+
+/// Show an MCP call as the tool it runs instead of AGY's shared `call_mcp_tool` wrapper.
+///
+/// AGY sends `{ServerName, ToolName, Arguments}` for every MCP tool. The card takes the
+/// `mcp__<server>__<tool>` name that clients recognize and the tool's own arguments. A wrapper
+/// without both names is left unchanged, and an update without input keeps the card's name.
+fn unwrap_mcp_call(update: &mut Value) {
+    if update["name"] != "call_mcp_tool" {
+        return;
+    }
+    if update["sessionUpdate"] == "tool_call_update" && update.get("rawInput").is_none() {
+        if let Some(fields) = update.as_object_mut() {
+            fields.remove("title");
+        }
+        return;
+    }
+    let raw = &update["rawInput"];
+    let (Some(server), Some(tool)) = (
+        raw["ServerName"].as_str().filter(|name| !name.is_empty()),
+        raw["ToolName"].as_str().filter(|name| !name.is_empty()),
+    ) else {
+        return;
+    };
+    update["title"] = json!(format!("mcp__{server}__{tool}"));
+    update["rawInput"] = match update["rawInput"]["Arguments"].take() {
+        Value::Null => json!({}),
+        arguments => arguments,
+    };
 }
 
 /// Copy the card fields of a native `rawInput`, each text bounded, so large arguments keep their
