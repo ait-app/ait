@@ -521,7 +521,7 @@ export const settings = {
       unavailable: "Conéctese a este host para administrar espacios de trabajo",
       worktreeSubcommand: {
         title: "Subcomando de Git para árboles de trabajo",
-        hint: "Escribe cow para usar git cow con los mismos argumentos. Escribe worktree para restaurar el valor predeterminado.",
+        hint: "Escribe cow para usar git cow con los mismos argumentos. Escribe layerfs para guardar los árboles de trabajo en LayerFS (Linux o macOS; requiere layerfs oficial 2.0.1 o posterior en el host). Escribe worktree para restaurar el valor predeterminado.",
         invalid: "Escribe solo el nombre del subcomando, por ejemplo, cow.",
       },
       archiveMergedPr: {

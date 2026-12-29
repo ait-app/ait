@@ -519,7 +519,7 @@ export const settings = {
       unavailable: "Conecte-se a este host para gerenciar workspaces",
       worktreeSubcommand: {
         title: "Subcomando do Git para árvores de trabalho",
-        hint: "Digite cow para usar git cow com os mesmos argumentos. Digite worktree para restaurar o padrão.",
+        hint: "Digite cow para usar git cow com os mesmos argumentos. Digite layerfs para manter as árvores de trabalho no LayerFS (Linux ou macOS; requer o layerfs oficial 2.0.1 ou posterior no host). Digite worktree para restaurar o padrão.",
         invalid: "Digite apenas o nome do subcomando, como cow.",
       },
       archiveMergedPr: {

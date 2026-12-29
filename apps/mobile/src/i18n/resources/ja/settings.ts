@@ -517,7 +517,7 @@ export const settings = {
       unavailable: "ワークスペースを管理するにはこのホストに接続してください",
       worktreeSubcommand: {
         title: "Git ワークツリーのサブコマンド",
-        hint: "cow と入力すると、引数はそのままで git cow を使います。既定値に戻すには worktree と入力してください。",
+        hint: "cow と入力すると、引数はそのままで git cow を使います。layerfs と入力すると、ワークツリーを LayerFS に保存します（Linux または macOS。ホストに公式の layerfs 2.0.1 以降が必要です）。既定値に戻すには worktree と入力してください。",
         invalid: "cow のようにサブコマンド名だけを入力してください。",
       },
       archiveMergedPr: {

@@ -524,7 +524,7 @@ export const settings = {
       unavailable: "Connectez-vous à cet hôte pour gérer les espaces de travail",
       worktreeSubcommand: {
         title: "Sous-commande Git pour les arbres de travail",
-        hint: "Saisissez cow pour utiliser git cow avec les mêmes arguments. Saisissez worktree pour rétablir la valeur par défaut.",
+        hint: "Saisissez cow pour utiliser git cow avec les mêmes arguments. Saisissez layerfs pour conserver les arbres de travail dans LayerFS (Linux ou macOS, avec layerfs officiel 2.0.1 ou ultérieur sur l'hôte). Saisissez worktree pour rétablir la valeur par défaut.",
         invalid: "Saisissez uniquement le nom de la sous-commande, par exemple cow.",
       },
       archiveMergedPr: {
