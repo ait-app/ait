@@ -511,10 +511,10 @@ export const settings = {
     },
     workspaces: {
       unavailable: "اتصل بهذا المضيف لإدارة مساحات العمل",
-      worktreeSubcommand: {
-        title: "الأمر الفرعي لشجرة عمل Git",
-        hint: "أدخل cow لاستخدام git cow بالوسائط نفسها. أدخل layerfs لحفظ أشجار العمل في LayerFS (يتطلب layerfs الرسمي 2.0.1 أو أحدث على المضيف). أدخل worktree لاستعادة الإعداد الافتراضي.",
-        invalid: "أدخل اسم الأمر الفرعي فقط، مثل cow.",
+      worktrees: {
+        title: "أشجار عمل Git",
+        hint: "تُستخدم لأشجار العمل الجديدة",
+        gitDefault: "Git (افتراضي)",
       },
       archiveMergedPr: {
         title: "أرشفة مساحات العمل ذات طلبات السحب المدمجة",

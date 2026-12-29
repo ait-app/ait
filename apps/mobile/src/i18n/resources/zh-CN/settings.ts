@@ -540,10 +540,10 @@ export const settings = {
     },
     workspaces: {
       unavailable: "连接到这个主机以管理工作区",
-      worktreeSubcommand: {
-        title: "Git 工作树子命令",
-        hint: "填写 cow 即可使用 git cow，其他参数保持不变。填写 layerfs 可把工作树存入 LayerFS（主机需安装官方 layerfs 2.0.1 或更高版本）。填回 worktree 可恢复默认设置。",
-        invalid: "只填写子命令名称，例如 cow。",
+      worktrees: {
+        title: "Git 工作树",
+        hint: "用于新建的工作树",
+        gitDefault: "Git（默认）",
       },
       archiveMergedPr: {
         title: "归档已合并 PR 的工作区",
