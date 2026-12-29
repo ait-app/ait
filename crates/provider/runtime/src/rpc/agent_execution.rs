@@ -1309,6 +1309,7 @@ const fn map_manager(error: &AgentManagerError) -> ErrorCode {
         AgentManagerError::Session
         | AgentManagerError::History(_)
         | AgentManagerError::Registry => ErrorCode::AgentIo,
+        AgentManagerError::SignInRequired => ErrorCode::ProviderSignInRequired,
     }
 }
 

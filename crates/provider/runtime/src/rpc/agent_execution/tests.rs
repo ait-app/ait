@@ -7,6 +7,10 @@ fn rejected_session_operations_are_invalid_requests_not_provider_io_failures() {
         ErrorCode::InvalidMessage
     );
     assert_eq!(map_manager(&AgentManagerError::Session), ErrorCode::AgentIo);
+    assert_eq!(
+        map_manager(&AgentManagerError::SignInRequired),
+        ErrorCode::ProviderSignInRequired
+    );
 }
 
 #[test]

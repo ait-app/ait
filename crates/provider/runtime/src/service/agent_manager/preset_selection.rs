@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use domain::agent_runtime::{ModelPresetReference, ModelPresetState, StoredAgentConfig};
+use provider_core::ports::agent_session::AgentSessionError;
 use provider_core::ports::preset::Preset;
 use provider_core::protocol::agent_config::{ConfigPatch, NullableSetting};
 use serde_json::Value;
@@ -262,7 +263,10 @@ impl super::AgentManager {
                         workspace_id: None,
                     })
                     .await
-                    .map_err(|_| ErrorCode::InvalidMessage)?;
+                    .map_err(|error| match error {
+                        AgentSessionError::SignInRequired => ErrorCode::ProviderSignInRequired,
+                        _ => ErrorCode::InvalidMessage,
+                    })?;
                 Ok(PreparedPreset {
                     id: record.id,
                     expected_revision: record.config_revision,

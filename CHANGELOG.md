@@ -5,12 +5,17 @@
 - Setting **Git worktree subcommand** to `layerfs` on Linux or macOS now keeps worktrees in
   LayerFS. Ait includes the `git-layerfs` library for this, so a Host only needs the official
   `layerfs` CLI (2.0.1+) on `PATH`, not the `git layerfs` command. Ait isolates its LayerFS stores
-  under the managed worktrees directory, shares a clean base per repository, guards mounts across both Linux FUSE
-  and macOS loopback NFS, remounts worktrees on daemon startup, periodically checkpoints live
-  worktrees and compacts idle stores, and continues to unmount existing LayerFS worktrees safely
-  even if you switch the setting back to `worktree`. A LayerFS that hangs does not keep the
-  daemon from starting, and removing a worktree stops, keeping its files, when it cannot be
+  under the managed worktrees directory, shares a clean base per repository, guards mounts across
+  both Linux FUSE and macOS loopback NFS, remounts worktrees on daemon startup, periodically
+  checkpoints live worktrees and compacts idle stores, and continues to unmount existing LayerFS
+  worktrees safely even if you switch the setting back to `worktree`. A LayerFS that hangs does not
+  keep the daemon from starting, and removing a worktree stops, keeping its files, when it cannot be
   unmounted. Update the Host daemon to use it.
+- Fixed **Antigravity** showing `agent_io` or `provider session failed` when AGY 1.6.4 is signed
+  out. Creating or restoring an Agent, switching its model, sending a queued message, the model
+  list and the usage page now say that the provider is signed out on this Host and needs a
+  sign-in with its CLI. Custom clients receive the new error code `provider_sign_in_required`.
+  Update the Host daemon to use it.
 
 ## 0.4.1 - 2026-12-29
 

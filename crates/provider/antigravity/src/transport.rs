@@ -127,9 +127,9 @@ pub(super) async fn query(
             .map_err(|_| AgentSessionError::Failed)?;
         if !status.success() {
             process.finish_diagnostics().await;
-            tracing::warn!(%status, message = process.diagnostics.failure()
-                .unwrap_or(Failure::Exit).message(), "AGY query failed");
-            return Err(AgentSessionError::Failed);
+            let failure = process.diagnostics.failure().unwrap_or(Failure::Exit);
+            tracing::warn!(%status, message = failure.message(), "AGY query failed");
+            return Err(failure.session());
         }
         Ok(bytes)
     })
