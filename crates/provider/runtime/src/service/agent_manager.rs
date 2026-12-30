@@ -931,6 +931,65 @@ impl AgentManager {
         self.archive_finished().await
     }
 
+    /// Release idle native transports for registered sessions with no active turn, queued input,
+    /// or pending host-tracked interaction, while preserving their live manager registration.
+    ///
+    /// Adapters decide whether their underlying process can be closed and later reconnected.
+    ///
+    /// # Errors
+    /// Returns registry failures when pending input or durable handles cannot be checked.
+    pub(crate) async fn release_idle_sessions(&mut self) -> Result<(), AgentManagerError> {
+        let ids = self.live.keys().cloned().collect::<Vec<_>>();
+        for id in ids {
+            if self.preset_refreshes.contains_key(&id) {
+                continue;
+            }
+            if self
+                .has_pending_input(&id)
+                .map_err(|_| AgentManagerError::Registry)?
+            {
+                continue;
+            }
+            let Some(agent) = self.live.get_mut(&id) else {
+                continue;
+            };
+            if !agent.registered
+                || agent.turn.is_some()
+                || agent.pending.is_some()
+                || agent.pending_runtime.is_some()
+                || agent.pending_input_at.is_some()
+                || agent.exclusive
+                || agent.session.pending_foreground()
+                || agent.session.realtime_active()
+                || !agent.session.pending_permissions().is_empty()
+                || !agent.child_controls.values().all(Option::is_some)
+            {
+                continue;
+            }
+            match streaming::persist_handle(self.registry.as_ref(), &id, agent) {
+                Err(error @ (AgentManagerError::Session | AgentManagerError::NotFound(_))) => {
+                    tracing::warn!(
+                        provider = %agent.record.provider,
+                        agent_id = %id,
+                        error_kind = %error,
+                        "Native provider handle could not be recorded before idle release"
+                    );
+                    continue;
+                }
+                result => result?,
+            }
+            if let Err(error) = agent.session.release_idle().await {
+                tracing::warn!(
+                    provider = %agent.record.provider,
+                    agent_id = %id,
+                    error_kind = %error,
+                    "Idle native provider transport release failed"
+                );
+            }
+        }
+        Ok(())
+    }
+
     /// Close writers whose durable records were archived or removed by metadata operations.
     ///
     /// # Errors

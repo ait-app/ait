@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **ACP providers (Antigravity, MiniMax Code, DeepSeek Harness ACP mode, and OpenCode)** now
+  close and reap idle native ACP child processes (`session/close`) once a session is completely
+  idle (no active turn, queued input, pending approvals/questions, running `IsDaemon: true`
+  daemons, or active background subagents), while keeping the Agent registered as `idle` and
+  transparently reconnecting to the same native conversation (`session/resume` or `session/load`)
+  on the next message. This prevents idle `agy acp` and other ACP processes from staying resident
+  and blocking account switching or upgrades. Update the Host daemon to use it.
 - **Workspace storage**: when workspaces share deduplicated storage, Host Settings → Storage now
   opens with a summary of their logical size, actual disk usage, savings and reclaimable space,
   with **Compact & reclaim space** (`workspace.storage.compact.request`) and **Health check**
