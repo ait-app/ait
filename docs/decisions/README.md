@@ -112,9 +112,10 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 ## 工作区、文件与 Git
 
+- [ADR-1281：非 Git 目录用 LayerFS 副本隔离，改动经冲突检查写回](workspace/adr-1281-layerfs-isolated-directory-workspaces.md)
 - [ADR-1280：LayerFS 工作树空闲时自动共享构建缓存基线](workspace/adr-1280-automatic-layerfs-build-cache-sharing.md)
 - [ADR-1279：存储面板展示共享存储的去重占用、按需压缩体检与 Linux 轮询快路](workspace/adr-1279-layerfs-storage-usage-and-compaction.md)
-- [ADR-1269：LayerFS 工作树由 git-layerfs 库管理](workspace/adr-1269-layerfs-worktrees.md)（经 [ADR-1279](workspace/adr-1279-layerfs-storage-usage-and-compaction.md)、[ADR-1280](workspace/adr-1280-automatic-layerfs-build-cache-sharing.md) 修订）
+- [ADR-1269：LayerFS 工作树由 git-layerfs 库管理](workspace/adr-1269-layerfs-worktrees.md)（经 [ADR-1279](workspace/adr-1279-layerfs-storage-usage-and-compaction.md)、[ADR-1280](workspace/adr-1280-automatic-layerfs-build-cache-sharing.md)、[ADR-1281](workspace/adr-1281-layerfs-isolated-directory-workspaces.md) 修订）
 - [ADR-1236：super workspace 的成员可以增删，合成 Project 只在有 Workspace 时存在](workspace/adr-1236-super-workspace-members.md)
 - [ADR-1195：按请求测量 Workspace 目录的磁盘占用](workspace/adr-1195-workspace-storage-usage.md)（经 [ADR-1279](workspace/adr-1279-layerfs-storage-usage-and-compaction.md) 修订）
 - [ADR-1190：Workspace 运行时缓存只依赖 Git 与 Forge 端口](workspace/adr-1190-workspace-runtime-through-ports.md)
