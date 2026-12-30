@@ -83,7 +83,7 @@ fn parse_secret(value: &str) -> Result<SecretString, String> {
 /// Resolve the explicit data directory, or the first existing default under `HOME`, to an
 /// absolute path: the daemon leaves the directory it was started from, and a relative path
 /// would then name another place.
-/// Returns an error when no directory can be chosen, it is empty or it cannot be made absolute.
+/// Returns an error when no directory can be chosen or it cannot be made absolute.
 pub(super) fn data_directory(
     cli: &Cli,
     env: impl Fn(&str) -> Option<OsString>,
@@ -91,13 +91,17 @@ pub(super) fn data_directory(
     let path = cli
         .data_dir
         .clone()
-        .or_else(|| env("AIT_SERVER_DATA_DIR").map(PathBuf::from))
-        .or_else(|| env("HOME").map(|home| data_home::resolve(Path::new(&home))))
+        .or_else(|| nonblank(env("AIT_SERVER_DATA_DIR")).map(PathBuf::from))
+        .or_else(|| nonblank(env("HOME")).map(|home| data_home::resolve(Path::new(&home))))
         .context("set --data-dir or AIT_SERVER_DATA_DIR when HOME is unavailable")?;
-    if path.as_os_str().is_empty() {
-        bail!("data directory must not be empty");
-    }
     std::path::absolute(&path).context("resolve data directory")
+}
+
+/// Treat an empty or whitespace-only environment value as unset. Service managers and shell
+/// profiles export such a value for a variable left blank, and as a path it would name the
+/// launch directory or a directory called by spaces instead of the default.
+fn nonblank(value: Option<OsString>) -> Option<OsString> {
+    value.filter(|value| value.to_str().is_none_or(|text| !text.trim().is_empty()))
 }
 
 #[derive(Debug, Default, Deserialize)]

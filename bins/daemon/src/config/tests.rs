@@ -61,6 +61,39 @@ fn relative_data_directory_resolves_against_the_launch_directory() {
 }
 
 #[test]
+fn blank_data_directory_variable_falls_back_to_the_default_under_home() {
+    for blank in ["", " ", "\t\n"] {
+        let cli = Cli::parse_from(["server"]);
+        let directory = data_directory(&cli, |name| match name {
+            "AIT_SERVER_DATA_DIR" => Some(blank.into()),
+            _ => environment(name),
+        });
+        assert_eq!(
+            directory.unwrap(),
+            PathBuf::from("/unused-home-for-config-test/.ait"),
+            "{blank:?}"
+        );
+    }
+}
+
+#[test]
+fn blank_home_is_unavailable_instead_of_the_launch_directory() {
+    for blank in ["", "  "] {
+        let cli = Cli::parse_from(["server"]);
+        let home = |name: &str| (name == "HOME").then(|| blank.into());
+        assert!(data_directory(&cli, home).is_err(), "{blank:?}");
+        let explicit = |name: &str| match name {
+            "AIT_SERVER_DATA_DIR" => Some("/explicit-data".into()),
+            _ => home(name),
+        };
+        assert_eq!(
+            data_directory(&cli, explicit).unwrap(),
+            PathBuf::from("/explicit-data")
+        );
+    }
+}
+
+#[test]
 fn defaults_are_isolated_and_secrets_are_redacted() {
     let config = load(Cli::parse_from(["server"]), environment).unwrap();
     assert_eq!(
@@ -152,16 +185,6 @@ fn invalid_configuration_fails_without_creating_state() {
         assert!(load(Cli::parse_from(args), environment).is_err());
     }
     assert!(Cli::try_parse_from(["server", "--data-dir", ""]).is_err());
-    assert!(
-        load(Cli::parse_from(["server"]), |name| {
-            if name == "AIT_SERVER_DATA_DIR" {
-                Some(OsString::new())
-            } else {
-                environment(name)
-            }
-        })
-        .is_err()
-    );
     assert!(!missing.exists());
     for contents in [
         "bad toml",

@@ -5,6 +5,10 @@
 - Fixed an `ait.json` saved with a UTF-8 byte order mark, as Notepad and some other Windows
   editors do, being reported as invalid: setup commands and scripts were not read and the project
   settings page could not open the file. Update the Host daemon to use it.
+- Fixed `aitd` refusing to start with "data directory must not be empty" when
+  `AIT_SERVER_DATA_DIR` is set but blank, as an unfilled line in a service file leaves it. A blank
+  value now means the default directory, and a blank `HOME` is reported as unavailable instead
+  of putting the data under the directory `aitd` was started from.
 
 ## 0.4.2 - 2026-12-30
 
