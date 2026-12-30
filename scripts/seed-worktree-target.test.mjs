@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -66,10 +69,15 @@ function repository(t) {
   return { main, worktree };
 }
 
-function build(root) {
+function build(root, artifact = "artifact") {
   mkdirSync(path.join(root, "target/debug/.fingerprint"), { recursive: true });
-  writeFileSync(path.join(root, "target/debug/deps.rlib"), "artifact");
-  for (const unit of ["domain-0123456789abcdef", "domain-extra-0123456789abcdef"]) {
+  writeFileSync(path.join(root, "target/debug/deps.rlib"), artifact);
+  for (const unit of [
+    "domain-0123456789abcdef",
+    "provider-core-0123456789abcdef",
+    "provider_core-abcdef0123456789",
+    "domain-extra-0123456789abcdef",
+  ]) {
     mkdirSync(path.join(root, "target/debug/.fingerprint", unit));
   }
   writeFileSync(path.join(root, "target/.rustc_info.json"), rust);
@@ -82,6 +90,119 @@ test("leaves an existing target directory alone", (t) => {
   mkdirSync(path.join(worktree, "target"));
   assert.match(seedWorktreeTarget(worktree), /already exists/);
   assert.equal(existsSync(path.join(worktree, "target/debug")), false);
+});
+
+test("preserves a LayerFS-inherited warm target directory untouched", (t) => {
+  const { main, worktree } = repository(t);
+  build(main, "main-checkout-artifact");
+  build(worktree, "layerfs-warm-base-artifact");
+  let cloned = false;
+  const result = seedWorktreeTarget(worktree, {
+    copyWithCloneProbe: () => {
+      cloned = true;
+      return true;
+    },
+  });
+  assert.match(result, /already exists/);
+  assert.equal(cloned, false);
+  assert.equal(
+    readFileSync(path.join(worktree, "target/debug/deps.rlib"), "utf8"),
+    "layerfs-warm-base-artifact",
+  );
+  assert.equal(
+    existsSync(path.join(worktree, "target/debug/.fingerprint/domain-0123456789abcdef")),
+    true,
+  );
+});
+
+test("skips safely across devices such as a first LayerFS mount without copying", (t) => {
+  const { main, worktree } = repository(t);
+  build(main, "main-checkout-artifact");
+  let probeCalled = false;
+  let cloneCalled = false;
+  const result = seedWorktreeTarget(worktree, {
+    statSync: (targetPath) => {
+      const info = statSync(targetPath);
+      // Simulate the new worktree living on a LayerFS FUSE/NFS mount distinct from main.
+      const dev = path.resolve(targetPath) === path.resolve(worktree) ? info.dev + 999 : info.dev;
+      return { dev, mtimeMs: info.mtimeMs };
+    },
+    copyWithCloneProbe: () => {
+      probeCalled = true;
+      return true;
+    },
+    cloneEntry: () => {
+      cloneCalled = true;
+      return { status: 0, stderr: "" };
+    },
+  });
+  assert.match(result, /on this volume; skipping the seed/);
+  assert.equal(probeCalled, false);
+  assert.equal(cloneCalled, false);
+  assert.equal(existsSync(path.join(worktree, "target")), false);
+});
+
+test("skips cleanly and removes staging when copy-on-write cloning is unsupported", (t) => {
+  const { main, worktree } = repository(t);
+  build(main);
+  const result = seedWorktreeTarget(worktree, {
+    copyWithCloneProbe: () => false,
+  });
+  assert.match(result, /cannot clone files; skipping the seed/);
+  assert.equal(existsSync(path.join(worktree, "target")), false);
+  assert.deepEqual(
+    spawnSync("ls", [path.join(worktree, ".tmp")], { encoding: "utf8" }).stdout,
+    "",
+  );
+});
+
+test("ignores unmounted or missing sibling worktrees and avoids self-seeding through symlinks", (t) => {
+  const { main, worktree } = repository(t);
+  const stale = path.join(path.dirname(worktree), "unmounted-layerfs");
+  const add = spawnSync("git", ["worktree", "add", "--quiet", "-b", "unmounted", stale], {
+    cwd: main,
+    encoding: "utf8",
+  });
+  assert.equal(add.status, 0, add.stderr);
+  rmSync(stale, { recursive: true, force: true });
+
+  const link = path.join(path.dirname(worktree), "feature-link");
+  symlinkSync(worktree, link);
+  assert.match(seedWorktreeTarget(link), /skipping the seed/);
+  assert.equal(existsSync(path.join(worktree, "target")), false);
+});
+
+test("clones dev artifacts and drops both hyphenated and underscored workspace fingerprints", (t) => {
+  const { main, worktree } = repository(t);
+  build(main);
+  mkdirSync(path.join(worktree, "crates/domain"), { recursive: true });
+  writeFileSync(path.join(worktree, "crates/domain/Cargo.toml"), 'name = "domain"\n');
+  mkdirSync(path.join(worktree, "crates/provider/core"), { recursive: true });
+  writeFileSync(path.join(worktree, "crates/provider/core/Cargo.toml"), 'name = "provider-core"\n');
+
+  const result = seedWorktreeTarget(worktree, {
+    copyWithCloneProbe: (source, destination) => {
+      cpSync(source, destination);
+      return true;
+    },
+    cloneEntry: (source, destination) => {
+      cpSync(source, destination, { recursive: true });
+      return { status: 0, stderr: "" };
+    },
+  });
+  assert.match(result, /Seeded target\//);
+  assert.equal(readFileSync(path.join(worktree, "target/debug/deps.rlib"), "utf8"), "artifact");
+  assert.equal(existsSync(path.join(worktree, "target/release")), false);
+  assert.equal(readFileSync(path.join(worktree, "target/.rustc_info.json"), "utf8"), rust);
+  const fingerprints = path.join(worktree, "target/debug/.fingerprint");
+  assert.equal(existsSync(path.join(fingerprints, "domain-0123456789abcdef")), false);
+  assert.equal(existsSync(path.join(fingerprints, "provider-core-0123456789abcdef")), false);
+  assert.equal(existsSync(path.join(fingerprints, "provider_core-abcdef0123456789")), false);
+  assert.equal(existsSync(path.join(fingerprints, "domain-extra-0123456789abcdef")), true);
+  assert.deepEqual(
+    spawnSync("ls", [path.join(worktree, ".tmp")], { encoding: "utf8" }).stdout,
+    "",
+  );
 });
 
 test("skips quietly when no checkout has been built", (t) => {

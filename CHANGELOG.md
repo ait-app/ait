@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **LayerFS worktrees** now automatically share build and dependency caches across worktrees of the
+  same repository. Once a workspace finishes compiling and becomes idle—with no active Agent turn,
+  running script, setup, or foreground terminal command—the Host updates the repository's shared
+  cache in the background so new worktrees start with pre-warmed builds right away while keeping
+  their source files clean, with no extra settings or manual steps required. Update the Host daemon
+  to use it.
 - **Workspace storage**: when workspaces share deduplicated storage, Host Settings → Storage now
   opens with a summary of their logical size, actual disk usage, savings and reclaimable space,
   with **Compact & reclaim space** (`workspace.storage.compact.request`) and **Health check**

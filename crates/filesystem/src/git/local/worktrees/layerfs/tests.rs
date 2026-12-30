@@ -991,3 +991,181 @@ fn official_layerfs_does_not_show_old_files_under_a_newer_commit() {
         .remove(&adapter.owned(&created.worktree_path).expect("owned"))
         .expect("remove worktree");
 }
+
+#[test]
+fn sync_worktrees_idle_accepts_busy_roots_when_layerfs_is_unused_or_mocked() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let repo = init_repository(temp.path());
+    let log_path = temp.path().join("layerfs.log");
+    let absent = temp.path().join("absent");
+    let mock = write_mock_layerfs(temp.path(), &log_path, &absent, &absent);
+    let adapter = layerfs_adapter(temp.path()).with_layerfs_program(mock);
+
+    // Unused home is a quiet no-op even with busy roots supplied.
+    adapter.sync_worktrees_idle(&[temp.path().join("busy-nowhere")]);
+
+    let first = adapter
+        .create(&branch_off_input(&repo, "idle-mock"))
+        .expect("create mock worktree");
+    let first_path = PathBuf::from(&first.worktree_path);
+    adapter.sync_worktrees_idle(&[first_path]);
+    adapter
+        .remove(&adapter.owned(&first.worktree_path).expect("owned"))
+        .expect("remove mock worktree");
+    assert!(repo.join(".git/layerfs/needs-compact").is_file());
+
+    // Compaction still runs when busy roots only name unrelated paths.
+    adapter.sync_worktrees_idle(&[temp.path().join("other-busy")]);
+    assert!(!repo.join(".git/layerfs/needs-compact").exists());
+}
+
+fn read_base_warm(repo: &Path) -> bool {
+    let bytes = std::fs::read(repo.join(".git/layerfs/base.json")).expect("read base.json");
+    let value: serde_json::Value = serde_json::from_slice(&bytes).expect("parse base.json");
+    value["warm"].as_bool().unwrap_or(false)
+}
+
+fn seed_fake_build_artifacts(worktree: &Path) {
+    std::fs::create_dir_all(worktree.join("target/debug/deps")).expect("deps dir");
+    std::fs::create_dir_all(worktree.join("target/debug/.fingerprint/demo-0123456789abcdef"))
+        .expect("workspace crate fingerprint dir");
+    std::fs::create_dir_all(worktree.join("target/debug/.fingerprint/serde-abcdef0123456789"))
+        .expect("registry crate fingerprint dir");
+    std::fs::create_dir_all(worktree.join("target/debug/incremental")).expect("incremental dir");
+    std::fs::write(
+        worktree.join("target/debug/deps/libcached.rlib"),
+        "precompiled-dependency",
+    )
+    .expect("write cached artifact");
+    std::fs::write(
+        worktree.join("target/debug/.fingerprint/demo-0123456789abcdef/stamp"),
+        "ws",
+    )
+    .expect("write workspace fingerprint");
+    std::fs::write(
+        worktree.join("target/debug/.fingerprint/serde-abcdef0123456789/stamp"),
+        "dep",
+    )
+    .expect("write registry fingerprint");
+    std::fs::write(
+        worktree.join("target/debug/incremental/session"),
+        "transient",
+    )
+    .expect("write incremental file");
+    std::fs::write(worktree.join("target/.cargo-lock"), "").expect("write cargo lock");
+    std::fs::write(worktree.join("README.md"), "dirty edit in builder\n").expect("dirty edit");
+    std::fs::write(worktree.join("scratch.txt"), "untracked scratch\n").expect("untracked file");
+}
+
+fn assert_inherited_warm_cache(second_path: &Path) {
+    assert_eq!(
+        std::fs::read_to_string(second_path.join("target/debug/deps/libcached.rlib"))
+            .expect("inherited artifact"),
+        "precompiled-dependency"
+    );
+    assert!(
+        second_path
+            .join("target/debug/.fingerprint/serde-abcdef0123456789/stamp")
+            .is_file(),
+        "third-party dependency fingerprint stays reusable"
+    );
+    assert!(
+        !second_path
+            .join("target/debug/.fingerprint/demo-0123456789abcdef")
+            .exists(),
+        "workspace crate fingerprint is dropped when tree differs"
+    );
+    assert!(!second_path.join("target/debug/incremental").exists());
+    assert!(!second_path.join("target/.cargo-lock").exists());
+    assert_eq!(
+        std::fs::read_to_string(second_path.join("README.md")).expect("clean README"),
+        "advanced main\n"
+    );
+    assert!(!second_path.join("scratch.txt").exists());
+    assert_eq!(run_git(second_path, &["status", "--porcelain"]), "");
+}
+
+#[test]
+#[ignore = "requires official layerfs 2.0.1+ binary via AIT_LAYERFS_PROGRAM (or PATH)"]
+fn official_layerfs_auto_warms_build_cache_when_idle_and_skips_busy_worktree() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path().canonicalize().expect("canonical tempdir");
+    let repo = init_repository(&root);
+    std::fs::write(repo.join(".gitignore"), "target/\n").expect("write .gitignore");
+    std::fs::create_dir_all(repo.join("crates/demo")).expect("create workspace crate dir");
+    std::fs::write(
+        repo.join("crates/demo/Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    )
+    .expect("write crate manifest");
+    run_git(&repo, &["add", "."]);
+    run_git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Ait Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "--quiet",
+            "-m",
+            "add gitignore and workspace crate",
+        ],
+    );
+
+    let adapter = layerfs_adapter(&root);
+    let first = adapter
+        .create(&branch_off_input(&repo, "builder"))
+        .expect("create first layerfs worktree");
+    let first_path = PathBuf::from(&first.worktree_path);
+    assert!(!read_base_warm(&repo), "initial base starts cold");
+
+    seed_fake_build_artifacts(&first_path);
+
+    // While `first_path` is reported busy, repeated maintenance passes checkpoint its files but
+    // must never promote its build cache into the shared warm base.
+    adapter.sync_worktrees_idle(std::slice::from_ref(&first_path));
+    adapter.sync_worktrees_idle(std::slice::from_ref(&first_path));
+    assert!(
+        !read_base_warm(&repo),
+        "busy worktree must not be promoted to a warm base"
+    );
+
+    // Once `first_path` is idle (and quiescent since the prior checkpoint), maintenance
+    // automatically promotes a clean warm base carrying ignored build artifacts.
+    adapter.sync_worktrees_idle(&[]);
+    assert!(
+        read_base_warm(&repo),
+        "quiescent idle worktree with target/ should promote a warm base"
+    );
+
+    // Advance main so the next worktree checks out a different tree and exercises automatic
+    // workspace-crate Cargo fingerprint invalidation.
+    std::fs::write(repo.join("README.md"), "advanced main\n").expect("advance main");
+    run_git(&repo, &["add", "README.md"]);
+    run_git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Ait Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "--quiet",
+            "-m",
+            "advance main",
+        ],
+    );
+
+    let second = adapter
+        .create(&branch_off_input(&repo, "consumer"))
+        .expect("create second layerfs worktree");
+    assert_inherited_warm_cache(Path::new(&second.worktree_path));
+
+    adapter
+        .remove(&adapter.owned(&first.worktree_path).expect("owned first"))
+        .expect("remove first");
+    adapter
+        .remove(&adapter.owned(&second.worktree_path).expect("owned second"))
+        .expect("remove second");
+}

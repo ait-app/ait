@@ -49,6 +49,8 @@ fn close_until(
             state.scripts.retain(|(workspace, _), process| {
                 process.child.is_some() || !selected.contains(workspace.as_str())
             });
+            drop(state);
+            inner.notify_activity();
             return Ok(());
         }
         drop(state);

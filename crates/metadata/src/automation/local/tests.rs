@@ -472,3 +472,42 @@ fn script_config_reads_ait_json_and_rejects_invalid_content() {
     fs::write(&preferred, "invalid").unwrap();
     assert!(read_config(&LocalProjectConfigStore, directory.path()).is_err());
 }
+
+#[cfg(unix)]
+#[test]
+fn active_workspace_ids_tracks_running_scripts_and_notifies_activity_changes() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    fs::write(
+        directory.path().join("ait.json"),
+        r#"{"scripts":{"hold":{"command":"while :; do sleep 1; done"}}}"#,
+    )
+    .expect("write ait.json");
+    let changes = model::changes::Changes::default();
+    let mut observer = changes.subscribe();
+    let runtime = automation().with_activity_changes(changes);
+    let workspace = placement(directory.path(), "wks_busy_script");
+
+    assert!(runtime.active_workspace_ids().is_empty());
+
+    runtime
+        .start_script(&workspace, "hold", &[])
+        .expect("start script");
+    assert!(
+        observer.has_changed().expect("watch open"),
+        "starting a script notifies activity observers"
+    );
+    observer.borrow_and_update();
+    assert_eq!(
+        runtime.active_workspace_ids(),
+        BTreeSet::from(["wks_busy_script".to_owned()])
+    );
+
+    runtime
+        .stop_script(&workspace, "hold")
+        .expect("stop script");
+    assert!(
+        observer.has_changed().expect("watch open"),
+        "stopping a script notifies activity observers"
+    );
+    assert!(runtime.active_workspace_ids().is_empty());
+}

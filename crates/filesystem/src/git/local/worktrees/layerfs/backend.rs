@@ -102,9 +102,15 @@ impl LayerFs {
             .map_err(|error| worktree_error(&error))
     }
 
-    /// Save every worktree's files, remount those that lost their daemon, and free unused space.
-    pub(in crate::git::local::worktrees) fn maintain(&self) -> Result<(), WorktreeError> {
-        self.0.maintain().map_err(|error| worktree_error(&error))
+    /// Save every worktree's files, remount those that lost their daemon, promote quiescent build
+    /// caches into shared repository bases while excluding `busy_roots`, and free unused space.
+    pub(in crate::git::local::worktrees) fn maintain_idle(
+        &self,
+        busy_roots: &[PathBuf],
+    ) -> Result<(), WorktreeError> {
+        self.0
+            .maintain_idle(busy_roots)
+            .map_err(|error| worktree_error(&error))
     }
 
     /// Return logical usage and backing Store for the `LayerFS` workspace matching or containing
