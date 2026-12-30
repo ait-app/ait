@@ -381,7 +381,7 @@ impl CheckoutRuntime for LocalCheckout {
         let workspace_base = base::resolve(&cwd, Some(&current_branch))?;
         let comparison_base = workspace_base
             .filter(|base| base != &current_branch)
-            .map(|base| most_ahead_base(&cwd, &base))
+            .map(|base| most_ahead_base_ref(&cwd, &base))
             .transpose()?;
         let (workspace_records, base_revision) = if let Some(base) = &comparison_base {
             verify_commit(&cwd, base)?;
@@ -426,7 +426,7 @@ impl CheckoutRuntime for LocalCheckout {
             })
             .collect();
         Ok(CheckoutCommits {
-            base_ref: comparison_base,
+            base_ref: comparison_base.map(|base| short_branch(&base).to_owned()),
             commits,
         })
     }
@@ -1159,16 +1159,6 @@ fn worktree_for_branch(
     Ok(None)
 }
 
-/// [`most_ahead_base_ref`] the way it is shown: a full ref as given, a local branch by its name
-/// and an `origin` branch as `origin/<name>`.
-fn most_ahead_base(cwd: &Path, base: &str) -> Result<String, CheckoutRuntimeError> {
-    let reference = most_ahead_base_ref(cwd, base)?;
-    if reference == base {
-        return Ok(reference);
-    }
-    Ok(short_branch(&reference).to_owned())
-}
-
 /// Full ref of the branch `base` stands for. A full ref is kept and must exist; a branch name is
 /// its local branch or its `origin` branch, whichever is ahead of the other, and the local one
 /// when neither is.
@@ -1256,8 +1246,9 @@ fn comparison_base(cwd: &Path, base: &str) -> Result<String, CheckoutRuntimeErro
     comparison_base_with(base, |reference| ref_exists(cwd, reference))
 }
 
-/// Comparison ref for `base`: full refs are kept, and a branch name prefers its origin tracking
-/// ref when `exists` reports it.
+/// Full comparison ref for `base`: full refs are kept, and a branch name becomes its origin
+/// tracking ref when `exists` reports it, else its local branch ref. A bare name would resolve
+/// to a tag that shares it.
 fn comparison_base_with(
     base: &str,
     exists: impl FnOnce(&str) -> Result<bool, CheckoutRuntimeError>,
@@ -1266,11 +1257,11 @@ fn comparison_base_with(
         return Ok(base.to_owned());
     }
     let name = local_base_name(base)?;
-    let origin = format!("origin/{name}");
-    if exists(&format!("refs/remotes/{origin}"))? {
+    let origin = format!("refs/remotes/origin/{name}");
+    if exists(&origin)? {
         Ok(origin)
     } else {
-        Ok(name)
+        Ok(format!("refs/heads/{name}"))
     }
 }
 

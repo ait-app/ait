@@ -2,7 +2,12 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{CheckoutMergeStrategy, CheckoutRuntime, Fixture, LocalCheckout, git, git_output};
+use super::{
+    CheckoutDiffCompare, CheckoutDiffMode, CheckoutMergeStrategy, CheckoutRuntime, Fixture,
+    LocalCheckout, git, git_output,
+};
+use crate::git::ports::checkout::AheadBehind;
+use crate::git::ports::summary::SummaryRuntime;
 
 /// Commit `file` on the checked-out branch and return the commit.
 fn commit_file(repo: &Path, file: &str, message: &str) -> String {
@@ -191,4 +196,104 @@ fn merge_from_base_names_the_remote_tracking_branch_it_merges() {
         subject(&fixture.repo, "HEAD"),
         "Merge remote-tracking branch 'origin/main' into feature"
     );
+}
+
+const AHEAD_AND_BEHIND_BY_ONE: AheadBehind = AheadBehind {
+    ahead: 1,
+    behind: 1,
+};
+
+#[test]
+fn status_counts_against_the_base_branch_when_a_tag_shares_its_name() {
+    let fixture = Fixture::new();
+    diverged_branches(&fixture, "main");
+
+    let status = runtime(&fixture).status(cwd(&fixture)).expect("status");
+
+    assert_eq!(status.base_ref.as_deref(), Some("main"));
+    assert_eq!(status.ahead_behind, Some(AHEAD_AND_BEHIND_BY_ONE));
+}
+
+#[test]
+fn sidebar_summary_counts_against_the_base_branch_when_a_tag_shares_its_name() {
+    let fixture = Fixture::new();
+    diverged_branches(&fixture, "main");
+
+    let summary = runtime(&fixture)
+        .sidebar_summary(cwd(&fixture))
+        .expect("summary");
+
+    assert_eq!(summary.base_ref.as_deref(), Some("main"));
+    assert_eq!(
+        summary.git.expect("git snapshot").ahead_behind,
+        Some((1, 1))
+    );
+}
+
+/// Check out `feature` one commit ahead of `main`, with a tag named `main` on that commit.
+fn feature_tagged_as_main(fixture: &Fixture) {
+    git(&fixture.repo, &["checkout", "-b", "feature"]);
+    commit_file(&fixture.repo, "feature.txt", "feature change");
+    git(&fixture.repo, &["tag", "main"]);
+}
+
+#[test]
+fn commit_history_starts_at_the_base_branch_when_a_tag_shares_its_name() {
+    let fixture = Fixture::new();
+    feature_tagged_as_main(&fixture);
+
+    let commits = runtime(&fixture).commits(cwd(&fixture)).expect("commits");
+
+    assert_eq!(commits.base_ref.as_deref(), Some("main"));
+    assert_eq!(
+        commits
+            .commits
+            .iter()
+            .map(|commit| (commit.subject.as_str(), commit.is_on_base))
+            .collect::<Vec<_>>(),
+        [("feature change", false), ("base subject", true)]
+    );
+}
+
+#[test]
+fn base_diff_starts_at_the_base_branch_when_a_tag_shares_its_name() {
+    let fixture = Fixture::new();
+    feature_tagged_as_main(&fixture);
+
+    let diff = runtime(&fixture)
+        .diff(
+            cwd(&fixture),
+            &CheckoutDiffCompare {
+                mode: CheckoutDiffMode::Base,
+                base_ref: None,
+                ignore_whitespace: false,
+            },
+        )
+        .expect("base diff");
+
+    assert_eq!(
+        diff.files
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect::<Vec<_>>(),
+        ["feature.txt"]
+    );
+}
+
+#[test]
+fn branch_suggestions_count_the_branch_when_a_tag_shares_its_name() {
+    let fixture = Fixture::new();
+    add_origin(&fixture);
+    git(&fixture.repo, &["checkout", "-b", "feature"]);
+    git(&fixture.repo, &["push", "-u", "origin", "feature"]);
+    git(&fixture.repo, &["tag", "feature"]);
+    commit_file(&fixture.repo, "feature.txt", "feature change");
+
+    let suggestions = runtime(&fixture)
+        .branch_suggestions(cwd(&fixture), Some("feature"), 10)
+        .expect("suggestions");
+
+    assert_eq!(suggestions[0].name, "feature");
+    assert_eq!(suggestions[0].local_ahead, Some(1));
+    assert_eq!(suggestions[0].local_behind, Some(0));
 }

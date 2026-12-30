@@ -195,7 +195,8 @@ pub(super) fn list_branch_suggestions(
                     if local == remote {
                         Some((0, 0))
                     } else {
-                        compare_refs(cwd, &format!("origin/{name}"), &name)?
+                        let remote = format!("refs/remotes/origin/{name}");
+                        compare_refs(cwd, &remote, &format!("refs/heads/{name}"))?
                             .map(|counts| (counts.ahead, counts.behind))
                     }
                 } else {
