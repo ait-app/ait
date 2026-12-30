@@ -442,10 +442,12 @@ pub trait CheckoutRuntime: std::fmt::Debug + Send + Sync {
     /// locally nor on `origin`; returns Git, timeout, output, or write failures.
     fn set_base(&self, cwd: &str, base_ref: &str) -> Result<String, CheckoutRuntimeError>;
 
-    /// Pull the current branch.
+    /// Pull the current branch. A pull that stops on a conflict is undone.
     ///
     /// # Errors
-    /// Returns categorized remote, conflict, Git, timeout, or output failures.
+    /// Refuses, without changing the checkout, unmerged paths and a rebase, merge, cherry-pick,
+    /// revert or sequence already in progress. Returns categorized remote, conflict, Git,
+    /// timeout, or output failures.
     fn pull(&self, cwd: &str) -> Result<(), CheckoutRuntimeError>;
 
     /// Fetch the current branch's same-named branch on the preferred remote (`origin`, otherwise

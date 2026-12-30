@@ -11,6 +11,7 @@ mod highlight;
 mod naming;
 mod parser;
 mod paseo;
+mod pull;
 
 mod rebase;
 mod remote_base;

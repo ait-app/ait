@@ -724,6 +724,9 @@ impl CheckoutRuntime for LocalCheckout {
         let cwd = require_git_directory(cwd)?;
         current_branch(&cwd, "pull")?;
         require_origin(&cwd)?;
+        // Git refuses to pull over an operation in progress, and undoing that failed pull would
+        // abort the operation instead.
+        rebase::require_no_operation_in_progress(&cwd, "pulling")?;
         let outcome = git_write(&cwd, &["pull"]).map(|_| ());
         if outcome.is_err() {
             abort_pull_state(&cwd);
@@ -1312,6 +1315,8 @@ fn origin_reset_branches(
     Ok((branch, tip(workspace_ref)))
 }
 
+/// Abort the merge or rebase a failed pull left behind. No operation was in progress before the
+/// pull, so a remaining one is the one it started; without one both commands fail harmlessly.
 fn abort_pull_state(cwd: &Path) {
     let _ = git_write(cwd, &["merge", "--abort"]);
     let _ = git_write(cwd, &["rebase", "--abort"]);
