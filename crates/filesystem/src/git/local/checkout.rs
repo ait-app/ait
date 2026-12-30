@@ -586,18 +586,18 @@ impl CheckoutRuntime for LocalCheckout {
         let same_checkout = operation_cwd == cwd;
         let original = git_optional(&operation_cwd, &CURRENT_BRANCH_ARGUMENTS)?;
         let mut cleanup = merge_cleanup(&operation_cwd);
+        // The name alone would merge a tag that shares it.
+        let source = format!("refs/heads/{current}");
         let outcome = (|| {
             git_write(&operation_cwd, &["checkout", &base])?;
             match strategy {
-                CheckoutMergeStrategy::Merge => {
-                    git_write(&operation_cwd, &["merge", &current]).map(|_| ())
-                }
+                CheckoutMergeStrategy::Merge => merge_branch(&operation_cwd, &source),
                 CheckoutMergeStrategy::Squash => {
                     if cleanup == MergeCleanup::Abort {
                         // Only a squash this call started may be undone with `reset --merge`.
                         cleanup = MergeCleanup::SquashReset;
                     }
-                    git_write(&operation_cwd, &["merge", "--squash", &current])?;
+                    git_write(&operation_cwd, &["merge", "--squash", &source])?;
                     let message = format!("Squash merge {current} into {base}");
                     git_write(&operation_cwd, &["commit", "-m", &message]).map(|_| ())
                 }
@@ -625,12 +625,12 @@ impl CheckoutRuntime for LocalCheckout {
         }
         let current = current_branch(&cwd, "merge")?;
         let base = operation_base(&cwd, base_ref, Some(&current))?;
-        let base = most_ahead_base(&cwd, &base)?;
-        if base == current {
+        let base = most_ahead_base_ref(&cwd, &base)?;
+        if base.strip_prefix("refs/heads/") == Some(current.as_str()) {
             return Ok(());
         }
         let cleanup = merge_cleanup(&cwd);
-        let outcome = git_write(&cwd, &["merge", &base]).map(|_| ());
+        let outcome = merge_branch(&cwd, &base);
         abort_merge_on_conflict(&cwd, outcome, cleanup)
     }
 
@@ -1159,7 +1159,20 @@ fn worktree_for_branch(
     Ok(None)
 }
 
+/// [`most_ahead_base_ref`] the way it is shown: a full ref as given, a local branch by its name
+/// and an `origin` branch as `origin/<name>`.
 fn most_ahead_base(cwd: &Path, base: &str) -> Result<String, CheckoutRuntimeError> {
+    let reference = most_ahead_base_ref(cwd, base)?;
+    if reference == base {
+        return Ok(reference);
+    }
+    Ok(short_branch(&reference).to_owned())
+}
+
+/// Full ref of the branch `base` stands for. A full ref is kept and must exist; a branch name is
+/// its local branch or its `origin` branch, whichever is ahead of the other, and the local one
+/// when neither is.
+fn most_ahead_base_ref(cwd: &Path, base: &str) -> Result<String, CheckoutRuntimeError> {
     if base.starts_with("refs/heads/") || base.starts_with("refs/remotes/") {
         if ref_exists(cwd, base)? {
             return Ok(base.to_owned());
@@ -1170,24 +1183,73 @@ fn most_ahead_base(cwd: &Path, base: &str) -> Result<String, CheckoutRuntimeErro
         ));
     }
     let name = local_base_name(base)?;
-    let local = ref_exists(cwd, &format!("refs/heads/{name}"))?;
-    let origin = ref_exists(cwd, &format!("refs/remotes/origin/{name}"))?;
-    match (local, origin) {
-        (true, false) => Ok(name),
-        (false, true) => Ok(format!("origin/{name}")),
+    let local = format!("refs/heads/{name}");
+    let origin = format!("refs/remotes/origin/{name}");
+    match (ref_exists(cwd, &local)?, ref_exists(cwd, &origin)?) {
+        (true, false) => Ok(local),
+        (false, true) => Ok(origin),
         (false, false) => Err(checkout_error(
             CheckoutFailureKind::Unknown,
             format!("Base branch not found locally or on origin: {name}"),
         )),
         (true, true) => {
-            let counts = compare_refs(cwd, &name, &format!("origin/{name}"))?;
+            let counts = compare_refs(cwd, &local, &origin)?;
             if counts.is_some_and(|counts| counts.ahead > counts.behind) {
-                Ok(format!("origin/{name}"))
+                Ok(origin)
             } else {
-                Ok(name)
+                Ok(local)
             }
         }
     }
+}
+
+/// The branch a full `reference` names, as Git prints it: a local branch by its name, a
+/// remote-tracking branch as `<remote>/<name>`.
+fn short_branch(reference: &str) -> &str {
+    reference
+        .strip_prefix("refs/heads/")
+        .or_else(|| reference.strip_prefix("refs/remotes/"))
+        .unwrap_or(reference)
+}
+
+/// Merge the branch `reference`, a full ref, into the checked-out branch. The name alone would
+/// merge a tag that shares it; the merge commit still reads as `git merge <name>` writes it.
+fn merge_branch(cwd: &Path, reference: &str) -> Result<(), CheckoutRuntimeError> {
+    let message = merge_message(cwd, reference)?;
+    git_write(cwd, &["merge", "--no-log", "-m", &message, reference]).map(|_| ())
+}
+
+/// Message Git composes for merging the branch `reference`, a full ref, under its short name,
+/// with the repository's own `merge.log` and `merge.suppressDest` settings.
+fn merge_message(cwd: &Path, reference: &str) -> Result<String, CheckoutRuntimeError> {
+    let tip = git_required(
+        cwd,
+        &["rev-parse", "--verify", &format!("{reference}^{{commit}}")],
+        SMALL_OUTPUT_LIMIT,
+    )?;
+    let kind = if reference.starts_with("refs/remotes/") {
+        "remote-tracking branch"
+    } else {
+        "branch"
+    };
+    // One line of `FETCH_HEAD`, the form `git merge` itself hands to this command.
+    let merged = format!("{tip}\t\t{kind} '{}' of .\n", short_branch(reference));
+    let output = run_git_raw(
+        cwd,
+        GitInvocation {
+            arguments: &["fmt-merge-msg"],
+            input: Some(merged.as_bytes()),
+            accepted_exit_codes: &[0],
+            output_limit: COMMIT_OUTPUT_LIMIT,
+        },
+        GitRunOptions {
+            timeout: READ_TIMEOUT,
+            noninteractive: false,
+        },
+    )?;
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .trim_end()
+        .to_owned())
 }
 
 fn comparison_base(cwd: &Path, base: &str) -> Result<String, CheckoutRuntimeError> {

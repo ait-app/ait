@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{CheckoutRuntime, Fixture, LocalCheckout, git, git_output};
+use super::{CheckoutMergeStrategy, CheckoutRuntime, Fixture, LocalCheckout, git, git_output};
 
 /// Commit `file` on the checked-out branch and return the commit.
 fn commit_file(repo: &Path, file: &str, message: &str) -> String {
@@ -88,5 +88,107 @@ fn push_honors_the_upstream_of_a_branch_that_shares_its_name_with_a_tag() {
             "refs/heads/main {}\nrefs/heads/review {tip}",
             git_output(&fixture.repo, &["rev-parse", "main"])
         )
+    );
+}
+
+/// Diverge `feature` and `main` by one commit each, tag the fork point `tag`, and check out
+/// `feature`; returns the tips of `feature` and `main`.
+fn diverged_branches(fixture: &Fixture, tag: &str) -> (String, String) {
+    let repo = &fixture.repo;
+    git(repo, &["tag", tag]);
+    git(repo, &["checkout", "-b", "feature"]);
+    let feature = commit_file(repo, "feature.txt", "feature change");
+    git(repo, &["checkout", "main"]);
+    let main = commit_file(repo, "main.txt", "main change");
+    git(repo, &["checkout", "feature"]);
+    (feature, main)
+}
+
+fn parents(repo: &Path, revision: &str) -> String {
+    git_output(repo, &["log", "-1", "--format=%P", revision])
+}
+
+fn subject(repo: &Path, revision: &str) -> String {
+    git_output(repo, &["log", "-1", "--format=%s", revision])
+}
+
+#[test]
+fn merge_to_base_merges_the_branch_when_a_tag_shares_its_name() {
+    let fixture = Fixture::new();
+    let (feature, main) = diverged_branches(&fixture, "feature");
+
+    runtime(&fixture)
+        .merge_to_base(
+            cwd(&fixture),
+            Some("main"),
+            CheckoutMergeStrategy::Merge,
+            true,
+        )
+        .expect("merge");
+
+    assert_eq!(parents(&fixture.repo, "main"), format!("{main} {feature}"));
+    assert_eq!(subject(&fixture.repo, "main"), "Merge branch 'feature'");
+    assert_eq!(
+        git_output(&fixture.repo, &["symbolic-ref", "HEAD"]),
+        "refs/heads/feature"
+    );
+}
+
+#[test]
+fn squash_merge_to_base_takes_the_branch_when_a_tag_shares_its_name() {
+    let fixture = Fixture::new();
+    diverged_branches(&fixture, "feature");
+
+    runtime(&fixture)
+        .merge_to_base(
+            cwd(&fixture),
+            Some("main"),
+            CheckoutMergeStrategy::Squash,
+            true,
+        )
+        .expect("squash merge");
+
+    assert_eq!(
+        subject(&fixture.repo, "main"),
+        "Squash merge feature into main"
+    );
+    assert_eq!(
+        git_output(&fixture.repo, &["show", "main:feature.txt"]),
+        "feature change"
+    );
+}
+
+#[test]
+fn merge_from_base_merges_the_branch_when_a_tag_shares_its_name() {
+    let fixture = Fixture::new();
+    let (feature, main) = diverged_branches(&fixture, "main");
+
+    runtime(&fixture)
+        .merge_from_base(cwd(&fixture), Some("main"), true)
+        .expect("merge");
+
+    assert_eq!(parents(&fixture.repo, "HEAD"), format!("{feature} {main}"));
+    assert_eq!(
+        subject(&fixture.repo, "HEAD"),
+        "Merge branch 'main' into feature"
+    );
+}
+
+#[test]
+fn merge_from_base_names_the_remote_tracking_branch_it_merges() {
+    let fixture = Fixture::new();
+    add_origin(&fixture);
+    let (feature, main) = diverged_branches(&fixture, "v1");
+    git(&fixture.repo, &["push", "origin", "main"]);
+    git(&fixture.repo, &["branch", "-f", "main", "main~1"]);
+
+    runtime(&fixture)
+        .merge_from_base(cwd(&fixture), Some("main"), true)
+        .expect("merge");
+
+    assert_eq!(parents(&fixture.repo, "HEAD"), format!("{feature} {main}"));
+    assert_eq!(
+        subject(&fixture.repo, "HEAD"),
+        "Merge remote-tracking branch 'origin/main' into feature"
     );
 }
