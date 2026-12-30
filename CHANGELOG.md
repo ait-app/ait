@@ -9,6 +9,9 @@
   `AIT_SERVER_DATA_DIR` is set but blank, as an unfilled line in a service file leaves it. A blank
   value now means the default directory, and a blank `HOME` is reported as unavailable instead
   of putting the data under the directory `aitd` was started from.
+- Fixed the Ait tools `terminal_create` and `terminal_list` rejecting a relative `cwd` such as
+  `packages/web` with "Invalid terminal parameters". An agent's relative directory now resolves
+  against the directory that agent runs in. Update the Host daemon to use it.
 
 ## 0.4.2 - 2026-12-30
 

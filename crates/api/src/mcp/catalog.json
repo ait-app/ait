@@ -569,7 +569,7 @@
     "name": "terminal_list",
     "title": "List terminals",
     "methods": ["terminal.list.request"],
-    "description": "List managed terminals, optionally by working directory or workspace.",
+    "description": "List managed terminals, optionally by working directory or workspace. With X-Ait-Agent-Id a relative cwd resolves against the caller directory.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -591,7 +591,7 @@
     "name": "terminal_create",
     "title": "Create terminal",
     "methods": ["terminal.create.request"],
-    "description": "Create a managed PTY in a workspace. Supply cwd or workspaceId; X-Ait-Agent-Id inherits the caller directory.",
+    "description": "Create a managed PTY in a workspace. Supply cwd or workspaceId; X-Ait-Agent-Id inherits the caller directory, and a relative cwd resolves against it.",
     "inputSchema": {
       "type": "object",
       "properties": {

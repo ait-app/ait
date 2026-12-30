@@ -96,3 +96,46 @@ async fn exited_terminal_capture_keeps_workspace_and_group_restrictions() {
     }
     scoped.stop().await;
 }
+
+#[tokio::test]
+async fn host_caller_terminals_resolve_a_relative_directory_against_the_caller_directory() {
+    let scoped = Scoped::start().await;
+    let nested = scoped.cwd.join("packages/web");
+    std::fs::create_dir_all(&nested).unwrap();
+    let caller = scoped.agent(json!({})).await;
+
+    let created = scoped
+        .call(
+            TOKEN,
+            Some(&caller),
+            "terminal_create",
+            json!({"cwd":"packages/web"}),
+        )
+        .await;
+
+    let terminal = &structured(&created)["terminal"];
+    assert_eq!(terminal["cwd"], json!(nested), "{created}");
+    // A directory filter selects the Workspace that owns it, so the caller names its own root.
+    let listed = scoped
+        .call(TOKEN, Some(&caller), "terminal_list", json!({"cwd":"."}))
+        .await;
+    assert_eq!(
+        structured(&listed)["terminals"][0]["id"],
+        terminal["id"],
+        "{listed}"
+    );
+    let outside = scoped
+        .call(
+            TOKEN,
+            Some(&caller),
+            "terminal_create",
+            json!({"cwd":"../elsewhere"}),
+        )
+        .await;
+    assert_eq!(outside["result"]["isError"], true, "{outside}");
+    assert!(
+        outside["result"]["structuredContent"]["terminal"].is_null(),
+        "{outside}"
+    );
+    scoped.stop().await;
+}
