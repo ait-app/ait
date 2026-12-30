@@ -8,7 +8,7 @@ use super::*;
 fn declarations_are_complete_and_unique() {
     let declared: Vec<_> = implemented_methods().collect();
     let names: BTreeSet<_> = declared.iter().map(|spec| spec.name).collect();
-    assert_eq!(declared.len(), 56);
+    assert_eq!(declared.len(), 58);
     assert!(names.contains("daemon.host_stats.request"));
     assert!(!names.contains("daemon.get_pairing_offer.request"));
     let workspace_target = declared
@@ -19,11 +19,13 @@ fn declarations_are_complete_and_unique() {
     for name in [
         "workspace.setup.summary.request",
         "workspace.setup.subscribe.request",
+        "workspace.storage.compact.request",
+        "workspace.storage.doctor.request",
     ] {
         let method = declared
             .iter()
             .find(|method| method.name == name)
-            .expect("metadata must own scoped setup observation requests");
+            .expect("metadata must own scoped setup and storage maintenance requests");
         assert_eq!(method.kind, InboundKind::Request);
     }
     assert_eq!(declared.len(), names.len());
