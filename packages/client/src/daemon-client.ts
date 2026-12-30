@@ -790,6 +790,14 @@ export type WorkspaceStoragePayload = Extract<
   SessionOutboundMessage,
   { type: "workspace.storage.get.response" }
 >["payload"];
+export type WorkspaceStorageCompactPayload = Extract<
+  SessionOutboundMessage,
+  { type: "workspace.storage.compact.response" }
+>["payload"];
+export type WorkspaceStorageDoctorPayload = Extract<
+  SessionOutboundMessage,
+  { type: "workspace.storage.doctor.response" }
+>["payload"];
 export type WorkspaceLabelListPayload = Extract<
   SessionOutboundMessage,
   { type: "workspace.label.list.response" }
@@ -2640,6 +2648,34 @@ export class DaemonClient {
   scanWorkspaceStorage(): Promise<WorkspaceStoragePayload> {
     return this.sendNamespacedCorrelatedSessionRequest<"workspace.storage.scan.response">({
       message: { type: "workspace.storage.scan.request" },
+    });
+  }
+
+  /**
+   * Safely checkpoint, temporarily unmount idle workspaces, compact one LayerFS Store (or all
+   * Stores when `store` is omitted), and remount workspaces afterwards.
+   */
+  compactWorkspaceStorage(
+    options: { store?: string } = {},
+  ): Promise<WorkspaceStorageCompactPayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"workspace.storage.compact.response">({
+      message: {
+        type: "workspace.storage.compact.request",
+        ...(options.store ? { store: options.store } : {}),
+      },
+    });
+  }
+
+  /**
+   * Run LayerFS `store doctor` health checks on one Store (or all Stores when `store` is
+   * omitted).
+   */
+  doctorWorkspaceStorage(options: { store?: string } = {}): Promise<WorkspaceStorageDoctorPayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"workspace.storage.doctor.response">({
+      message: {
+        type: "workspace.storage.doctor.request",
+        ...(options.store ? { store: options.store } : {}),
+      },
     });
   }
 

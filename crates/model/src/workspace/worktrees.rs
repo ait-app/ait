@@ -2,10 +2,12 @@
 //! adapters the worktree services coordinate.
 
 use std::fmt::Debug;
+use std::path::Path;
 
 use domain::workspace::worktrees::{
     ArchivedWorktreeRestore, ChangeRequestCheckout, CreatedManagedWorktree,
-    CreatedWorktreeWorkspace, DirectoryGit, ManagedWorktreeCreate, ManagedWorktreeInfo,
+    CreatedWorktreeWorkspace, DirectoryGit, LayerFsCompactOutcome, LayerFsDoctorOutcome,
+    LayerFsStoreUsage, LayerFsWorkspaceUsage, ManagedWorktreeCreate, ManagedWorktreeInfo,
     OwnedSuperWorkspace, OwnedWorktree, SuperWorkspaceCreation, SuperWorkspaceSlot,
     WorkspaceRecoveryRuntimeError, WorktreeChangeRequest, WorktreeCreation, WorktreeCreationError,
     WorktreeError,
@@ -252,4 +254,34 @@ pub trait WorkspaceRecoveryRuntime: Debug + Send + Sync {
         &self,
         input: &ArchivedWorktreeRestore,
     ) -> Result<(), WorkspaceRecoveryRuntimeError>;
+}
+
+/// Blocking adapter for `LayerFS` storage inspection, compaction, and health checks.
+pub trait LayerFsStorage: Debug + Send + Sync {
+    /// Return logical usage and backing Store for the `LayerFS` workspace matching or containing
+    /// `path`, or `Ok(None)` when `path` is not managed by this `LayerFS` home.
+    ///
+    /// # Errors
+    /// Returns a categorized `WorktreeError` when `LayerFS` cannot inspect the workspace.
+    fn workspace_usage(&self, path: &Path) -> Result<Option<LayerFsWorkspaceUsage>, WorktreeError>;
+
+    /// Summarize physical disk usage, deduplicated bytes, and reclaimable space for every
+    /// `LayerFS` Store in this home.
+    ///
+    /// # Errors
+    /// Returns a categorized `WorktreeError` when `LayerFS` cannot query Store statistics.
+    fn stores(&self) -> Result<Vec<LayerFsStoreUsage>, WorktreeError>;
+
+    /// Safely checkpoint, unmount idle workspaces, compact `store` (or all Stores when `None`),
+    /// and remount every workspace afterwards.
+    ///
+    /// # Errors
+    /// Returns a categorized `WorktreeError` when compaction or remounting fails.
+    fn compact(&self, store: Option<&str>) -> Result<Vec<LayerFsCompactOutcome>, WorktreeError>;
+
+    /// Run health checks on `store` (or all Stores when `None`).
+    ///
+    /// # Errors
+    /// Returns a categorized `WorktreeError` when Store enumeration fails.
+    fn doctor(&self, store: Option<&str>) -> Result<Vec<LayerFsDoctorOutcome>, WorktreeError>;
 }

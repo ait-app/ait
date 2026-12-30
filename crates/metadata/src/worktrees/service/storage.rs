@@ -1,26 +1,30 @@
-//! Disk usage of unarchived Workspace directories, measured in the background on request.
+//! Disk usage of unarchived Workspace directories, measured in the background on request, plus
+//! on-demand `LayerFS` Store compaction and health checks.
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use model::Runtime;
 use model::workspace::registry::WorkspaceRegistry;
-use model::workspace::worktrees::ManagedWorktrees;
+use model::workspace::worktrees::{LayerFsStorage, ManagedWorktrees};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use crate::support::time::now_timestamp;
 use crate::worktrees::ports::storage::{DirectoryMeter, DirectoryUsage, MeterError};
-use crate::worktrees::protocol::storage::{EntryStatus, ScanState, StorageEntry, StorageSnapshot};
+use crate::worktrees::protocol::storage::{
+    CompactResponse, DoctorResponse, EntryStatus, LayerFsStoreEntry, ScanState, StorageEntry,
+    StorageSnapshot,
+};
 use crate::worktrees::service::worktrees::{archive_removed_directory, same_path};
 
 /// Directories one scan measures at the same time.
 const CONCURRENT_WALKS: usize = 4;
 
-/// Failure to start a storage scan.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+/// Failure to start a storage scan or run a `LayerFS` storage maintenance operation.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum StorageError {
     /// The Workspace registry could not be read.
     #[error("workspace registry operation failed")]
@@ -28,6 +32,9 @@ pub(crate) enum StorageError {
     /// The daemon stopped accepting background work.
     #[error("server is draining")]
     Draining,
+    /// A `LayerFS` compaction or health-check operation failed.
+    #[error("layerfs storage operation failed: {0}")]
+    LayerFs(String),
 }
 
 /// Workspace storage scan, at most one at a time, with its last result kept in memory.
@@ -39,7 +46,10 @@ pub struct WorkspaceStorage {
     workspaces: Box<dyn WorkspaceRegistry>,
     managed: Box<dyn ManagedWorktrees>,
     meter: Arc<dyn DirectoryMeter>,
+    layerfs: Option<Arc<dyn LayerFsStorage>>,
     progress: Arc<watch::Sender<Progress>>,
+    /// Serializes on-demand `LayerFS` Store compaction so concurrent requests do not race.
+    compaction: Mutex<()>,
 }
 
 /// Published scan result and the walkers still working on it.
@@ -66,8 +76,17 @@ impl WorkspaceStorage {
             workspaces,
             managed,
             meter,
+            layerfs: None,
             progress: Arc::new(watch::Sender::new(Progress::default())),
+            compaction: Mutex::new(()),
         }
+    }
+
+    /// Attach a `LayerFS` storage adapter for Store summaries, compaction, and health checks.
+    #[must_use]
+    pub fn with_layerfs(mut self, layerfs: Arc<dyn LayerFsStorage>) -> Self {
+        self.layerfs = Some(layerfs);
+        self
     }
 
     /// Copy the running scan, or the last one, without starting anything.
@@ -102,6 +121,68 @@ impl WorkspaceStorage {
         Ok(self.snapshot())
     }
 
+    /// Compact `store` (or all `LayerFS` Stores when `None`) and refresh cached Store summaries.
+    ///
+    /// # Errors
+    /// Returns [`StorageError::LayerFs`] when `LayerFS` compaction or remounting fails.
+    pub(crate) fn compact(&self, store: Option<&str>) -> Result<CompactResponse, StorageError> {
+        let _guard = self
+            .compaction
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(layerfs) = &self.layerfs else {
+            return Ok(CompactResponse {
+                outcomes: Vec::new(),
+                layerfs_stores: Vec::new(),
+            });
+        };
+        let outcomes = layerfs
+            .compact(store)
+            .map_err(|error| StorageError::LayerFs(error.to_string()))?
+            .into_iter()
+            .map(Into::into)
+            .collect();
+        let layerfs_stores = match layerfs.stores() {
+            Ok(stores) => {
+                let entries: Vec<LayerFsStoreEntry> = stores.into_iter().map(Into::into).collect();
+                self.progress.send_modify(|progress| {
+                    progress.snapshot.layerfs_stores.clone_from(&entries);
+                });
+                entries
+            }
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    "could not refresh layerfs store usage after compaction"
+                );
+                Vec::new()
+            }
+        };
+        Ok(CompactResponse {
+            outcomes,
+            layerfs_stores,
+        })
+    }
+
+    /// Run `LayerFS` health checks on `store` (or all `LayerFS` Stores when `None`).
+    ///
+    /// # Errors
+    /// Returns [`StorageError::LayerFs`] when Store enumeration fails.
+    pub(crate) fn doctor(&self, store: Option<&str>) -> Result<DoctorResponse, StorageError> {
+        let Some(layerfs) = &self.layerfs else {
+            return Ok(DoctorResponse {
+                outcomes: Vec::new(),
+            });
+        };
+        let outcomes = layerfs
+            .doctor(store)
+            .map_err(|error| StorageError::LayerFs(error.to_string()))?
+            .into_iter()
+            .map(Into::into)
+            .collect();
+        Ok(DoctorResponse { outcomes })
+    }
+
     fn is_scanning(&self) -> bool {
         self.progress.borrow().snapshot.state == ScanState::Scanning
     }
@@ -124,6 +205,7 @@ impl WorkspaceStorage {
                 status: EntryStatus::Pending,
                 bytes: None,
                 truncated: false,
+                layerfs_store: None,
             })
             .collect();
         self.unify_removed_directories(&mut entries);
@@ -178,12 +260,15 @@ impl WorkspaceStorage {
 
     /// Publish the planned scan and start its walkers; the caller holds `runtime`'s admission.
     fn start(&self, runtime: &Runtime, entries: Vec<StorageEntry>, targets: Vec<Target>) {
-        let walkers = targets.len().min(CONCURRENT_WALKS);
+        let directory_walkers = targets.len().min(CONCURRENT_WALKS);
+        let store_walker = usize::from(self.layerfs.is_some());
+        let walkers = directory_walkers + store_walker;
         let mut snapshot = StorageSnapshot {
             state: ScanState::Scanning,
             started_at: Some(now_timestamp()),
             completed_at: None,
             entries,
+            layerfs_stores: Vec::new(),
         };
         if walkers == 0 {
             snapshot.state = ScanState::Complete;
@@ -197,9 +282,15 @@ impl WorkspaceStorage {
             next: AtomicUsize::new(0),
             cancellation: runtime.cancellation.clone(),
         });
-        for _ in 0..walkers {
+        for _ in 0..directory_walkers {
             let walker = Walker(walks.clone());
             runtime.tasks.spawn_blocking(move || walker.run());
+        }
+        if let Some(layerfs) = self.layerfs.clone() {
+            let walker = Walker(walks);
+            runtime.tasks.spawn_blocking(move || {
+                walker.run_layerfs_stores(&*layerfs);
+            });
         }
     }
 }
@@ -242,15 +333,40 @@ impl Walker {
             walks.record(target, measured);
         }
     }
+
+    /// Collect deduplicated `LayerFS` Store summaries for this scan unless draining.
+    fn run_layerfs_stores(&self, layerfs: &dyn LayerFsStorage) {
+        let walks = &self.0;
+        if walks.cancellation.is_cancelled() {
+            return;
+        }
+        match layerfs.stores() {
+            Ok(stores) if !walks.cancellation.is_cancelled() => {
+                let entries: Vec<LayerFsStoreEntry> = stores.into_iter().map(Into::into).collect();
+                walks.progress.send_modify(|progress| {
+                    progress.snapshot.layerfs_stores = entries;
+                });
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(%error, "could not read layerfs store summaries during storage scan");
+            }
+        }
+    }
 }
 
 impl Walks {
     /// Publish the final status of every entry reporting `target`.
     fn record(&self, target: &Target, measured: Result<DirectoryUsage, MeterError>) {
-        let (status, bytes, truncated) = match measured {
-            Ok(usage) => (EntryStatus::Measured, Some(usage.bytes), usage.truncated),
-            Err(MeterError::Missing) => (EntryStatus::Missing, None, false),
-            Err(MeterError::Unreadable) => (EntryStatus::Failed, None, false),
+        let (status, bytes, truncated, layerfs_store) = match measured {
+            Ok(usage) => (
+                EntryStatus::Measured,
+                Some(usage.bytes),
+                usage.truncated,
+                usage.layerfs_store,
+            ),
+            Err(MeterError::Missing) => (EntryStatus::Missing, None, false, None),
+            Err(MeterError::Unreadable) => (EntryStatus::Failed, None, false, None),
             Err(MeterError::Stopped) => return,
         };
         self.progress.send_modify(|progress| {
@@ -259,6 +375,7 @@ impl Walks {
                 entry.status = status;
                 entry.bytes = bytes;
                 entry.truncated = truncated;
+                entry.layerfs_store.clone_from(&layerfs_store);
             }
         });
     }

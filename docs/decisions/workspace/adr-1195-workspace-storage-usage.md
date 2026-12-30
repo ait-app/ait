@@ -17,6 +17,7 @@ paths:
 # ADR-1195：按请求测量 Workspace 目录的磁盘占用
 
 修订说明（2026-12-22）：访客目标 `Legacy` 已改名为 `HostOperator`，含义不变。
+后续修订：[ADR-1279](adr-1279-layerfs-storage-usage-and-compaction.md) 为 LayerFS 工作树增加免遍历逻辑占用、`layerfsStores` 汇总与按需压缩/健康检查方法。
 
 - 关系：在 [ADR-130](adr-130-workspace-methods-owned-by-metadata.md) 划定的 `metadata` Workspace 方法中增加
   `workspace.storage.*`；归档的行为与归属判断不变。后台工作加轮询读取的形状沿用

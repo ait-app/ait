@@ -152,9 +152,12 @@ fn a_walk_stops_at_its_entry_budget_with_a_lower_bound() {
         write(&root.path().join(name), LARGE);
     }
     let budget = |entry_budget| {
-        LocalDirectoryMeter { entry_budget }
-            .measure(root.path(), &CancellationToken::new())
-            .unwrap()
+        LocalDirectoryMeter {
+            entry_budget,
+            layerfs: None,
+        }
+        .measure(root.path(), &CancellationToken::new())
+        .expect("measure")
     };
 
     let (partial, exact) = (budget(2), budget(3));
@@ -176,4 +179,100 @@ fn a_cancelled_walk_has_no_measurement() {
         LocalDirectoryMeter::default().measure(root.path(), &cancellation),
         Err(MeterError::Stopped)
     );
+}
+
+#[derive(Debug)]
+struct FakeLayerFs {
+    usage: Result<
+        Option<domain::workspace::worktrees::LayerFsWorkspaceUsage>,
+        domain::workspace::worktrees::WorktreeError,
+    >,
+}
+
+impl LayerFsStorage for FakeLayerFs {
+    fn workspace_usage(
+        &self,
+        _path: &Path,
+    ) -> Result<
+        Option<domain::workspace::worktrees::LayerFsWorkspaceUsage>,
+        domain::workspace::worktrees::WorktreeError,
+    > {
+        self.usage.clone()
+    }
+
+    fn stores(
+        &self,
+    ) -> Result<
+        Vec<domain::workspace::worktrees::LayerFsStoreUsage>,
+        domain::workspace::worktrees::WorktreeError,
+    > {
+        Ok(Vec::new())
+    }
+
+    fn compact(
+        &self,
+        _store: Option<&str>,
+    ) -> Result<
+        Vec<domain::workspace::worktrees::LayerFsCompactOutcome>,
+        domain::workspace::worktrees::WorktreeError,
+    > {
+        Ok(Vec::new())
+    }
+
+    fn doctor(
+        &self,
+        _store: Option<&str>,
+    ) -> Result<
+        Vec<domain::workspace::worktrees::LayerFsDoctorOutcome>,
+        domain::workspace::worktrees::WorktreeError,
+    > {
+        Ok(Vec::new())
+    }
+}
+
+#[test]
+fn layerfs_usage_bypasses_directory_walk_and_records_store_id() {
+    let meter = LocalDirectoryMeter::default().with_layerfs(Arc::new(FakeLayerFs {
+        usage: Ok(Some(domain::workspace::worktrees::LayerFsWorkspaceUsage {
+            store: "repo-store-1".to_owned(),
+            logical_bytes: 987_654_321,
+            file_count: 12_345,
+            dirty: false,
+        })),
+    }));
+    let usage = meter
+        .measure(
+            Path::new("/nonexistent/layerfs/mount"),
+            &CancellationToken::new(),
+        )
+        .expect("layerfs usage bypasses filesystem walk");
+    assert_eq!(
+        usage,
+        DirectoryUsage {
+            bytes: 987_654_321,
+            truncated: false,
+            layerfs_store: Some("repo-store-1".to_owned()),
+        }
+    );
+}
+
+#[test]
+fn layerfs_none_or_error_falls_back_to_directory_walk() {
+    let root = directory();
+    write(&root.path().join("data"), LARGE);
+    let expected = bytes(root.path());
+
+    for usage in [
+        Ok(None),
+        Err(domain::workspace::worktrees::WorktreeError::Io(
+            "layerfs failed".to_owned(),
+        )),
+    ] {
+        let meter = LocalDirectoryMeter::default().with_layerfs(Arc::new(FakeLayerFs { usage }));
+        let measured = meter
+            .measure(root.path(), &CancellationToken::new())
+            .expect("fallback walk succeeds");
+        assert_eq!(measured.bytes, expected);
+        assert_eq!(measured.layerfs_store, None);
+    }
 }

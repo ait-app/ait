@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Workspace storage** now shows real deduplicated **LayerFS** disk usage, savings, and
+  reclaimable space in a shared-storage summary card at the top of Host Settings → Storage, with
+  one-click **Compact & reclaim space** (`workspace.storage.compact.request`) and **Health check**
+  (`workspace.storage.doctor.request`) actions. LayerFS worktrees report logical usage directly
+  from `git-layerfs` without walking FUSE mounts, workspace rows backed by a shared Store note that
+  compacting the Store is required to reclaim disk space, and Linux hosts reuse cached clean Git
+  summaries while a LayerFS mount's Git metadata and overlay stay unchanged. Update the Host daemon
+  and clients to use it.
 - Updated the composer background tasks pill to show natural localized counts (for example,
   `1 task waiting` / `等待 1 个后台任务` and `1 background task` / `1 个后台任务`) instead of
   parenthesized numbers like `Waiting (1)` or `等待后台任务（1）`, matching the sibling track

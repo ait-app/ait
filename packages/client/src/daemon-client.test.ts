@@ -8497,6 +8497,49 @@ test("workspace storage starts a scan and reads its progress", async () => {
     state: "complete",
     entries: [{ workspaceId: "wks_1", status: "measured", bytes: 4096 }],
   });
+
+  const compacting = client.compactWorkspaceStorage({ store: "store-1" });
+  const compact = parseSentFrame(mock.sent[2]);
+  expect(compact).toMatchObject({
+    type: "workspace.storage.compact.request",
+    store: "store-1",
+  });
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "workspace.storage.compact.response",
+      payload: {
+        requestId: compact.requestId,
+        outcomes: [
+          {
+            store: "store-1",
+            freedBytes: 2048,
+            physicalBytesBefore: 4096,
+            physicalBytesAfter: 2048,
+            busyWorkspaces: 0,
+          },
+        ],
+      },
+    }),
+  );
+  await expect(compacting).resolves.toMatchObject({
+    outcomes: [{ store: "store-1", freedBytes: 2048 }],
+  });
+
+  const checking = client.doctorWorkspaceStorage();
+  const doctor = parseSentFrame(mock.sent[3]);
+  expect(doctor).toMatchObject({ type: "workspace.storage.doctor.request" });
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "workspace.storage.doctor.response",
+      payload: {
+        requestId: doctor.requestId,
+        outcomes: [{ store: "store-1", ok: true }],
+      },
+    }),
+  );
+  await expect(checking).resolves.toMatchObject({
+    outcomes: [{ store: "store-1", ok: true }],
+  });
 });
 
 test("super workspace member edits resolve with the workspace or the host's refusal", async () => {

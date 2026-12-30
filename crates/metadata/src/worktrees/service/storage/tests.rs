@@ -139,6 +139,7 @@ fn used(bytes: u64) -> DirectoryUsage {
     DirectoryUsage {
         bytes,
         truncated: false,
+        layerfs_store: None,
     }
 }
 
@@ -185,6 +186,7 @@ async fn a_scan_publishes_each_directory_as_it_finishes_and_then_completes() {
     one.send(Ok(DirectoryUsage {
         bytes: 1,
         truncated: true,
+        layerfs_store: None,
     }))
     .unwrap();
     let complete = fixture.complete().await;
@@ -249,7 +251,7 @@ async fn archived_workspaces_are_left_out_and_nothing_to_measure_completes_at_on
     let complete = fixture.scan();
 
     assert_eq!(complete.state, ScanState::Complete);
-    assert!(complete.entries.is_empty());
+    assert_eq!(complete.entries, Vec::new());
     assert!(complete.started_at.is_some());
     assert_eq!(complete.completed_at, complete.started_at);
     assert!(fixture.measured().is_empty());
@@ -509,4 +511,234 @@ async fn draining_stops_the_walks_and_refuses_another_scan() {
         Err(StorageError::Draining)
     );
     assert_eq!(idle.storage.snapshot(), StorageSnapshot::default());
+}
+
+#[derive(Debug)]
+struct StubLayerFs {
+    stores: Mutex<Vec<domain::workspace::worktrees::LayerFsStoreUsage>>,
+    compact_result: Mutex<
+        Result<
+            Vec<domain::workspace::worktrees::LayerFsCompactOutcome>,
+            domain::workspace::worktrees::WorktreeError,
+        >,
+    >,
+    doctor_result: Mutex<
+        Result<
+            Vec<domain::workspace::worktrees::LayerFsDoctorOutcome>,
+            domain::workspace::worktrees::WorktreeError,
+        >,
+    >,
+    after_compact_stores: Mutex<Option<Vec<domain::workspace::worktrees::LayerFsStoreUsage>>>,
+    compact_filters: Mutex<Vec<Option<String>>>,
+    doctor_filters: Mutex<Vec<Option<String>>>,
+}
+
+impl StubLayerFs {
+    fn with_stores(stores: Vec<domain::workspace::worktrees::LayerFsStoreUsage>) -> Self {
+        Self {
+            stores: Mutex::new(stores),
+            compact_result: Mutex::new(Ok(Vec::new())),
+            doctor_result: Mutex::new(Ok(Vec::new())),
+            after_compact_stores: Mutex::new(None),
+            compact_filters: Mutex::new(Vec::new()),
+            doctor_filters: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl LayerFsStorage for StubLayerFs {
+    fn workspace_usage(
+        &self,
+        _path: &Path,
+    ) -> Result<
+        Option<domain::workspace::worktrees::LayerFsWorkspaceUsage>,
+        domain::workspace::worktrees::WorktreeError,
+    > {
+        Ok(None)
+    }
+
+    fn stores(
+        &self,
+    ) -> Result<
+        Vec<domain::workspace::worktrees::LayerFsStoreUsage>,
+        domain::workspace::worktrees::WorktreeError,
+    > {
+        Ok(self.stores.lock().expect("stores lock").clone())
+    }
+
+    fn compact(
+        &self,
+        store: Option<&str>,
+    ) -> Result<
+        Vec<domain::workspace::worktrees::LayerFsCompactOutcome>,
+        domain::workspace::worktrees::WorktreeError,
+    > {
+        self.compact_filters
+            .lock()
+            .expect("filter lock")
+            .push(store.map(str::to_owned));
+        let result = self.compact_result.lock().expect("compact lock").clone();
+        if result.is_ok()
+            && let Some(updated) = self
+                .after_compact_stores
+                .lock()
+                .expect("after compact lock")
+                .take()
+        {
+            *self.stores.lock().expect("stores lock") = updated;
+        }
+        result
+    }
+
+    fn doctor(
+        &self,
+        store: Option<&str>,
+    ) -> Result<
+        Vec<domain::workspace::worktrees::LayerFsDoctorOutcome>,
+        domain::workspace::worktrees::WorktreeError,
+    > {
+        self.doctor_filters
+            .lock()
+            .expect("doctor filter lock")
+            .push(store.map(str::to_owned));
+        self.doctor_result.lock().expect("doctor lock").clone()
+    }
+}
+
+#[tokio::test]
+async fn scan_records_layerfs_store_summaries_and_entry_store_ids() {
+    let store_before = domain::workspace::worktrees::LayerFsStoreUsage {
+        store: "store-alpha".to_owned(),
+        physical_bytes: 2_000,
+        logical_bytes: 10_000,
+        stored_bytes: 1_500,
+        reusable_bytes: 500,
+        mounted_workspaces: 2,
+        needs_compact: true,
+    };
+    let store_after = domain::workspace::worktrees::LayerFsStoreUsage {
+        physical_bytes: 1_500,
+        reusable_bytes: 0,
+        needs_compact: false,
+        ..store_before.clone()
+    };
+    let layerfs = Arc::new(StubLayerFs::with_stores(vec![store_before.clone()]));
+    *layerfs.compact_result.lock().expect("compact lock") =
+        Ok(vec![domain::workspace::worktrees::LayerFsCompactOutcome {
+            store: "store-alpha".to_owned(),
+            freed_bytes: 500,
+            physical_bytes_before: 2_000,
+            physical_bytes_after: 1_500,
+            busy_workspaces: 0,
+        }]);
+    *layerfs.after_compact_stores.lock().expect("after lock") = Some(vec![store_after.clone()]);
+    *layerfs.doctor_result.lock().expect("doctor lock") =
+        Ok(vec![domain::workspace::worktrees::LayerFsDoctorOutcome {
+            store: "store-alpha".to_owned(),
+            ok: true,
+            message: None,
+        }]);
+
+    let (workspaces, managed) = (Workspaces::default(), Managed::default());
+    workspaces
+        .records
+        .lock()
+        .expect("records")
+        .push(workspace("wt", TOPIC, TOPIC, "prj"));
+    let meter = Arc::new(Meter::default());
+    let (sender, receiver) = oneshot::channel();
+    meter
+        .outcomes
+        .lock()
+        .expect("outcomes")
+        .insert(TOPIC.to_owned(), receiver);
+    sender
+        .send(Ok(DirectoryUsage {
+            bytes: 5_000,
+            truncated: false,
+            layerfs_store: Some("store-alpha".to_owned()),
+        }))
+        .expect("send outcome");
+
+    let storage = WorkspaceStorage::new(Box::new(workspaces), Box::new(managed), meter)
+        .with_layerfs(layerfs.clone());
+    let runtime = runtime();
+    storage.scan(&runtime).expect("start scan");
+    let complete = storage
+        .progress
+        .subscribe()
+        .wait_for(|progress| progress.snapshot.state == ScanState::Complete)
+        .await
+        .expect("wait complete")
+        .snapshot
+        .clone();
+
+    assert_eq!(
+        complete.entries[0].layerfs_store.as_deref(),
+        Some("store-alpha")
+    );
+    assert_eq!(
+        complete.layerfs_stores,
+        vec![LayerFsStoreEntry::from(store_before)]
+    );
+
+    let compacted = storage.compact(Some("store-alpha")).expect("compact");
+    assert_eq!(
+        *layerfs.compact_filters.lock().expect("filter"),
+        vec![Some("store-alpha".to_owned())]
+    );
+    assert_eq!(compacted.outcomes.len(), 1);
+    assert_eq!(compacted.outcomes[0].freed_bytes, 500);
+    assert_eq!(
+        compacted.layerfs_stores,
+        vec![LayerFsStoreEntry::from(store_after.clone())]
+    );
+    assert_eq!(
+        storage.snapshot().layerfs_stores,
+        vec![LayerFsStoreEntry::from(store_after)]
+    );
+
+    let checked = storage.doctor(None).expect("doctor");
+    assert_eq!(
+        *layerfs.doctor_filters.lock().expect("doctor filter"),
+        vec![None]
+    );
+    assert_eq!(checked.outcomes.len(), 1);
+    assert!(checked.outcomes[0].ok);
+}
+
+#[tokio::test]
+async fn scan_with_no_workspaces_still_collects_idle_layerfs_stores() {
+    let idle_store = domain::workspace::worktrees::LayerFsStoreUsage {
+        store: "idle-store".to_owned(),
+        physical_bytes: 4_096,
+        logical_bytes: 0,
+        stored_bytes: 0,
+        reusable_bytes: 4_096,
+        mounted_workspaces: 0,
+        needs_compact: true,
+    };
+    let layerfs = Arc::new(StubLayerFs::with_stores(vec![idle_store.clone()]));
+    let storage = WorkspaceStorage::new(
+        Box::new(Workspaces::default()),
+        Box::new(Managed::default()),
+        Arc::new(Meter::default()),
+    )
+    .with_layerfs(layerfs);
+    let runtime = runtime();
+    storage.scan(&runtime).expect("start scan");
+    let complete = storage
+        .progress
+        .subscribe()
+        .wait_for(|progress| progress.snapshot.state == ScanState::Complete)
+        .await
+        .expect("wait complete")
+        .snapshot
+        .clone();
+
+    assert_eq!(complete.entries, Vec::new());
+    assert_eq!(
+        complete.layerfs_stores,
+        vec![LayerFsStoreEntry::from(idle_store)]
+    );
 }

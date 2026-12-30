@@ -67,4 +67,29 @@ export const workspaceStorage = {
       "These are repositories of their own, not worktrees. They are deleted with all their commits, including any that were never pushed: {{names}}",
     failed: "Could not archive: {{names}}",
   },
+  layerfs: {
+    title: "LayerFS shared storage",
+    subtitle: "{{stores}} store · {{workspaces}} mounted workspaces",
+    subtitlePlural: "{{stores}} stores · {{workspaces}} mounted workspaces",
+    logicalTotal: "Logical total",
+    physicalUsage: "Actual disk usage",
+    dedupSaved: "Deduplication savings",
+    dedupSavedWithPercent: "{{size}} ({{percent}}%)",
+    reclaimable: "Reclaimable space",
+    needsCompactHint: "Compaction is recommended to reclaim freed space.",
+    compact: "Compact & reclaim space",
+    compacting: "Compacting…",
+    doctor: "Health check",
+    checking: "Checking…",
+    sharedStoreHint:
+      "Shared LayerFS store ({{store}}) — archiving one workspace does not immediately free its full logical size; compact the store to reclaim space",
+    compactFreed: "Compaction complete: freed {{freed}} ({{before}} → {{after}}).",
+    compactAlreadyCompact: "Compaction complete: stores are already compact ({{after}}).",
+    compactBusy:
+      "Skipped {{busy}} busy workspace(s); close active sessions or terminals and try again.",
+    compactFreedWithBusy:
+      "Freed {{freed}} ({{before}} → {{after}}), skipped {{busy}} busy workspace(s).",
+    doctorAllOk: "Health check passed ({{count}} store(s) healthy).",
+    doctorIssues: "Health check found issues: {{details}}",
+  },
 };

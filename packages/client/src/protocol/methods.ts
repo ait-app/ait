@@ -147,6 +147,19 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     channel: 4,
     response: "workspace.storage.scan.response",
   },
+  "workspace.storage.compact.request": {
+    method: "workspace.storage.compact.request",
+    kind: "request",
+    channel: 4,
+    response: "workspace.storage.compact.response",
+    retryAdmission: false,
+  },
+  "workspace.storage.doctor.request": {
+    method: "workspace.storage.doctor.request",
+    kind: "request",
+    channel: 4,
+    response: "workspace.storage.doctor.response",
+  },
   // Separate from the workspace connection for the same reason.
   "workspace.member.add.request": {
     method: "workspace.member.add.request",

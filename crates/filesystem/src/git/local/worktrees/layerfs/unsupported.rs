@@ -2,10 +2,13 @@
 
 use std::path::Path;
 
-use domain::workspace::worktrees::WorktreeError;
+use domain::workspace::worktrees::{
+    LayerFsCompactOutcome, LayerFsDoctorOutcome, LayerFsStoreUsage, LayerFsWorkspaceUsage,
+    WorktreeError,
+};
 
 #[derive(Debug)]
-pub(in crate::git::local::worktrees) struct LayerFs;
+pub(in crate::git::local) struct LayerFs;
 
 #[expect(
     clippy::unused_self,
@@ -13,11 +16,11 @@ pub(in crate::git::local::worktrees) struct LayerFs;
     reason = "same interface as the backend for Linux and macOS"
 )]
 impl LayerFs {
-    pub(in crate::git::local::worktrees) fn new(_root: &Path, _program: Option<&Path>) -> Self {
+    pub(in crate::git::local) fn new(_root: &Path, _program: Option<&Path>) -> Self {
         Self
     }
 
-    pub(in crate::git::local::worktrees) fn is_used(&self) -> bool {
+    pub(in crate::git::local) fn is_used(&self) -> bool {
         false
     }
 
@@ -65,6 +68,41 @@ impl LayerFs {
 
     pub(in crate::git::local::worktrees) fn maintain(&self) -> Result<(), WorktreeError> {
         Ok(())
+    }
+
+    pub(in crate::git::local::worktrees) fn usage(
+        &self,
+        _path: &Path,
+    ) -> Result<Option<LayerFsWorkspaceUsage>, WorktreeError> {
+        Ok(None)
+    }
+
+    #[allow(dead_code, reason = "Linux polling fast-path only")]
+    pub(in crate::git::local) fn is_dirty(
+        &self,
+        _path: &Path,
+    ) -> Result<Option<bool>, WorktreeError> {
+        Ok(None)
+    }
+
+    pub(in crate::git::local::worktrees) fn stores(
+        &self,
+    ) -> Result<Vec<LayerFsStoreUsage>, WorktreeError> {
+        Ok(Vec::new())
+    }
+
+    pub(in crate::git::local::worktrees) fn compact(
+        &self,
+        _store: Option<&str>,
+    ) -> Result<Vec<LayerFsCompactOutcome>, WorktreeError> {
+        Ok(Vec::new())
+    }
+
+    pub(in crate::git::local::worktrees) fn doctor(
+        &self,
+        _store: Option<&str>,
+    ) -> Result<Vec<LayerFsDoctorOutcome>, WorktreeError> {
+        Ok(Vec::new())
     }
 }
 

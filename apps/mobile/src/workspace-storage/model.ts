@@ -1,4 +1,7 @@
-import type { WorkspaceStorageEntry } from "@ait/protocol/workspace-storage";
+import type {
+  WorkspaceStorageEntry,
+  WorkspaceStorageLayerFsStore,
+} from "@ait/protocol/workspace-storage";
 import { buildWorktreeArchiveRiskReasons } from "@/git/worktree-archive-warning";
 import type { WorkspaceDescriptor } from "@/stores/session-store";
 import { normalizeWorkspaceOpaqueId } from "@/utils/workspace-identity";
@@ -19,6 +22,29 @@ export interface StorageRow {
    * `path` for a Workspace opened inside a super workspace directory.
    */
   reclaimPath: string | null;
+  /** Backing LayerFS Store identifier when measured via LayerFS instead of a directory walk. */
+  layerfsStore: string | null;
+}
+
+/** Aggregated physical vs logical usage across all LayerFS Stores on this host. */
+export interface LayerFsSummary {
+  stores: readonly WorkspaceStorageLayerFsStore[];
+  /** Combined logical bytes across all LayerFS Stores (or measured LayerFS workspace rows). */
+  logicalBytes: number;
+  /** Combined actual disk bytes occupied by all LayerFS Store databases and packs. */
+  physicalBytes: number;
+  /** Combined deduplicated and compressed pack bytes. */
+  storedBytes: number;
+  /** Disk space saved through deduplication and compression: `max(0, logicalBytes - physicalBytes)`. */
+  savedBytes: number;
+  /** Percentage of logical size saved (0–100), or `null` when `logicalBytes` is 0. */
+  savedPercent: number | null;
+  /** Reclaimable bytes awaiting compaction across all Stores. */
+  reusableBytes: number;
+  /** Total currently mounted workspaces backed by LayerFS Stores. */
+  mountedWorkspaces: number;
+  /** Whether any Store reports deferred branches or reclaimable space awaiting compaction. */
+  needsCompact: boolean;
 }
 
 /** A size that may be a lower bound: the host stopped counting, or measured only part of it. */
@@ -108,6 +134,7 @@ export function buildStorageRows(
       bytes: measured ? (entry.bytes ?? null) : null,
       truncated: measured && entry.truncated === true,
       reclaimPath: entry.reclaimPath,
+      layerfsStore: entry.layerfsStore ?? null,
     });
   }
   return rows.sort(
@@ -277,4 +304,50 @@ export function hasUncommittedChanges(workspace: WorkspaceDescriptor): boolean {
       diffStat: workspace.diffStat,
     }).length > 0
   );
+}
+
+/**
+ * Aggregate physical, logical, deduplication savings, and reclaimable space across all LayerFS
+ * Stores reported by the host. Returns `null` when no LayerFS Stores exist.
+ */
+export function summarizeLayerFsStores(
+  stores: readonly WorkspaceStorageLayerFsStore[],
+  rows: readonly StorageRow[] = [],
+): LayerFsSummary | null {
+  if (stores.length === 0) return null;
+  let storeLogicalBytes = 0;
+  let physicalBytes = 0;
+  let storedBytes = 0;
+  let reusableBytes = 0;
+  let mountedWorkspaces = 0;
+  let needsCompact = false;
+  for (const store of stores) {
+    storeLogicalBytes += store.logicalBytes;
+    physicalBytes += store.physicalBytes;
+    storedBytes += store.storedBytes;
+    reusableBytes += store.reusableBytes;
+    mountedWorkspaces += store.mountedWorkspaces;
+    if (store.needsCompact || store.reusableBytes > 0) needsCompact = true;
+  }
+  const uniqueLayerFsRows = new Map<string, number>();
+  for (const row of rows) {
+    if (row.layerfsStore !== null && row.bytes !== null && !uniqueLayerFsRows.has(row.path)) {
+      uniqueLayerFsRows.set(row.path, row.bytes);
+    }
+  }
+  const rowLogicalBytes = [...uniqueLayerFsRows.values()].reduce((acc, value) => acc + value, 0);
+  const logicalBytes = Math.max(storeLogicalBytes, rowLogicalBytes);
+  const savedBytes = Math.max(0, logicalBytes - physicalBytes);
+  const savedPercent = logicalBytes > 0 ? Math.round((savedBytes / logicalBytes) * 100) : null;
+  return {
+    stores,
+    logicalBytes,
+    physicalBytes,
+    storedBytes,
+    savedBytes,
+    savedPercent,
+    reusableBytes,
+    mountedWorkspaces,
+    needsCompact,
+  };
 }

@@ -62,4 +62,29 @@ export const workspaceStorage = {
       "هذه مستودعات مستقلة وليست worktree. ستُحذف مع جميع التزاماتها، بما فيها التي لم تُدفع قط: {{names}}",
     failed: "تعذرت الأرشفة: {{names}}",
   },
+  layerfs: {
+    title: "تخزين LayerFS المشترك",
+    subtitle: "{{stores}} مخزن · {{workspaces}} مساحة عمل مثبّتة",
+    subtitlePlural: "{{stores}} مخازن · {{workspaces}} مساحة عمل مثبّتة",
+    logicalTotal: "الحجم المنطقي الإجمالي",
+    physicalUsage: "الاستخدام الفعلي للقرص",
+    dedupSaved: "التوفير بإزالة التكرار",
+    dedupSavedWithPercent: "{{size}} ({{percent}}%)",
+    reclaimable: "المساحة القابلة للاسترداد",
+    needsCompactHint: "يُنصح بالضغط لاسترداد المساحة المحرّرة.",
+    compact: "ضغط واسترداد المساحة",
+    compacting: "جارٍ الضغط…",
+    doctor: "فحص السلامة",
+    checking: "جارٍ الفحص…",
+    sharedStoreHint:
+      "مخزن LayerFS مشترك ({{store}}) — أرشفة مساحة عمل واحدة لا تحرر فورًا كامل حجمها المنطقي؛ اضغط المخزن لاسترداد المساحة",
+    compactFreed: "اكتمل الضغط: تم تحرير {{freed}} ({{before}} → {{after}}).",
+    compactAlreadyCompact: "اكتمل الضغط: المخازن مضغوطة بالفعل ({{after}}).",
+    compactBusy:
+      "تم تخطي {{busy}} مساحة عمل مشغولة؛ أغلق الجلسات أو الطرفيات النشطة ثم أعد المحاولة.",
+    compactFreedWithBusy:
+      "تم تحرير {{freed}} ({{before}} → {{after}})، وتخطي {{busy}} مساحة عمل مشغولة.",
+    doctorAllOk: "نجح فحص السلامة ({{count}} مخزن سليم).",
+    doctorIssues: "عثر فحص السلامة على مشكلات: {{details}}",
+  },
 };

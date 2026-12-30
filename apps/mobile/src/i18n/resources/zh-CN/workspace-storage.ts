@@ -61,4 +61,28 @@ export const workspaceStorage = {
       "以下工作区是独立的仓库，而不是 worktree。它们会连同其中的全部提交一并删除，包括从未推送的提交：{{names}}",
     failed: "无法归档：{{names}}",
   },
+  layerfs: {
+    title: "LayerFS 共享存储",
+    subtitle: "{{stores}} 个 Store · {{workspaces}} 个已挂载工作区",
+    subtitlePlural: "{{stores}} 个 Store · {{workspaces}} 个已挂载工作区",
+    logicalTotal: "逻辑总大小",
+    physicalUsage: "实际磁盘占用",
+    dedupSaved: "去重节省空间",
+    dedupSavedWithPercent: "{{size}}（{{percent}}%）",
+    reclaimable: "可回收空间",
+    needsCompactHint: "建议执行压缩以回收已释放的空间。",
+    compact: "压缩回收空间",
+    compacting: "正在压缩…",
+    doctor: "健康检查",
+    checking: "正在检查…",
+    sharedStoreHint:
+      "共享 LayerFS 存储（{{store}}）— 归档单个工作区不会立即释放其完整逻辑大小，需压缩 Store 以回收空间",
+    compactFreed: "压缩完成：已释放 {{freed}}（{{before}} → {{after}}）。",
+    compactAlreadyCompact: "压缩完成：Store 已处于紧凑状态（{{after}}）。",
+    compactBusy: "已跳过 {{busy}} 个使用中的工作区；请关闭活跃会话或终端后重试。",
+    compactFreedWithBusy:
+      "已释放 {{freed}}（{{before}} → {{after}}），跳过 {{busy}} 个使用中的工作区。",
+    doctorAllOk: "健康检查通过（{{count}} 个 Store 状态正常）。",
+    doctorIssues: "健康检查发现异常：{{details}}",
+  },
 };

@@ -69,4 +69,29 @@ export const workspaceStorage = {
       "次のワークスペースは worktree ではなく独立したリポジトリです。未プッシュのものを含め、すべてのコミットとともに削除されます: {{names}}",
     failed: "アーカイブできませんでした: {{names}}",
   },
+  layerfs: {
+    title: "LayerFS 共有ストレージ",
+    subtitle: "{{stores}} ストア · {{workspaces}} マウント済みワークスペース",
+    subtitlePlural: "{{stores}} ストア · {{workspaces}} マウント済みワークスペース",
+    logicalTotal: "論理合計サイズ",
+    physicalUsage: "実際のディスク使用量",
+    dedupSaved: "重複排除による節約",
+    dedupSavedWithPercent: "{{size}}（{{percent}}%）",
+    reclaimable: "回収可能な容量",
+    needsCompactHint: "解放済み領域を回収するため、圧縮の実行をおすすめします。",
+    compact: "圧縮して容量を回収",
+    compacting: "圧縮中…",
+    doctor: "ヘルスチェック",
+    checking: "チェック中…",
+    sharedStoreHint:
+      "共有 LayerFS ストア（{{store}}）— 1 つのワークスペースをアーカイブしても論理サイズ全体が直ちに解放されるわけではありません。容量を回収するにはストアを圧縮してください",
+    compactFreed: "圧縮が完了しました: {{freed}} を解放（{{before}} → {{after}}）。",
+    compactAlreadyCompact: "圧縮が完了しました: ストアはすでに最適化されています（{{after}}）。",
+    compactBusy:
+      "使用中のワークスペース {{busy}} 件をスキップしました。アクティブなセッションやターミナルを閉じて再試行してください。",
+    compactFreedWithBusy:
+      "{{freed}} を解放（{{before}} → {{after}}）、使用中のワークスペース {{busy}} 件をスキップしました。",
+    doctorAllOk: "ヘルスチェックに合格しました（{{count}} 件のストアが正常）。",
+    doctorIssues: "ヘルスチェックで問題を検出しました: {{details}}",
+  },
 };

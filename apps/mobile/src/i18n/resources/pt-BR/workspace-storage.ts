@@ -67,4 +67,29 @@ export const workspaceStorage = {
       "Estes são repositórios próprios, não worktrees. Eles são excluídos com todos os seus commits, incluindo os que nunca foram enviados: {{names}}",
     failed: "Não foi possível arquivar: {{names}}",
   },
+  layerfs: {
+    title: "Armazenamento compartilhado LayerFS",
+    subtitle: "{{stores}} store · {{workspaces}} workspaces montados",
+    subtitlePlural: "{{stores}} stores · {{workspaces}} workspaces montados",
+    logicalTotal: "Tamanho lógico total",
+    physicalUsage: "Uso real em disco",
+    dedupSaved: "Economia com deduplicação",
+    dedupSavedWithPercent: "{{size}} ({{percent}}%)",
+    reclaimable: "Espaço recuperável",
+    needsCompactHint: "Recomenda-se compactar para recuperar o espaço liberado.",
+    compact: "Compactar e recuperar espaço",
+    compacting: "Compactando…",
+    doctor: "Verificação de integridade",
+    checking: "Verificando…",
+    sharedStoreHint:
+      "Store compartilhado LayerFS ({{store}}) — arquivar um workspace não libera imediatamente todo o seu tamanho lógico; compacte o store para recuperar espaço",
+    compactFreed: "Compactação concluída: {{freed}} liberados ({{before}} → {{after}}).",
+    compactAlreadyCompact: "Compactação concluída: os stores já estão compactados ({{after}}).",
+    compactBusy:
+      "{{busy}} workspace(s) em uso ignorado(s); feche sessões ou terminais ativos e tente novamente.",
+    compactFreedWithBusy:
+      "{{freed}} liberados ({{before}} → {{after}}), {{busy}} workspace(s) em uso ignorado(s).",
+    doctorAllOk: "Verificação de integridade aprovada ({{count}} store(s) saudável(is)).",
+    doctorIssues: "A verificação de integridade encontrou problemas: {{details}}",
+  },
 };

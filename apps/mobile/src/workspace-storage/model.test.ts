@@ -9,6 +9,7 @@ import {
   measuredTotal,
   scanProgress,
   strands,
+  summarizeLayerFsStores,
   unlistedWorkspaces,
 } from "./model";
 
@@ -379,5 +380,55 @@ describe("hasUncommittedChanges", () => {
     expect(
       hasUncommittedChanges(workspace("ahead", { gitRuntime: { ...git!, aheadOfOrigin: 2 } })),
     ).toBe(false);
+  });
+});
+
+describe("summarizeLayerFsStores", () => {
+  it("returns null when no LayerFS stores are present", () => {
+    expect(summarizeLayerFsStores([])).toBeNull();
+  });
+
+  it("aggregates logical vs physical sizes, savings percentage, and compaction flags", () => {
+    const rows = buildStorageRows(
+      [
+        entry("a", { bytes: 5 * GIB, layerfsStore: "store-1" }),
+        entry("b", { bytes: 5 * GIB, layerfsStore: "store-1" }),
+      ],
+      [workspace("a"), workspace("b")],
+    );
+    expect(rows[0]?.layerfsStore).toBe("store-1");
+    const summary = summarizeLayerFsStores(
+      [
+        {
+          store: "store-1",
+          physicalBytes: 2 * GIB,
+          logicalBytes: 10 * GIB,
+          storedBytes: 1.5 * GIB,
+          reusableBytes: 0.5 * GIB,
+          mountedWorkspaces: 2,
+          needsCompact: true,
+        },
+        {
+          store: "store-2",
+          physicalBytes: 1 * GIB,
+          logicalBytes: 2 * GIB,
+          storedBytes: 1 * GIB,
+          reusableBytes: 0,
+          mountedWorkspaces: 1,
+          needsCompact: false,
+        },
+      ],
+      rows,
+    );
+    expect(summary).toMatchObject({
+      logicalBytes: 12 * GIB,
+      physicalBytes: 3 * GIB,
+      storedBytes: 2.5 * GIB,
+      savedBytes: 9 * GIB,
+      savedPercent: 75,
+      reusableBytes: 0.5 * GIB,
+      mountedWorkspaces: 3,
+      needsCompact: true,
+    });
   });
 });

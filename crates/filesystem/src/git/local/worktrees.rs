@@ -3,7 +3,7 @@
 mod change_request;
 mod directory;
 mod include;
-mod layerfs;
+pub(in crate::git::local) mod layerfs;
 mod removal;
 
 use std::fs::{File, OpenOptions};
@@ -20,13 +20,14 @@ use sha2::{Digest, Sha256};
 
 use domain::workspace::worktrees::{
     ArchivedWorktreeRestore, ChangeRequestCheckout, CreatedManagedWorktree, DirectoryGit,
+    LayerFsCompactOutcome, LayerFsDoctorOutcome, LayerFsStoreUsage, LayerFsWorkspaceUsage,
     ManagedWorktreeCreate, ManagedWorktreeInfo, OwnedSuperWorkspace, OwnedWorktree,
     SuperWorkspaceSlot, WorkspaceRecoveryRuntimeError, WorktreeChangeRequest, WorktreeCreateMode,
     WorktreeError,
 };
 use model::storage::daemon_config::DaemonConfigStore;
 use model::workspace::worktrees::{
-    ChangeRequestResolver, ManagedWorktrees, WorkspaceRecoveryRuntime,
+    ChangeRequestResolver, LayerFsStorage, ManagedWorktrees, WorkspaceRecoveryRuntime,
 };
 
 use crate::support::checkout_base;
@@ -788,6 +789,24 @@ impl LocalManagedWorktrees {
             self.prune_worktrees(&repo_root, subcommand);
         }
         Ok(())
+    }
+}
+
+impl LayerFsStorage for LocalManagedWorktrees {
+    fn workspace_usage(&self, path: &Path) -> Result<Option<LayerFsWorkspaceUsage>, WorktreeError> {
+        self.layerfs().usage(path)
+    }
+
+    fn stores(&self) -> Result<Vec<LayerFsStoreUsage>, WorktreeError> {
+        self.layerfs().stores()
+    }
+
+    fn compact(&self, store: Option<&str>) -> Result<Vec<LayerFsCompactOutcome>, WorktreeError> {
+        self.layerfs().compact(store)
+    }
+
+    fn doctor(&self, store: Option<&str>) -> Result<Vec<LayerFsDoctorOutcome>, WorktreeError> {
+        self.layerfs().doctor(store)
     }
 }
 

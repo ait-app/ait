@@ -149,6 +149,15 @@ case "$cmd $sub" in
   "store compact")
     printf '{{"freed_bytes":4096}}\n'
     ;;
+  "project stats")
+    printf '{{"size":1048576,"file_count":42}}\n'
+    ;;
+  "store get")
+    printf '{{"stats":{{"size":262144,"logical_bytes":1048576,"stored_bytes":131072,"reusable_bytes":4096}}}}\n'
+    ;;
+  "store doctor")
+    printf '{{"ok":true}}\n'
+    ;;
   *)
     printf '{{"error":"Unsupported","message":"unexpected command: %s"}}\n' "$*" >&2
     exit 1
@@ -318,6 +327,83 @@ fn mock_layerfs_full_lifecycle_shares_base_switches_config_and_compacts_when_idl
 
     let log = std::fs::read_to_string(&log_path).expect("read mock log");
     assert_mock_layerfs_log(&log);
+}
+
+#[test]
+fn mock_layerfs_storage_usage_stores_compact_and_doctor_delegate_through_port() {
+    use model::workspace::worktrees::LayerFsStorage as _;
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let repo = init_repository(temp.path());
+    let managed_root = temp.path().join("worktrees");
+    let log_path = temp.path().join("layerfs.log");
+    let absent = temp.path().join("absent");
+    let mock = write_mock_layerfs(temp.path(), &log_path, &absent, &absent);
+
+    let config = Arc::new(FileDaemonConfigStore::with_defaults(
+        temp.path().join("config.json"),
+    ));
+    config
+        .patch(&json!({"gitWorktreeSubcommand": "layerfs"}))
+        .expect("configure layerfs");
+    let adapter = LocalManagedWorktrees::new(managed_root, Arc::new(NoChangeRequests))
+        .with_daemon_config(config)
+        .with_layerfs_program(mock);
+
+    let created = adapter
+        .create(&branch_off_input(&repo, "metrics"))
+        .expect("create layerfs worktree");
+    let usage = adapter
+        .workspace_usage(Path::new(&created.worktree_path))
+        .expect("workspace usage")
+        .expect("layerfs usage present");
+    assert_eq!(usage.logical_bytes, 1_048_576);
+    assert_eq!(usage.file_count, 42);
+    assert_ne!(usage.store, "");
+
+    assert_eq!(
+        adapter
+            .workspace_usage(&repo)
+            .expect("plain repo returns None"),
+        None
+    );
+
+    let stores = adapter.stores().expect("store summaries");
+    assert_eq!(stores.len(), 1);
+    assert_eq!(stores[0].store, usage.store);
+    assert_eq!(stores[0].physical_bytes, 262_144);
+    assert_eq!(stores[0].logical_bytes, 1_048_576);
+    assert_eq!(stores[0].stored_bytes, 131_072);
+    assert_eq!(stores[0].reusable_bytes, 4_096);
+    assert!(stores[0].needs_compact);
+
+    let doctor = adapter.doctor(Some(&usage.store)).expect("doctor store");
+    assert_eq!(doctor.len(), 1);
+    assert_eq!(doctor[0].store, usage.store);
+    assert!(doctor[0].ok);
+    assert_eq!(doctor[0].message, None);
+
+    // Without a real FUSE mount the non-empty mock directory reports busy_workspaces = 1 and
+    // skips compaction safely; once removed, compacting the idle Store frees 4096 bytes.
+    let busy = adapter
+        .compact(Some(&usage.store))
+        .expect("compact while busy");
+    assert_eq!(busy.len(), 1);
+    assert_eq!(busy[0].store, usage.store);
+    assert_eq!(busy[0].busy_workspaces, 1);
+    assert_eq!(busy[0].freed_bytes, 0);
+
+    adapter
+        .remove(&adapter.owned(&created.worktree_path).expect("owned"))
+        .expect("remove layerfs worktree");
+
+    let compacted = adapter
+        .compact(Some(&usage.store))
+        .expect("compact idle store");
+    assert_eq!(compacted.len(), 1);
+    assert_eq!(compacted[0].store, usage.store);
+    assert_eq!(compacted[0].busy_workspaces, 0);
+    assert_eq!(compacted[0].freed_bytes, 4_096);
 }
 
 #[test]

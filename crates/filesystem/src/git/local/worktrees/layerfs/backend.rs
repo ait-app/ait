@@ -2,7 +2,10 @@
 
 use std::path::{Path, PathBuf};
 
-use domain::workspace::worktrees::WorktreeError;
+use domain::workspace::worktrees::{
+    LayerFsCompactOutcome, LayerFsDoctorOutcome, LayerFsStoreUsage, LayerFsWorkspaceUsage,
+    WorktreeError,
+};
 use git_layerfs::{Error, Settings, Worktrees};
 
 /// Environment variable naming the `layerfs` program, for tests and bundles.
@@ -12,14 +15,11 @@ const BUILD_ENV: &str = "AIT_LAYERFS_BUILD";
 
 /// The `LayerFS` worktrees below one managed root.
 #[derive(Debug)]
-pub(in crate::git::local::worktrees) struct LayerFs(Worktrees);
+pub(in crate::git::local) struct LayerFs(Worktrees);
 
 impl LayerFs {
     /// Use the data below `worktrees_root`, with `program` or else the `layerfs` on `PATH`.
-    pub(in crate::git::local::worktrees) fn new(
-        worktrees_root: &Path,
-        program: Option<&Path>,
-    ) -> Self {
+    pub(in crate::git::local) fn new(worktrees_root: &Path, program: Option<&Path>) -> Self {
         let from_env = |name| {
             std::env::var_os(name)
                 .filter(|value| !value.is_empty())
@@ -34,7 +34,7 @@ impl LayerFs {
     }
 
     /// Report whether a worktree was ever created with this backend.
-    pub(in crate::git::local::worktrees) fn is_used(&self) -> bool {
+    pub(in crate::git::local) fn is_used(&self) -> bool {
         self.0.is_used()
     }
 
@@ -105,6 +105,107 @@ impl LayerFs {
     /// Save every worktree's files, remount those that lost their daemon, and free unused space.
     pub(in crate::git::local::worktrees) fn maintain(&self) -> Result<(), WorktreeError> {
         self.0.maintain().map_err(|error| worktree_error(&error))
+    }
+
+    /// Return logical usage and backing Store for the `LayerFS` workspace matching or containing
+    /// `path`, or `Ok(None)` when `path` is not managed by this home.
+    pub(in crate::git::local::worktrees) fn usage(
+        &self,
+        path: &Path,
+    ) -> Result<Option<LayerFsWorkspaceUsage>, WorktreeError> {
+        self.0
+            .usage(path)
+            .map(|usage| {
+                usage.map(|item| LayerFsWorkspaceUsage {
+                    store: item.store,
+                    logical_bytes: item.logical_bytes,
+                    file_count: item.file_count,
+                    dirty: item.dirty,
+                })
+            })
+            .map_err(|error| worktree_error(&error))
+    }
+
+    /// Lightweight probe of whether the `LayerFS` workspace containing `path` has uncommitted
+    /// overlay edits since its last `LayerFS` commit.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        allow(dead_code, reason = "Linux polling fast-path only")
+    )]
+    pub(in crate::git::local) fn is_dirty(
+        &self,
+        path: &Path,
+    ) -> Result<Option<bool>, WorktreeError> {
+        self.0
+            .is_dirty(path)
+            .map_err(|error| worktree_error(&error))
+    }
+
+    /// Summarize physical disk usage, logical size, stored bytes, and reclaimable space for every
+    /// `LayerFS` Store in this home.
+    pub(in crate::git::local::worktrees) fn stores(
+        &self,
+    ) -> Result<Vec<LayerFsStoreUsage>, WorktreeError> {
+        self.0
+            .stores()
+            .map(|stores| {
+                stores
+                    .into_iter()
+                    .map(|item| LayerFsStoreUsage {
+                        store: item.store,
+                        physical_bytes: item.physical_bytes,
+                        logical_bytes: item.logical_bytes,
+                        stored_bytes: item.stored_bytes,
+                        reusable_bytes: item.reusable_bytes,
+                        mounted_workspaces: item.mounted_workspaces,
+                        needs_compact: item.needs_compact,
+                    })
+                    .collect()
+            })
+            .map_err(|error| worktree_error(&error))
+    }
+
+    /// Safely checkpoint, unmount idle workspaces, compact `store` (or all Stores when `None`),
+    /// and remount every workspace afterwards.
+    pub(in crate::git::local::worktrees) fn compact(
+        &self,
+        store: Option<&str>,
+    ) -> Result<Vec<LayerFsCompactOutcome>, WorktreeError> {
+        self.0
+            .compact(store)
+            .map(|outcomes| {
+                outcomes
+                    .into_iter()
+                    .map(|item| LayerFsCompactOutcome {
+                        store: item.store,
+                        freed_bytes: item.freed_bytes,
+                        physical_bytes_before: item.physical_bytes_before,
+                        physical_bytes_after: item.physical_bytes_after,
+                        busy_workspaces: item.busy_workspaces,
+                    })
+                    .collect()
+            })
+            .map_err(|error| worktree_error(&error))
+    }
+
+    /// Run `store doctor` on `store` (or all Stores when `None`).
+    pub(in crate::git::local::worktrees) fn doctor(
+        &self,
+        store: Option<&str>,
+    ) -> Result<Vec<LayerFsDoctorOutcome>, WorktreeError> {
+        self.0
+            .doctor(store)
+            .map(|outcomes| {
+                outcomes
+                    .into_iter()
+                    .map(|item| LayerFsDoctorOutcome {
+                        store: item.store,
+                        ok: item.ok,
+                        message: item.message,
+                    })
+                    .collect()
+            })
+            .map_err(|error| worktree_error(&error))
     }
 }
 

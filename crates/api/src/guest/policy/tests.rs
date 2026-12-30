@@ -216,6 +216,8 @@ async fn workspace_management_rules_obey_share_scope() {
         ("workspace.member.remove.request", Rule::Node),
         ("workspace.storage.get.request", Rule::HostOperator),
         ("workspace.storage.scan.request", Rule::HostOperator),
+        ("workspace.storage.compact.request", Rule::HostOperator),
+        ("workspace.storage.doctor.request", Rule::HostOperator),
     ] {
         assert_eq!(classify(method), rule, "{method}");
         assert!(!advertises(&workspace.session, method), "{method}");

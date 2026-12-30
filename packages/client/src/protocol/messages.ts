@@ -24,7 +24,10 @@ import {
 import { compactProviderSnapshot } from "@ait/protocol/provider-snapshot-codec";
 import { sessionEventMethod } from "@ait/protocol/session-event-kinds";
 import { WORKSPACE_NOTEPAD_METHODS } from "@ait/protocol/workspace-notepad";
-import { WORKSPACE_STORAGE_METHODS } from "@ait/protocol/workspace-storage";
+import {
+  WORKSPACE_STORAGE_LAYERFS_METHODS,
+  WORKSPACE_STORAGE_METHODS,
+} from "@ait/protocol/workspace-storage";
 import { object, type Payload } from "./types.js";
 import type { HubShareResourceKind } from "../hub/index.js";
 
@@ -107,6 +110,7 @@ export function serverInfo(
     workspaceNotepad: supports(WORKSPACE_NOTEPAD_METHODS),
     // Sizes and paths of every Workspace on the host: whole-host operators only.
     workspaceStorage: !scopedGuest && supports(WORKSPACE_STORAGE_METHODS),
+    workspaceStorageLayerFs: !scopedGuest && supports(WORKSPACE_STORAGE_LAYERFS_METHODS),
     workspaceBotFeishuSetup:
       serverFeatures.has("workspace-bots-v2") &&
       BOT_METHODS.every(has) &&

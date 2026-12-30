@@ -1,7 +1,11 @@
 import { expect, it } from "vitest";
 import { SessionInboundMessageSchema, WSOutboundMessageSchema } from "./messages.js";
 import { validateWSOutboundMessage } from "./validation/ws-outbound.js";
-import { WORKSPACE_STORAGE_METHODS, WorkspaceStorageSchema } from "./workspace-storage.js";
+import {
+  WORKSPACE_STORAGE_LAYERFS_METHODS,
+  WORKSPACE_STORAGE_METHODS,
+  WorkspaceStorageSchema,
+} from "./workspace-storage.js";
 
 function outbound(type: string, payload: Record<string, unknown>) {
   const message = { type: "session", message: { type, payload: { ...payload, requestId: "r1" } } };
@@ -22,17 +26,30 @@ const measured = {
 };
 const pending = { ...measured, workspaceId: "wks_2", status: "pending", bytes: null };
 
-it("declares the two storage methods", () => {
+it("declares the storage and LayerFS maintenance methods", () => {
   expect(WORKSPACE_STORAGE_METHODS).toEqual([
     "workspace.storage.get.request",
     "workspace.storage.scan.request",
   ]);
+  expect(WORKSPACE_STORAGE_LAYERFS_METHODS).toEqual([
+    "workspace.storage.compact.request",
+    "workspace.storage.doctor.request",
+  ]);
 });
 
-it("validates storage requests", () => {
+it("validates storage and LayerFS maintenance requests", () => {
   for (const type of WORKSPACE_STORAGE_METHODS) {
     expect(SessionInboundMessageSchema.safeParse({ type, requestId: "r1" }).success).toBe(true);
     expect(SessionInboundMessageSchema.safeParse({ type }).success).toBe(false);
+  }
+  for (const type of WORKSPACE_STORAGE_LAYERFS_METHODS) {
+    expect(SessionInboundMessageSchema.safeParse({ type, requestId: "r1" }).success).toBe(true);
+    expect(
+      SessionInboundMessageSchema.safeParse({ type, requestId: "r1", store: "store-1" }).success,
+    ).toBe(true);
+    expect(
+      SessionInboundMessageSchema.safeParse({ type, requestId: "r1", store: "" }).success,
+    ).toBe(false);
   }
 });
 
@@ -84,4 +101,54 @@ it("rejects sizes and states a client could not show", () => {
     false,
   );
   expect(outbound("workspace.storage.get.response", { state: "idle" }).success).toBe(false);
+});
+
+it("validates LayerFS store summaries, compact responses, and doctor responses", () => {
+  const store = {
+    store: "repo-store-1",
+    physicalBytes: 2_048_000,
+    logicalBytes: 10_240_000,
+    storedBytes: 1_536_000,
+    reusableBytes: 512_000,
+    mountedWorkspaces: 3,
+    needsCompact: true,
+  };
+  const withLayerFs = {
+    state: "complete",
+    startedAt: "2026-12-30T10:00:00.000Z",
+    completedAt: "2026-12-30T10:00:01.000Z",
+    entries: [{ ...measured, layerfsStore: "repo-store-1" }],
+    layerfsStores: [store],
+  };
+  expect(outbound("workspace.storage.get.response", withLayerFs).success).toBe(true);
+  expect(
+    outbound("workspace.storage.compact.response", {
+      outcomes: [
+        {
+          store: "repo-store-1",
+          freedBytes: 512_000,
+          physicalBytesBefore: 2_048_000,
+          physicalBytesAfter: 1_536_000,
+          busyWorkspaces: 0,
+        },
+      ],
+      layerfsStores: [
+        { ...store, physicalBytes: 1_536_000, reusableBytes: 0, needsCompact: false },
+      ],
+    }).success,
+  ).toBe(true);
+  expect(
+    outbound("workspace.storage.doctor.response", {
+      outcomes: [
+        { store: "repo-store-1", ok: true },
+        { store: "repo-store-2", ok: false, message: "corrupt pack" },
+      ],
+    }).success,
+  ).toBe(true);
+  expect(
+    outbound("workspace.storage.get.response", {
+      ...withLayerFs,
+      entries: [{ ...measured, layerfsStore: "" }],
+    }).success,
+  ).toBe(false);
 });

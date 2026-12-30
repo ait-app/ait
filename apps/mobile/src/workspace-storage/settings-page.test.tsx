@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   archiveOptimistically: vi.fn(),
   toastError: vi.fn(),
   scan: vi.fn(),
+  compact: vi.fn(),
+  doctor: vi.fn(),
 }));
 
 vi.mock("./queries", () => ({ useWorkspaceStorage: () => mocks.hook }));
@@ -86,11 +88,20 @@ function show(storage: WorkspaceStorage | null, hook: Record<string, unknown> = 
     storage,
     connected: true,
     supported: true,
+    maintenanceSupported: true,
     restricted: false,
     loading: false,
     scanning: storage?.state === "scanning",
     error: null,
     scan: mocks.scan,
+    compacting: false,
+    compactResult: null,
+    compactError: null,
+    compact: mocks.compact,
+    checking: false,
+    doctorResult: null,
+    doctorError: null,
+    doctor: mocks.doctor,
     ...hook,
   };
 }
@@ -140,6 +151,8 @@ beforeEach(async () => {
   mocks.workspaces = new Map();
   mocks.hydrated = true;
   mocks.scan.mockReset();
+  mocks.compact.mockReset();
+  mocks.doctor.mockReset();
   mocks.confirmDialog.mockReset().mockResolvedValue(true);
   mocks.archiveOptimistically.mockReset().mockImplementation(async ({ workspace: target }) => {
     mocks.workspaces.delete(target.workspaceId);
@@ -902,5 +915,84 @@ describe("archiving the selected workspaces", () => {
     expect(message).toContain(`${EVERYTHING_IN_THEM}: combo`);
     expect(message).not.toContain("repositories of their own");
     expect(message).toContain(COMMITS_STAY);
+  });
+});
+
+describe("LayerFS shared storage card and row hints", () => {
+  const store = {
+    store: "repo-store-1",
+    physicalBytes: 2 * GIB,
+    logicalBytes: 10 * GIB,
+    storedBytes: 1.5 * GIB,
+    reusableBytes: 0.5 * GIB,
+    mountedWorkspaces: 2,
+    needsCompact: true,
+  };
+
+  it("shows deduplicated LayerFS metrics, actions, feedback, and shared store hints on rows", () => {
+    known(workspace("wt-a"), workspace("wt-b"));
+    show(
+      {
+        ...complete([
+          entry("wt-a", 5 * GIB, { layerfsStore: "repo-store-1" }),
+          entry("wt-b", 5 * GIB, { layerfsStore: "repo-store-1" }),
+        ]),
+        layerfsStores: [store],
+      },
+      {
+        compactResult: [
+          {
+            store: "repo-store-1",
+            freedBytes: 0.5 * GIB,
+            physicalBytesBefore: 2 * GIB,
+            physicalBytesAfter: 1.5 * GIB,
+            busyWorkspaces: 0,
+          },
+        ],
+        doctorResult: [{ store: "repo-store-1", ok: true }],
+      },
+    );
+    page();
+
+    expect(text("workspace-storage-layerfs-logical")).toBe("10 GiB");
+    expect(text("workspace-storage-layerfs-physical")).toBe("2 GiB");
+    expect(text("workspace-storage-layerfs-saved")).toBe("8 GiB (80%)");
+    expect(text("workspace-storage-layerfs-reclaimable")).toBe("512 MiB");
+    expect(text("workspace-storage-layerfs-needs-compact")).toContain("Compaction is recommended");
+    expect(text("workspace-storage-layerfs-compact-result")).toBe(
+      "Compaction complete: freed 512 MiB (2 GiB → 1.5 GiB).",
+    );
+    expect(text("workspace-storage-layerfs-doctor-result")).toBe(
+      "Health check passed (1 store(s) healthy).",
+    );
+    expect(text("workspace-storage-layerfs-hint-wt-a")).toContain(
+      "Shared LayerFS store (repo-store-1)",
+    );
+
+    fireEvent.click(screen.getByTestId("workspace-storage-layerfs-compact"));
+    expect(mocks.compact).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByTestId("workspace-storage-layerfs-doctor"));
+    expect(mocks.doctor).toHaveBeenCalledOnce();
+  });
+
+  it("reports unhealthy doctor issues and hides maintenance buttons on older daemons", () => {
+    known(workspace("wt-a"));
+    show(
+      {
+        ...complete([entry("wt-a", 5 * GIB, { layerfsStore: "repo-store-1" })]),
+        layerfsStores: [store],
+      },
+      {
+        maintenanceSupported: false,
+        doctorResult: [{ store: "repo-store-1", ok: false, message: "corrupt pack" }],
+      },
+    );
+    page();
+
+    expect(screen.queryByTestId("workspace-storage-layerfs-compact")).toBeNull();
+    expect(screen.queryByTestId("workspace-storage-layerfs-doctor")).toBeNull();
+    expect(text("workspace-storage-layerfs-doctor-result")).toBe(
+      "Health check found issues: repo-store-1: corrupt pack",
+    );
   });
 });

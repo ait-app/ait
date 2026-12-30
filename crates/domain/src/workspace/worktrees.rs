@@ -313,3 +313,61 @@ pub enum WorkspaceRecoveryRuntimeError {
     #[error("{0}")]
     Io(String),
 }
+
+/// Logical usage and backing Store of one `LayerFS`-managed workspace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LayerFsWorkspaceUsage {
+    /// Identifier of the backing `LayerFS` Store.
+    pub store: String,
+    /// Logical bytes of files in the workspace's `LayerFS` Branch.
+    pub logical_bytes: u64,
+    /// Number of files in the workspace's `LayerFS` Branch.
+    pub file_count: u64,
+    /// Whether uncommitted overlay edits exist since the last `LayerFS` commit.
+    pub dirty: bool,
+}
+
+/// Physical and deduplicated usage of one `LayerFS` Store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LayerFsStoreUsage {
+    /// Store identifier.
+    pub store: String,
+    /// Physical bytes occupied on disk by the Store database and packs.
+    pub physical_bytes: u64,
+    /// Logical bytes across live roots in the Store.
+    pub logical_bytes: u64,
+    /// Deduplicated and compressed stored pack bytes.
+    pub stored_bytes: u64,
+    /// Reclaimable bytes reported by the Store.
+    pub reusable_bytes: u64,
+    /// Number of currently mounted workspaces backed by this Store.
+    pub mounted_workspaces: usize,
+    /// Whether removed branches or reclaimable space await compaction.
+    pub needs_compact: bool,
+}
+
+/// Outcome of compacting one `LayerFS` Store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LayerFsCompactOutcome {
+    /// Store identifier.
+    pub store: String,
+    /// Bytes freed as reported by `LayerFS`.
+    pub freed_bytes: u64,
+    /// Physical Store size before compaction.
+    pub physical_bytes_before: u64,
+    /// Physical Store size after compaction.
+    pub physical_bytes_after: u64,
+    /// Number of busy workspaces that prevented unmounting (`0` when compacted).
+    pub busy_workspaces: usize,
+}
+
+/// Outcome of checking one `LayerFS` Store with `store doctor`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LayerFsDoctorOutcome {
+    /// Store identifier.
+    pub store: String,
+    /// Whether the Store passed all health checks.
+    pub ok: bool,
+    /// Optional diagnostic summary when reported by `LayerFS`.
+    pub message: Option<String>,
+}

@@ -8,14 +8,25 @@ import { useWorkspaceStorage } from "./queries";
 const state = vi.hoisted(() => ({
   connected: true,
   supported: true,
+  maintenanceSupported: true,
   hosts: [] as unknown[],
   client: {
     getWorkspaceStorage: vi.fn(),
     scanWorkspaceStorage: vi.fn(),
-  } as null | { getWorkspaceStorage: () => unknown; scanWorkspaceStorage: () => unknown },
+    compactWorkspaceStorage: vi.fn(),
+    doctorWorkspaceStorage: vi.fn(),
+  } as null | {
+    getWorkspaceStorage: () => unknown;
+    scanWorkspaceStorage: () => unknown;
+    compactWorkspaceStorage: (options?: { store?: string }) => unknown;
+    doctorWorkspaceStorage: (options?: { store?: string }) => unknown;
+  },
 }));
 vi.mock("@/hooks/use-app-visible", () => ({ useAppVisible: () => true }));
-vi.mock("@/runtime/host-features", () => ({ useHostFeature: () => state.supported }));
+vi.mock("@/runtime/host-features", () => ({
+  useHostFeature: (_serverId: string, feature: string) =>
+    feature === "workspaceStorageLayerFs" ? state.maintenanceSupported : state.supported,
+}));
 vi.mock("@/runtime/host-runtime", () => ({
   useHostRuntimeIsConnected: () => state.connected,
   useHosts: () => state.hosts,
@@ -24,6 +35,8 @@ vi.mock("@/runtime/host-runtime", () => ({
 
 const get = vi.fn();
 const scan = vi.fn();
+const compact = vi.fn();
+const doctor = vi.fn();
 const IDLE = { requestId: "r", state: "idle", startedAt: null, completedAt: null, entries: [] };
 const ENTRY = {
   workspaceId: "wks_1",
@@ -60,10 +73,18 @@ beforeEach(() => {
   vi.useFakeTimers();
   state.connected = true;
   state.supported = true;
+  state.maintenanceSupported = true;
   state.hosts = [{ serverId: "host", connections: [{ type: "directTcp" }] }];
-  state.client = { getWorkspaceStorage: get, scanWorkspaceStorage: scan };
+  state.client = {
+    getWorkspaceStorage: get,
+    scanWorkspaceStorage: scan,
+    compactWorkspaceStorage: compact,
+    doctorWorkspaceStorage: doctor,
+  };
   get.mockReset().mockResolvedValue(IDLE);
   scan.mockReset().mockResolvedValue(SCANNING);
+  compact.mockReset().mockResolvedValue({ requestId: "c", outcomes: [] });
+  doctor.mockReset().mockResolvedValue({ requestId: "d", outcomes: [] });
   queryClient = new QueryClient();
 });
 afterEach(() => {
@@ -184,4 +205,62 @@ it("does nothing when the connection is gone by the time a scan is asked for", a
   await act(() => result.current.scan());
   expect(scan).not.toHaveBeenCalled();
   expect(result.current.scanning).toBe(false);
+});
+
+it("compacts LayerFS stores, updates cached store stats, and runs health checks", async () => {
+  const storeBefore = {
+    store: "store-1",
+    physicalBytes: 2048,
+    logicalBytes: 8192,
+    storedBytes: 1024,
+    reusableBytes: 512,
+    mountedWorkspaces: 2,
+    needsCompact: true,
+  };
+  const storeAfter = {
+    ...storeBefore,
+    physicalBytes: 1536,
+    reusableBytes: 0,
+    needsCompact: false,
+  };
+  get.mockResolvedValue({ ...COMPLETE, layerfsStores: [storeBefore] });
+  compact.mockResolvedValue({
+    requestId: "c1",
+    outcomes: [
+      {
+        store: "store-1",
+        freedBytes: 512,
+        physicalBytesBefore: 2048,
+        physicalBytesAfter: 1536,
+        busyWorkspaces: 0,
+      },
+    ],
+    layerfsStores: [storeAfter],
+  });
+  doctor.mockResolvedValue({
+    requestId: "d1",
+    outcomes: [{ store: "store-1", ok: true }],
+  });
+
+  const { result } = renderStorage();
+  await act(() => vi.advanceTimersByTimeAsync(1)); // virtual time
+  expect(result.current.maintenanceSupported).toBe(true);
+  expect(result.current.storage?.layerfsStores).toEqual([storeBefore]);
+
+  await act(() => result.current.compact());
+  expect(compact).toHaveBeenCalledWith({});
+  expect(result.current.compactResult).toEqual([
+    {
+      store: "store-1",
+      freedBytes: 512,
+      physicalBytesBefore: 2048,
+      physicalBytesAfter: 1536,
+      busyWorkspaces: 0,
+    },
+  ]);
+  expect(result.current.storage?.layerfsStores).toEqual([storeAfter]);
+
+  await act(() => result.current.doctor("store-1"));
+  expect(doctor).toHaveBeenCalledWith({ store: "store-1" });
+  expect(result.current.doctorResult).toEqual([{ store: "store-1", ok: true }]);
 });

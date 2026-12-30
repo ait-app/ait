@@ -714,9 +714,16 @@ it("advertises workspace storage to whole-host operators of a daemon that declar
   const methods = ["workspace.storage.get.request", "workspace.storage.scan.request"];
   expect(info(methods.slice(0, 1))?.features?.workspaceStorage).toBe(false);
   expect(info(methods)?.features?.workspaceStorage).toBe(true);
+  expect(info(methods)?.features?.workspaceStorageLayerFs).toBe(false);
+  const maintenance = ["workspace.storage.compact.request", "workspace.storage.doctor.request"];
+  expect(info(maintenance.slice(0, 1))?.features?.workspaceStorageLayerFs).toBe(false);
+  expect(info([...methods, ...maintenance])?.features?.workspaceStorageLayerFs).toBe(true);
   // A scoped guest would learn the path and size of every Workspace on the host.
-  const guest = serverInfo({ server_id: "ait" }, new Set(methods), "project");
-  expect(object(object(guest).payload).features).toMatchObject({ workspaceStorage: false });
+  const guest = serverInfo({ server_id: "ait" }, new Set([...methods, ...maintenance]), "project");
+  expect(object(object(guest).payload).features).toMatchObject({
+    workspaceStorage: false,
+    workspaceStorageLayerFs: false,
+  });
 });
 
 it("turns a storage result into the response the client validates", () => {

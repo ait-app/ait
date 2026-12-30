@@ -73,4 +73,29 @@ export const workspaceStorage = {
       "Ce sont des dépôts à part entière, pas des worktrees. Ils sont supprimés avec tous leurs commits, y compris ceux qui n’ont jamais été envoyés : {{names}}",
     failed: "Archivage impossible : {{names}}",
   },
+  layerfs: {
+    title: "Stockage partagé LayerFS",
+    subtitle: "{{stores}} store · {{workspaces}} espaces de travail montés",
+    subtitlePlural: "{{stores}} stores · {{workspaces}} espaces de travail montés",
+    logicalTotal: "Taille logique totale",
+    physicalUsage: "Utilisation réelle du disque",
+    dedupSaved: "Économie par déduplication",
+    dedupSavedWithPercent: "{{size}} ({{percent}} %)",
+    reclaimable: "Espace récupérable",
+    needsCompactHint: "Le compactage est recommandé pour récupérer l’espace libéré.",
+    compact: "Compacter et récupérer l’espace",
+    compacting: "Compactage…",
+    doctor: "Vérification d’intégrité",
+    checking: "Vérification…",
+    sharedStoreHint:
+      "Store LayerFS partagé ({{store}}) — archiver un espace de travail ne libère pas immédiatement toute sa taille logique ; compactez le store pour récupérer l’espace",
+    compactFreed: "Compactage terminé : {{freed}} libérés ({{before}} → {{after}}).",
+    compactAlreadyCompact: "Compactage terminé : les stores sont déjà compacts ({{after}}).",
+    compactBusy:
+      "{{busy}} espace(s) de travail occupé(s) ignoré(s) ; fermez les sessions ou terminaux actifs puis réessayez.",
+    compactFreedWithBusy:
+      "{{freed}} libérés ({{before}} → {{after}}), {{busy}} espace(s) de travail occupé(s) ignoré(s).",
+    doctorAllOk: "Vérification réussie ({{count}} store(s) sain(s)).",
+    doctorIssues: "La vérification d’intégrité a détecté des problèmes : {{details}}",
+  },
 };

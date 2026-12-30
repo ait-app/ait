@@ -64,6 +64,8 @@ daemon 加载配置后把进程工作目录切到数据目录，启动它的目�
 
 选择 LayerFS（配置值 `layerfs`）会启用 LayerFS 工作树后端（支持 Linux 与 macOS）。daemon 已包含 `git-layerfs` 库，因此只需在本机 `PATH` 中安装原版官方 `layerfs`（2.0.1 及以上），无需安装 `git layerfs` 命令；自行安装的 `git layerfs` 与 Ait 各用各的数据，互不管理对方的工作树。Ait 会在 `<worktrees>/.layerfs` 下维护独立的 LayerFS home 与按仓库隔离的 Store，共享干净基线加速创建，启动时自动重挂已有工作树（最多等 20 秒，之后在后台继续，不妨碍 daemon 启动），后台定期保存工作区检查点并在仓库空闲后压缩 Store；即使之后把配置切回 `worktree`，已创建的 LayerFS 工作树仍会按元数据安全卸载和清理。单条 `layerfs` 命令超过 120 秒（保存和压缩为 15 分钟）会被终止并报错；卸载失败，或读不到系统挂载表时，删除会停下来，保留文件。LayerFS 2.0.1 的进程意外结束后，工作树恢复到最近一次检查点（每 2 分钟一次）；若此后有过提交或暂存，则改为检出 `HEAD`，检查点里被覆盖的未提交文件另存到仓库的 `.git/layerfs/saved`。
 
+在「设置 → 对应主机 → 存储」中，LayerFS 工作树直接读取 LayerFS 逻辑大小而不遍历挂载点，并在页面顶部汇总各共享 Store 的逻辑总大小、实际磁盘占用、去重节省空间与可回收空间；用户可随时点击「压缩回收空间」或「健康检查」手动执行 Store 压缩（自动保存并临时卸载空闲工作树，压缩后重新挂载；活跃占用中的工作树会跳过并提示）和 `store doctor` 检查。Linux 主机上，空闲且干净的 LayerFS 工作树在周期轮询中会利用 Git 元数据指纹与 LayerFS 脏状态快路复用上次快照，减少对 FUSE 挂载点的 Git 子进程扫描。
+
 也可以通过 `daemon.config.set.request` 发送 `{"config":{"gitWorktreeSubcommand":"layerfs"}}`。
 配置也接受其他子命令名（省略 `git` 和参数），只能这样设置。使用 cow 或其他子命令前，请先确认该主机上的 Git 能找到它，且它兼容 `worktree` 的参数和 `list --porcelain` 输出格式。
 这项设置只影响 daemon 发起的工作树操作，终端和项目脚本中的命令保持原样。

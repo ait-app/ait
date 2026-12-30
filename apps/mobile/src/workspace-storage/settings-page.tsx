@@ -2,9 +2,14 @@ import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { Check, RotateCw } from "lucide-react-native";
+import { Check, HardDrive, RotateCw, ShieldCheck } from "lucide-react-native";
 import { useShallow } from "zustand/shallow";
-import type { WorkspaceStorageEntry } from "@ait/protocol/workspace-storage";
+import type {
+  WorkspaceStorageCompactOutcome,
+  WorkspaceStorageDoctorOutcome,
+  WorkspaceStorageEntry,
+  WorkspaceStorageLayerFsStore,
+} from "@ait/protocol/workspace-storage";
 import { SettingsSection } from "@/components/settings/headings/settings-section";
 import { Button } from "@/components/ui/button";
 import { accentForegroundIconColorMapping } from "@/components/ui/icon-color";
@@ -24,8 +29,10 @@ import {
   measuredTotal,
   scanProgress,
   strands,
+  summarizeLayerFsStores,
   unlistedWorkspaces,
   type ArchiveEffect,
+  type LayerFsSummary,
   type StorageRow,
 } from "./model";
 import { useWorkspaceStorage } from "./queries";
@@ -33,6 +40,7 @@ import { useWorkspaceStorage } from "./queries";
 const ThemedCheck = withUnistyles(Check);
 const NO_WORKSPACES: readonly WorkspaceDescriptor[] = [];
 const NO_ENTRIES: readonly WorkspaceStorageEntry[] = [];
+const NO_LAYERFS_STORES: readonly WorkspaceStorageLayerFsStore[] = [];
 
 /**
  * One host's Storage page in Settings: how much disk each Workspace's folder uses, measured when
@@ -41,8 +49,25 @@ const NO_ENTRIES: readonly WorkspaceStorageEntry[] = [];
 export function WorkspaceStorageSettingsPage({ serverId }: { serverId: string }) {
   const { t } = useTranslation();
   const toast = useToast();
-  const { storage, connected, supported, restricted, loading, scanning, error, scan } =
-    useWorkspaceStorage(serverId);
+  const {
+    storage,
+    connected,
+    supported,
+    maintenanceSupported,
+    restricted,
+    loading,
+    scanning,
+    error,
+    scan,
+    compacting,
+    compactResult,
+    compactError,
+    compact,
+    checking,
+    doctorResult,
+    doctorError,
+    doctor,
+  } = useWorkspaceStorage(serverId);
   const workspaces = useSessionStore(
     useShallow((state) => {
       const known = state.sessions[serverId]?.workspaces;
@@ -53,7 +78,12 @@ export function WorkspaceStorageSettingsPage({ serverId }: { serverId: string })
     (state) => state.sessions[serverId]?.hasHydratedWorkspaces ?? false,
   );
   const entries = storage?.entries ?? NO_ENTRIES;
+  const layerfsStores = storage?.layerfsStores ?? NO_LAYERFS_STORES;
   const rows = useMemo(() => buildStorageRows(entries, workspaces), [entries, workspaces]);
+  const layerfsSummary = useMemo(
+    () => summarizeLayerFsStores(layerfsStores, rows),
+    [layerfsStores, rows],
+  );
   // The host keeps a directory for a Workspace opened after the scan, so they count as its users.
   const unlisted = useMemo(() => unlistedWorkspaces(entries, workspaces), [entries, workspaces]);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
@@ -160,6 +190,8 @@ export function WorkspaceStorageSettingsPage({ serverId }: { serverId: string })
   );
   const handleArchiveRow = useCallback((row: StorageRow) => void archiveRow(row), [archiveRow]);
   const handleScan = useCallback(() => void scan(), [scan]);
+  const handleCompact = useCallback(() => void compact(), [compact]);
+  const handleDoctor = useCallback(() => void doctor(), [doctor]);
 
   const available = connected && supported;
   const scanned = storage !== null && storage.state !== "idle";
@@ -201,6 +233,21 @@ export function WorkspaceStorageSettingsPage({ serverId }: { serverId: string })
         </View>
       ) : (
         <>
+          {layerfsSummary ? (
+            <LayerFsStorageCard
+              summary={layerfsSummary}
+              maintenanceSupported={maintenanceSupported}
+              disabled={busy || scanning}
+              compacting={compacting}
+              compactResult={compactResult}
+              compactError={compactError}
+              onCompact={handleCompact}
+              checking={checking}
+              doctorResult={doctorResult}
+              doctorError={doctorError}
+              onDoctor={handleDoctor}
+            />
+          ) : null}
           {rows.length > 0 ? (
             <Text style={styles.summary} testID="workspace-storage-summary">
               {summaryText(t, rows, storage)}
@@ -496,6 +543,14 @@ function StorageRowView({
           {`${workspace.projectDisplayName} · ${row.path}`}
         </Text>
         {note ? <Text style={settingsStyles.rowHint}>{note}</Text> : null}
+        {row.layerfsStore ? (
+          <Text
+            style={settingsStyles.rowHint}
+            testID={`workspace-storage-layerfs-hint-${row.workspaceId}`}
+          >
+            {t("workspaceStorage.layerfs.sharedStoreHint", { store: row.layerfsStore })}
+          </Text>
+        ) : null}
       </View>
       <Text style={styles.size} testID={`workspace-storage-size-${row.workspaceId}`}>
         {rowSize(t, row)}
@@ -560,6 +615,193 @@ function Checkbox({
       {checked ? <ThemedCheck size={14} uniProps={accentForegroundIconColorMapping} /> : null}
     </Pressable>
   );
+}
+
+function LayerFsStorageCard({
+  summary,
+  maintenanceSupported,
+  disabled,
+  compacting,
+  compactResult,
+  compactError,
+  onCompact,
+  checking,
+  doctorResult,
+  doctorError,
+  onDoctor,
+}: {
+  summary: LayerFsSummary;
+  maintenanceSupported: boolean;
+  disabled: boolean;
+  compacting: boolean;
+  compactResult: readonly WorkspaceStorageCompactOutcome[] | null;
+  compactError: string | null;
+  onCompact: () => void;
+  checking: boolean;
+  doctorResult: readonly WorkspaceStorageDoctorOutcome[] | null;
+  doctorError: string | null;
+  onDoctor: () => void;
+}) {
+  const { t } = useTranslation();
+  const subtitle =
+    summary.stores.length === 1
+      ? t("workspaceStorage.layerfs.subtitle", {
+          stores: summary.stores.length,
+          workspaces: summary.mountedWorkspaces,
+        })
+      : t("workspaceStorage.layerfs.subtitlePlural", {
+          stores: summary.stores.length,
+          workspaces: summary.mountedWorkspaces,
+        });
+  const savedLabel =
+    summary.savedPercent !== null
+      ? t("workspaceStorage.layerfs.dedupSavedWithPercent", {
+          size: bytes(summary.savedBytes),
+          percent: summary.savedPercent,
+        })
+      : bytes(summary.savedBytes);
+  const doctorHealthy = doctorResult ? doctorResult.every((outcome) => outcome.ok) : true;
+
+  return (
+    <View style={[settingsStyles.card, styles.layerfsCard]} testID="workspace-storage-layerfs-card">
+      <View style={styles.layerfsHeader}>
+        <View style={styles.grow}>
+          <Text style={settingsStyles.rowTitle}>{t("workspaceStorage.layerfs.title")}</Text>
+          <Text style={settingsStyles.rowHint}>{subtitle}</Text>
+        </View>
+        {maintenanceSupported ? (
+          <View style={styles.layerfsActions}>
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={HardDrive}
+              loading={compacting}
+              disabled={disabled || checking}
+              onPress={onCompact}
+              testID="workspace-storage-layerfs-compact"
+            >
+              {compacting
+                ? t("workspaceStorage.layerfs.compacting")
+                : t("workspaceStorage.layerfs.compact")}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={ShieldCheck}
+              loading={checking}
+              disabled={disabled || compacting}
+              onPress={onDoctor}
+              testID="workspace-storage-layerfs-doctor"
+            >
+              {checking
+                ? t("workspaceStorage.layerfs.checking")
+                : t("workspaceStorage.layerfs.doctor")}
+            </Button>
+          </View>
+        ) : null}
+      </View>
+
+      <View style={styles.layerfsMetrics} testID="workspace-storage-layerfs-metrics">
+        <View style={styles.layerfsMetric}>
+          <Text style={settingsStyles.rowHint}>{t("workspaceStorage.layerfs.logicalTotal")}</Text>
+          <Text style={styles.layerfsMetricValue} testID="workspace-storage-layerfs-logical">
+            {bytes(summary.logicalBytes)}
+          </Text>
+        </View>
+        <View style={styles.layerfsMetric}>
+          <Text style={settingsStyles.rowHint}>{t("workspaceStorage.layerfs.physicalUsage")}</Text>
+          <Text style={styles.layerfsMetricValue} testID="workspace-storage-layerfs-physical">
+            {bytes(summary.physicalBytes)}
+          </Text>
+        </View>
+        <View style={styles.layerfsMetric}>
+          <Text style={settingsStyles.rowHint}>{t("workspaceStorage.layerfs.dedupSaved")}</Text>
+          <Text style={styles.layerfsMetricValue} testID="workspace-storage-layerfs-saved">
+            {savedLabel}
+          </Text>
+        </View>
+        <View style={styles.layerfsMetric}>
+          <Text style={settingsStyles.rowHint}>{t("workspaceStorage.layerfs.reclaimable")}</Text>
+          <Text style={styles.layerfsMetricValue} testID="workspace-storage-layerfs-reclaimable">
+            {bytes(summary.reusableBytes)}
+          </Text>
+        </View>
+      </View>
+
+      {summary.needsCompact ? (
+        <Text style={settingsStyles.rowHint} testID="workspace-storage-layerfs-needs-compact">
+          {t("workspaceStorage.layerfs.needsCompactHint")}
+        </Text>
+      ) : null}
+      {compactError ? (
+        <Text accessibilityRole="alert" style={settingsStyles.rowError}>
+          {compactError}
+        </Text>
+      ) : null}
+      {compactResult ? (
+        <Text style={styles.feedbackText} testID="workspace-storage-layerfs-compact-result">
+          {compactSummaryText(t, compactResult)}
+        </Text>
+      ) : null}
+      {doctorError ? (
+        <Text accessibilityRole="alert" style={settingsStyles.rowError}>
+          {doctorError}
+        </Text>
+      ) : null}
+      {doctorResult ? (
+        <Text
+          accessibilityRole={doctorHealthy ? undefined : "alert"}
+          style={doctorHealthy ? styles.feedbackText : settingsStyles.rowError}
+          testID="workspace-storage-layerfs-doctor-result"
+        >
+          {doctorSummaryText(t, doctorResult)}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function compactSummaryText(
+  t: Translate,
+  outcomes: readonly WorkspaceStorageCompactOutcome[],
+): string {
+  const freed = outcomes.reduce((total, item) => total + item.freedBytes, 0);
+  const before = outcomes.reduce((total, item) => total + item.physicalBytesBefore, 0);
+  const after = outcomes.reduce((total, item) => total + item.physicalBytesAfter, 0);
+  const busy = outcomes.reduce((total, item) => total + item.busyWorkspaces, 0);
+  if (freed > 0 && busy > 0) {
+    return t("workspaceStorage.layerfs.compactFreedWithBusy", {
+      freed: bytes(freed),
+      before: bytes(before),
+      after: bytes(after),
+      busy,
+    });
+  }
+  if (freed > 0) {
+    return t("workspaceStorage.layerfs.compactFreed", {
+      freed: bytes(freed),
+      before: bytes(before),
+      after: bytes(after),
+    });
+  }
+  if (busy > 0) {
+    return t("workspaceStorage.layerfs.compactBusy", { busy });
+  }
+  return t("workspaceStorage.layerfs.compactAlreadyCompact", { after: bytes(after) });
+}
+
+function doctorSummaryText(
+  t: Translate,
+  outcomes: readonly WorkspaceStorageDoctorOutcome[],
+): string {
+  const failed = outcomes.filter((item) => !item.ok);
+  if (failed.length === 0) {
+    return t("workspaceStorage.layerfs.doctorAllOk", { count: outcomes.length });
+  }
+  const details = failed
+    .map((item) => (item.message ? `${item.store}: ${item.message}` : item.store))
+    .join("; ");
+  return t("workspaceStorage.layerfs.doctorIssues", { details });
 }
 
 const styles = StyleSheet.create((theme) => ({
@@ -627,5 +869,40 @@ const styles = StyleSheet.create((theme) => ({
   },
   disabled: {
     opacity: theme.opacity[50],
+  },
+  layerfsCard: {
+    padding: theme.spacing[3],
+    gap: theme.spacing[3],
+  },
+  layerfsHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: theme.spacing[3],
+  },
+  layerfsActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: theme.spacing[2],
+  },
+  layerfsMetrics: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: theme.spacing[4],
+  },
+  layerfsMetric: {
+    minWidth: 110,
+    gap: 2,
+  },
+  layerfsMetricValue: {
+    color: theme.colors.foreground,
+    fontSize: theme.fontSize.base,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+  feedbackText: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
   },
 }));
