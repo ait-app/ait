@@ -112,9 +112,10 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 ## 工作区、文件与 Git
 
-- [ADR-1269：LayerFS 工作树由 git-layerfs 库管理](workspace/adr-1269-layerfs-worktrees.md)
+- [ADR-1279：存储面板展示共享存储的去重占用、按需压缩体检与 Linux 轮询快路](workspace/adr-1279-layerfs-storage-usage-and-compaction.md)
+- [ADR-1269：LayerFS 工作树由 git-layerfs 库管理](workspace/adr-1269-layerfs-worktrees.md)（经 [ADR-1279](workspace/adr-1279-layerfs-storage-usage-and-compaction.md) 修订）
 - [ADR-1236：super workspace 的成员可以增删，合成 Project 只在有 Workspace 时存在](workspace/adr-1236-super-workspace-members.md)
-- [ADR-1195：按请求测量 Workspace 目录的磁盘占用](workspace/adr-1195-workspace-storage-usage.md)
+- [ADR-1195：按请求测量 Workspace 目录的磁盘占用](workspace/adr-1195-workspace-storage-usage.md)（经 [ADR-1279](workspace/adr-1279-layerfs-storage-usage-and-compaction.md) 修订）
 - [ADR-1190：Workspace 运行时缓存只依赖 Git 与 Forge 端口](workspace/adr-1190-workspace-runtime-through-ports.md)
 - [ADR-1161：大 Diff 批量读取快照、按文件复用，超预算时按文件降级](workspace/adr-1161-large-diff-loading.md)
 - [ADR-1160：跨多个 Project 的 super workspace](workspace/adr-1160-super-workspace.md)（经 [ADR-1236](workspace/adr-1236-super-workspace-members.md) 修订）
