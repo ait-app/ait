@@ -142,3 +142,37 @@ fn native_task_state_survives_restart_without_reparenting_or_rewriting_its_histo
         "native-root"
     );
 }
+
+#[test]
+fn settling_ends_only_running_children_and_reports_how_many_changed() {
+    let timeline = Timeline::memory().expect("timeline");
+    for (parent, id, status) in [
+        ("root", "running", "running"),
+        ("root", "canceled", "canceled"),
+        ("other", "running", "running"),
+    ] {
+        let child = NativeSubagent {
+            persistence: None,
+            id: id.to_owned(),
+            parent_id: "native-root".to_owned(),
+            cwd: "/tmp".to_owned(),
+            descriptor: json!({"id":id,"status":status,"updatedAt":"2026-10-30T01:00:00Z"}),
+        };
+        timeline.store_subagent(parent, &child).expect("descriptor");
+    }
+
+    assert_eq!(timeline.settle_running_subagents(), Ok(2));
+
+    assert_eq!(timeline.running_subagent_activity(), Ok(vec![]));
+    let stored = timeline.subagents("root").expect("descriptors");
+    assert_eq!(
+        stored[0].descriptor,
+        json!({"id":"canceled","status":"canceled","updatedAt":"2026-10-30T01:00:00Z"})
+    );
+    assert_eq!(
+        stored[1].descriptor,
+        json!({"id":"running","status":"completed","outcomeKnown":false,
+            "updatedAt":"2026-10-30T01:00:00Z"})
+    );
+    assert_eq!(timeline.settle_running_subagents(), Ok(0));
+}

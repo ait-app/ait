@@ -133,6 +133,10 @@ fn malformed_cached_children_do_not_prevent_other_agents_from_starting() {
     manager
         .recover_observed()
         .expect("skip invalid legacy identity");
+    // The descriptor stays cached without being registered; only its running state ends, so
+    // a child that cannot be normalized does not keep its Workspace busy either.
+    invalid.descriptor["status"] = serde_json::json!("completed");
+    invalid.descriptor["outcomeKnown"] = serde_json::json!(false);
     assert_eq!(
         timeline.subagents(&root.id).expect("preserved history"),
         [invalid]
@@ -221,7 +225,7 @@ fn unfinished_registration_recovers_without_allocating_another_identity() {
     let source = recovered.observation.expect("source");
     assert!(source.ready);
     assert_eq!(source.health, ObservationHealth::Stale);
-    assert_eq!(source.status, ObservedStatus::Running);
+    assert_eq!(source.status, ObservedStatus::Unknown);
     assert_eq!(recovered.last_status, AgentRuntimeStatus::Closed);
     assert_eq!(registry.list().expect("records").len(), 2);
 
@@ -231,6 +235,66 @@ fn unfinished_registration_recovers_without_allocating_another_identity() {
         .recover_observed()
         .expect("already stale observations are not rewritten");
     assert_eq!(registry.get(&pending.id).expect("registry"), stale);
+}
+
+#[test]
+fn recovery_ends_children_left_running_by_a_daemon_that_stopped_without_closing_sessions() {
+    let (manager, registry, _) = make_manager();
+    let root = stored_record();
+    registry.upsert(&root).expect("root");
+    let native = &root.persistence.as_ref().expect("handle").session_id;
+    let timeline = Timeline::memory().expect("timeline");
+    let ids = register_children(
+        &registry,
+        &timeline,
+        &root,
+        &[
+            child("running", native, "running"),
+            child("nested", "running", "running"),
+            child("failed", native, "failed"),
+        ],
+    )
+    .expect("register");
+    assert_eq!(
+        timeline
+            .running_subagent_activity()
+            .expect("activity")
+            .len(),
+        2
+    );
+
+    manager
+        .with_timeline(timeline.clone())
+        .recover_observed()
+        .expect("recover");
+
+    assert_eq!(timeline.running_subagent_activity().expect("activity"), []);
+    let stored = timeline.subagents(&root.id).expect("descriptors");
+    for (id, status, outcome_known) in [
+        ("running", "completed", serde_json::json!(false)),
+        ("nested", "completed", serde_json::json!(false)),
+        ("failed", "failed", Value::Null),
+    ] {
+        let descriptor = &stored
+            .iter()
+            .find(|child| child.id == id)
+            .expect("descriptor")
+            .descriptor;
+        assert_eq!(descriptor["status"], status, "{id}");
+        assert_eq!(descriptor["outcomeKnown"], outcome_known, "{id}");
+        assert_eq!(descriptor["updatedAt"], "2026-10-30T01:00:00Z", "{id}");
+    }
+    for (id, status) in [
+        ("running", ObservedStatus::Unknown),
+        ("nested", ObservedStatus::Unknown),
+        ("failed", ObservedStatus::Failed),
+    ] {
+        let record = registry.get(&ids[id]).expect("registry").expect("child");
+        let source = record.observation.expect("source");
+        assert_eq!(source.status, status, "{id}");
+        assert_eq!(source.health, ObservationHealth::Stale, "{id}");
+        assert_eq!(record.last_status, AgentRuntimeStatus::Closed, "{id}");
+    }
 }
 
 #[test]
@@ -245,7 +309,7 @@ fn recovery_keeps_archived_root_children_unavailable_without_rewriting_them() {
         &registry,
         &timeline,
         &root,
-        &[child("child", native, "running")],
+        &[child("child", native, "completed")],
     )
     .expect("register");
     let observed = registry.get(&ids["child"]).expect("registry");

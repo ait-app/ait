@@ -61,6 +61,33 @@ impl Timeline {
             .collect()
     }
 
+    /// End every child still recorded as running, with an unknown outcome.
+    ///
+    /// Only the live session that observes a child updates its descriptor, and a session that
+    /// closes ends its running children itself. At daemon startup no session is live, so a
+    /// running descriptor was left by a daemon that stopped without closing its sessions and
+    /// would otherwise keep its Workspace busy for good. The child reads like a native thread
+    /// that is no longer loaded: ended, without a result synthesized for it.
+    ///
+    /// # Returns
+    ///
+    /// The number of descriptors that changed.
+    ///
+    /// # Errors
+    ///
+    /// Returns storage errors.
+    pub(crate) fn settle_running_subagents(&self) -> Result<usize, ErrorCode> {
+        let database = self.database.lock().map_err(io)?;
+        database
+            .execute(
+                "UPDATE provider_subagents SET descriptor=json_set(descriptor,
+                    '$.descriptor.status','completed','$.descriptor.outcomeKnown',json('false'))
+                 WHERE json_extract(descriptor,'$.descriptor.status')='running'",
+                [],
+            )
+            .map_err(io)
+    }
+
     pub(crate) fn store_subagent(
         &self,
         parent: &str,

@@ -496,7 +496,8 @@ impl AgentManager {
         Ok(())
     }
 
-    /// Restore durable child registrations and mark cached state stale without opening writers.
+    /// Restore durable child registrations, end children left running by a daemon that stopped
+    /// without closing its sessions, and mark cached state stale without opening writers.
     /// Each registry write replaces the whole file, so records already in their recovered state
     /// are left untouched and repeated restarts write nothing for them.
     /// Returns persistence failures; source confirmation happens on later native reads.
@@ -504,6 +505,11 @@ impl AgentManager {
         let Some(timeline) = &self.timeline else {
             return Ok(());
         };
+        // No session is live yet, so nothing observes a child that was running when the
+        // previous daemon stopped; the registrations below project the ended state.
+        timeline
+            .settle_running_subagents()
+            .map_err(|_| AgentManagerError::Registry)?;
         let records = self.registry.snapshot().map_err(super::map_registry)?;
         for root in records
             .iter()

@@ -22,6 +22,10 @@
 - Fixed **Antigravity** usage disappearing from the usage page and the composer when one quota
   bucket is used beyond 100%. Such a bucket now shows as fully used and the other windows stay
   visible. Update the Host daemon to use it.
+- Fixed native sub-agents, such as Codex sub-agents, staying shown as running for good, and
+  keeping their workspace marked as running, after the Host daemon crashed or was killed while
+  they worked. On the next start they are shown as ended with an unknown result. Update the Host
+  daemon to use it.
 
 ## 0.4.2 - 2026-12-30
 

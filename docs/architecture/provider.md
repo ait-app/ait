@@ -395,7 +395,9 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   派生。带 `agentId` 的写操作在原生副作用前返回 `UnsupportedCapability`；未加载的 observed 历史
   路由到根 Agent 的 lane，打开子会话不会启动子 writer
   （[ADR-209](../decisions/providers/adr-209-observed-subagent-normalization.md)，修订 ADR-041/052
-  的子会话边界）。
+  的子会话边界）。子项的运行状态只由观测它的活动会话更新，会话关闭时自行结束仍在运行的子项。
+  daemon 未关闭会话就停止（崩溃或被杀）后，缓存里留下的 `running` 在下次启动时结算为结果未知的已结束
+  （与 Codex 报告 idle/notLoaded 时相同），否则它会一直让 Workspace 显示运行中；已确认的终态不变。
 - 支持控制的活动父会话可引导或停止其当前运行的原生子 Agent：宿主先校验父子关系与观测版本，
   再通过父会话的单一 writer 发出类型化请求。等待原生回执不阻塞权限操作；结果不确定时不重放。
   observed 子项本身仍不可写。adapter 默认仅支持直接子项，显式支持后代时须沿当前 observed 链回溯
