@@ -161,8 +161,10 @@ export const agentControls = {
   },
   backgroundTasks: {
     title: "后台任务",
-    waitingPill: "等待后台任务（{{count}}）",
-    activePill: "后台任务（{{count}}）",
+    waitingPill_one: "等待 {{count}} 个后台任务",
+    waitingPill_other: "等待 {{count}} 个后台任务",
+    activePill_one: "{{count}} 个后台任务",
+    activePill_other: "{{count}} 个后台任务",
     waitingSingle: "等待后台任务 · {{summary}}",
     waitingMultiple: "等待 {{count}} 个后台任务 · {{summary}}",
     daemon: "常驻",

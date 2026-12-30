@@ -1,5 +1,12 @@
 # Ait changelog
 
+## Unreleased
+
+- Updated the composer background tasks pill to show natural localized counts (for example,
+  `1 task waiting` / `等待 1 个后台任务` and `1 background task` / `1 个后台任务`) instead of
+  parenthesized numbers like `Waiting (1)` or `等待后台任务（1）`, matching the sibling track
+  pills. Update clients to use it.
+
 ## 0.4.2 - 2026-12-30
 
 - **Claude Code** approval requests now show why Claude Code asked. When one of its safety checks
