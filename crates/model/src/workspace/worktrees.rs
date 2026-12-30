@@ -2,11 +2,13 @@
 //! adapters the worktree services coordinate.
 
 use std::fmt::Debug;
+use std::path::Path;
 
 use domain::workspace::worktrees::{
     ArchivedWorktreeRestore, ChangeRequestCheckout, CreatedManagedWorktree,
     CreatedWorktreeWorkspace, DirectoryGit, ManagedWorktreeCreate, ManagedWorktreeInfo,
-    OwnedSuperWorkspace, OwnedWorktree, SuperWorkspaceCreation, SuperWorkspaceSlot,
+    OwnedSuperWorkspace, OwnedWorktree, SharedStorageCompactOutcome, SharedStorageDoctorOutcome,
+    SharedStoragePoolUsage, SharedWorkspaceUsage, SuperWorkspaceCreation, SuperWorkspaceSlot,
     WorkspaceRecoveryRuntimeError, WorktreeChangeRequest, WorktreeCreation, WorktreeCreationError,
     WorktreeError,
 };
@@ -252,4 +254,39 @@ pub trait WorkspaceRecoveryRuntime: Debug + Send + Sync {
         &self,
         input: &ArchivedWorktreeRestore,
     ) -> Result<(), WorkspaceRecoveryRuntimeError>;
+}
+
+/// Blocking adapter for workspaces that keep their files in shared, deduplicated storage pools.
+///
+/// Which backend provides the pools is known to the adapter only: pool identifiers are opaque and
+/// the errors of [`compact`](Self::compact) and [`doctor`](Self::doctor) do not name it.
+pub trait SharedWorkspaceStorage: Debug + Send + Sync {
+    /// Return the logical usage and backing pool of the workspace at or around `path`, or
+    /// `Ok(None)` when its files are not in a shared pool of this host.
+    ///
+    /// # Errors
+    /// Returns a categorized `WorktreeError` when the workspace cannot be inspected.
+    fn workspace_usage(&self, path: &Path) -> Result<Option<SharedWorkspaceUsage>, WorktreeError>;
+
+    /// Summarize disk usage, deduplicated bytes and reclaimable space of every pool of this host.
+    ///
+    /// # Errors
+    /// Returns a categorized `WorktreeError` when the pools cannot be queried.
+    fn pools(&self) -> Result<Vec<SharedStoragePoolUsage>, WorktreeError>;
+
+    /// Save the workspaces of `pool` (or of every pool when `None`), take the idle ones offline,
+    /// compact, and bring every workspace back.
+    ///
+    /// # Errors
+    /// Returns a categorized `WorktreeError` when compacting or bringing a workspace back fails.
+    fn compact(
+        &self,
+        pool: Option<&str>,
+    ) -> Result<Vec<SharedStorageCompactOutcome>, WorktreeError>;
+
+    /// Check the health of `pool` (or of every pool when `None`).
+    ///
+    /// # Errors
+    /// Returns a categorized `WorktreeError` when the pools cannot be listed.
+    fn doctor(&self, pool: Option<&str>) -> Result<Vec<SharedStorageDoctorOutcome>, WorktreeError>;
 }

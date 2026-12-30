@@ -11,7 +11,7 @@ mod backend;
 
 use std::path::Path;
 
-pub(super) use backend::LayerFs;
+pub(in crate::git::local) use backend::LayerFs;
 
 /// Configured `gitWorktreeSubcommand` value that selects the `LayerFS` backend.
 const SUBCOMMAND: &str = "layerfs";

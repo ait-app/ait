@@ -313,3 +313,62 @@ pub enum WorkspaceRecoveryRuntimeError {
     #[error("{0}")]
     Io(String),
 }
+
+/// Logical usage of one workspace whose files are kept in a shared, deduplicated pool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedWorkspaceUsage {
+    /// Identifier of the backing pool, opaque outside the storage adapter.
+    pub pool: String,
+    /// Logical bytes of the workspace's files.
+    pub logical_bytes: u64,
+    /// Number of files in the workspace.
+    pub file_count: u64,
+    /// Whether the workspace has edits that its pool has not saved yet.
+    pub dirty: bool,
+}
+
+/// Physical and deduplicated usage of one shared storage pool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedStoragePoolUsage {
+    /// Pool identifier, opaque outside the storage adapter.
+    pub pool: String,
+    /// Physical bytes the pool occupies on disk.
+    pub physical_bytes: u64,
+    /// Logical bytes of everything the pool holds.
+    pub logical_bytes: u64,
+    /// Bytes of the pool's contents after deduplication and compression.
+    pub stored_bytes: u64,
+    /// Bytes that compaction can reclaim.
+    pub reusable_bytes: u64,
+    /// Number of active workspaces backed by this pool.
+    pub active_workspaces: usize,
+    /// Whether deleted contents or reclaimable space await compaction.
+    pub needs_compact: bool,
+}
+
+/// Outcome of compacting one shared storage pool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedStorageCompactOutcome {
+    /// Pool identifier, opaque outside the storage adapter.
+    pub pool: String,
+    /// Bytes freed by compaction.
+    pub freed_bytes: u64,
+    /// Physical pool size before compaction.
+    pub physical_bytes_before: u64,
+    /// Physical pool size after compaction.
+    pub physical_bytes_after: u64,
+    /// Number of busy workspaces that prevented compaction (`0` when compacted).
+    pub busy_workspaces: usize,
+}
+
+/// Outcome of checking the health of one shared storage pool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedStorageDoctorOutcome {
+    /// Pool identifier, opaque outside the storage adapter.
+    pub pool: String,
+    /// Whether the pool passed all health checks.
+    pub ok: bool,
+    /// Diagnostic for the user, naming neither the storage backend nor its identifiers. Absent
+    /// when the adapter has nothing it can show.
+    pub message: Option<String>,
+}

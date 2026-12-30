@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Workspace storage**: when workspaces share deduplicated storage, Host Settings → Storage now
+  opens with a summary of their logical size, actual disk usage, savings and reclaimable space,
+  with **Compact & reclaim space** (`workspace.storage.compact.request`) and **Health check**
+  (`workspace.storage.doctor.request`). A workspace in shared storage says that archiving it alone
+  does not free its full size at once, and is measured without walking its files. Linux hosts also
+  spend less on polling the Git status of such workspaces while they are clean and unchanged.
+  Update the Host daemon and clients to use it.
 - Updated the composer background tasks pill to show natural localized counts (for example,
   `1 task waiting` / `等待 1 个后台任务` and `1 background task` / `1 个后台任务`) instead of
   parenthesized numbers like `Waiting (1)` or `等待后台任务（1）`, matching the sibling track

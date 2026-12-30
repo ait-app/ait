@@ -149,6 +149,15 @@ case "$cmd $sub" in
   "store compact")
     printf '{{"freed_bytes":4096}}\n'
     ;;
+  "project stats")
+    printf '{{"size":1048576,"file_count":42}}\n'
+    ;;
+  "store get")
+    printf '{{"stats":{{"size":262144,"logical_bytes":1048576,"stored_bytes":131072,"reusable_bytes":4096}}}}\n'
+    ;;
+  "store doctor")
+    printf '{{"ok":true}}\n'
+    ;;
   *)
     printf '{{"error":"Unsupported","message":"unexpected command: %s"}}\n' "$*" >&2
     exit 1
@@ -318,6 +327,264 @@ fn mock_layerfs_full_lifecycle_shares_base_switches_config_and_compacts_when_idl
 
     let log = std::fs::read_to_string(&log_path).expect("read mock log");
     assert_mock_layerfs_log(&log);
+}
+
+#[test]
+fn mock_layerfs_storage_usage_stores_compact_and_doctor_delegate_through_port() {
+    use model::workspace::worktrees::SharedWorkspaceStorage as _;
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let repo = init_repository(temp.path());
+    let managed_root = temp.path().join("worktrees");
+    let log_path = temp.path().join("layerfs.log");
+    let absent = temp.path().join("absent");
+    let mock = write_mock_layerfs(temp.path(), &log_path, &absent, &absent);
+
+    let config = Arc::new(FileDaemonConfigStore::with_defaults(
+        temp.path().join("config.json"),
+    ));
+    config
+        .patch(&json!({"gitWorktreeSubcommand": "layerfs"}))
+        .expect("configure layerfs");
+    let adapter = LocalManagedWorktrees::new(managed_root, Arc::new(NoChangeRequests))
+        .with_daemon_config(config)
+        .with_layerfs_program(mock);
+
+    let created = adapter
+        .create(&branch_off_input(&repo, "metrics"))
+        .expect("create layerfs worktree");
+    let usage = adapter
+        .workspace_usage(Path::new(&created.worktree_path))
+        .expect("workspace usage")
+        .expect("layerfs usage present");
+    assert_eq!(usage.logical_bytes, 1_048_576);
+    assert_eq!(usage.file_count, 42);
+    assert_ne!(usage.pool, "");
+
+    assert_eq!(
+        adapter
+            .workspace_usage(&repo)
+            .expect("plain repo returns None"),
+        None
+    );
+
+    let pools = adapter.pools().expect("store summaries");
+    assert_eq!(pools.len(), 1);
+    assert_eq!(pools[0].pool, usage.pool);
+    assert_eq!(pools[0].physical_bytes, 262_144);
+    assert_eq!(pools[0].logical_bytes, 1_048_576);
+    assert_eq!(pools[0].stored_bytes, 131_072);
+    assert_eq!(pools[0].reusable_bytes, 4_096);
+    assert!(pools[0].needs_compact);
+
+    let doctor = adapter.doctor(Some(&usage.pool)).expect("doctor store");
+    assert_eq!(doctor.len(), 1);
+    assert_eq!(doctor[0].pool, usage.pool);
+    assert!(doctor[0].ok);
+    assert_eq!(doctor[0].message, None);
+
+    // Without a real FUSE mount the non-empty mock directory reports busy_workspaces = 1 and
+    // skips compaction safely; once removed, compacting the idle Store frees 4096 bytes.
+    let busy = adapter
+        .compact(Some(&usage.pool))
+        .expect("compact while busy");
+    assert_eq!(busy.len(), 1);
+    assert_eq!(busy[0].pool, usage.pool);
+    assert_eq!(busy[0].busy_workspaces, 1);
+    assert_eq!(busy[0].freed_bytes, 0);
+
+    adapter
+        .remove(&adapter.owned(&created.worktree_path).expect("owned"))
+        .expect("remove layerfs worktree");
+
+    let compacted = adapter
+        .compact(Some(&usage.pool))
+        .expect("compact idle store");
+    assert_eq!(compacted.len(), 1);
+    assert_eq!(compacted[0].pool, usage.pool);
+    assert_eq!(compacted[0].busy_workspaces, 0);
+    assert_eq!(compacted[0].freed_bytes, 4_096);
+}
+
+#[test]
+fn unused_layerfs_storage_short_circuits_without_invoking_layerfs() {
+    use model::workspace::worktrees::SharedWorkspaceStorage as _;
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let repo = init_repository(temp.path());
+    let managed_root = temp.path().join("worktrees");
+    let log_path = temp.path().join("layerfs.log");
+    let absent = temp.path().join("absent");
+    let mock = write_mock_layerfs(temp.path(), &log_path, &absent, &absent);
+
+    let adapter = LocalManagedWorktrees::new(managed_root.clone(), Arc::new(NoChangeRequests))
+        .with_layerfs_program(mock);
+
+    assert_eq!(
+        adapter.workspace_usage(&repo).expect("unused repo usage"),
+        None
+    );
+    assert_eq!(
+        adapter
+            .workspace_usage(&managed_root.join("hash/wt"))
+            .expect("unused managed path usage"),
+        None
+    );
+    assert_eq!(adapter.pools().expect("unused stores"), Vec::new());
+    assert_eq!(adapter.compact(None).expect("unused compact"), Vec::new());
+    assert_eq!(adapter.doctor(None).expect("unused doctor"), Vec::new());
+    assert!(
+        !log_path.exists(),
+        "unused LayerFS must not invoke the layerfs program"
+    );
+}
+
+#[test]
+fn used_layerfs_skips_outside_paths_and_resolves_symlinks_into_managed_root() {
+    use model::workspace::worktrees::SharedWorkspaceStorage as _;
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let repo = init_repository(temp.path());
+    let managed_root = temp.path().join("worktrees");
+    let log_path = temp.path().join("layerfs.log");
+    let absent = temp.path().join("absent");
+    let mock = write_mock_layerfs(temp.path(), &log_path, &absent, &absent);
+
+    let config = Arc::new(FileDaemonConfigStore::with_defaults(
+        temp.path().join("config.json"),
+    ));
+    config
+        .patch(&json!({"gitWorktreeSubcommand": "layerfs"}))
+        .expect("configure layerfs");
+    let adapter = LocalManagedWorktrees::new(managed_root.clone(), Arc::new(NoChangeRequests))
+        .with_daemon_config(config)
+        .with_layerfs_program(mock);
+
+    let created = adapter
+        .create(&branch_off_input(&repo, "inside-wt"))
+        .expect("create layerfs worktree");
+    std::fs::write(&log_path, "").expect("reset mock log");
+
+    // Paths outside the managed root (or the managed root itself) short-circuit immediately.
+    assert_eq!(
+        adapter.workspace_usage(&repo).expect("outside repo usage"),
+        None
+    );
+    assert_eq!(
+        adapter
+            .workspace_usage(&managed_root)
+            .expect("managed root usage"),
+        None
+    );
+    assert_eq!(
+        std::fs::read_to_string(&log_path).expect("read log"),
+        "",
+        "outside paths must not invoke layerfs"
+    );
+
+    // Symlinks targeting a managed LayerFS worktree still resolve inside the managed root.
+    let symlink = temp.path().join("wt-link");
+    std::os::unix::fs::symlink(&created.worktree_path, &symlink).expect("create symlink");
+    let usage = adapter
+        .workspace_usage(&symlink)
+        .expect("symlinked usage")
+        .expect("layerfs usage via symlink");
+    assert_eq!(usage.logical_bytes, 1_048_576);
+    assert_ne!(usage.pool, "");
+}
+
+#[test]
+fn maintenance_messages_do_not_name_the_backend() {
+    use super::backend::user_message;
+
+    let shown = |message| user_message(message, Some("r-019a"));
+    assert_eq!(
+        shown("layerfs refused (Corrupt): pack checksum mismatch").as_deref(),
+        Some("pack checksum mismatch")
+    );
+    assert_eq!(shown("disk is full").as_deref(), Some("disk is full"));
+    assert_eq!(
+        shown("restored and stored files differ").as_deref(),
+        Some("restored and stored files differ")
+    );
+    for withheld in [
+        "",
+        "layerfs refused (Failed): ",
+        "layerfs refused (Failed): Store is locked",
+        "layerfs refused (Failed): StoreNotFound",
+        "layerfs refused (Failed): r-019a.sqlite is malformed",
+        "layerfs refused (TimedOut): `layerfs store doctor r-019a`: no answer within 120 seconds",
+        "cannot run `layerfs` (not found); install official LayerFS so that it is on `PATH`",
+        "LayerFS still has the Store open after a recent removal; try again in a minute (busy)",
+        "/home/user/.ait/worktrees/.layerfs/layerfs: permission denied",
+    ] {
+        assert_eq!(shown(withheld), None, "{withheld}");
+    }
+}
+
+/// Wrap `mock` so that `layerfs store <command>` fails with `message`.
+fn failing_store_command(directory: &Path, mock: &Path, command: &str, message: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+
+    let script = directory.join(format!("failing-{command}"));
+    let body = format!(
+        r#"#!/bin/sh
+if [ "${{1:-}} ${{2:-}}" = "store {command}" ]; then
+  printf '{{"error":"Failed","message":"{message}"}}\n' >&2
+  exit 1
+fi
+exec "{mock}" "$@"
+"#,
+        mock = mock.display()
+    );
+    std::fs::write(&script, body).expect("write failing mock");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+        .expect("make failing mock executable");
+    script
+}
+
+#[test]
+fn failed_doctor_and_compact_report_no_backend_details_through_port() {
+    use model::workspace::worktrees::SharedWorkspaceStorage as _;
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let repo = init_repository(temp.path());
+    let absent = temp.path().join("absent");
+    let mock = write_mock_layerfs(temp.path(), &temp.path().join("log"), &absent, &absent);
+    let adapter = |program: PathBuf| layerfs_adapter(temp.path()).with_layerfs_program(program);
+    let failing =
+        |command, message| adapter(failing_store_command(temp.path(), &mock, command, message));
+    let created = adapter(mock.clone())
+        .create(&branch_off_input(&repo, "unhealthy"))
+        .expect("create worktree");
+
+    for (message, shown) in [
+        ("pack checksum mismatch", Some("pack checksum mismatch")),
+        ("the Store is damaged", None),
+    ] {
+        let checked = failing("doctor", message).doctor(None).expect("doctor");
+        assert_eq!(checked.len(), 1);
+        assert!(!checked[0].ok);
+        assert_eq!(checked[0].message.as_deref(), shown);
+    }
+
+    // An idle pool is compacted; the mock's folder of a worktree counts as busy.
+    let owned = adapter(mock.clone())
+        .owned(&created.worktree_path)
+        .expect("owned");
+    adapter(mock.clone()).remove(&owned).expect("remove");
+    for (message, shown) in [
+        ("disk is full", "disk is full"),
+        (
+            "the Store is damaged",
+            "the storage backend failed; see the daemon log",
+        ),
+    ] {
+        assert_eq!(
+            failing("compact", message).compact(None),
+            Err(WorktreeError::Io(shown.to_owned()))
+        );
+    }
 }
 
 #[test]

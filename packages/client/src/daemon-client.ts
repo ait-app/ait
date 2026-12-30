@@ -790,6 +790,14 @@ export type WorkspaceStoragePayload = Extract<
   SessionOutboundMessage,
   { type: "workspace.storage.get.response" }
 >["payload"];
+export type WorkspaceStorageCompactPayload = Extract<
+  SessionOutboundMessage,
+  { type: "workspace.storage.compact.response" }
+>["payload"];
+export type WorkspaceStorageDoctorPayload = Extract<
+  SessionOutboundMessage,
+  { type: "workspace.storage.doctor.response" }
+>["payload"];
 export type WorkspaceLabelListPayload = Extract<
   SessionOutboundMessage,
   { type: "workspace.label.list.response" }
@@ -2640,6 +2648,33 @@ export class DaemonClient {
   scanWorkspaceStorage(): Promise<WorkspaceStoragePayload> {
     return this.sendNamespacedCorrelatedSessionRequest<"workspace.storage.scan.response">({
       message: { type: "workspace.storage.scan.request" },
+    });
+  }
+
+  /**
+   * Save the workspaces of one shared storage pool (or of every pool when `pool` is omitted), take
+   * the idle ones offline, compact, and bring them back.
+   */
+  compactWorkspaceStorage(
+    options: { pool?: string } = {},
+  ): Promise<WorkspaceStorageCompactPayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"workspace.storage.compact.response">({
+      message: {
+        type: "workspace.storage.compact.request",
+        ...(options.pool ? { pool: options.pool } : {}),
+      },
+    });
+  }
+
+  /**
+   * Check the health of one shared storage pool, or of every pool when `pool` is omitted.
+   */
+  doctorWorkspaceStorage(options: { pool?: string } = {}): Promise<WorkspaceStorageDoctorPayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"workspace.storage.doctor.response">({
+      message: {
+        type: "workspace.storage.doctor.request",
+        ...(options.pool ? { pool: options.pool } : {}),
+      },
     });
   }
 

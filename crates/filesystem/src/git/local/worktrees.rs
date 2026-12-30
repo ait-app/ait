@@ -3,7 +3,7 @@
 mod change_request;
 mod directory;
 mod include;
-mod layerfs;
+pub(in crate::git::local) mod layerfs;
 mod removal;
 
 use std::fs::{File, OpenOptions};
@@ -21,12 +21,13 @@ use sha2::{Digest, Sha256};
 use domain::workspace::worktrees::{
     ArchivedWorktreeRestore, ChangeRequestCheckout, CreatedManagedWorktree, DirectoryGit,
     ManagedWorktreeCreate, ManagedWorktreeInfo, OwnedSuperWorkspace, OwnedWorktree,
-    SuperWorkspaceSlot, WorkspaceRecoveryRuntimeError, WorktreeChangeRequest, WorktreeCreateMode,
-    WorktreeError,
+    SharedStorageCompactOutcome, SharedStorageDoctorOutcome, SharedStoragePoolUsage,
+    SharedWorkspaceUsage, SuperWorkspaceSlot, WorkspaceRecoveryRuntimeError, WorktreeChangeRequest,
+    WorktreeCreateMode, WorktreeError,
 };
 use model::storage::daemon_config::DaemonConfigStore;
 use model::workspace::worktrees::{
-    ChangeRequestResolver, ManagedWorktrees, WorkspaceRecoveryRuntime,
+    ChangeRequestResolver, ManagedWorktrees, SharedWorkspaceStorage, WorkspaceRecoveryRuntime,
 };
 
 use crate::support::checkout_base;
@@ -788,6 +789,52 @@ impl LocalManagedWorktrees {
             self.prune_worktrees(&repo_root, subcommand);
         }
         Ok(())
+    }
+}
+
+impl SharedWorkspaceStorage for LocalManagedWorktrees {
+    fn workspace_usage(&self, path: &Path) -> Result<Option<SharedWorkspaceUsage>, WorktreeError> {
+        let layerfs = self.layerfs();
+        if !layerfs.is_used() {
+            return Ok(None);
+        }
+        let Ok(base) = normalized_absolute(&self.root) else {
+            return Ok(None);
+        };
+        let Ok(target) = normalized_absolute(path) else {
+            return Ok(None);
+        };
+        if target == base || !target.starts_with(&base) {
+            return Ok(None);
+        }
+        layerfs.usage(&target)
+    }
+
+    fn pools(&self) -> Result<Vec<SharedStoragePoolUsage>, WorktreeError> {
+        let layerfs = self.layerfs();
+        if !layerfs.is_used() {
+            return Ok(Vec::new());
+        }
+        layerfs.pools()
+    }
+
+    fn compact(
+        &self,
+        pool: Option<&str>,
+    ) -> Result<Vec<SharedStorageCompactOutcome>, WorktreeError> {
+        let layerfs = self.layerfs();
+        if !layerfs.is_used() {
+            return Ok(Vec::new());
+        }
+        layerfs.compact(pool)
+    }
+
+    fn doctor(&self, pool: Option<&str>) -> Result<Vec<SharedStorageDoctorOutcome>, WorktreeError> {
+        let layerfs = self.layerfs();
+        if !layerfs.is_used() {
+            return Ok(Vec::new());
+        }
+        layerfs.doctor(pool)
     }
 }
 

@@ -58,10 +58,12 @@ const OUTPUT_EXCEEDED: &str = "Git output exceeded the configured limit";
 pub struct LocalCheckout {
     managed_worktrees_root: PathBuf,
     config: Option<Arc<dyn DaemonConfigStore>>,
+    layerfs_program: Option<PathBuf>,
     highlighter: Arc<highlight::DiffHighlighter>,
     memo: Arc<memo::DiffMemo>,
     untracked: Arc<untracked::UntrackedPatches>,
     renames: Arc<renames::RenameCache>,
+    clean_summary: Arc<summary::CleanSummaryCache>,
 }
 
 impl LocalCheckout {
@@ -71,10 +73,12 @@ impl LocalCheckout {
         Self {
             managed_worktrees_root,
             config: None,
+            layerfs_program: None,
             highlighter: Arc::new(highlight::DiffHighlighter::default()),
             memo: Arc::new(memo::DiffMemo::default()),
             untracked: Arc::new(untracked::UntrackedPatches::default()),
             renames: Arc::new(renames::RenameCache::default()),
+            clean_summary: Arc::new(summary::CleanSummaryCache::default()),
         }
     }
 
@@ -82,6 +86,12 @@ impl LocalCheckout {
     #[must_use]
     pub fn with_daemon_config(mut self, config: Arc<dyn DaemonConfigStore>) -> Self {
         self.config = Some(config);
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_layerfs_program(mut self, program: PathBuf) -> Self {
+        self.layerfs_program = Some(program);
         self
     }
 

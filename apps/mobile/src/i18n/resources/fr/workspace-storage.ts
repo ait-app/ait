@@ -73,4 +73,31 @@ export const workspaceStorage = {
       "Ce sont des dépôts à part entière, pas des worktrees. Ils sont supprimés avec tous leurs commits, y compris ceux qui n’ont jamais été envoyés : {{names}}",
     failed: "Archivage impossible : {{names}}",
   },
+  shared: {
+    title: "Stockage partagé des espaces de travail",
+    subtitle: "{{workspaces}} espace de travail utilise le stockage dédupliqué",
+    subtitlePlural: "{{workspaces}} espaces de travail utilisent le stockage dédupliqué",
+    logicalTotal: "Taille logique totale",
+    physicalUsage: "Utilisation réelle du disque",
+    dedupSaved: "Économie par déduplication",
+    dedupSavedWithPercent: "{{size}} ({{percent}} %)",
+    reclaimable: "Espace récupérable",
+    needsCompactHint: "Le compactage est recommandé pour récupérer l’espace de stockage libéré.",
+    compact: "Compacter et récupérer l’espace",
+    compacting: "Compactage…",
+    doctor: "Vérification d’intégrité",
+    checking: "Vérification…",
+    sharedHint:
+      "Partage un stockage dédupliqué — archiver un espace de travail ne libère pas immédiatement toute sa taille ; compactez ci-dessus pour récupérer l’espace",
+    compactFreed: "Compactage terminé : {{freed}} libérés ({{before}} → {{after}}).",
+    compactAlreadyCompact: "Compactage terminé : le stockage est déjà compact ({{after}}).",
+    compactBusy:
+      "{{busy}} espace(s) de travail occupé(s) ignoré(s) ; fermez les sessions ou terminaux actifs puis réessayez.",
+    compactFreedWithBusy:
+      "{{freed}} libérés ({{before}} → {{after}}), {{busy}} espace(s) de travail occupé(s) ignoré(s).",
+    doctorAllOk: "Vérification d’intégrité réussie.",
+    doctorIssues: "La vérification d’intégrité a détecté des problèmes : {{details}}",
+    doctorIssuesUnspecified:
+      "La vérification d’intégrité a détecté des problèmes. Consultez le journal de l’hôte pour plus de détails.",
+  },
 };

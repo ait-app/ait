@@ -67,4 +67,31 @@ export const workspaceStorage = {
       "Estes são repositórios próprios, não worktrees. Eles são excluídos com todos os seus commits, incluindo os que nunca foram enviados: {{names}}",
     failed: "Não foi possível arquivar: {{names}}",
   },
+  shared: {
+    title: "Armazenamento compartilhado de workspaces",
+    subtitle: "{{workspaces}} workspace usa armazenamento deduplicado",
+    subtitlePlural: "{{workspaces}} workspaces usam armazenamento deduplicado",
+    logicalTotal: "Tamanho lógico total",
+    physicalUsage: "Uso real em disco",
+    dedupSaved: "Economia com deduplicação",
+    dedupSavedWithPercent: "{{size}} ({{percent}}%)",
+    reclaimable: "Espaço recuperável",
+    needsCompactHint: "Recomenda-se compactar para recuperar o espaço de armazenamento liberado.",
+    compact: "Compactar e recuperar espaço",
+    compacting: "Compactando…",
+    doctor: "Verificação de integridade",
+    checking: "Verificando…",
+    sharedHint:
+      "Compartilha armazenamento deduplicado — arquivar um workspace não libera imediatamente todo o seu tamanho; compacte acima para recuperar espaço",
+    compactFreed: "Compactação concluída: {{freed}} liberados ({{before}} → {{after}}).",
+    compactAlreadyCompact: "Compactação concluída: o armazenamento já está compactado ({{after}}).",
+    compactBusy:
+      "{{busy}} workspace(s) em uso ignorado(s); feche sessões ou terminais ativos e tente novamente.",
+    compactFreedWithBusy:
+      "{{freed}} liberados ({{before}} → {{after}}), {{busy}} workspace(s) em uso ignorado(s).",
+    doctorAllOk: "Verificação de integridade aprovada.",
+    doctorIssues: "A verificação de integridade encontrou problemas: {{details}}",
+    doctorIssuesUnspecified:
+      "A verificação de integridade encontrou problemas. Consulte o log do host para ver os detalhes.",
+  },
 };

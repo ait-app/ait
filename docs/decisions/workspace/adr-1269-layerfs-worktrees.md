@@ -10,6 +10,8 @@ paths:
 
 # ADR-1269：LayerFS 工作树由 git-layerfs 库管理
 
+后续修订：[ADR-1279](adr-1279-layerfs-storage-usage-and-compaction.md) 通过后端无关的 `SharedWorkspaceStorage` 端口公开占用查询、按需压缩、健康检查与 Linux 轮询快路。
+
 ## 背景
 
 托管工作树的子命令可以替换，但只替换 `git worktree` 中的 `worktree`，要求外部命令与它兼容。LayerFS 的工作树是挂载点：

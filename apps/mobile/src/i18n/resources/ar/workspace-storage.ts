@@ -62,4 +62,30 @@ export const workspaceStorage = {
       "هذه مستودعات مستقلة وليست worktree. ستُحذف مع جميع التزاماتها، بما فيها التي لم تُدفع قط: {{names}}",
     failed: "تعذرت الأرشفة: {{names}}",
   },
+  shared: {
+    title: "التخزين المشترك لمساحات العمل",
+    subtitle: "مساحات العمل التي تستخدم التخزين المشترك بلا تكرار: {{workspaces}}",
+    subtitlePlural: "مساحات العمل التي تستخدم التخزين المشترك بلا تكرار: {{workspaces}}",
+    logicalTotal: "الحجم المنطقي الإجمالي",
+    physicalUsage: "الاستخدام الفعلي للقرص",
+    dedupSaved: "التوفير بإزالة التكرار",
+    dedupSavedWithPercent: "{{size}} ({{percent}}%)",
+    reclaimable: "المساحة القابلة للاسترداد",
+    needsCompactHint: "يُنصح بالضغط لاسترداد مساحة التخزين المحرّرة.",
+    compact: "ضغط واسترداد المساحة",
+    compacting: "جارٍ الضغط…",
+    doctor: "فحص السلامة",
+    checking: "جارٍ الفحص…",
+    sharedHint:
+      "تستخدم تخزينًا مشتركًا بلا تكرار — أرشفة مساحة عمل واحدة لا تحرر حجمها الكامل فورًا؛ استخدم الضغط أعلاه لاسترداد المساحة",
+    compactFreed: "اكتمل الضغط: تم تحرير {{freed}} ({{before}} → {{after}}).",
+    compactAlreadyCompact: "اكتمل الضغط: لا توجد مساحة إضافية قابلة للاسترداد ({{after}}).",
+    compactBusy:
+      "تم تخطي {{busy}} مساحة عمل مشغولة؛ أغلق الجلسات أو الطرفيات النشطة ثم أعد المحاولة.",
+    compactFreedWithBusy:
+      "تم تحرير {{freed}} ({{before}} → {{after}})، وتخطي {{busy}} مساحة عمل مشغولة.",
+    doctorAllOk: "نجح فحص السلامة.",
+    doctorIssues: "عثر فحص السلامة على مشكلات: {{details}}",
+    doctorIssuesUnspecified: "عثر فحص السلامة على مشكلات. راجع سجل المضيف للاطلاع على التفاصيل.",
+  },
 };

@@ -9,6 +9,7 @@ import {
   measuredTotal,
   scanProgress,
   strands,
+  summarizeSharedStorage,
   unlistedWorkspaces,
 } from "./model";
 
@@ -379,5 +380,55 @@ describe("hasUncommittedChanges", () => {
     expect(
       hasUncommittedChanges(workspace("ahead", { gitRuntime: { ...git!, aheadOfOrigin: 2 } })),
     ).toBe(false);
+  });
+});
+
+describe("summarizeSharedStorage", () => {
+  it("returns null when there are no shared pools", () => {
+    expect(summarizeSharedStorage([])).toBeNull();
+  });
+
+  it("aggregates logical vs physical sizes, savings percentage, and compaction flags", () => {
+    const rows = buildStorageRows(
+      [
+        entry("a", { bytes: 5 * GIB, sharedPool: "pool-1" }),
+        entry("b", { bytes: 5 * GIB, sharedPool: "pool-1" }),
+      ],
+      [workspace("a"), workspace("b")],
+    );
+    expect(rows[0]?.sharedPool).toBe("pool-1");
+    const summary = summarizeSharedStorage(
+      [
+        {
+          pool: "pool-1",
+          physicalBytes: 2 * GIB,
+          logicalBytes: 10 * GIB,
+          storedBytes: 1.5 * GIB,
+          reusableBytes: 0.5 * GIB,
+          activeWorkspaces: 2,
+          needsCompact: true,
+        },
+        {
+          pool: "pool-2",
+          physicalBytes: 1 * GIB,
+          logicalBytes: 2 * GIB,
+          storedBytes: 1 * GIB,
+          reusableBytes: 0,
+          activeWorkspaces: 1,
+          needsCompact: false,
+        },
+      ],
+      rows,
+    );
+    expect(summary).toMatchObject({
+      logicalBytes: 12 * GIB,
+      physicalBytes: 3 * GIB,
+      storedBytes: 2.5 * GIB,
+      savedBytes: 9 * GIB,
+      savedPercent: 75,
+      reusableBytes: 0.5 * GIB,
+      activeWorkspaces: 3,
+      needsCompact: true,
+    });
   });
 });
