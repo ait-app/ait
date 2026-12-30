@@ -150,10 +150,7 @@ test("skips cleanly and removes staging when copy-on-write cloning is unsupporte
   });
   assert.match(result, /cannot clone files; skipping the seed/);
   assert.equal(existsSync(path.join(worktree, "target")), false);
-  assert.deepEqual(
-    spawnSync("ls", [path.join(worktree, ".tmp")], { encoding: "utf8" }).stdout,
-    "",
-  );
+  assert.deepEqual(spawnSync("ls", [path.join(worktree, ".tmp")], { encoding: "utf8" }).stdout, "");
 });
 
 test("ignores unmounted or missing sibling worktrees and avoids self-seeding through symlinks", (t) => {
@@ -199,10 +196,7 @@ test("clones dev artifacts and drops both hyphenated and underscored workspace f
   assert.equal(existsSync(path.join(fingerprints, "provider-core-0123456789abcdef")), false);
   assert.equal(existsSync(path.join(fingerprints, "provider_core-abcdef0123456789")), false);
   assert.equal(existsSync(path.join(fingerprints, "domain-extra-0123456789abcdef")), true);
-  assert.deepEqual(
-    spawnSync("ls", [path.join(worktree, ".tmp")], { encoding: "utf8" }).stdout,
-    "",
-  );
+  assert.deepEqual(spawnSync("ls", [path.join(worktree, ".tmp")], { encoding: "utf8" }).stdout, "");
 });
 
 test("skips quietly when no checkout has been built", (t) => {
