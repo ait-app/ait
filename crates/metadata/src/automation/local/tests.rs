@@ -472,3 +472,18 @@ fn script_config_reads_ait_json_and_rejects_invalid_content() {
     fs::write(&preferred, "invalid").unwrap();
     assert!(read_config(&LocalProjectConfigStore, directory.path()).is_err());
 }
+
+#[test]
+fn script_config_reads_ait_json_saved_with_a_byte_order_mark() {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(
+        directory.path().join("ait.json"),
+        "\u{feff}{\"worktree\":{\"setup\":\"npm ci\"},\"scripts\":{\"dev\":{\"command\":\"run\"}}}",
+    )
+    .unwrap();
+
+    let config = read_config(&LocalProjectConfigStore, directory.path()).unwrap();
+
+    assert_eq!(config.setup, ["npm ci"]);
+    assert!(config.scripts.contains_key("dev"));
+}

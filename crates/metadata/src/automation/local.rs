@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use domain::workspace::provisioning::project_config_json;
 use model::storage::project::ProjectConfigStore;
 use serde_json::Value;
 
@@ -570,8 +571,8 @@ fn read_config(
             path.display()
         )));
     }
-    let value: Value =
-        serde_json::from_slice(&bytes).map_err(|error| config_error(&path, &error))?;
+    let value: Value = serde_json::from_slice(project_config_json(&bytes))
+        .map_err(|error| config_error(&path, &error))?;
     let object = value.as_object().ok_or_else(|| {
         WorkspaceAutomationError::InvalidConfig(format!(
             "Failed to parse ait.json at {}: expected an object",

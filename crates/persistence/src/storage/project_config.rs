@@ -8,7 +8,7 @@ use std::time::UNIX_EPOCH;
 use domain::storage::project::{
     ProjectConfigDocument, ProjectConfigRevision, ProjectConfigStoreError, ProjectConfigWrite,
 };
-use domain::workspace::provisioning::PROJECT_CONFIG_FILE_NAME;
+use domain::workspace::provisioning::{PROJECT_CONFIG_FILE_NAME, project_config_json};
 use model::storage::project::ProjectConfigStore;
 
 const MAX_CONFIG_BYTES: u32 = 4 * 1024 * 1024;
@@ -33,8 +33,8 @@ impl ProjectConfigStore for LocalProjectConfigStore {
         let bytes = crate::File::new(path)
             .read_limited(u64::from(MAX_CONFIG_BYTES))
             .map_err(|_| ProjectConfigStoreError::Invalid)?;
-        let config =
-            serde_json::from_slice(&bytes).map_err(|_| ProjectConfigStoreError::Invalid)?;
+        let config = serde_json::from_slice(project_config_json(&bytes))
+            .map_err(|_| ProjectConfigStoreError::Invalid)?;
         Ok(ProjectConfigDocument {
             config: Some(config),
             revision: Some(revision),

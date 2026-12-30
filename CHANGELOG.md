@@ -1,5 +1,11 @@
 # Ait changelog
 
+## Unreleased
+
+- Fixed an `ait.json` saved with a UTF-8 byte order mark, as Notepad and some other Windows
+  editors do, being reported as invalid: setup commands and scripts were not read and the project
+  settings page could not open the file. Update the Host daemon to use it.
+
 ## 0.4.2 - 2026-12-30
 
 - **Claude Code** approval requests now show why Claude Code asked. When one of its safety checks
