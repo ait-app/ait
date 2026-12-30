@@ -1438,6 +1438,43 @@ describe("workspace message schemas", () => {
     });
   });
 
+  test("parses turn checkpoint rewinds and forks", () => {
+    const rewind = {
+      type: "workspace.turn.rewind.request",
+      requestId: "req-turn",
+      workspaceId: "ws-1",
+      commit: "c0ffee",
+    };
+    const fork = {
+      type: "workspace.turn.fork.request",
+      requestId: "req-turn",
+      sourceWorkspaceId: "ws-1",
+      commit: "c0ffee",
+    };
+    for (const request of [rewind, fork, { ...fork, branchName: "again", title: "Again" }]) {
+      expect(SessionInboundMessageSchema.parse(request)).toEqual(request);
+      expect(SessionInboundMessageSchema.safeParse({ ...request, commit: "" }).success).toBe(false);
+    }
+
+    const requestId = "req-turn";
+    for (const response of [
+      {
+        type: "workspace.turn.rewind.response",
+        payload: { requestId, commit: "c0ffee", error: null },
+      },
+      {
+        type: "workspace.turn.rewind.response",
+        payload: { requestId, commit: null, error: "Busy", errorCode: "workspace_busy" },
+      },
+      {
+        type: "workspace.turn.fork.response",
+        payload: { requestId, workspace: null, error: "Unknown", errorCode: "unknown_workspace" },
+      },
+    ]) {
+      expect(SessionOutboundMessageSchema.parse(response)).toEqual(response);
+    }
+  });
+
   test.each(["add", "remove"])("parses the super workspace member %s RPC", (operation) => {
     const request = {
       type: `workspace.member.${operation}.request`,

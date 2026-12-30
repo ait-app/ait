@@ -23,7 +23,8 @@ use filesystem::files::service::files::Files;
 use filesystem::forge::local::{forge::LocalForge, github_projects::LocalGithubProjects};
 use filesystem::forge::service::Forge;
 use filesystem::git::local::{
-    checkout::LocalCheckout, provisioning::LocalDirectorySource, worktrees::LocalManagedWorktrees,
+    checkout::LocalCheckout, provisioning::LocalDirectorySource, turn_changes::GitTurnChanges,
+    worktrees::LocalManagedWorktrees,
 };
 use filesystem::git::service::checkout::Checkout;
 use filesystem::git::service::git_fetch::changes::CheckoutChanges;
@@ -445,7 +446,13 @@ fn compose_services(
         .with_activity_source(agent_activity)
         .with_activity_source(terminal_activity);
     let agent_execution = compose_provider(
-        (storage.agents.clone(), timeline, agent_mcp, usage_ledger),
+        (
+            storage.agents.clone(),
+            timeline,
+            agent_mcp,
+            usage_ledger,
+            adapters.turn_changes(),
+        ),
         (&storage.workspaces, &storage.projects, &config.data_dir),
         instance,
         providers,
@@ -770,6 +777,17 @@ impl LocalAdapters {
             worktrees,
         }
     }
+
+    /// The managed worktrees with live configuration.
+    fn managed_worktrees(&self) -> LocalManagedWorktrees {
+        LocalManagedWorktrees::new(self.worktrees.clone(), Arc::new(self.forge.clone()))
+            .with_daemon_config(Arc::new(self.config.clone()))
+    }
+
+    /// The working tree change observer wired to live managed worktrees.
+    fn turn_changes(&self) -> GitTurnChanges {
+        GitTurnChanges::default().with_worktrees(self.managed_worktrees())
+    }
 }
 
 fn compose_git(
@@ -804,9 +822,7 @@ fn compose_workspace_services(
     storage: &Registries,
     server_id: &str,
 ) -> WorkspaceServices {
-    let managed =
-        LocalManagedWorktrees::new(adapters.worktrees.clone(), Arc::new(adapters.forge.clone()))
-            .with_daemon_config(Arc::new(adapters.config.clone()));
+    let managed = adapters.managed_worktrees();
     let worktrees = compose_worktrees(
         managed.clone(),
         &storage.projects,
@@ -1090,6 +1106,7 @@ fn compose_provider(
         provider::storage::timeline::Timeline,
         AgentMcp,
         Option<&Arc<SqliteUsageLedger>>,
+        GitTurnChanges,
     ),
     registries: (
         &FileBackedWorkspaceRegistry,
@@ -1107,7 +1124,7 @@ fn compose_provider(
     ),
 ) -> anyhow::Result<AgentExecution> {
     let (directory, generator, names, workspace_automation, presets) = metadata;
-    let (agent_runtime_registry, timeline, mcp, usage_ledger) = agent_runtime;
+    let (agent_runtime_registry, timeline, mcp, usage_ledger, turn_changes) = agent_runtime;
     recover_agent_status(&agent_runtime_registry, &timeline);
     let (workspace_registry, project_registry, data_dir) = registries;
     let mut manager = AgentManager::new(Box::new(agent_runtime_registry.clone()))
@@ -1117,9 +1134,7 @@ fn compose_provider(
         .with_timeline(timeline)
         .with_creations(directory.creations())
         .with_summary_generation(generator)
-        .with_turn_changes(Arc::new(
-            filesystem::git::local::turn_changes::GitTurnChanges::default(),
-        ))
+        .with_turn_changes(Arc::new(turn_changes))
         .with_workspace_names(Arc::new(names))
         .with_workspaces(Arc::new(workspace_registry.clone()))
         .with_data_directory(data_dir.to_path_buf())

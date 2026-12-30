@@ -1515,6 +1515,34 @@ describe("Rust v1 connection", () => {
       h.transport.close();
     }
   });
+  it("sends turn rewinds and forks on the fifth connection with flat parameters", () => {
+    const h = harness();
+    try {
+      h.ready();
+      const rewind = { workspaceId: "w1", commit: "c0ffee" };
+      h.send({ type: "workspace.turn.rewind.request", requestId: "turn-1", ...rewind });
+      expect(h.last(4)).toMatchObject({
+        method: "workspace.turn.rewind.request",
+        request_id: "turn-1",
+        params: rewind,
+      });
+      const rewound = { commit: "c0ffee", error: null };
+      h.sockets[4].message({ type: "response", request_id: "turn-1", result: rewound });
+      expect(h.received.at(-1)).toEqual({
+        type: "workspace.turn.rewind.response",
+        payload: { ...rewound, requestId: "turn-1" },
+      });
+      const fork = { sourceWorkspaceId: "w1", commit: "c0ffee", title: "Second try" };
+      h.send({ type: "workspace.turn.fork.request", requestId: "turn-2", ...fork });
+      expect(h.last(4)).toMatchObject({
+        method: "workspace.turn.fork.request",
+        request_id: "turn-2",
+        params: fork,
+      });
+    } finally {
+      h.transport.close();
+    }
+  });
   it("sends super workspace member edits on the fifth connection with flat parameters", () => {
     const h = harness();
     try {

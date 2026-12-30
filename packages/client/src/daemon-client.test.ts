@@ -8648,6 +8648,76 @@ test("super workspace member edits resolve with the workspace or the host's refu
   await expect(removing).resolves.toEqual(refusal);
 });
 
+test("turn rewinds and forks resolve with their result or the host's refusal", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "turn-checkpoints",
+    logger: createMockLogger(),
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+  const connected = client.connect();
+  mock.triggerOpen();
+  await connected;
+
+  const rewinding = client.rewindWorkspaceTurn({ workspaceId: "ws-1", commit: "c0ffee" });
+  const rewind = parseSentFrame(mock.sent[0]);
+  expect(rewind).toMatchObject({
+    type: "workspace.turn.rewind.request",
+    workspaceId: "ws-1",
+    commit: "c0ffee",
+  });
+  const busy = {
+    requestId: rewind.requestId,
+    commit: null,
+    error: "An agent is still working in this workspace",
+    errorCode: "workspace_busy",
+  };
+  mock.triggerMessage(
+    wrapSessionMessage({ type: "workspace.turn.rewind.response", payload: busy }),
+  );
+  await expect(rewinding).resolves.toEqual(busy);
+
+  const forking = client.forkWorkspaceTurn({
+    sourceWorkspaceId: "ws-1",
+    commit: "c0ffee",
+    branchName: "second-try",
+  });
+  const fork = parseSentFrame(mock.sent[1]);
+  expect(fork).toMatchObject({
+    type: "workspace.turn.fork.request",
+    sourceWorkspaceId: "ws-1",
+    commit: "c0ffee",
+    branchName: "second-try",
+  });
+  expect(fork).not.toHaveProperty("title");
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "workspace.turn.fork.response",
+      payload: {
+        requestId: fork.requestId,
+        workspace: {
+          id: "ws-2",
+          projectId: "proj-1",
+          projectDisplayName: "server",
+          projectRootPath: "/server",
+          workspaceDirectory: "/data/worktrees/hash/second-try",
+          projectKind: "git",
+          workspaceKind: "worktree",
+          name: "second-try",
+          status: "done",
+          activityAt: null,
+          scripts: [],
+        },
+        error: null,
+      },
+    }),
+  );
+  await expect(forking).resolves.toMatchObject({ workspace: { id: "ws-2" }, error: null });
+});
+
 test("host resource statistics gate old hosts and correlate a typed snapshot", async () => {
   for (const supported of [false, true]) {
     const mock = createMockTransport();

@@ -1,6 +1,9 @@
 use super::*;
 use crate::storage::timeline::Timeline;
-use model::workspace::git::{TurnBaseline, TurnChangeObserver, TurnFileChange};
+use model::workspace::git::{
+    TurnBaseline, TurnChangeObserver, TurnChanges, TurnCheckpoint, TurnFileChange,
+};
+use tokio::sync::mpsc;
 
 #[derive(Debug)]
 struct Observer;
@@ -12,16 +15,50 @@ impl TurnChangeObserver for Observer {
     }
 }
 
-impl TurnBaseline for Observer {
-    fn finish(self: Box<Self>) -> Option<Vec<TurnFileChange>> {
-        Some(vec![TurnFileChange {
+fn changes(checkpoint: Option<TurnCheckpoint>) -> TurnChanges {
+    TurnChanges {
+        files: vec![TurnFileChange {
             path: "script.txt".to_owned(),
             added: true,
             deleted: false,
             additions: 1,
             deletions: 0,
             patch: Some("@@ -0,0 +1 @@\n+new".to_owned()),
-        }])
+        }],
+        checkpoint,
+    }
+}
+
+impl TurnBaseline for Observer {
+    fn finish(self: Box<Self>) -> Option<TurnChanges> {
+        Some(changes(None))
+    }
+}
+
+/// Files that can be saved: the end of an observed turn has a checkpoint, and every other one
+/// is reported to the channel.
+#[derive(Debug)]
+struct Saving(mpsc::UnboundedSender<String>);
+
+#[derive(Debug)]
+struct Saved;
+
+impl TurnChangeObserver for Saving {
+    fn begin(&self, _cwd: &str) -> Option<Box<dyn TurnBaseline>> {
+        Some(Box::new(Saved))
+    }
+
+    fn checkpoint(&self, cwd: &str) {
+        self.0.send(cwd.to_owned()).expect("test receives");
+    }
+}
+
+impl TurnBaseline for Saved {
+    fn finish(self: Box<Self>) -> Option<TurnChanges> {
+        Some(changes(Some(TurnCheckpoint {
+            backend: "layerfs",
+            commit: "abc123".to_owned(),
+        })))
     }
 }
 
@@ -117,4 +154,51 @@ async fn cancellation_settles_the_baseline_even_after_steering() {
     let (_, rows) = timeline.read("agent-1").unwrap();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[1].entry.item["kind"], "turn-changes");
+}
+
+#[tokio::test]
+async fn files_are_saved_when_an_approval_is_waited_for_and_when_any_turn_ends() {
+    let (manager, _, client) = make_manager();
+    let timeline = Timeline::memory().expect("timeline");
+    let (saving, mut saved) = mpsc::unbounded_channel();
+    let mut manager = manager
+        .with_timeline(timeline.clone())
+        .with_turn_changes(Arc::new(Saving(saving)));
+    manager
+        .create("agent-1", &spec(), AgentRegistration::default())
+        .await
+        .expect("create");
+    let push = |event| {
+        let mut client = client.0.lock().expect("client");
+        client.events.push_back(event);
+    };
+
+    manager.send("agent-1", "hello").await.expect("send");
+    push(AgentTurnEvent::Timeline(tool("shell", "native-turn")));
+    push(AgentTurnEvent::PermissionRequested(
+        serde_json::json!({"id":"permission"}),
+    ));
+    manager.poll().await.expect("poll");
+    assert_eq!(saved.recv().await, Some(spec().cwd));
+
+    // The Timeline names the checkpoint of a turn that may have written, so no second is made.
+    push(AgentTurnEvent::Completed(None));
+    manager.poll().await.expect("poll");
+    let (_, rows) = timeline.read("agent-1").expect("rows");
+    let last = &rows.last().expect("row").entry.item;
+    assert_eq!(last["kind"], "turn-changes");
+    assert_eq!(
+        last["data"]["checkpoint"],
+        serde_json::json!({"backend":"layerfs","commit":"abc123"})
+    );
+
+    // A turn that only read adds no row, but someone else may have written meanwhile.
+    manager.send("agent-1", "again").await.expect("send");
+    push(AgentTurnEvent::Completed(None));
+    manager.poll().await.expect("poll");
+    assert_eq!(saved.recv().await, Some(spec().cwd));
+    assert_eq!(timeline.read("agent-1").expect("rows").1.len(), rows.len());
+
+    drop(manager);
+    assert_eq!(saved.recv().await, None, "no other checkpoint was made");
 }

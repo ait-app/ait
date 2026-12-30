@@ -50,6 +50,8 @@ fn methods_use_only_canonical_names() {
             "workspace.worktree.list.request",
             "workspace.worktree.create.request",
             "workspace.worktree.archive.request",
+            "workspace.turn.rewind.request",
+            "workspace.turn.fork.request",
             "workspace.member.add.request",
             "workspace.member.remove.request",
             "workspace.directory.apply.request"

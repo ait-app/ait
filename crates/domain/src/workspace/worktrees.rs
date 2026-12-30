@@ -192,6 +192,19 @@ pub struct ChangeRequestCheckoutRef {
     pub reference: String,
 }
 
+/// Inputs for starting a managed checkout from a saved state of another one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManagedWorktreeFork {
+    /// Directory inside the managed checkout that made the checkpoint.
+    pub cwd: String,
+    /// Checkpoint to take the files from.
+    pub commit: String,
+    /// Wanted name of the new branch; a numeric suffix is added when it is taken.
+    pub branch_name: String,
+    /// Validated single path component below the managed project root.
+    pub slug: String,
+}
+
 /// Input to the atomic Git portion of managed worktree creation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ManagedWorktreeCreate {

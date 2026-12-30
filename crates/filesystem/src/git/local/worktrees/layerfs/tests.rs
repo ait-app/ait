@@ -15,6 +15,7 @@ use serde_json::json;
 use crate::git::local::worktrees::LocalManagedWorktrees;
 
 mod directory;
+mod turns;
 
 #[derive(Debug)]
 struct NoChangeRequests;
@@ -145,6 +146,9 @@ case "$cmd $sub" in
     rm -f "$STATE/workspaces/$name"
     printf '{{}}\n'
     ;;
+  "commit diff")
+    cat "{diff}"
+    ;;
   "branch remove")
     printf '{{}}\n'
     ;;
@@ -168,6 +172,7 @@ esac
 "#,
         log = log_path.display(),
         hang = dir.join("hang").display(),
+        diff = dir.join("commit-diff.json").display(),
         fail_mount = fail_mount.display(),
         busy_unmount = busy_unmount.display(),
     );

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **LayerFS** workspaces now save their files at both ends of every turn and when an agent asks for
+  approval. Expand a turn's changed files in the conversation to **rewind files to this turn** or
+  **fork the workspace from this turn**. A rewind replaces all files of the workspace, including
+  ignored ones, and leaves Git commits and the conversation alone; it needs idle agents and closed
+  terminals. A fork opens a new workspace on its own branch. Update the Host daemon and clients to
+  use it.
 - Projects outside Git can now have isolated workspaces. When a Linux or macOS Host uses
   **LayerFS** for Git worktrees, **New workspace** offers **Isolated copy** and **Sandboxed copy**
   for a plain folder: agents work on a copy-on-write copy, and the sandboxed one keeps them from

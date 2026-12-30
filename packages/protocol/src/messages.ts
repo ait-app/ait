@@ -34,6 +34,11 @@ import {
   SuperWorkspaceSchema,
   SuperWorkspaceSourceSchema,
 } from "./super-workspace.js";
+import {
+  WorkspaceTurnForkRequestSchema,
+  WorkspaceTurnRewindRequestSchema,
+  WorkspaceTurnRewindResponseSchema,
+} from "./workspace-turn.js";
 import { BOT_REQUEST_SCHEMAS, BOT_RESPONSE_SCHEMAS } from "./bot/rpc-schemas.js";
 import { AgentProfileSchema, AgentSkillSelectionSchema } from "./agent-profile.js";
 export {
@@ -3940,6 +3945,8 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   SuperWorkspaceMemberAddRequestSchema,
   SuperWorkspaceMemberRemoveRequestSchema,
   WorkspaceDirectoryApplyRequestSchema,
+  WorkspaceTurnRewindRequestSchema,
+  WorkspaceTurnForkRequestSchema,
   WorkspaceSetupStatusRequestSchema,
   WorkspaceSetupSubscribeRequestSchema,
   WorkspaceSetupSummaryRequestSchema,
@@ -4370,6 +4377,9 @@ export const ServerInfoStatusPayloadSchema = z
         workspaceSuperMembers: z.boolean().optional(),
         // Host can write an isolated directory's changes to the original directory.
         workspaceDirectoryApply: z.boolean().optional(),
+        // Turns in supported worktrees leave checkpoints that the host can rewind to and fork
+        // (`workspace-turn-checkpoints-v1`).
+        workspaceTurnCheckpoints: z.boolean().optional(),
         // COMPAT(selectiveAgentTimeline): added in v0.1.106, remove after 2027-01-12.
         selectiveAgentTimeline: z.boolean().optional(),
         agentTimelineCachedReads: z.boolean().optional(),
@@ -6803,8 +6813,8 @@ export const PaseoWorktreeArchiveResponseSchema = z.object({
   }),
 });
 
-const SuperWorkspaceMemberResultSchema = z.object({
-  // The updated workspace, or null when the edit failed.
+const WorkspaceResultSchema = z.object({
+  // The changed or created workspace, or null after a failure.
   workspace: WorkspaceDescriptorPayloadSchema.nullable(),
   error: z.string().nullable(),
   errorCode: z.string().optional(),
@@ -6813,12 +6823,17 @@ const SuperWorkspaceMemberResultSchema = z.object({
 
 export const SuperWorkspaceMemberAddResponseSchema = z.object({
   type: z.literal("workspace.member.add.response"),
-  payload: SuperWorkspaceMemberResultSchema,
+  payload: WorkspaceResultSchema,
 });
 
 export const SuperWorkspaceMemberRemoveResponseSchema = z.object({
   type: z.literal("workspace.member.remove.response"),
-  payload: SuperWorkspaceMemberResultSchema,
+  payload: WorkspaceResultSchema,
+});
+
+export const WorkspaceTurnForkResponseSchema = z.object({
+  type: z.literal("workspace.turn.fork.response"),
+  payload: WorkspaceResultSchema,
 });
 
 export const CreatePaseoWorktreeResponseSchema = z.object({
@@ -7821,6 +7836,8 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   SuperWorkspaceMemberAddResponseSchema,
   SuperWorkspaceMemberRemoveResponseSchema,
   WorkspaceDirectoryApplyResponseSchema,
+  WorkspaceTurnRewindResponseSchema,
+  WorkspaceTurnForkResponseSchema,
   FileExplorerResponseSchema,
   FileSubscribeResponseSchema,
   FileUnsubscribeResponseSchema,

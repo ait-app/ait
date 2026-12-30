@@ -184,11 +184,50 @@ pub struct WorkspaceMemberRequest {
     pub project_id: String,
 }
 
-/// Outcome of a member change.
+/// Replace the files of a Workspace with those a turn left behind.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceTurnRewindRequest {
+    /// Workspace whose checkout to change.
+    pub workspace_id: String,
+    /// Checkpoint commit of the turn, as its Timeline entry names it.
+    pub commit: String,
+}
+
+/// Outcome of a rewind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WorkspaceTurnRewindResult {
+    /// Checkpoint the files now are at; null after a failure.
+    pub(crate) commit: Option<String>,
+    /// Inline error text.
+    pub(crate) error: Option<String>,
+    /// Stable error category, present with `error`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) error_code: Option<&'static str>,
+}
+
+/// Create a Workspace with the files a turn of another one left behind.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WorkspaceTurnForkRequest {
+    /// Workspace that ran the turn.
+    pub(crate) source_workspace_id: String,
+    /// Checkpoint commit of the turn, as its Timeline entry names it.
+    pub(crate) commit: String,
+    /// New branch name; derived from the source's branch when absent.
+    #[serde(default)]
+    pub(crate) branch_name: Option<String>,
+    /// Title of the new Workspace.
+    #[serde(default)]
+    pub(crate) title: Option<String>,
+}
+
+/// Outcome of a request that changed or created one workspace.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct WorkspaceMemberResult {
-    /// Updated workspace descriptor; null after a failure.
+pub(crate) struct WorkspaceResult {
+    /// Workspace descriptor; null after a failure.
     pub(crate) workspace: Option<Value>,
     /// Inline error text.
     pub(crate) error: Option<String>,

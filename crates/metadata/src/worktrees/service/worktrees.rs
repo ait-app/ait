@@ -27,6 +27,7 @@ mod isolated;
 pub mod members;
 pub mod provisioning;
 mod super_workspace;
+pub mod turns;
 
 /// Business rejection for sandboxed worktrees on platforms without an OS write sandbox.
 const SANDBOX_UNSUPPORTED: &str =
@@ -181,6 +182,12 @@ pub enum WorktreesError {
         /// Rejected source directory.
         cwd: String,
     },
+    /// Files cannot be replaced below a running turn.
+    #[error(
+        "An agent is still working in this workspace; wait for it to finish or stop it, then \
+         try again"
+    )]
+    WorkspaceBusy,
     /// Creation failed after Git succeeded and rollback also failed.
     #[error("{cause}; rollback also failed: {rollback}")]
     Rollback {
@@ -232,6 +239,7 @@ impl WorktreesError {
             | Self::UnknownWorkspace(_)
             | Self::UnknownProject(_)
             | Self::ArchivedProject(_)
+            | Self::WorkspaceBusy
             | Self::ProjectMismatch { .. } => WorktreeFailureKind::Other,
         }
     }
@@ -257,6 +265,7 @@ impl WorktreesError {
             Self::UnknownWorkspace(_) => "unknown_workspace",
             Self::UnknownProject(_) => "unknown_project",
             Self::ArchivedProject(_) => "archived_project",
+            Self::WorkspaceBusy => "workspace_busy",
             Self::ProjectMismatch { .. } => "project_mismatch",
             Self::Rollback { cause, .. } => cause.code(),
         }

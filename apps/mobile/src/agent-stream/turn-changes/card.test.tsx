@@ -16,6 +16,11 @@ vi.mock("@/components/diff-stat", () => ({
     <span data-testid="diff-stat">{`+${props.additions} -${props.deletions}`}</span>
   ),
 }));
+vi.mock("./checkpoint-actions", () => ({
+  TurnCheckpointActions: (props: { workspace: { workspaceId: string }; commit: string }) => (
+    <span data-testid="checkpoint">{`${props.workspace.workspaceId} ${props.commit}`}</span>
+  ),
+}));
 
 const changes: TurnChanges = {
   key: "u1",
@@ -131,5 +136,31 @@ describe("TurnChangesSlot", () => {
     expect(screen.getAllByTestId("turn-changes-file")).toHaveLength(2);
     fireEvent.click(screen.getByTestId("turn-changes-header"));
     expect(onExpandedChange).toHaveBeenCalledWith("u1", false);
+  });
+
+  it("offers the turn's checkpoint for the stream's workspace once expanded", () => {
+    const actions = {
+      cwd: "/repo",
+      workspace: { serverId: "host", workspaceId: "ws-1" },
+      expandedKeys: new Set<string>(),
+      onExpandedChange: vi.fn(),
+      onOpenFile: vi.fn(),
+    };
+    const saved = { ...changes, checkpoint: { backend: "layerfs", commit: "c0ffee" } };
+    const slot = (
+      value: typeof actions | (Omit<typeof actions, "workspace"> & { workspace: null }),
+    ) => (
+      <TurnChangesProvider value={value}>
+        <TurnChangesSlot changes={saved} />
+      </TurnChangesProvider>
+    );
+    const { rerender } = render(slot(actions));
+    expect(screen.queryByTestId("checkpoint")).toBeNull();
+
+    const expanded = { ...actions, expandedKeys: new Set(["u1"]) };
+    rerender(slot(expanded));
+    expect(screen.getByTestId("checkpoint").textContent).toBe("ws-1 c0ffee");
+    rerender(slot({ ...expanded, workspace: null }));
+    expect(screen.queryByTestId("checkpoint")).toBeNull();
   });
 });
