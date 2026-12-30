@@ -29,6 +29,9 @@
 - Fixed the "compacting" indicator of a **Claude Code** conversation spinning for good when the
   start and the end of the compaction were loaded on different pages of the chat history. This
   applies to compactions that run after the update. Update the Host daemon to use it.
+- Fixed background sub-agents of some providers, such as **Oh My Pi**, staying shown as running,
+  and keeping their workspace marked as running, after you rewind the conversation that started
+  them. Rewinding stops them, and they now show as canceled. Update the Host daemon to use it.
 
 ## 0.4.2 - 2026-12-30
 

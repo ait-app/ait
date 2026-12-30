@@ -533,3 +533,83 @@ fn child_history(entry: &NativeItem) -> SessionHistory {
         entries: vec![entry.clone()],
     }
 }
+
+#[tokio::test]
+async fn stopping_a_native_session_ends_children_its_adapter_left_running() {
+    let (manager, registry, client) = make_manager();
+    let timeline = Timeline::memory().expect("timeline");
+    let mut manager = manager.with_timeline(timeline.clone());
+    manager
+        .create("agent-1", &spec(), AgentRegistration::default())
+        .await
+        .expect("create");
+    // This adapter keeps reporting its children as running after it closes.
+    client.0.lock().expect("state").subagents = vec![
+        child("running", "native-1", "running"),
+        child("nested", "running", "running"),
+        child("failed", "native-1", "failed"),
+    ];
+    let (outbound, mut updates) = model::outbound::Outbound::new();
+    let subscription = timeline.events().subscribe(
+        "client".to_owned(),
+        std::collections::BTreeSet::from(["agent-1".to_owned()]),
+        outbound,
+    );
+    subscription.activate().expect("subscribe");
+
+    manager.stop_native("agent-1").await.expect("stop");
+
+    assert_eq!(timeline.running_subagent_activity().expect("activity"), []);
+    let stored = timeline.subagents("agent-1").expect("descriptors");
+    for (id, status) in [
+        ("running", "canceled"),
+        ("nested", "canceled"),
+        ("failed", "failed"),
+    ] {
+        let descriptor = &stored
+            .iter()
+            .find(|child| child.id == id)
+            .expect("descriptor")
+            .descriptor;
+        assert_eq!(descriptor["status"], status, "{id}");
+    }
+    for (id, status, runtime) in [
+        (
+            "running",
+            ObservedStatus::Canceled,
+            AgentRuntimeStatus::Idle,
+        ),
+        ("nested", ObservedStatus::Canceled, AgentRuntimeStatus::Idle),
+        ("failed", ObservedStatus::Failed, AgentRuntimeStatus::Error),
+    ] {
+        let agent = timeline
+            .subagent_agent("agent-1", id)
+            .expect("lookup")
+            .expect("agent");
+        let record = registry.get(&agent).expect("registry").expect("child");
+        assert_eq!(record.observation.expect("source").status, status, "{id}");
+        assert_eq!(record.last_status, runtime, "{id}");
+    }
+    let mut last = BTreeMap::new();
+    while let Ok(frame) = updates.try_recv() {
+        let model::outbound::Frame::Text(text) = frame.message else {
+            panic!("expected JSON");
+        };
+        let value: Value = serde_json::from_str(&text).expect("JSON");
+        if value["method"] == "agent.provider_subagents.update" {
+            let subagent = &value["params"]["subagent"];
+            last.insert(
+                subagent["id"].as_str().expect("id").to_owned(),
+                subagent["status"].clone(),
+            );
+        }
+    }
+    assert_eq!(last["running"], "canceled");
+    assert_eq!(last["nested"], "canceled");
+    assert_eq!(last["failed"], "failed");
+
+    // Nothing is left to end, so stopping again writes no child.
+    let before = registry.snapshot().expect("snapshot");
+    manager.settle_children("agent-1").expect("settle");
+    assert_eq!(registry.snapshot().expect("snapshot"), before);
+}

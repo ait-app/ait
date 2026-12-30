@@ -5,6 +5,23 @@ use rusqlite::{OptionalExtension, params};
 use super::{ErrorCode, Timeline, io};
 use provider_core::ports::controls::NativeSubagent;
 
+const SETTLE_UNKNOWN: &str = "UPDATE provider_subagents SET descriptor=json_set(descriptor,
+    '$.descriptor.status','completed','$.descriptor.outcomeKnown',json('false'))
+    WHERE json_extract(descriptor,'$.descriptor.status')='running' AND (?1 IS NULL OR agent=?1)";
+const SETTLE_CANCELED: &str = "UPDATE provider_subagents
+    SET descriptor=json_set(descriptor,'$.descriptor.status','canceled')
+    WHERE json_extract(descriptor,'$.descriptor.status')='running' AND (?1 IS NULL OR agent=?1)";
+
+/// How a running child that no session observes any more is recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Ending {
+    /// Ended without a known result, like a native thread that is no longer loaded: its
+    /// daemon stopped without closing the session, so no outcome is synthesized.
+    Unknown,
+    /// Canceled: the host stopped the session that ran it.
+    Canceled,
+}
+
 impl Timeline {
     /// Return the canonical host identity previously bound to a verified native child.
     /// Returns storage errors without treating an unreadable binding as a missing child.
@@ -61,13 +78,16 @@ impl Timeline {
             .collect()
     }
 
-    /// End every child still recorded as running, with an unknown outcome.
+    /// End the children still recorded as running, of `parent` or of every Agent.
     ///
-    /// Only the live session that observes a child updates its descriptor, and a session that
-    /// closes ends its running children itself. At daemon startup no session is live, so a
-    /// running descriptor was left by a daemon that stopped without closing its sessions and
-    /// would otherwise keep its Workspace busy for good. The child reads like a native thread
-    /// that is no longer loaded: ended, without a result synthesized for it.
+    /// Only the live session that observes a child updates its descriptor. Once that session
+    /// is gone nothing would change a running descriptor again, and it would keep its
+    /// Workspace busy for good.
+    ///
+    /// # Arguments
+    ///
+    /// * `parent` - Root Agent whose children end; `None` ends the children of every Agent.
+    /// * `ending` - State the children are left in.
     ///
     /// # Returns
     ///
@@ -76,14 +96,19 @@ impl Timeline {
     /// # Errors
     ///
     /// Returns storage errors.
-    pub(crate) fn settle_running_subagents(&self) -> Result<usize, ErrorCode> {
+    pub(crate) fn settle_running_subagents(
+        &self,
+        parent: Option<&str>,
+        ending: Ending,
+    ) -> Result<usize, ErrorCode> {
         let database = self.database.lock().map_err(io)?;
         database
             .execute(
-                "UPDATE provider_subagents SET descriptor=json_set(descriptor,
-                    '$.descriptor.status','completed','$.descriptor.outcomeKnown',json('false'))
-                 WHERE json_extract(descriptor,'$.descriptor.status')='running'",
-                [],
+                match ending {
+                    Ending::Unknown => SETTLE_UNKNOWN,
+                    Ending::Canceled => SETTLE_CANCELED,
+                },
+                [parent],
             )
             .map_err(io)
     }

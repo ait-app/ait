@@ -866,6 +866,30 @@ pub(super) fn resolve_permission(
     Ok(())
 }
 
+/// Tell subscribers of Agent `parent`, whose native session is `root_session`, the current
+/// descriptor of its native `child`.
+pub(super) fn announce_subagent(
+    timeline: &crate::storage::timeline::Timeline,
+    events: &model::session::SessionEvents,
+    parent: &str,
+    root_session: &str,
+    child: &NativeSubagent,
+) {
+    let mut descriptor = child.descriptor.clone();
+    descriptor["parentAgentId"] = json!(parent);
+    descriptor["parentSubagentId"] =
+        json!((child.parent_id != root_session).then_some(&child.parent_id));
+    timeline.events().publish(
+        parent,
+        "agent.provider_subagents.update",
+        &json!({"kind":"upsert","subagent":descriptor}),
+    );
+    events.publish(
+        domain::session::protocol::SessionEventKind::ProviderSubagents,
+        &json!({"kind":"upsert","subagent":descriptor}),
+    );
+}
+
 pub(super) fn publish_subagent(
     registry: &dyn domain::agent_runtime::registry::AgentRuntimeRegistry,
     timeline: Option<&crate::storage::timeline::Timeline>,
@@ -910,19 +934,7 @@ pub(super) fn publish_subagent(
     match event {
         SubagentEvent::Upsert(child) => {
             timeline.store_subagent(parent, child)?;
-            let mut descriptor = child.descriptor.clone();
-            descriptor["parentAgentId"] = json!(parent);
-            descriptor["parentSubagentId"] =
-                json!((child.parent_id != root.session_id).then_some(&child.parent_id));
-            timeline.events().publish(
-                parent,
-                "agent.provider_subagents.update",
-                &json!({"kind":"upsert","subagent":descriptor}),
-            );
-            events.publish(
-                domain::session::protocol::SessionEventKind::ProviderSubagents,
-                &json!({"kind":"upsert","subagent":descriptor}),
-            );
+            announce_subagent(timeline, events, parent, &root.session_id, child);
             if let Some(id) = timeline.subagent_agent(parent, &child.id)?
                 && let Some(record) = registry.get(&id).map_err(|_| ErrorCode::AgentIo)?
                 && let Some(source) = &record.observation

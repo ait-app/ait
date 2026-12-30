@@ -8,7 +8,7 @@ pub(crate) mod pagination;
 mod progress;
 mod projection;
 mod side_context;
-mod subagents;
+pub(crate) mod subagents;
 
 use std::borrow::Cow;
 use std::path::Path;
