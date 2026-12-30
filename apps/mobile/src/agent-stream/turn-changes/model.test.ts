@@ -507,9 +507,9 @@ describe("recorded checkout changes", () => {
         tail,
         head: [{ ...snapshot([file]), data: { files: [file], checkpoint } } as StreamItem],
       }).latest;
-    const checkpoint = { backend: "layerfs", commit: "c0ffee" };
+    const checkpoint = { backend: "worktree", commit: "c0ffee" };
     expect(read(checkpoint)?.checkpoint).toEqual(checkpoint);
-    for (const unreadable of [undefined, { backend: "layerfs" }, { ...checkpoint, commit: "" }]) {
+    for (const unreadable of [undefined, { backend: "worktree" }, { ...checkpoint, commit: "" }]) {
       expect(read(unreadable)?.files).toHaveLength(1);
       expect(read(unreadable)).not.toHaveProperty("checkpoint");
     }

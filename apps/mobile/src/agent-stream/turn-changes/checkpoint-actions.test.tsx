@@ -63,7 +63,7 @@ const forked: WorkspaceTurnForkPayload = {
   },
 };
 
-function renderCard(input: Partial<Parameters<typeof TurnChangesCard>[0]> = {}, backend?: string) {
+function renderCard(input: Partial<Parameters<typeof TurnChangesCard>[0]> = {}) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <ToastApiProvider api={toast}>
@@ -73,7 +73,7 @@ function renderCard(input: Partial<Parameters<typeof TurnChangesCard>[0]> = {}, 
             files: [],
             additions: 0,
             deletions: 0,
-            checkpoint: { backend: backend ?? "layerfs", commit: "c0ffee" },
+            checkpoint: { backend: "worktree", commit: "c0ffee" },
           }}
           cwd="/repo"
           workspace={workspace}
@@ -190,7 +190,7 @@ describe("turn checkpoint actions", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Host is not connected"));
   });
 
-  it("offers nothing without the feature, the permission, or a LayerFS checkpoint", () => {
+  it("offers nothing without the feature, the permission, or a checkpoint", () => {
     const absent = () => {
       expect(screen.queryByTestId("turn-checkpoint-actions")).toBeNull();
       cleanup();
@@ -199,7 +199,17 @@ describe("turn checkpoint actions", () => {
     absent();
     renderCard({ expanded: false });
     absent();
-    renderCard({}, "other");
+    renderCard({ changes: { key: "turn", files: [], additions: 0, deletions: 0 } });
+    absent();
+    renderCard({
+      changes: {
+        key: "turn",
+        files: [],
+        additions: 0,
+        deletions: 0,
+        checkpoint: { backend: "worktree", commit: "" },
+      },
+    });
     absent();
     h.supported = false;
     renderCard();

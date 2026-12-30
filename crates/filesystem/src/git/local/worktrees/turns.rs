@@ -23,8 +23,13 @@ const BACKEND: &str = "layerfs";
 const TURN_WAIT: Duration = Duration::from_secs(5);
 /// Longest commit identity accepted from a client.
 const MAX_COMMIT_LENGTH: usize = 128;
-/// Refusal for a directory whose files `LayerFS` does not hold.
-const NOT_LAYERFS: &str = "The files of this workspace are not kept in LayerFS";
+/// Refusal for a workspace without turn file checkpoints.
+const NO_CHECKPOINTS: &str = "This workspace does not support turn file checkpoints";
+/// User-facing message when an open file or process blocks remounting the workspace.
+const WORKSPACE_BUSY: &str = "A program is still using the folder of this workspace. Close its \
+    terminals and stop its scripts, then try again";
+/// Prefix emitted by `git-layerfs` when the underlying backend refuses a command.
+const REFUSAL_PREFIX: &str = "layerfs refused (";
 
 /// The managed worktree around one Agent directory, which `LayerFS` may or may not hold.
 #[derive(Debug)]
@@ -124,16 +129,20 @@ impl LocalManagedWorktrees {
         let root = self.owned_root(&worktree.path)?;
         let layerfs = self.layerfs();
         if !layerfs.is_used() {
-            return Err(not_layerfs());
+            return Err(no_checkpoints());
         }
         // The library goes on when it cannot save the files it is about to replace.
-        if layerfs.checkpoint(&root)?.is_none() {
-            return Err(not_layerfs());
+        if layerfs
+            .checkpoint(&root)
+            .map_err(sanitize_turn_error)?
+            .is_none()
+        {
+            return Err(no_checkpoints());
         }
         layerfs
             .rewind(&root, commit)
             .map(drop)
-            .map_err(explain_busy)
+            .map_err(sanitize_turn_error)
     }
 
     pub(super) fn fork_worktree(
@@ -144,8 +153,13 @@ impl LocalManagedWorktrees {
         validate_slug(&input.slug)?;
         let source_root = self.owned_root(&input.cwd)?;
         let layerfs = self.layerfs();
-        if !layerfs.is_used() || layerfs.checkpoint(&source_root)?.is_none() {
-            return Err(not_layerfs());
+        if !layerfs.is_used()
+            || layerfs
+                .checkpoint(&source_root)
+                .map_err(sanitize_turn_error)?
+                .is_none()
+        {
+            return Err(no_checkpoints());
         }
         let repository = Self::repository(&input.cwd)?;
         validate_branch(&repository.repo_root, &input.branch_name)?;
@@ -155,12 +169,14 @@ impl LocalManagedWorktrees {
         let target = available_path(&project_root.join(&input.slug))?;
         // The new branch starts at the source's current Git commit. The files are those of the
         // checkpoint, so commits made after it show as changes to undo.
-        layerfs.fork_at(
-            &source_root,
-            &target,
-            &input.commit,
-            &["-b", &branch, "--no-track", "HEAD"],
-        )?;
+        layerfs
+            .fork_at(
+                &source_root,
+                &target,
+                &input.commit,
+                &["-b", &branch, "--no-track", "HEAD"],
+            )
+            .map_err(sanitize_turn_error)?;
         let finish = || {
             let worktree_path = target
                 .canonicalize()
@@ -211,17 +227,39 @@ fn validate_commit(commit: &str) -> Result<(), WorktreeError> {
     Ok(())
 }
 
-fn not_layerfs() -> WorktreeError {
-    WorktreeError::Invalid(NOT_LAYERFS.to_owned())
+fn no_checkpoints() -> WorktreeError {
+    WorktreeError::Invalid(NO_CHECKPOINTS.to_owned())
 }
 
-/// Tell the user what to do when the system will not unmount the folder.
-fn explain_busy(error: WorktreeError) -> WorktreeError {
+/// Turn low-level backend errors into user-facing messages without leaking implementation names.
+fn sanitize_turn_error(error: WorktreeError) -> WorktreeError {
     match error {
-        WorktreeError::Io(message) if message.contains("(Busy)") => WorktreeError::Io(format!(
-            "A program is still using the folder of this workspace. Close its terminals and stop \
-             its scripts, then try again ({message})"
-        )),
+        WorktreeError::Io(message) if message.contains("(Busy)") => {
+            WorktreeError::Io(WORKSPACE_BUSY.to_owned())
+        }
+        WorktreeError::Io(message) => WorktreeError::Io(strip_refusal_prefix(message)),
         error => error,
     }
 }
+
+/// Strip a `layerfs refused (<kind>): ` prefix so only the clean reason reaches the client.
+fn strip_refusal_prefix(message: String) -> String {
+    let Some(start) = message.find(REFUSAL_PREFIX) else {
+        return message;
+    };
+    let after_prefix = &message[start + REFUSAL_PREFIX.len()..];
+    let Some(close_paren) = after_prefix.find(')') else {
+        return message;
+    };
+    let rest = after_prefix[close_paren + 1..].trim_start_matches([':', ' ']);
+    let before = message[..start].trim_end_matches([':', ' ']);
+    match (before.is_empty(), rest.is_empty()) {
+        (true, false) => rest.to_owned(),
+        (false, false) => format!("{before}: {rest}"),
+        (false, true) => before.to_owned(),
+        (true, true) => "Turn checkpoint operation was refused".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -87,7 +87,7 @@ fn checkpoints_are_refused_outside_layerfs_and_for_text_that_is_no_commit() {
             "{commit}"
         );
     }
-    let unsupported = "The files of this workspace are not kept in LayerFS".to_owned();
+    let unsupported = "This workspace does not support turn file checkpoints".to_owned();
     assert_eq!(
         adapter.rewind(&owned, COMMIT),
         Err(WorktreeError::Invalid(unsupported.clone()))
@@ -223,9 +223,13 @@ fn official_layerfs_turns_can_be_compared_rewound_and_forked() {
 
     let user = std::fs::File::open(checkout.join("README.md")).expect("hold a file open");
     let refused = adapter.rewind(&owned, &first_commit).expect_err("busy");
-    assert!(
-        refused.to_string().contains("still using the folder"),
-        "{refused}"
+    assert_eq!(
+        refused,
+        WorktreeError::Io(
+            "A program is still using the folder of this workspace. Close its terminals and stop \
+             its scripts, then try again"
+                .to_owned()
+        )
     );
     assert_eq!(read(&checkout.join("late.txt")), "unsaved\n");
     drop(user);

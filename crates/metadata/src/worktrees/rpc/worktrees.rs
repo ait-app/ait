@@ -26,7 +26,7 @@ use crate::support::error::ErrorCode;
 use crate::support::time::now_timestamp;
 use crate::worktrees::protocol::worktrees::{
     CheckoutError, CheckoutErrorCode, WorkspaceDirectoryApplyRequest,
-    WorkspaceDirectoryApplyResult, WorkspaceMemberRequest, WorkspaceMemberResult, WorkspaceResult,
+    WorkspaceDirectoryApplyResult, WorkspaceMemberRequest, WorkspaceResult,
     WorkspaceTurnForkRequest, WorkspaceTurnRewindRequest, WorkspaceTurnRewindResult,
     WorktreeArchiveRequest, WorktreeArchiveResult, WorktreeArchiveScope, WorktreeCreateAction,
     WorktreeCreateRequest, WorktreeCreateResult, WorktreeListEntry, WorktreeListRequest,

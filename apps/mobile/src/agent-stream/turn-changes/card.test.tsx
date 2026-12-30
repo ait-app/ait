@@ -146,7 +146,7 @@ describe("TurnChangesSlot", () => {
       onExpandedChange: vi.fn(),
       onOpenFile: vi.fn(),
     };
-    const saved = { ...changes, checkpoint: { backend: "layerfs", commit: "c0ffee" } };
+    const saved = { ...changes, checkpoint: { backend: "worktree", commit: "c0ffee" } };
     const slot = (
       value: typeof actions | (Omit<typeof actions, "workspace"> & { workspace: null }),
     ) => (

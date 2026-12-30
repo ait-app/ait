@@ -112,7 +112,7 @@ export const TurnChangesCard = memo(function TurnChangesCard({
           ))}
         </View>
       ) : null}
-      {expanded && workspace && checkpoint?.backend === "layerfs" ? (
+      {expanded && workspace && checkpoint?.commit ? (
         <TurnCheckpointActions workspace={workspace} commit={checkpoint.commit} />
       ) : null}
     </View>

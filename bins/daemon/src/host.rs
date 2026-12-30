@@ -414,37 +414,25 @@ fn compose_services(
         names: workspace_names,
         presets: provider_presets,
     } = compose_providers(&config.data_dir, &storage, &adapters, usage_ledger);
-    let WorkspaceServices {
-        automation: workspace_automation,
-        upkeep,
-        state: workspace_state,
-        recovery: workspace_recovery,
-        storage: workspace_storage,
-        worktrees,
-    } = compose_workspace_services(&adapters, &storage, &server_id);
-    let worktrees = Arc::new(Mutex::new(
-        worktrees.with_workspace_names(Arc::new(workspace_names.clone())),
-    ));
+    let (workspace, upkeep) =
+        compose_workspace_services(&adapters, &storage, &server_id, &workspace_names);
     let (agent_mcp, scopes) = compose_agent_mcp(address, agent_tokens, &adapters.config);
     let daemon = compose_daemon(adapters.config.clone(), address, &server_id)?;
-    let workspace_automation = Arc::new(Mutex::new(workspace_automation));
     let timeline = open_timeline(&config.data_dir)?;
     let terminals = compose_terminals(&config.data_dir, &storage);
     let (agent_activity, terminal_activity, layerfs_upkeep) =
         compose_layerfs_upkeep(upkeep, &storage, &timeline, &terminals);
-    let (directory, forge) = compose_directory(
+    let (directory, forge) = compose_active_directory(
         config,
         &adapters,
-        &storage.projects,
-        &storage.workspaces,
+        &storage,
         server_id,
-        (storage.changes.clone(), storage.checkout_changes.clone()),
+        DirectoryHooks {
+            worktrees: &workspace.worktrees,
+            workspace_names: &workspace_names,
+            activities: [agent_activity, terminal_activity],
+        },
     )?;
-    let directory = directory
-        .with_worktrees(Arc::new(WorkspaceWorktrees::new(worktrees.clone())))
-        .with_workspace_names(workspace_names.clone())
-        .with_activity_source(agent_activity)
-        .with_activity_source(terminal_activity);
     let agent_execution = compose_provider(
         (
             storage.agents.clone(),
@@ -460,7 +448,7 @@ fn compose_services(
             directory.clone(),
             summary_generator.clone(),
             workspace_names.clone(),
-            workspace_automation.clone(),
+            workspace.automation.clone(),
             provider_presets,
         ),
     )?;
@@ -468,10 +456,81 @@ fn compose_services(
         config,
         &agent_execution,
         (&storage.workspaces, &storage.projects, &storage.agents),
-        (&directory, &worktrees, scopes, &adapters),
+        (&directory, &workspace.worktrees, scopes, &adapters),
     )?;
     let filesystem = compose_filesystem(config, &storage, forge, &adapters);
-    let metadata = metadata::Service::new(metadata::Dependencies {
+    let metadata = compose_metadata(
+        config,
+        &storage,
+        daemon,
+        directory,
+        workspace_names,
+        workspace,
+    )?;
+    let provider = provider::Service::new(provider::Dependencies {
+        execution: agent_execution.clone(),
+        summary_generator,
+        skills,
+    });
+    let voice = voice::compose(agent_execution, &config.data_dir)?;
+    let services = Services {
+        bot: bots,
+        metadata,
+        filesystem,
+        provider,
+        schedule: schedules,
+        browser: Broker::default(),
+        voice,
+        terminal: terminals,
+        wait_observer,
+    };
+    Ok((
+        services,
+        storage.publication_sources(),
+        storage.agents,
+        layerfs_upkeep,
+    ))
+}
+
+struct DirectoryHooks<'a> {
+    worktrees: &'a Arc<Mutex<Worktrees>>,
+    workspace_names: &'a WorkspaceNames,
+    activities: [Arc<dyn model::workspace::attention::WorkspaceActivitySource>; 2],
+}
+
+fn compose_active_directory(
+    config: &Config,
+    adapters: &LocalAdapters,
+    storage: &Registries,
+    server_id: String,
+    hooks: DirectoryHooks<'_>,
+) -> anyhow::Result<(Directory, Forge)> {
+    let (directory, forge) = compose_directory(
+        config,
+        adapters,
+        &storage.projects,
+        &storage.workspaces,
+        server_id,
+        (storage.changes.clone(), storage.checkout_changes.clone()),
+    )?;
+    let mut directory = directory
+        .with_worktrees(Arc::new(WorkspaceWorktrees::new(hooks.worktrees.clone())))
+        .with_workspace_names(hooks.workspace_names.clone());
+    for activity in hooks.activities {
+        directory = directory.with_activity_source(activity);
+    }
+    Ok((directory, forge))
+}
+
+fn compose_metadata(
+    config: &Config,
+    storage: &Registries,
+    daemon: Daemon,
+    directory: Directory,
+    workspace_names: WorkspaceNames,
+    workspace: WorkspaceServices,
+) -> anyhow::Result<metadata::Service> {
+    Ok(metadata::Service::new(metadata::Dependencies {
         workspace_names,
         push_tokens: compose_push(&config.data_dir, Arc::new(storage.agents.clone()))?,
         daemon,
@@ -482,32 +541,12 @@ fn compose_services(
         directory,
         workspace_labels: compose_workspace_labels(config, &storage.workspaces)?,
         workspace_notepads: compose_workspace_notepads(config, &storage.workspaces),
-        workspace_automation,
-        workspace_state,
-        worktrees,
-        workspace_recovery,
-        workspace_storage,
-    });
-    Ok((
-        Services {
-            bot: bots,
-            metadata,
-            filesystem,
-            provider: provider::Service::new(provider::Dependencies {
-                execution: agent_execution.clone(),
-                summary_generator,
-                skills,
-            }),
-            schedule: schedules,
-            browser: Broker::default(),
-            voice: voice::compose(agent_execution, &config.data_dir)?,
-            terminal: terminals,
-            wait_observer,
-        },
-        storage.publication_sources(),
-        storage.agents,
-        layerfs_upkeep,
-    ))
+        workspace_automation: workspace.automation,
+        workspace_state: workspace.state,
+        worktrees: workspace.worktrees,
+        workspace_recovery: workspace.recovery,
+        workspace_storage: workspace.storage,
+    }))
 }
 
 /// Rebuild input activity that deferred `agents.json` writes lost in a crash, then persist it.
@@ -809,33 +848,36 @@ struct UpkeepHooks {
 }
 
 struct WorkspaceServices {
-    automation: WorkspaceAutomation,
-    upkeep: UpkeepHooks,
+    automation: Arc<Mutex<WorkspaceAutomation>>,
     state: WorkspaceState,
     recovery: WorkspaceRecovery,
     storage: WorkspaceStorage,
-    worktrees: Worktrees,
+    worktrees: Arc<Mutex<Worktrees>>,
 }
 
 fn compose_workspace_services(
     adapters: &LocalAdapters,
     storage: &Registries,
     server_id: &str,
-) -> WorkspaceServices {
+    workspace_names: &WorkspaceNames,
+) -> (WorkspaceServices, UpkeepHooks) {
     let managed = adapters.managed_worktrees();
-    let worktrees = compose_worktrees(
-        managed.clone(),
-        &storage.projects,
-        &storage.workspaces,
-        server_id,
-    );
+    let worktrees = Arc::new(Mutex::new(
+        compose_worktrees(
+            managed.clone(),
+            &storage.projects,
+            &storage.workspaces,
+            server_id,
+        )
+        .with_workspace_names(Arc::new(workspace_names.clone())),
+    ));
     let automation_changes = model::changes::Changes::default();
     let automation_runtime = LocalWorkspaceAutomation::new(Arc::new(LocalProjectConfigStore))
         .with_activity_changes(automation_changes.clone());
-    let workspace_automation = WorkspaceAutomation::new(
+    let workspace_automation = Arc::new(Mutex::new(WorkspaceAutomation::new(
         Box::new(storage.workspaces.clone()),
         Box::new(automation_runtime.clone()),
-    );
+    )));
     let workspace_state = WorkspaceState::new(
         Box::new(AgentWorkspaceAttention::new(Box::new(
             storage.agents.clone(),
@@ -854,18 +896,20 @@ fn compose_workspace_services(
         Box::new(storage.projects.clone()),
         Box::new(managed.clone()),
     );
-    WorkspaceServices {
-        automation: workspace_automation,
-        upkeep: UpkeepHooks {
+    (
+        WorkspaceServices {
+            automation: workspace_automation,
+            state: workspace_state,
+            recovery: workspace_recovery,
+            storage: workspace_storage,
+            worktrees,
+        },
+        UpkeepHooks {
             managed_worktrees: managed,
             automation: automation_runtime,
             automation_changes,
         },
-        state: workspace_state,
-        recovery: workspace_recovery,
-        storage: workspace_storage,
-        worktrees,
-    }
+    )
 }
 
 struct ProviderSetup {

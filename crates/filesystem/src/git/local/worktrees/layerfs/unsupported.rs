@@ -154,7 +154,7 @@ impl LayerFs {
         _commits: (&str, &str),
         _patch_budget: usize,
     ) -> Result<Vec<TurnFileChange>, WorktreeError> {
-        Err(unsupported())
+        Err(unsupported_checkpoints())
     }
 
     pub(in crate::git::local::worktrees) fn rewind(
@@ -162,7 +162,7 @@ impl LayerFs {
         _path: &Path,
         _commit: &str,
     ) -> Result<String, WorktreeError> {
-        Err(unsupported())
+        Err(unsupported_checkpoints())
     }
 
     pub(in crate::git::local::worktrees) fn fork_at(
@@ -172,12 +172,16 @@ impl LayerFs {
         _commit: &str,
         _arguments: &[&str],
     ) -> Result<(), WorktreeError> {
-        Err(unsupported())
+        Err(unsupported_checkpoints())
     }
 }
 
 fn unsupported() -> WorktreeError {
     WorktreeError::Invalid("LayerFS worktrees require Linux or macOS".to_owned())
+}
+
+fn unsupported_checkpoints() -> WorktreeError {
+    WorktreeError::Invalid("This host does not support turn file checkpoints".to_owned())
 }
 
 #[expect(
