@@ -7,6 +7,9 @@ fn duration_parser_checks_the_entire_value_and_overflow() {
         ("30s", 30_000),
         ("5m", 300_000),
         ("2h30m", 9_000_000),
+        ("5d", 432_000_000),
+        ("1d12h", 129_600_000),
+        ("1d1h1m1s", 90_061_000),
     ] {
         assert_eq!(duration_ms(&json!(text)).unwrap(), milliseconds);
     }
@@ -17,7 +20,10 @@ fn duration_parser_checks_the_entire_value_and_overflow() {
         "30x",
         "h",
         "1h2",
+        "d",
+        "1d12",
         "9223372036854775807h",
+        "106751991168d",
     ] {
         assert!(duration_ms(&json!(text)).is_err(), "{text}");
     }
@@ -43,6 +49,10 @@ fn schedule_patch_translates_cadence_expiry_and_native_config() {
     assert_eq!(
         update(json!({"scheduleId":"s","every":"5m"})).unwrap()["cadence"],
         json!({"type":"every","everyMs":300_000})
+    );
+    assert_eq!(
+        update(json!({"scheduleId":"s","every":"1d12h"})).unwrap()["cadence"],
+        json!({"type":"every","everyMs":129_600_000})
     );
     assert!(update(json!({"scheduleId":"s","expiresIn":"5m"})).unwrap()["expiresAt"].is_string());
     for input in [

@@ -211,6 +211,10 @@ fn expiry_at(value: &Value) -> Result<Value, ErrorCode> {
     Ok(json!(time.to_rfc3339()))
 }
 
+/// Milliseconds of a duration such as `90`, `30s`, `5m`, `2h30m`, `5d` or `1d12h`: a bare number
+/// is seconds, and every number of a compound value carries one of the units `s`, `m`, `h`, `d`.
+/// # Errors
+/// Returns `InvalidMessage` for non-text, unknown units, a zero total or overflow.
 fn duration_ms(value: &Value) -> Result<i64, ErrorCode> {
     let text = value.as_str().ok_or(ErrorCode::InvalidMessage)?.trim();
     if text.is_empty() {
@@ -236,6 +240,7 @@ fn duration_ms(value: &Value) -> Result<i64, ErrorCode> {
             b's' => 1000,
             b'm' => 60_000,
             b'h' => 3_600_000,
+            b'd' => 86_400_000,
             _ => return Err(ErrorCode::InvalidMessage),
         };
         total = number

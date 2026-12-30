@@ -12,6 +12,9 @@
 - Fixed the Ait tools `terminal_create` and `terminal_list` rejecting a relative `cwd` such as
   `packages/web` with "Invalid terminal parameters". An agent's relative directory now resolves
   against the directory that agent runs in. Update the Host daemon to use it.
+- Fixed the Ait schedule and heartbeat tools rejecting durations given in days. `every` and
+  `expiresIn` now accept `d`, alone or combined as in `5d` and `1d12h`. Update the Host daemon to
+  use it.
 
 ## 0.4.2 - 2026-12-30
 
