@@ -43,6 +43,26 @@ pub(super) fn read_only(root: &Path) -> WriteConfinement {
     WriteConfinement::for_workspace(&record).expect("read-only workspace")
 }
 
+/// Confinement of a sandboxed Workspace on the isolated copy `root` of the directory `source`.
+pub(super) fn isolated(root: &Path, source: &Path) -> WriteConfinement {
+    let record: PersistedWorkspaceRecord = serde_json::from_value(serde_json::json!({
+        "workspaceId": "wks_0123456789abcdef",
+        "projectId": "prj_1",
+        "cwd": root,
+        "kind": "directory",
+        "displayName": "copy",
+        "worktreeRoot": root,
+        "isManagedWorktree": true,
+        "mainRepoRoot": source,
+        "createdAt": "2026-01-01T00:00:00Z",
+        "updatedAt": "2026-01-01T00:00:00Z",
+        "archivedAt": null,
+        "sandbox": "worktree_writes",
+    }))
+    .expect("valid workspace record");
+    WriteConfinement::for_workspace(&record).expect("sandboxed workspace")
+}
+
 /// A main checkout at `repo` and a linked worktree at `wt`, as `git worktree add` lays out.
 struct LinkedWorktree {
     _root: tempfile::TempDir,
@@ -378,6 +398,34 @@ fn read_only_policy_needs_no_git_and_opens_only_state_and_tmpdir() {
     );
     assert!(policy.reopened().is_empty());
     assert!(policy.prefixes().is_empty());
+}
+
+#[test]
+fn isolated_directory_policy_needs_no_git_and_leaves_the_original_closed() {
+    let base = tempfile::tempdir().expect("directories without Git");
+    let home = tempfile::tempdir().expect("home");
+    let (copy, source) = (base.path().join("copy"), base.path().join("source"));
+    for directory in [&copy, &source] {
+        fs::create_dir(directory).expect("directory");
+    }
+    let real_copy = copy.canonicalize().expect("real copy");
+    let real_home = home.path().canonicalize().expect("real home");
+
+    let policy = policy(
+        &isolated(&copy, &source),
+        CODEX_STATE,
+        &lookup(&[("HOME", home.path().to_str().expect("utf-8 home"))]),
+    )
+    .expect("resolvable policy");
+
+    assert_eq!(
+        policy.trees(),
+        [real_copy.clone(), real_home.join(".codex")]
+    );
+    assert_eq!(
+        policy.protected(),
+        [real_copy.join(".git"), real_home.join(".codex/config.toml")]
+    );
 }
 
 #[test]

@@ -13,6 +13,8 @@ export const workspace = {
       local: "ホストと Agent の設定に従う",
       worktree: "作業ツリー外の書き込み制限なし",
       sandboxedWorktree: "作業ツリー、一部の Git データ、一時ファイル、プロバイダー状態",
+      isolatedDirectory: "コピー外の書き込み制限なし",
+      sandboxedDirectory: "コピー、一時ファイル、プロバイダー状態",
       readOnly: "一時ファイルとプロバイダー状態のみ",
     },
     tools: "MCP ツール",
@@ -346,6 +348,17 @@ export const workspace = {
       },
     },
   },
+  applyDirectory: {
+    action: "変更を元のフォルダに適用",
+    applying: "変更を適用中...",
+    applied: "元のフォルダに適用しました。書き込み: {{written}} 件、削除: {{deleted}} 件",
+    nothing: "適用する変更はありません",
+    conflictTitle: "元のフォルダのファイルを上書きしますか？",
+    conflictMessage:
+      "次のファイルは元のフォルダでも変更されています。まだ何も適用されていません。\n\n{{files}}\n\n上書きすると、このワークスペースの内容に置き換わります。",
+    moreConflicts: "ほか {{count}} 件",
+    overwrite: "上書き",
+  },
   header: {
     actions: {
       workspaceActions: "ワークスペースアクション",
@@ -574,6 +587,8 @@ export const workspace = {
         unpushedCommits: "{{count}}件の未プッシュコミット",
         superWorkspace:
           "次のプロジェクトの作業ツリーが、未コミットの変更とともにディスクから削除されます：{{projects}}\n\n各ブランチのコミットは、それぞれのリポジトリに残ります。",
+        isolatedDirectory:
+          "この分離コピーはディスクから削除されます。{{directory}} に適用していない変更は失われます。",
       },
     },
     diff: {

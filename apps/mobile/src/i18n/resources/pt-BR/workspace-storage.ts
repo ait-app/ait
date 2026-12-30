@@ -61,6 +61,8 @@ export const workspaceStorage = {
     held: "Estas pastas permanecem no disco enquanto houver outros workspaces nelas. Sem eles, arquivar as exclui: {{names}}",
     unsaved:
       "Estes workspaces têm alterações sem commit, que são excluídas com suas pastas: {{names}}",
+    isolated:
+      "Estes workspaces são cópias isoladas de pastas. As alterações não aplicadas às pastas originais serão perdidas: {{names}}",
     folders:
       "Estas pastas são excluídas com tudo o que há nelas, o que inclui cada worktree com suas alterações sem commit e qualquer repositório clonado ali com todos os seus commits: {{names}}",
     repositories:

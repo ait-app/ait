@@ -5,10 +5,11 @@ use std::fmt::Debug;
 use std::path::Path;
 
 use domain::workspace::worktrees::{
-    ArchivedWorktreeRestore, ChangeRequestCheckout, CreatedManagedWorktree,
-    CreatedWorktreeWorkspace, DirectoryGit, ManagedWorktreeCreate, ManagedWorktreeInfo,
-    OwnedSuperWorkspace, OwnedWorktree, SharedStorageCompactOutcome, SharedStorageDoctorOutcome,
-    SharedStoragePoolUsage, SharedWorkspaceUsage, SuperWorkspaceCreation, SuperWorkspaceSlot,
+    AppliedDirectory, ArchivedWorktreeRestore, ChangeRequestCheckout, CreatedIsolatedDirectory,
+    CreatedManagedWorktree, CreatedWorktreeWorkspace, DirectoryGit, IsolatedDirectoryCreate,
+    ManagedWorktreeCreate, ManagedWorktreeInfo, OwnedSuperWorkspace, OwnedWorktree,
+    SharedStorageCompactOutcome, SharedStorageDoctorOutcome, SharedStoragePoolUsage,
+    SharedWorkspaceUsage, SuperWorkspaceCreation, SuperWorkspaceSlot,
     WorkspaceRecoveryRuntimeError, WorktreeChangeRequest, WorktreeCreation, WorktreeCreationError,
     WorktreeError,
 };
@@ -41,6 +42,15 @@ pub trait WorktreeProvisioning: Debug + Send + Sync {
         input: &WorktreeCreation,
         timestamp: &str,
     ) -> Result<CreatedWorktreeWorkspace, WorktreeCreationError>;
+
+    /// Return the isolated directory that is or contains `cwd`, with `cwd` as its selected
+    /// directory, so a Workspace opened there is recorded as one.
+    ///
+    /// It does not wait for a creation in progress. The default knows none, as does an adapter
+    /// that cannot read its records.
+    fn isolated_directory(&self, _cwd: &str) -> Option<CreatedIsolatedDirectory> {
+        None
+    }
 
     /// Create a super workspace: a new directory holding one managed worktree of each
     /// selected Git project, registered as one Workspace.
@@ -138,6 +148,39 @@ pub trait ManagedWorktrees: Debug + Send + Sync {
         input: &ManagedWorktreeCreate,
     ) -> Result<CreatedManagedWorktree, WorktreeError>;
 
+    /// Place in the original directory that `cwd`, inside an isolated directory, is a copy of;
+    /// `None` when `cwd` is in no isolated directory. The place may no longer exist.
+    ///
+    /// # Errors
+    /// Returns a filesystem failure when the records of the isolated directories are unreadable.
+    fn isolated_source(&self, cwd: &str) -> Result<Option<String>, WorktreeError>;
+
+    /// Create one managed isolated copy of a directory outside Git and map `input.cwd` into it.
+    ///
+    /// # Errors
+    /// Returns `DirectoryIsolationUnavailable` where the platform or the configured worktree
+    /// command cannot make one, `NotGitRepository` for a missing directory, `Invalid` for an
+    /// unusable name or source, or a filesystem failure. A failed call leaves no copy.
+    fn create_isolated_directory(
+        &self,
+        input: &IsolatedDirectoryCreate,
+    ) -> Result<CreatedIsolatedDirectory, WorktreeError>;
+
+    /// Write the changes made in the isolated directory at `root` since its creation, or since
+    /// the last call that wrote them, to its original directory.
+    ///
+    /// Unless `force` is set, a file that also changed in the original directory is a conflict,
+    /// and with any conflict nothing is written.
+    ///
+    /// # Errors
+    /// Returns `NotAllowed` for a root that is not an isolated directory of the managed root, or
+    /// a filesystem failure, after which some files may already be written.
+    fn apply_isolated_directory(
+        &self,
+        root: &str,
+        force: bool,
+    ) -> Result<AppliedDirectory, WorktreeError>;
+
     /// Directory standing as the root of the Project that owns every super workspace,
     /// created on first use.
     ///
@@ -233,7 +276,7 @@ pub trait ManagedWorktrees: Debug + Send + Sync {
     /// Return whether `candidate` is the root or a descendant of `root` after normalization.
     fn contains(&self, root: &str, candidate: &str) -> bool;
 
-    /// Delete a proven managed worktree and prune stale Git administration state.
+    /// Delete a proven managed worktree or isolated directory and prune stale Git administration state.
     ///
     /// # Errors
     /// Returns only after both Git and recursive filesystem removal fail to remove the target.

@@ -58,6 +58,7 @@ pub(crate) struct CheckoutBranchStatus {
 }
 
 /// Checkout status response, including the non-Git null projection.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CheckoutStatusResult {
     /// Echoed request directory.
@@ -90,6 +91,8 @@ pub(crate) struct CheckoutStatusResult {
     pub(crate) remote_url: Option<String>,
     /// Whether the checkout is below the independent server's managed worktree root.
     pub(crate) is_managed_worktree: bool,
+    /// Whether an isolated copy of this directory can be made; reported only outside Git.
+    pub(crate) can_isolate_directory: bool,
     /// Inline read error.
     pub(crate) error: Option<CheckoutError>,
 }
@@ -101,7 +104,7 @@ impl Serialize for CheckoutStatusResult {
     {
         use serde::ser::SerializeMap;
 
-        let mut map = serializer.serialize_map(Some(if self.is_git { 16 } else { 15 }))?;
+        let mut map = serializer.serialize_map(Some(16))?;
         map.serialize_entry("cwd", &self.cwd)?;
         map.serialize_entry("isGit", &self.is_git)?;
         map.serialize_entry("repoRoot", &self.repo_root)?;
@@ -119,6 +122,9 @@ impl Serialize for CheckoutStatusResult {
         map.serialize_entry("hasRemote", &self.has_remote)?;
         map.serialize_entry("remoteUrl", &self.remote_url)?;
         map.serialize_entry("isManagedWorktree", &self.is_managed_worktree)?;
+        if !self.is_git {
+            map.serialize_entry("canIsolateDirectory", &self.can_isolate_directory)?;
+        }
         map.serialize_entry("error", &self.error)?;
         map.end()
     }

@@ -3,6 +3,7 @@
 mod change_request;
 mod directory;
 mod include;
+mod isolated;
 pub(in crate::git::local) mod layerfs;
 mod removal;
 
@@ -19,16 +20,18 @@ use domain::workspace::records::PersistedWorkspaceRecord;
 use sha2::{Digest, Sha256};
 
 use domain::workspace::worktrees::{
-    ArchivedWorktreeRestore, ChangeRequestCheckout, CreatedManagedWorktree, DirectoryGit,
-    ManagedWorktreeCreate, ManagedWorktreeInfo, OwnedSuperWorkspace, OwnedWorktree,
-    SharedStorageCompactOutcome, SharedStorageDoctorOutcome, SharedStoragePoolUsage,
-    SharedWorkspaceUsage, SuperWorkspaceSlot, WorkspaceRecoveryRuntimeError, WorktreeChangeRequest,
-    WorktreeCreateMode, WorktreeError,
+    AppliedDirectory, ArchivedWorktreeRestore, ChangeRequestCheckout, CreatedIsolatedDirectory,
+    CreatedManagedWorktree, DirectoryGit, IsolatedDirectoryCreate, ManagedWorktreeCreate,
+    ManagedWorktreeInfo, OwnedSuperWorkspace, OwnedWorktree, SharedStorageCompactOutcome,
+    SharedStorageDoctorOutcome, SharedStoragePoolUsage, SharedWorkspaceUsage, SuperWorkspaceSlot,
+    WorkspaceRecoveryRuntimeError, WorktreeChangeRequest, WorktreeCreateMode, WorktreeError,
 };
 use model::storage::daemon_config::DaemonConfigStore;
 use model::workspace::worktrees::{
     ChangeRequestResolver, ManagedWorktrees, SharedWorkspaceStorage, WorkspaceRecoveryRuntime,
 };
+
+pub(super) use isolated::can_isolate;
 
 use crate::support::checkout_base;
 use crate::support::process::{self, Bounds, RunError};
@@ -396,6 +399,25 @@ impl ManagedWorktrees for LocalManagedWorktrees {
         input: &ManagedWorktreeCreate,
     ) -> Result<CreatedManagedWorktree, WorktreeError> {
         self.create_worktree(input, self.subcommand()?.as_str())
+    }
+
+    fn isolated_source(&self, cwd: &str) -> Result<Option<String>, WorktreeError> {
+        isolated::source(self, cwd)
+    }
+
+    fn create_isolated_directory(
+        &self,
+        input: &IsolatedDirectoryCreate,
+    ) -> Result<CreatedIsolatedDirectory, WorktreeError> {
+        isolated::create(self, input)
+    }
+
+    fn apply_isolated_directory(
+        &self,
+        root: &str,
+        force: bool,
+    ) -> Result<AppliedDirectory, WorktreeError> {
+        isolated::apply(self, root, force)
     }
 
     fn owned(&self, path: &str) -> Result<OwnedWorktree, WorktreeError> {
@@ -1139,6 +1161,7 @@ fn map_recovery_error(error: WorktreeError) -> WorkspaceRecoveryRuntimeError {
         WorktreeError::Invalid(message) => WorkspaceRecoveryRuntimeError::Invalid(message),
         WorktreeError::Io(message) => WorkspaceRecoveryRuntimeError::Io(message),
         error @ (WorktreeError::NotGitRepository
+        | WorktreeError::DirectoryIsolationUnavailable
         | WorktreeError::NotAllowed
         | WorktreeError::MissingCheckoutTarget
         | WorktreeError::ForgeUnavailable) => {

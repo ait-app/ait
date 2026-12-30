@@ -262,6 +262,7 @@ export function serverInfo(
     workspaceSuperMembers:
       serverFeatures.has("workspace-super-members-v1") &&
       supports(["workspace.member.add.request", "workspace.member.remove.request"]),
+    workspaceDirectoryApply: has("workspace.directory.apply.request"),
     selectiveAgentTimeline: has("agent.timeline.set_subscription.request"),
     agentTimelineCachedReads:
       has("agent.timeline.get.request") && serverFeatures.has("agent-timeline-cached-reads-v1"),

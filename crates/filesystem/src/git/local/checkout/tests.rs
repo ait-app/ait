@@ -111,6 +111,44 @@ fn status_marks_only_linked_worktrees_in_the_managed_layout_as_owned() {
 }
 
 #[test]
+fn only_plain_directories_outside_the_managed_root_can_be_isolated_with_layerfs() {
+    use std::sync::Arc;
+
+    use model::storage::daemon_config::DaemonConfigStore;
+    use persistence::storage::daemon_config::FileDaemonConfigStore;
+
+    let fixture = Fixture::new();
+    let root = fixture.temp.path();
+    let plain = root.join("plain");
+    let managed = root.join("data/worktrees");
+    let stray = managed.join("hash/stray");
+    for directory in [&plain, &stray] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    let config = Arc::new(FileDaemonConfigStore::with_defaults(
+        root.join("config.json"),
+    ));
+    let checkout = LocalCheckout::new(managed).with_daemon_config(config.clone());
+    let can_isolate = |directory: &Path| {
+        checkout
+            .status(directory.to_str().unwrap())
+            .unwrap()
+            .can_isolate_directory
+    };
+    assert!(!can_isolate(&plain), "plain Git worktrees are configured");
+
+    config
+        .patch(&serde_json::json!({"gitWorktreeSubcommand": "layerfs"}))
+        .unwrap();
+    let supported = cfg!(any(target_os = "linux", target_os = "macos"));
+    assert_eq!(can_isolate(&plain), supported);
+    assert!(!can_isolate(&fixture.repo));
+    // The managed root would be copied into itself, or a managed directory copied again.
+    assert!(!can_isolate(&root.join("data")));
+    assert!(!can_isolate(&stray));
+}
+
+#[test]
 fn status_diff_and_refresh_cover_git_and_non_git_directories() {
     let fixture = Fixture::new();
     let runtime = LocalCheckout::new(fixture.temp.path().join("managed"));

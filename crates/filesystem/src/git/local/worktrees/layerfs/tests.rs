@@ -14,6 +14,8 @@ use serde_json::json;
 
 use crate::git::local::worktrees::LocalManagedWorktrees;
 
+mod directory;
+
 #[derive(Debug)]
 struct NoChangeRequests;
 

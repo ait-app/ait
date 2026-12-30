@@ -99,7 +99,16 @@ impl LocalCheckout {
         let cwd = expanded_directory(cwd)?;
         let repo_root = match git_optional(&cwd, &["rev-parse", "--show-toplevel"])? {
             Some(root) => canonical_git_path(&root)?,
-            None => return Ok(CheckoutStatus::default()),
+            None => {
+                return Ok(CheckoutStatus {
+                    can_isolate_directory: super::worktrees::can_isolate(
+                        &self.managed_worktrees_root,
+                        self.config.as_deref(),
+                        &cwd,
+                    ),
+                    ..CheckoutStatus::default()
+                });
+            }
         };
         let git_dirs = git_required(
             &cwd,
@@ -181,6 +190,7 @@ impl LocalCheckout {
             has_remote: !remotes.is_empty(),
             remote_url,
             is_managed_worktree: managed,
+            can_isolate_directory: false,
         })
     }
 }

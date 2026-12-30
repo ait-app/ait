@@ -173,6 +173,12 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     channel: 4,
     response: "workspace.member.remove.response",
   },
+  "workspace.directory.apply.request": {
+    method: "workspace.directory.apply.request",
+    kind: "request",
+    channel: 4,
+    response: "workspace.directory.apply.response",
+  },
   "daemon.get_status.request": {
     method: "daemon.get_status.request",
     kind: "request",

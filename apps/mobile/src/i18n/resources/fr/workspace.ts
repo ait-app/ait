@@ -14,6 +14,8 @@ export const workspace = {
       worktree: "Aucune limite supplémentaire hors de l’arbre",
       sandboxedWorktree:
         "Arbre de travail, données Git autorisées, fichiers temporaires et état du fournisseur",
+      isolatedDirectory: "Aucune limite supplémentaire hors de la copie",
+      sandboxedDirectory: "La copie, fichiers temporaires et état du fournisseur",
       readOnly: "Fichiers temporaires et état du fournisseur uniquement",
     },
     tools: "Outils MCP",
@@ -351,6 +353,18 @@ export const workspace = {
       },
     },
   },
+  applyDirectory: {
+    action: "Appliquer les modifications au dossier d’origine",
+    applying: "Application des modifications...",
+    applied:
+      "Modifications appliquées au dossier d’origine. Fichiers écrits : {{written}}, supprimés : {{deleted}}",
+    nothing: "Aucune modification à appliquer",
+    conflictTitle: "Écraser des fichiers du dossier d’origine ?",
+    conflictMessage:
+      "Ces fichiers ont aussi changé dans le dossier d’origine. Rien n’a encore été appliqué.\n\n{{files}}\n\nLes écraser les remplace par les versions de cet espace de travail.",
+    moreConflicts: "et {{count}} de plus",
+    overwrite: "Écraser",
+  },
   header: {
     actions: {
       workspaceActions: "Actions de l’espace de travail",
@@ -580,6 +594,8 @@ export const workspace = {
         unpushedCommits: "{{count}} commits non envoyés",
         superWorkspace:
           "Les arbres de travail de ces projets seront supprimés du disque, avec toutes les modifications non validées : {{projects}}\n\nLes commits déjà présents sur leurs branches restent dans chaque dépôt.",
+        isolatedDirectory:
+          "Cette copie isolée sera supprimée du disque. Les modifications non appliquées à {{directory}} seront perdues.",
       },
     },
     diff: {

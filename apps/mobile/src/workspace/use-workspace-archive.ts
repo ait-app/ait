@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { useToast } from "@/contexts/toast-context";
 import {
+  confirmIsolatedDirectoryArchive,
   confirmRiskyWorktreeArchive,
   confirmSuperWorkspaceArchive,
   DEFAULT_WORKTREE_ARCHIVE_WARNING_LABELS,
@@ -40,6 +41,8 @@ interface ArchiveWorkspaceInput {
   workspaceKind: WorkspaceDescriptor["workspaceKind"];
   /** Required so that no caller can archive a super workspace without the warning. */
   superWorkspace: WorkspaceDescriptor["superWorkspace"];
+  /** Required for the same reason: its changes may not be in the original directory yet. */
+  isolatedDirectory: WorkspaceDescriptor["isolatedDirectory"];
   name: string;
   isDirty?: boolean | null;
   aheadOfOrigin?: number | null;
@@ -59,6 +62,7 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
     workspaceId,
     workspaceKind,
     superWorkspace,
+    isolatedDirectory,
     name,
     isDirty,
     aheadOfOrigin,
@@ -99,6 +103,14 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
         if (!confirmed) {
           return;
         }
+      } else if (isolatedDirectory) {
+        const confirmed = await confirmIsolatedDirectoryArchive(
+          { workspaceName: name, sourceDirectory: isolatedDirectory.sourceDirectory },
+          warningLabels,
+        );
+        if (!confirmed) {
+          return;
+        }
       } else if (workspaceKind === "worktree") {
         const confirmed = await confirmRiskyWorktreeArchive(
           {
@@ -120,6 +132,7 @@ export function useWorkspaceArchive(input: ArchiveWorkspaceInput): WorkspaceArch
     archiveWorkspaceRecord,
     diffStat,
     isDirty,
+    isolatedDirectory,
     name,
     superWorkspace,
     warningLabels,

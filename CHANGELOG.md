@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Projects outside Git can now have isolated workspaces. When a Linux or macOS Host uses
+  **LayerFS** for Git worktrees, **New workspace** offers **Isolated copy** and **Sandboxed copy**
+  for a plain folder: agents work on a copy-on-write copy, and the sandboxed one keeps them from
+  writing to the original. **Apply changes to original folder** in the workspace menu writes the
+  changes back. If a file also changed in the original folder, nothing is written until you review
+  the list and confirm. Archiving deletes only the copy, and asks first because changes that were
+  not applied are lost. The MCP tool `workspace_create` accepts these folders too. Update the Host
+  daemon and clients to use it.
 - **LayerFS worktrees** now automatically share build and dependency caches across worktrees of the
   same repository. Once a workspace finishes compiling and becomes idle—with no active Agent turn,
   running script, setup, or foreground terminal command—the Host updates the repository's shared

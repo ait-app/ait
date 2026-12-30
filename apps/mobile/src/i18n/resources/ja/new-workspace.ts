@@ -6,6 +6,8 @@ export const newWorkspace = {
     local: "ローカル",
     worktree: "新しいワークツリー",
     sandboxedWorktree: "サンドボックス化ワークツリー",
+    isolatedDirectory: "分離コピー",
+    sandboxedDirectory: "サンドボックス化コピー",
     superWorkspace: "スーパーワークスペース",
     readOnly: "読み取り専用",
     label: "分離方法",

@@ -786,6 +786,10 @@ export type SuperWorkspaceMemberPayload = Extract<
   SessionOutboundMessage,
   { type: "workspace.member.add.response" }
 >["payload"];
+export type WorkspaceDirectoryApplyPayload = Extract<
+  SessionOutboundMessage,
+  { type: "workspace.directory.apply.response" }
+>["payload"];
 export type WorkspaceStoragePayload = Extract<
   SessionOutboundMessage,
   { type: "workspace.storage.get.response" }
@@ -5200,6 +5204,27 @@ export class DaemonClient {
         projectId: input.projectId,
       },
       // The project's own teardown command runs first.
+      timeout: 0,
+    });
+  }
+
+  /**
+   * Write an isolated directory's changes to the directory it was copied from. Requires
+   * `workspaceDirectoryApply`. Without `force`, files that changed on both sides are returned
+   * as `conflicts` and nothing is written. Failures the host understands resolve with an
+   * `error`.
+   */
+  applyWorkspaceDirectory(input: {
+    workspaceId: string;
+    force?: boolean;
+  }): Promise<WorkspaceDirectoryApplyPayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"workspace.directory.apply.response">({
+      message: {
+        type: "workspace.directory.apply.request",
+        workspaceId: input.workspaceId,
+        ...(input.force ? { force: true } : {}),
+      },
+      // Comparing a large directory has no useful upper bound.
       timeout: 0,
     });
   }

@@ -12,9 +12,10 @@ use domain::workspace::provisioning::{
     Checkout, DirectorySourceError, GithubCloneProgress, GithubProjectsError, GithubRepository,
 };
 use domain::workspace::worktrees::{
-    ArchivedWorktreeRestore, CreatedManagedWorktree, DirectoryGit, ManagedWorktreeCreate,
-    ManagedWorktreeInfo, OwnedSuperWorkspace, OwnedWorktree, SuperWorkspaceSlot,
-    WorkspaceRecoveryRuntimeError, WorktreeError,
+    AppliedDirectory, ArchivedWorktreeRestore, CreatedIsolatedDirectory, CreatedManagedWorktree,
+    DirectoryGit, IsolatedDirectoryCreate, ManagedWorktreeCreate, ManagedWorktreeInfo,
+    OwnedSuperWorkspace, OwnedWorktree, SuperWorkspaceSlot, WorkspaceRecoveryRuntimeError,
+    WorktreeError,
 };
 use model::Runtime;
 use model::workspace::attention::{WorkspaceAttention, WorkspaceAttentionScan};
@@ -149,6 +150,25 @@ impl ManagedWorktrees for Offline {
     }
 
     fn create(&self, _: &ManagedWorktreeCreate) -> Result<CreatedManagedWorktree, WorktreeError> {
+        Err(unavailable())
+    }
+
+    fn isolated_source(&self, _: &str) -> Result<Option<String>, WorktreeError> {
+        Err(unavailable())
+    }
+
+    fn create_isolated_directory(
+        &self,
+        _: &IsolatedDirectoryCreate,
+    ) -> Result<CreatedIsolatedDirectory, WorktreeError> {
+        Err(unavailable())
+    }
+
+    fn apply_isolated_directory(
+        &self,
+        _: &str,
+        _: bool,
+    ) -> Result<AppliedDirectory, WorktreeError> {
         Err(unavailable())
     }
 
