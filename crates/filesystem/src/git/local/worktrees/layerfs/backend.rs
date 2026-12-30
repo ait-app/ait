@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use domain::workspace::worktrees::{
-    LayerFsCompactOutcome, LayerFsDoctorOutcome, LayerFsStoreUsage, LayerFsWorkspaceUsage,
-    WorktreeError,
+    SharedStorageCompactOutcome, SharedStorageDoctorOutcome, SharedStoragePoolUsage,
+    SharedWorkspaceUsage, WorktreeError,
 };
 use git_layerfs::{Error, Settings, Worktrees};
 
@@ -112,12 +112,12 @@ impl LayerFs {
     pub(in crate::git::local::worktrees) fn usage(
         &self,
         path: &Path,
-    ) -> Result<Option<LayerFsWorkspaceUsage>, WorktreeError> {
+    ) -> Result<Option<SharedWorkspaceUsage>, WorktreeError> {
         self.0
             .usage(path)
             .map(|usage| {
-                usage.map(|item| LayerFsWorkspaceUsage {
-                    store: item.store,
+                usage.map(|item| SharedWorkspaceUsage {
+                    pool: item.store,
                     logical_bytes: item.logical_bytes,
                     file_count: item.file_count,
                     dirty: item.dirty,
@@ -143,21 +143,21 @@ impl LayerFs {
 
     /// Summarize physical disk usage, logical size, stored bytes, and reclaimable space for every
     /// `LayerFS` Store in this home.
-    pub(in crate::git::local::worktrees) fn stores(
+    pub(in crate::git::local::worktrees) fn pools(
         &self,
-    ) -> Result<Vec<LayerFsStoreUsage>, WorktreeError> {
+    ) -> Result<Vec<SharedStoragePoolUsage>, WorktreeError> {
         self.0
             .stores()
             .map(|stores| {
                 stores
                     .into_iter()
-                    .map(|item| LayerFsStoreUsage {
-                        store: item.store,
+                    .map(|item| SharedStoragePoolUsage {
+                        pool: item.store,
                         physical_bytes: item.physical_bytes,
                         logical_bytes: item.logical_bytes,
                         stored_bytes: item.stored_bytes,
                         reusable_bytes: item.reusable_bytes,
-                        mounted_workspaces: item.mounted_workspaces,
+                        active_workspaces: item.mounted_workspaces,
                         needs_compact: item.needs_compact,
                     })
                     .collect()
@@ -165,19 +165,19 @@ impl LayerFs {
             .map_err(|error| worktree_error(&error))
     }
 
-    /// Safely checkpoint, unmount idle workspaces, compact `store` (or all Stores when `None`),
-    /// and remount every workspace afterwards.
+    /// Safely checkpoint, unmount idle workspaces, compact the Store `pool` (or all Stores when
+    /// `None`), and remount every workspace afterwards.
     pub(in crate::git::local::worktrees) fn compact(
         &self,
-        store: Option<&str>,
-    ) -> Result<Vec<LayerFsCompactOutcome>, WorktreeError> {
+        pool: Option<&str>,
+    ) -> Result<Vec<SharedStorageCompactOutcome>, WorktreeError> {
         self.0
-            .compact(store)
+            .compact(pool)
             .map(|outcomes| {
                 outcomes
                     .into_iter()
-                    .map(|item| LayerFsCompactOutcome {
-                        store: item.store,
+                    .map(|item| SharedStorageCompactOutcome {
+                        pool: item.store,
                         freed_bytes: item.freed_bytes,
                         physical_bytes_before: item.physical_bytes_before,
                         physical_bytes_after: item.physical_bytes_after,
@@ -185,27 +185,38 @@ impl LayerFs {
                     })
                     .collect()
             })
-            .map_err(|error| worktree_error(&error))
+            .map_err(|error| maintenance_error(&error))
     }
 
-    /// Run `store doctor` on `store` (or all Stores when `None`).
+    /// Run `store doctor` on the Store `pool` (or all Stores when `None`).
     pub(in crate::git::local::worktrees) fn doctor(
         &self,
-        store: Option<&str>,
-    ) -> Result<Vec<LayerFsDoctorOutcome>, WorktreeError> {
+        pool: Option<&str>,
+    ) -> Result<Vec<SharedStorageDoctorOutcome>, WorktreeError> {
         self.0
-            .doctor(store)
+            .doctor(pool)
             .map(|outcomes| {
                 outcomes
                     .into_iter()
-                    .map(|item| LayerFsDoctorOutcome {
-                        store: item.store,
-                        ok: item.ok,
-                        message: item.message,
+                    .map(|item| {
+                        if !item.ok {
+                            tracing::warn!(
+                                store = item.store,
+                                message = item.message,
+                                "LayerFS Store failed its health check"
+                            );
+                        }
+                        SharedStorageDoctorOutcome {
+                            message: item
+                                .message
+                                .and_then(|message| user_message(&message, Some(&item.store))),
+                            ok: item.ok,
+                            pool: item.store,
+                        }
                     })
                     .collect()
             })
-            .map_err(|error| worktree_error(&error))
+            .map_err(|error| maintenance_error(&error))
     }
 }
 
@@ -216,4 +227,40 @@ pub(super) fn contains_mount(path: &Path) -> Result<bool, WorktreeError> {
 
 fn worktree_error(error: &Error) -> WorktreeError {
     WorktreeError::Io(error.to_string())
+}
+
+/// Log a failure of `compact` or `doctor` and return it without the details of the backend.
+fn maintenance_error(error: &Error) -> WorktreeError {
+    tracing::warn!(%error, "LayerFS Store maintenance failed");
+    WorktreeError::Io(
+        user_message(&error.to_string(), None)
+            .unwrap_or_else(|| "the storage backend failed; see the daemon log".to_owned()),
+    )
+}
+
+/// The part of a `LayerFS` message that a user may see.
+///
+/// The product does not name the backend, its Stores or their identifiers. The library's
+/// `layerfs refused (<kind>): ` prefix is removed, and a message that still names one of them is
+/// withheld. Callers log the original.
+///
+/// # Arguments
+/// * `message` - Message of the library or of the `layerfs` program.
+/// * `store` - Identifier of the Store the message is about, when known.
+///
+/// # Returns
+/// `None` when nothing is left to show.
+pub(super) fn user_message(message: &str, store: Option<&str>) -> Option<String> {
+    let text = message
+        .strip_prefix("layerfs refused (")
+        .and_then(|rest| rest.split_once("): "))
+        .map_or(message, |(_, text)| text)
+        .trim();
+    let lowercase = text.to_ascii_lowercase();
+    let names_backend = lowercase.contains("layerfs")
+        || lowercase
+            .split(|character: char| !character.is_ascii_alphanumeric())
+            .any(|word| word.starts_with("store") && word != "stored")
+        || store.is_some_and(|store| text.contains(store));
+    (!names_backend && !text.is_empty()).then(|| text.to_owned())
 }

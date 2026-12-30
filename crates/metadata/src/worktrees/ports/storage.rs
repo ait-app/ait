@@ -9,12 +9,12 @@ use tokio_util::sync::CancellationToken;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirectoryUsage {
     /// Bytes allocated on disk, file lengths where the platform reports no allocation, or logical
-    /// bytes when measured through `LayerFS`.
+    /// bytes when measured through shared storage.
     pub bytes: u64,
     /// Whether the walk stopped at its entry budget, which makes `bytes` a lower bound.
     pub truncated: bool,
-    /// Backing `LayerFS` Store identifier when measured via `LayerFS` instead of a directory walk.
-    pub layerfs_store: Option<String>,
+    /// Backing shared pool identifier when measured through shared storage instead of a walk.
+    pub shared_pool: Option<String>,
 }
 
 /// Why a directory has no measurement.

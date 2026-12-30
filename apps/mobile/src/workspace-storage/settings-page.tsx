@@ -8,7 +8,7 @@ import type {
   WorkspaceStorageCompactOutcome,
   WorkspaceStorageDoctorOutcome,
   WorkspaceStorageEntry,
-  WorkspaceStorageLayerFsStore,
+  WorkspaceStorageSharedPool,
 } from "@ait/protocol/workspace-storage";
 import { SettingsSection } from "@/components/settings/headings/settings-section";
 import { Button } from "@/components/ui/button";
@@ -29,10 +29,10 @@ import {
   measuredTotal,
   scanProgress,
   strands,
-  summarizeLayerFsStores,
+  summarizeSharedStorage,
   unlistedWorkspaces,
   type ArchiveEffect,
-  type LayerFsSummary,
+  type SharedStorageSummary,
   type StorageRow,
 } from "./model";
 import { useWorkspaceStorage } from "./queries";
@@ -40,7 +40,7 @@ import { useWorkspaceStorage } from "./queries";
 const ThemedCheck = withUnistyles(Check);
 const NO_WORKSPACES: readonly WorkspaceDescriptor[] = [];
 const NO_ENTRIES: readonly WorkspaceStorageEntry[] = [];
-const NO_LAYERFS_STORES: readonly WorkspaceStorageLayerFsStore[] = [];
+const NO_SHARED_POOLS: readonly WorkspaceStorageSharedPool[] = [];
 
 /**
  * One host's Storage page in Settings: how much disk each Workspace's folder uses, measured when
@@ -78,11 +78,11 @@ export function WorkspaceStorageSettingsPage({ serverId }: { serverId: string })
     (state) => state.sessions[serverId]?.hasHydratedWorkspaces ?? false,
   );
   const entries = storage?.entries ?? NO_ENTRIES;
-  const layerfsStores = storage?.layerfsStores ?? NO_LAYERFS_STORES;
+  const sharedPools = storage?.sharedPools ?? NO_SHARED_POOLS;
   const rows = useMemo(() => buildStorageRows(entries, workspaces), [entries, workspaces]);
-  const layerfsSummary = useMemo(
-    () => summarizeLayerFsStores(layerfsStores, rows),
-    [layerfsStores, rows],
+  const sharedSummary = useMemo(
+    () => summarizeSharedStorage(sharedPools, rows),
+    [sharedPools, rows],
   );
   // The host keeps a directory for a Workspace opened after the scan, so they count as its users.
   const unlisted = useMemo(() => unlistedWorkspaces(entries, workspaces), [entries, workspaces]);
@@ -233,9 +233,9 @@ export function WorkspaceStorageSettingsPage({ serverId }: { serverId: string })
         </View>
       ) : (
         <>
-          {layerfsSummary ? (
-            <LayerFsStorageCard
-              summary={layerfsSummary}
+          {sharedSummary ? (
+            <SharedStorageCard
+              summary={sharedSummary}
               maintenanceSupported={maintenanceSupported}
               disabled={busy || scanning}
               compacting={compacting}
@@ -543,12 +543,12 @@ function StorageRowView({
           {`${workspace.projectDisplayName} · ${row.path}`}
         </Text>
         {note ? <Text style={settingsStyles.rowHint}>{note}</Text> : null}
-        {row.layerfsStore ? (
+        {row.sharedPool ? (
           <Text
             style={settingsStyles.rowHint}
-            testID={`workspace-storage-layerfs-hint-${row.workspaceId}`}
+            testID={`workspace-storage-shared-hint-${row.workspaceId}`}
           >
-            {t("workspaceStorage.layerfs.sharedStoreHint", { store: row.layerfsStore })}
+            {t("workspaceStorage.shared.sharedHint")}
           </Text>
         ) : null}
       </View>
@@ -617,7 +617,7 @@ function Checkbox({
   );
 }
 
-function LayerFsStorageCard({
+function SharedStorageCard({
   summary,
   maintenanceSupported,
   disabled,
@@ -630,7 +630,7 @@ function LayerFsStorageCard({
   doctorError,
   onDoctor,
 }: {
-  summary: LayerFsSummary;
+  summary: SharedStorageSummary;
   maintenanceSupported: boolean;
   disabled: boolean;
   compacting: boolean;
@@ -644,18 +644,16 @@ function LayerFsStorageCard({
 }) {
   const { t } = useTranslation();
   const subtitle =
-    summary.stores.length === 1
-      ? t("workspaceStorage.layerfs.subtitle", {
-          stores: summary.stores.length,
-          workspaces: summary.mountedWorkspaces,
+    summary.activeWorkspaces === 1
+      ? t("workspaceStorage.shared.subtitle", {
+          workspaces: summary.activeWorkspaces,
         })
-      : t("workspaceStorage.layerfs.subtitlePlural", {
-          stores: summary.stores.length,
-          workspaces: summary.mountedWorkspaces,
+      : t("workspaceStorage.shared.subtitlePlural", {
+          workspaces: summary.activeWorkspaces,
         });
   const savedLabel =
     summary.savedPercent !== null
-      ? t("workspaceStorage.layerfs.dedupSavedWithPercent", {
+      ? t("workspaceStorage.shared.dedupSavedWithPercent", {
           size: bytes(summary.savedBytes),
           percent: summary.savedPercent,
         })
@@ -663,14 +661,14 @@ function LayerFsStorageCard({
   const doctorHealthy = doctorResult ? doctorResult.every((outcome) => outcome.ok) : true;
 
   return (
-    <View style={[settingsStyles.card, styles.layerfsCard]} testID="workspace-storage-layerfs-card">
-      <View style={styles.layerfsHeader}>
+    <View style={[settingsStyles.card, styles.sharedCard]} testID="workspace-storage-shared-card">
+      <View style={styles.sharedHeader}>
         <View style={styles.grow}>
-          <Text style={settingsStyles.rowTitle}>{t("workspaceStorage.layerfs.title")}</Text>
+          <Text style={settingsStyles.rowTitle}>{t("workspaceStorage.shared.title")}</Text>
           <Text style={settingsStyles.rowHint}>{subtitle}</Text>
         </View>
         {maintenanceSupported ? (
-          <View style={styles.layerfsActions}>
+          <View style={styles.sharedActions}>
             <Button
               variant="outline"
               size="sm"
@@ -678,11 +676,11 @@ function LayerFsStorageCard({
               loading={compacting}
               disabled={disabled || checking}
               onPress={onCompact}
-              testID="workspace-storage-layerfs-compact"
+              testID="workspace-storage-shared-compact"
             >
               {compacting
-                ? t("workspaceStorage.layerfs.compacting")
-                : t("workspaceStorage.layerfs.compact")}
+                ? t("workspaceStorage.shared.compacting")
+                : t("workspaceStorage.shared.compact")}
             </Button>
             <Button
               variant="outline"
@@ -691,46 +689,46 @@ function LayerFsStorageCard({
               loading={checking}
               disabled={disabled || compacting}
               onPress={onDoctor}
-              testID="workspace-storage-layerfs-doctor"
+              testID="workspace-storage-shared-doctor"
             >
               {checking
-                ? t("workspaceStorage.layerfs.checking")
-                : t("workspaceStorage.layerfs.doctor")}
+                ? t("workspaceStorage.shared.checking")
+                : t("workspaceStorage.shared.doctor")}
             </Button>
           </View>
         ) : null}
       </View>
 
-      <View style={styles.layerfsMetrics} testID="workspace-storage-layerfs-metrics">
-        <View style={styles.layerfsMetric}>
-          <Text style={settingsStyles.rowHint}>{t("workspaceStorage.layerfs.logicalTotal")}</Text>
-          <Text style={styles.layerfsMetricValue} testID="workspace-storage-layerfs-logical">
+      <View style={styles.sharedMetrics} testID="workspace-storage-shared-metrics">
+        <View style={styles.sharedMetric}>
+          <Text style={settingsStyles.rowHint}>{t("workspaceStorage.shared.logicalTotal")}</Text>
+          <Text style={styles.sharedMetricValue} testID="workspace-storage-shared-logical">
             {bytes(summary.logicalBytes)}
           </Text>
         </View>
-        <View style={styles.layerfsMetric}>
-          <Text style={settingsStyles.rowHint}>{t("workspaceStorage.layerfs.physicalUsage")}</Text>
-          <Text style={styles.layerfsMetricValue} testID="workspace-storage-layerfs-physical">
+        <View style={styles.sharedMetric}>
+          <Text style={settingsStyles.rowHint}>{t("workspaceStorage.shared.physicalUsage")}</Text>
+          <Text style={styles.sharedMetricValue} testID="workspace-storage-shared-physical">
             {bytes(summary.physicalBytes)}
           </Text>
         </View>
-        <View style={styles.layerfsMetric}>
-          <Text style={settingsStyles.rowHint}>{t("workspaceStorage.layerfs.dedupSaved")}</Text>
-          <Text style={styles.layerfsMetricValue} testID="workspace-storage-layerfs-saved">
+        <View style={styles.sharedMetric}>
+          <Text style={settingsStyles.rowHint}>{t("workspaceStorage.shared.dedupSaved")}</Text>
+          <Text style={styles.sharedMetricValue} testID="workspace-storage-shared-saved">
             {savedLabel}
           </Text>
         </View>
-        <View style={styles.layerfsMetric}>
-          <Text style={settingsStyles.rowHint}>{t("workspaceStorage.layerfs.reclaimable")}</Text>
-          <Text style={styles.layerfsMetricValue} testID="workspace-storage-layerfs-reclaimable">
+        <View style={styles.sharedMetric}>
+          <Text style={settingsStyles.rowHint}>{t("workspaceStorage.shared.reclaimable")}</Text>
+          <Text style={styles.sharedMetricValue} testID="workspace-storage-shared-reclaimable">
             {bytes(summary.reusableBytes)}
           </Text>
         </View>
       </View>
 
       {summary.needsCompact ? (
-        <Text style={settingsStyles.rowHint} testID="workspace-storage-layerfs-needs-compact">
-          {t("workspaceStorage.layerfs.needsCompactHint")}
+        <Text style={settingsStyles.rowHint} testID="workspace-storage-shared-needs-compact">
+          {t("workspaceStorage.shared.needsCompactHint")}
         </Text>
       ) : null}
       {compactError ? (
@@ -739,7 +737,7 @@ function LayerFsStorageCard({
         </Text>
       ) : null}
       {compactResult ? (
-        <Text style={styles.feedbackText} testID="workspace-storage-layerfs-compact-result">
+        <Text style={styles.feedbackText} testID="workspace-storage-shared-compact-result">
           {compactSummaryText(t, compactResult)}
         </Text>
       ) : null}
@@ -752,7 +750,7 @@ function LayerFsStorageCard({
         <Text
           accessibilityRole={doctorHealthy ? undefined : "alert"}
           style={doctorHealthy ? styles.feedbackText : settingsStyles.rowError}
-          testID="workspace-storage-layerfs-doctor-result"
+          testID="workspace-storage-shared-doctor-result"
         >
           {doctorSummaryText(t, doctorResult)}
         </Text>
@@ -770,7 +768,7 @@ function compactSummaryText(
   const after = outcomes.reduce((total, item) => total + item.physicalBytesAfter, 0);
   const busy = outcomes.reduce((total, item) => total + item.busyWorkspaces, 0);
   if (freed > 0 && busy > 0) {
-    return t("workspaceStorage.layerfs.compactFreedWithBusy", {
+    return t("workspaceStorage.shared.compactFreedWithBusy", {
       freed: bytes(freed),
       before: bytes(before),
       after: bytes(after),
@@ -778,16 +776,16 @@ function compactSummaryText(
     });
   }
   if (freed > 0) {
-    return t("workspaceStorage.layerfs.compactFreed", {
+    return t("workspaceStorage.shared.compactFreed", {
       freed: bytes(freed),
       before: bytes(before),
       after: bytes(after),
     });
   }
   if (busy > 0) {
-    return t("workspaceStorage.layerfs.compactBusy", { busy });
+    return t("workspaceStorage.shared.compactBusy", { busy });
   }
-  return t("workspaceStorage.layerfs.compactAlreadyCompact", { after: bytes(after) });
+  return t("workspaceStorage.shared.compactAlreadyCompact", { after: bytes(after) });
 }
 
 function doctorSummaryText(
@@ -796,12 +794,14 @@ function doctorSummaryText(
 ): string {
   const failed = outcomes.filter((item) => !item.ok);
   if (failed.length === 0) {
-    return t("workspaceStorage.layerfs.doctorAllOk", { count: outcomes.length });
+    return t("workspaceStorage.shared.doctorAllOk");
   }
-  const details = failed
-    .map((item) => (item.message ? `${item.store}: ${item.message}` : item.store))
-    .join("; ");
-  return t("workspaceStorage.layerfs.doctorIssues", { details });
+  // A pool's id means nothing to the user, so a failure without a message gets a general text.
+  const messages = new Set(failed.map((item) => item.message?.trim()).filter(Boolean));
+  if (messages.size === 0) {
+    return t("workspaceStorage.shared.doctorIssuesUnspecified");
+  }
+  return t("workspaceStorage.shared.doctorIssues", { details: [...messages].join("; ") });
 }
 
 const styles = StyleSheet.create((theme) => ({
@@ -870,32 +870,32 @@ const styles = StyleSheet.create((theme) => ({
   disabled: {
     opacity: theme.opacity[50],
   },
-  layerfsCard: {
+  sharedCard: {
     padding: theme.spacing[3],
     gap: theme.spacing[3],
   },
-  layerfsHeader: {
+  sharedHeader: {
     flexDirection: "row",
     alignItems: "center",
     flexWrap: "wrap",
     gap: theme.spacing[3],
   },
-  layerfsActions: {
+  sharedActions: {
     flexDirection: "row",
     alignItems: "center",
     flexWrap: "wrap",
     gap: theme.spacing[2],
   },
-  layerfsMetrics: {
+  sharedMetrics: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: theme.spacing[4],
   },
-  layerfsMetric: {
+  sharedMetric: {
     minWidth: 110,
     gap: 2,
   },
-  layerfsMetricValue: {
+  sharedMetricValue: {
     color: theme.colors.foreground,
     fontSize: theme.fontSize.base,
     fontWeight: "600",

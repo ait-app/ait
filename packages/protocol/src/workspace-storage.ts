@@ -12,36 +12,39 @@ export const WorkspaceStorageScanRequestSchema = z.object({
 });
 
 /**
- * Safely checkpoints, temporarily unmounts idle workspaces, compacts one LayerFS Store (or all
- * Stores when `store` is omitted), and remounts workspaces afterwards.
+ * Saves the workspaces of one shared storage pool (or of every pool when `pool` is omitted), takes
+ * the idle ones offline, compacts, and brings them back.
  */
 export const WorkspaceStorageCompactRequestSchema = z.object({
   type: z.literal("workspace.storage.compact.request"),
   requestId: z.string(),
-  store: z.string().min(1).optional(),
+  pool: z.string().min(1).optional(),
 });
 
-/** Runs LayerFS `store doctor` health checks on one Store (or all Stores when `store` is omitted). */
+/** Checks the health of one shared storage pool, or of every pool when `pool` is omitted. */
 export const WorkspaceStorageDoctorRequestSchema = z.object({
   type: z.literal("workspace.storage.doctor.request"),
   requestId: z.string(),
-  store: z.string().min(1).optional(),
+  pool: z.string().min(1).optional(),
 });
 
-/** Physical and deduplicated usage of one LayerFS Store managed by the host. */
-export const WorkspaceStorageLayerFsStoreSchema = z.object({
-  store: z.string().min(1),
+/**
+ * Usage of one pool in which the host keeps the files of several workspaces deduplicated. `pool` is
+ * an opaque identifier for requests and grouping, never something to show.
+ */
+export const WorkspaceStorageSharedPoolSchema = z.object({
+  pool: z.string().min(1),
   physicalBytes: z.number().int().nonnegative(),
   logicalBytes: z.number().int().nonnegative(),
   storedBytes: z.number().int().nonnegative(),
   reusableBytes: z.number().int().nonnegative(),
-  mountedWorkspaces: z.number().int().nonnegative(),
+  activeWorkspaces: z.number().int().nonnegative(),
   needsCompact: z.boolean(),
 });
 
 /**
  * One Workspace's directory as the scan saw it. `bytes` is the disk space allocated under `path`
- * (or the logical size reported by LayerFS when `layerfsStore` is set) and is set only once
+ * (or the logical size when `sharedPool` names the pool that holds the files) and is set only once
  * `status` is `measured`; with `truncated` it is a lower bound, because the host stopped counting
  * a very large directory. `reclaimPath` is the directory the host deletes once no unarchived
  * Workspace uses it or anything in it, and `null` when archiving this Workspace never deletes
@@ -56,7 +59,7 @@ export const WorkspaceStorageEntrySchema = z.object({
   status: z.enum(["pending", "measured", "missing", "failed"]),
   bytes: z.number().int().nonnegative().nullish(),
   truncated: z.boolean().optional(),
-  layerfsStore: z.string().min(1).optional(),
+  sharedPool: z.string().min(1).optional(),
 });
 
 /**
@@ -69,11 +72,11 @@ export const WorkspaceStorageSchema = z.object({
   startedAt: z.string().nullish(),
   completedAt: z.string().nullish(),
   entries: z.array(WorkspaceStorageEntrySchema),
-  layerfsStores: z.array(WorkspaceStorageLayerFsStoreSchema).optional(),
+  sharedPools: z.array(WorkspaceStorageSharedPoolSchema).optional(),
 });
 
 export const WorkspaceStorageCompactOutcomeSchema = z.object({
-  store: z.string().min(1),
+  pool: z.string().min(1),
   freedBytes: z.number().int().nonnegative(),
   physicalBytesBefore: z.number().int().nonnegative(),
   physicalBytesAfter: z.number().int().nonnegative(),
@@ -82,12 +85,13 @@ export const WorkspaceStorageCompactOutcomeSchema = z.object({
 
 export const WorkspaceStorageCompactResultSchema = z.object({
   outcomes: z.array(WorkspaceStorageCompactOutcomeSchema),
-  layerfsStores: z.array(WorkspaceStorageLayerFsStoreSchema).optional(),
+  sharedPools: z.array(WorkspaceStorageSharedPoolSchema).optional(),
 });
 
 export const WorkspaceStorageDoctorOutcomeSchema = z.object({
-  store: z.string().min(1),
+  pool: z.string().min(1),
   ok: z.boolean(),
+  /** Diagnostic that can be shown; absent when the host has none that means anything to a user. */
   message: z.string().nullish(),
 });
 
@@ -120,14 +124,14 @@ export const WORKSPACE_STORAGE_METHODS = [
   WorkspaceStorageScanRequestSchema.shape.type.value,
 ] as const;
 
-export const WORKSPACE_STORAGE_LAYERFS_METHODS = [
+export const WORKSPACE_STORAGE_MAINTENANCE_METHODS = [
   WorkspaceStorageCompactRequestSchema.shape.type.value,
   WorkspaceStorageDoctorRequestSchema.shape.type.value,
 ] as const;
 
 export type WorkspaceStorage = z.infer<typeof WorkspaceStorageSchema>;
 export type WorkspaceStorageEntry = z.infer<typeof WorkspaceStorageEntrySchema>;
-export type WorkspaceStorageLayerFsStore = z.infer<typeof WorkspaceStorageLayerFsStoreSchema>;
+export type WorkspaceStorageSharedPool = z.infer<typeof WorkspaceStorageSharedPoolSchema>;
 export type WorkspaceStorageCompactOutcome = z.infer<typeof WorkspaceStorageCompactOutcomeSchema>;
 export type WorkspaceStorageCompactResult = z.infer<typeof WorkspaceStorageCompactResultSchema>;
 export type WorkspaceStorageDoctorOutcome = z.infer<typeof WorkspaceStorageDoctorOutcomeSchema>;

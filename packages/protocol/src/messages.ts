@@ -4202,7 +4202,7 @@ export const ServerInfoStatusPayloadSchema = z
         workspaceBotTicketAnswers: z.boolean().optional(),
         workspaceNotepad: z.boolean().optional(),
         workspaceStorage: z.boolean().optional(),
-        workspaceStorageLayerFs: z.boolean().optional(),
+        workspaceStorageMaintenance: z.boolean().optional(),
         workspaceBotFeishuSetup: z.boolean().optional(),
         workspaceBotLarkSetup: z.boolean().optional(),
         workspaceBotTelegramSetup: z.boolean().optional(),

@@ -314,60 +314,61 @@ pub enum WorkspaceRecoveryRuntimeError {
     Io(String),
 }
 
-/// Logical usage and backing Store of one `LayerFS`-managed workspace.
+/// Logical usage of one workspace whose files are kept in a shared, deduplicated pool.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LayerFsWorkspaceUsage {
-    /// Identifier of the backing `LayerFS` Store.
-    pub store: String,
-    /// Logical bytes of files in the workspace's `LayerFS` Branch.
+pub struct SharedWorkspaceUsage {
+    /// Identifier of the backing pool, opaque outside the storage adapter.
+    pub pool: String,
+    /// Logical bytes of the workspace's files.
     pub logical_bytes: u64,
-    /// Number of files in the workspace's `LayerFS` Branch.
+    /// Number of files in the workspace.
     pub file_count: u64,
-    /// Whether uncommitted overlay edits exist since the last `LayerFS` commit.
+    /// Whether the workspace has edits that its pool has not saved yet.
     pub dirty: bool,
 }
 
-/// Physical and deduplicated usage of one `LayerFS` Store.
+/// Physical and deduplicated usage of one shared storage pool.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LayerFsStoreUsage {
-    /// Store identifier.
-    pub store: String,
-    /// Physical bytes occupied on disk by the Store database and packs.
+pub struct SharedStoragePoolUsage {
+    /// Pool identifier, opaque outside the storage adapter.
+    pub pool: String,
+    /// Physical bytes the pool occupies on disk.
     pub physical_bytes: u64,
-    /// Logical bytes across live roots in the Store.
+    /// Logical bytes of everything the pool holds.
     pub logical_bytes: u64,
-    /// Deduplicated and compressed stored pack bytes.
+    /// Bytes of the pool's contents after deduplication and compression.
     pub stored_bytes: u64,
-    /// Reclaimable bytes reported by the Store.
+    /// Bytes that compaction can reclaim.
     pub reusable_bytes: u64,
-    /// Number of currently mounted workspaces backed by this Store.
-    pub mounted_workspaces: usize,
-    /// Whether removed branches or reclaimable space await compaction.
+    /// Number of active workspaces backed by this pool.
+    pub active_workspaces: usize,
+    /// Whether deleted contents or reclaimable space await compaction.
     pub needs_compact: bool,
 }
 
-/// Outcome of compacting one `LayerFS` Store.
+/// Outcome of compacting one shared storage pool.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LayerFsCompactOutcome {
-    /// Store identifier.
-    pub store: String,
-    /// Bytes freed as reported by `LayerFS`.
+pub struct SharedStorageCompactOutcome {
+    /// Pool identifier, opaque outside the storage adapter.
+    pub pool: String,
+    /// Bytes freed by compaction.
     pub freed_bytes: u64,
-    /// Physical Store size before compaction.
+    /// Physical pool size before compaction.
     pub physical_bytes_before: u64,
-    /// Physical Store size after compaction.
+    /// Physical pool size after compaction.
     pub physical_bytes_after: u64,
-    /// Number of busy workspaces that prevented unmounting (`0` when compacted).
+    /// Number of busy workspaces that prevented compaction (`0` when compacted).
     pub busy_workspaces: usize,
 }
 
-/// Outcome of checking one `LayerFS` Store with `store doctor`.
+/// Outcome of checking the health of one shared storage pool.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LayerFsDoctorOutcome {
-    /// Store identifier.
-    pub store: String,
-    /// Whether the Store passed all health checks.
+pub struct SharedStorageDoctorOutcome {
+    /// Pool identifier, opaque outside the storage adapter.
+    pub pool: String,
+    /// Whether the pool passed all health checks.
     pub ok: bool,
-    /// Optional diagnostic summary when reported by `LayerFS`.
+    /// Diagnostic for the user, naming neither the storage backend nor its identifiers. Absent
+    /// when the adapter has nothing it can show.
     pub message: Option<String>,
 }

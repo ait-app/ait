@@ -5,7 +5,7 @@ use model::rpc::{decode, encode};
 use model::{ErrorCode, Runtime};
 use serde_json::Value;
 
-use crate::worktrees::protocol::storage::{StorageRequest, StoreMaintenanceRequest};
+use crate::worktrees::protocol::storage::{PoolMaintenanceRequest, StorageRequest};
 use crate::worktrees::service::storage::{StorageError, WorkspaceStorage};
 
 /// Client methods implemented by this component; consumed by capability discovery.
@@ -16,17 +16,17 @@ pub(crate) const METHODS: &[MethodSpec] = &[
     MethodSpec::request("workspace.storage.doctor.request").read(GuestTarget::HostOperator),
 ];
 
-/// Read or start the Workspace storage scan, or run `LayerFS` Store compaction / health checks.
+/// Read or start the Workspace storage scan, or run shared pool compaction / health checks.
 ///
 /// # Arguments
-/// * `storage` - Scan and `LayerFS` maintenance service.
+/// * `storage` - Scan and shared storage maintenance service.
 /// * `runtime` - Tracks and cancels the walks of a scan started here.
 /// * `method` - The request's method, with nothing consumed.
-/// * `params` - An empty object for `get`/`scan`, or `{ store?: string }` for `compact`/`doctor`.
+/// * `params` - An empty object for `get`/`scan`, or `{ pool?: string }` for `compact`/`doctor`.
 ///
 /// # Errors
 /// Returns `InvalidMessage` for a non-object or invalid fields, `MethodNotFound` for another
-/// method, `RegistryIo` when Workspaces cannot be listed, `ProjectIo` when `LayerFS` maintenance
+/// method, `RegistryIo` when Workspaces cannot be listed, `ProjectIo` when storage maintenance
 /// fails, and `ServerDraining` when the daemon no longer starts work.
 pub(crate) fn execute(
     storage: &WorkspaceStorage,
@@ -49,35 +49,35 @@ pub(crate) fn execute(
             encode(snapshot, ErrorCode::RegistryIo)
         }
         ("workspace", "storage.compact") => {
-            let store = decode_store_filter(params)?;
-            let response = storage.compact(store.as_deref()).map_err(map_error)?;
+            let pool = decode_pool_filter(params)?;
+            let response = storage.compact(pool.as_deref()).map_err(map_error)?;
             encode(response, ErrorCode::ProjectIo)
         }
         ("workspace", "storage.doctor") => {
-            let store = decode_store_filter(params)?;
-            let response = storage.doctor(store.as_deref()).map_err(map_error)?;
+            let pool = decode_pool_filter(params)?;
+            let response = storage.doctor(pool.as_deref()).map_err(map_error)?;
             encode(response, ErrorCode::ProjectIo)
         }
         _ => Err(ErrorCode::MethodNotFound),
     }
 }
 
-fn decode_store_filter(params: Value) -> Result<Option<String>, ErrorCode> {
-    let StoreMaintenanceRequest { store } = decode(params)?;
-    if let Some(name) = &store
+fn decode_pool_filter(params: Value) -> Result<Option<String>, ErrorCode> {
+    let PoolMaintenanceRequest { pool } = decode(params)?;
+    if let Some(name) = &pool
         && name.trim().is_empty()
     {
         return Err(ErrorCode::InvalidMessage);
     }
-    Ok(store)
+    Ok(pool)
 }
 
 fn map_error(error: StorageError) -> ErrorCode {
     match error {
         StorageError::Registry => ErrorCode::RegistryIo,
         StorageError::Draining => ErrorCode::ServerDraining,
-        StorageError::LayerFs(message) => {
-            tracing::warn!(%message, "layerfs storage maintenance failed");
+        StorageError::Maintenance(message) => {
+            tracing::warn!(%message, "shared workspace storage maintenance failed");
             ErrorCode::ProjectIo
         }
     }

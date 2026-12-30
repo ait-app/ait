@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use domain::workspace::worktrees::{
-    LayerFsCompactOutcome, LayerFsDoctorOutcome, LayerFsStoreUsage, LayerFsWorkspaceUsage,
-    WorktreeError,
+    SharedStorageCompactOutcome, SharedStorageDoctorOutcome, SharedStoragePoolUsage,
+    SharedWorkspaceUsage, WorktreeError,
 };
 
 #[derive(Debug)]
@@ -73,7 +73,7 @@ impl LayerFs {
     pub(in crate::git::local::worktrees) fn usage(
         &self,
         _path: &Path,
-    ) -> Result<Option<LayerFsWorkspaceUsage>, WorktreeError> {
+    ) -> Result<Option<SharedWorkspaceUsage>, WorktreeError> {
         Ok(None)
     }
 
@@ -85,23 +85,23 @@ impl LayerFs {
         Ok(None)
     }
 
-    pub(in crate::git::local::worktrees) fn stores(
+    pub(in crate::git::local::worktrees) fn pools(
         &self,
-    ) -> Result<Vec<LayerFsStoreUsage>, WorktreeError> {
+    ) -> Result<Vec<SharedStoragePoolUsage>, WorktreeError> {
         Ok(Vec::new())
     }
 
     pub(in crate::git::local::worktrees) fn compact(
         &self,
-        _store: Option<&str>,
-    ) -> Result<Vec<LayerFsCompactOutcome>, WorktreeError> {
+        _pool: Option<&str>,
+    ) -> Result<Vec<SharedStorageCompactOutcome>, WorktreeError> {
         Ok(Vec::new())
     }
 
     pub(in crate::git::local::worktrees) fn doctor(
         &self,
-        _store: Option<&str>,
-    ) -> Result<Vec<LayerFsDoctorOutcome>, WorktreeError> {
+        _pool: Option<&str>,
+    ) -> Result<Vec<SharedStorageDoctorOutcome>, WorktreeError> {
         Ok(Vec::new())
     }
 }

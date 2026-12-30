@@ -9,7 +9,7 @@ import {
   measuredTotal,
   scanProgress,
   strands,
-  summarizeLayerFsStores,
+  summarizeSharedStorage,
   unlistedWorkspaces,
 } from "./model";
 
@@ -383,38 +383,38 @@ describe("hasUncommittedChanges", () => {
   });
 });
 
-describe("summarizeLayerFsStores", () => {
-  it("returns null when no LayerFS stores are present", () => {
-    expect(summarizeLayerFsStores([])).toBeNull();
+describe("summarizeSharedStorage", () => {
+  it("returns null when there are no shared pools", () => {
+    expect(summarizeSharedStorage([])).toBeNull();
   });
 
   it("aggregates logical vs physical sizes, savings percentage, and compaction flags", () => {
     const rows = buildStorageRows(
       [
-        entry("a", { bytes: 5 * GIB, layerfsStore: "store-1" }),
-        entry("b", { bytes: 5 * GIB, layerfsStore: "store-1" }),
+        entry("a", { bytes: 5 * GIB, sharedPool: "pool-1" }),
+        entry("b", { bytes: 5 * GIB, sharedPool: "pool-1" }),
       ],
       [workspace("a"), workspace("b")],
     );
-    expect(rows[0]?.layerfsStore).toBe("store-1");
-    const summary = summarizeLayerFsStores(
+    expect(rows[0]?.sharedPool).toBe("pool-1");
+    const summary = summarizeSharedStorage(
       [
         {
-          store: "store-1",
+          pool: "pool-1",
           physicalBytes: 2 * GIB,
           logicalBytes: 10 * GIB,
           storedBytes: 1.5 * GIB,
           reusableBytes: 0.5 * GIB,
-          mountedWorkspaces: 2,
+          activeWorkspaces: 2,
           needsCompact: true,
         },
         {
-          store: "store-2",
+          pool: "pool-2",
           physicalBytes: 1 * GIB,
           logicalBytes: 2 * GIB,
           storedBytes: 1 * GIB,
           reusableBytes: 0,
-          mountedWorkspaces: 1,
+          activeWorkspaces: 1,
           needsCompact: false,
         },
       ],
@@ -427,7 +427,7 @@ describe("summarizeLayerFsStores", () => {
       savedBytes: 9 * GIB,
       savedPercent: 75,
       reusableBytes: 0.5 * GIB,
-      mountedWorkspaces: 3,
+      activeWorkspaces: 3,
       needsCompact: true,
     });
   });

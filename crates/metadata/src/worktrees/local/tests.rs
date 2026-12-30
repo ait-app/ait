@@ -1,5 +1,9 @@
 use std::fs;
 
+use domain::workspace::worktrees::{
+    SharedStorageCompactOutcome, SharedStorageDoctorOutcome, SharedStoragePoolUsage,
+    SharedWorkspaceUsage, WorktreeError,
+};
 use tempfile::TempDir;
 
 use super::*;
@@ -154,7 +158,7 @@ fn a_walk_stops_at_its_entry_budget_with_a_lower_bound() {
     let budget = |entry_budget| {
         LocalDirectoryMeter {
             entry_budget,
-            layerfs: None,
+            shared_storage: None,
         }
         .measure(root.path(), &CancellationToken::new())
         .expect("measure")
@@ -182,59 +186,39 @@ fn a_cancelled_walk_has_no_measurement() {
 }
 
 #[derive(Debug)]
-struct FakeLayerFs {
-    usage: Result<
-        Option<domain::workspace::worktrees::LayerFsWorkspaceUsage>,
-        domain::workspace::worktrees::WorktreeError,
-    >,
+struct FakeSharedStorage {
+    usage: Result<Option<SharedWorkspaceUsage>, WorktreeError>,
 }
 
-impl LayerFsStorage for FakeLayerFs {
-    fn workspace_usage(
-        &self,
-        _path: &Path,
-    ) -> Result<
-        Option<domain::workspace::worktrees::LayerFsWorkspaceUsage>,
-        domain::workspace::worktrees::WorktreeError,
-    > {
+impl SharedWorkspaceStorage for FakeSharedStorage {
+    fn workspace_usage(&self, _path: &Path) -> Result<Option<SharedWorkspaceUsage>, WorktreeError> {
         self.usage.clone()
     }
 
-    fn stores(
-        &self,
-    ) -> Result<
-        Vec<domain::workspace::worktrees::LayerFsStoreUsage>,
-        domain::workspace::worktrees::WorktreeError,
-    > {
+    fn pools(&self) -> Result<Vec<SharedStoragePoolUsage>, WorktreeError> {
         Ok(Vec::new())
     }
 
     fn compact(
         &self,
-        _store: Option<&str>,
-    ) -> Result<
-        Vec<domain::workspace::worktrees::LayerFsCompactOutcome>,
-        domain::workspace::worktrees::WorktreeError,
-    > {
+        _pool: Option<&str>,
+    ) -> Result<Vec<SharedStorageCompactOutcome>, WorktreeError> {
         Ok(Vec::new())
     }
 
     fn doctor(
         &self,
-        _store: Option<&str>,
-    ) -> Result<
-        Vec<domain::workspace::worktrees::LayerFsDoctorOutcome>,
-        domain::workspace::worktrees::WorktreeError,
-    > {
+        _pool: Option<&str>,
+    ) -> Result<Vec<SharedStorageDoctorOutcome>, WorktreeError> {
         Ok(Vec::new())
     }
 }
 
 #[test]
-fn layerfs_usage_bypasses_directory_walk_and_records_store_id() {
-    let meter = LocalDirectoryMeter::default().with_layerfs(Arc::new(FakeLayerFs {
-        usage: Ok(Some(domain::workspace::worktrees::LayerFsWorkspaceUsage {
-            store: "repo-store-1".to_owned(),
+fn shared_usage_bypasses_directory_walk_and_records_pool_id() {
+    let meter = LocalDirectoryMeter::default().with_shared_storage(Arc::new(FakeSharedStorage {
+        usage: Ok(Some(SharedWorkspaceUsage {
+            pool: "repo-pool-1".to_owned(),
             logical_bytes: 987_654_321,
             file_count: 12_345,
             dirty: false,
@@ -242,37 +226,36 @@ fn layerfs_usage_bypasses_directory_walk_and_records_store_id() {
     }));
     let usage = meter
         .measure(
-            Path::new("/nonexistent/layerfs/mount"),
+            Path::new("/nonexistent/shared/workspace"),
             &CancellationToken::new(),
         )
-        .expect("layerfs usage bypasses filesystem walk");
+        .expect("shared usage bypasses filesystem walk");
     assert_eq!(
         usage,
         DirectoryUsage {
             bytes: 987_654_321,
             truncated: false,
-            layerfs_store: Some("repo-store-1".to_owned()),
+            shared_pool: Some("repo-pool-1".to_owned()),
         }
     );
 }
 
 #[test]
-fn layerfs_none_or_error_falls_back_to_directory_walk() {
+fn shared_storage_none_or_error_falls_back_to_directory_walk() {
     let root = directory();
     write(&root.path().join("data"), LARGE);
     let expected = bytes(root.path());
 
     for usage in [
         Ok(None),
-        Err(domain::workspace::worktrees::WorktreeError::Io(
-            "layerfs failed".to_owned(),
-        )),
+        Err(WorktreeError::Io("storage failed".to_owned())),
     ] {
-        let meter = LocalDirectoryMeter::default().with_layerfs(Arc::new(FakeLayerFs { usage }));
+        let meter = LocalDirectoryMeter::default()
+            .with_shared_storage(Arc::new(FakeSharedStorage { usage }));
         let measured = meter
             .measure(root.path(), &CancellationToken::new())
             .expect("fallback walk succeeds");
         assert_eq!(measured.bytes, expected);
-        assert_eq!(measured.layerfs_store, None);
+        assert_eq!(measured.shared_pool, None);
     }
 }

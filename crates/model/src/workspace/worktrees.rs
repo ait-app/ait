@@ -6,9 +6,9 @@ use std::path::Path;
 
 use domain::workspace::worktrees::{
     ArchivedWorktreeRestore, ChangeRequestCheckout, CreatedManagedWorktree,
-    CreatedWorktreeWorkspace, DirectoryGit, LayerFsCompactOutcome, LayerFsDoctorOutcome,
-    LayerFsStoreUsage, LayerFsWorkspaceUsage, ManagedWorktreeCreate, ManagedWorktreeInfo,
-    OwnedSuperWorkspace, OwnedWorktree, SuperWorkspaceCreation, SuperWorkspaceSlot,
+    CreatedWorktreeWorkspace, DirectoryGit, ManagedWorktreeCreate, ManagedWorktreeInfo,
+    OwnedSuperWorkspace, OwnedWorktree, SharedStorageCompactOutcome, SharedStorageDoctorOutcome,
+    SharedStoragePoolUsage, SharedWorkspaceUsage, SuperWorkspaceCreation, SuperWorkspaceSlot,
     WorkspaceRecoveryRuntimeError, WorktreeChangeRequest, WorktreeCreation, WorktreeCreationError,
     WorktreeError,
 };
@@ -256,32 +256,37 @@ pub trait WorkspaceRecoveryRuntime: Debug + Send + Sync {
     ) -> Result<(), WorkspaceRecoveryRuntimeError>;
 }
 
-/// Blocking adapter for `LayerFS` storage inspection, compaction, and health checks.
-pub trait LayerFsStorage: Debug + Send + Sync {
-    /// Return logical usage and backing Store for the `LayerFS` workspace matching or containing
-    /// `path`, or `Ok(None)` when `path` is not managed by this `LayerFS` home.
+/// Blocking adapter for workspaces that keep their files in shared, deduplicated storage pools.
+///
+/// Which backend provides the pools is known to the adapter only: pool identifiers are opaque and
+/// the errors of [`compact`](Self::compact) and [`doctor`](Self::doctor) do not name it.
+pub trait SharedWorkspaceStorage: Debug + Send + Sync {
+    /// Return the logical usage and backing pool of the workspace at or around `path`, or
+    /// `Ok(None)` when its files are not in a shared pool of this host.
     ///
     /// # Errors
-    /// Returns a categorized `WorktreeError` when `LayerFS` cannot inspect the workspace.
-    fn workspace_usage(&self, path: &Path) -> Result<Option<LayerFsWorkspaceUsage>, WorktreeError>;
+    /// Returns a categorized `WorktreeError` when the workspace cannot be inspected.
+    fn workspace_usage(&self, path: &Path) -> Result<Option<SharedWorkspaceUsage>, WorktreeError>;
 
-    /// Summarize physical disk usage, deduplicated bytes, and reclaimable space for every
-    /// `LayerFS` Store in this home.
+    /// Summarize disk usage, deduplicated bytes and reclaimable space of every pool of this host.
     ///
     /// # Errors
-    /// Returns a categorized `WorktreeError` when `LayerFS` cannot query Store statistics.
-    fn stores(&self) -> Result<Vec<LayerFsStoreUsage>, WorktreeError>;
+    /// Returns a categorized `WorktreeError` when the pools cannot be queried.
+    fn pools(&self) -> Result<Vec<SharedStoragePoolUsage>, WorktreeError>;
 
-    /// Safely checkpoint, unmount idle workspaces, compact `store` (or all Stores when `None`),
-    /// and remount every workspace afterwards.
+    /// Save the workspaces of `pool` (or of every pool when `None`), take the idle ones offline,
+    /// compact, and bring every workspace back.
     ///
     /// # Errors
-    /// Returns a categorized `WorktreeError` when compaction or remounting fails.
-    fn compact(&self, store: Option<&str>) -> Result<Vec<LayerFsCompactOutcome>, WorktreeError>;
+    /// Returns a categorized `WorktreeError` when compacting or bringing a workspace back fails.
+    fn compact(
+        &self,
+        pool: Option<&str>,
+    ) -> Result<Vec<SharedStorageCompactOutcome>, WorktreeError>;
 
-    /// Run health checks on `store` (or all Stores when `None`).
+    /// Check the health of `pool` (or of every pool when `None`).
     ///
     /// # Errors
-    /// Returns a categorized `WorktreeError` when Store enumeration fails.
-    fn doctor(&self, store: Option<&str>) -> Result<Vec<LayerFsDoctorOutcome>, WorktreeError>;
+    /// Returns a categorized `WorktreeError` when the pools cannot be listed.
+    fn doctor(&self, pool: Option<&str>) -> Result<Vec<SharedStorageDoctorOutcome>, WorktreeError>;
 }

@@ -209,8 +209,8 @@ pub(super) async fn workspace_recovery(
 
 /// Execute a routed Workspace storage request.
 /// Reading the scan touches memory only and takes no job permit; starting one reads the
-/// registry on the shared budget and leaves the walks to threads of their own; `LayerFS`
-/// compaction and health checks run on tracked blocking threads outside the short-job budget.
+/// registry on the shared budget and leaves the walks to threads of their own; shared
+/// pool compaction and health checks run on tracked blocking threads outside the short-job budget.
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn workspace_storage(
@@ -243,7 +243,7 @@ pub(super) async fn workspace_storage(
     context.respond(result)
 }
 
-/// Run long-running `LayerFS` compaction or health checks on a tracked blocking thread without
+/// Run long-running shared pool compaction or health checks on a tracked blocking thread without
 /// holding one of the short-job permits.
 async fn run_storage_maintenance(
     state: &State,

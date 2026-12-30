@@ -9,7 +9,7 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use model::workspace::worktrees::LayerFsStorage;
+use model::workspace::worktrees::SharedWorkspaceStorage;
 use tokio_util::sync::CancellationToken;
 
 use crate::worktrees::ports::storage::{DirectoryMeter, DirectoryUsage, MeterError};
@@ -24,28 +24,28 @@ const BLOCK_BYTES: u64 = 512;
 
 /// Directory walk that stays on one filesystem and never follows symbolic links.
 ///
-/// When configured with a `LayerFS` storage adapter, `LayerFS`-managed worktrees report their
-/// logical size directly from `LayerFS` instead of traversing the mounted filesystem.
+/// When configured with a shared storage adapter, workspaces backed by a shared pool report their
+/// logical size from that adapter instead of being walked.
 #[derive(Debug)]
 pub struct LocalDirectoryMeter {
     entry_budget: usize,
-    layerfs: Option<Arc<dyn LayerFsStorage>>,
+    shared_storage: Option<Arc<dyn SharedWorkspaceStorage>>,
 }
 
 impl Default for LocalDirectoryMeter {
     fn default() -> Self {
         Self {
             entry_budget: ENTRY_BUDGET,
-            layerfs: None,
+            shared_storage: None,
         }
     }
 }
 
 impl LocalDirectoryMeter {
-    /// Attach a `LayerFS` storage adapter so `LayerFS` workspaces bypass `du` traversal.
+    /// Attach a shared storage adapter so workspaces backed by a shared pool are not walked.
     #[must_use]
-    pub fn with_layerfs(mut self, layerfs: Arc<dyn LayerFsStorage>) -> Self {
-        self.layerfs = Some(layerfs);
+    pub fn with_shared_storage(mut self, shared_storage: Arc<dyn SharedWorkspaceStorage>) -> Self {
+        self.shared_storage = Some(shared_storage);
         self
     }
 }
@@ -59,13 +59,13 @@ impl DirectoryMeter for LocalDirectoryMeter {
         if cancellation.is_cancelled() {
             return Err(MeterError::Stopped);
         }
-        if let Some(layerfs) = &self.layerfs {
-            match layerfs.workspace_usage(path) {
+        if let Some(shared_storage) = &self.shared_storage {
+            match shared_storage.workspace_usage(path) {
                 Ok(Some(usage)) => {
                     return Ok(DirectoryUsage {
                         bytes: usage.logical_bytes,
                         truncated: false,
-                        layerfs_store: Some(usage.store),
+                        shared_pool: Some(usage.pool),
                     });
                 }
                 Ok(None) => {}
@@ -73,7 +73,7 @@ impl DirectoryMeter for LocalDirectoryMeter {
                     tracing::warn!(
                         path = %path.display(),
                         %error,
-                        "layerfs workspace usage failed; falling back to directory walk"
+                        "shared storage usage failed; falling back to directory walk"
                     );
                 }
             }
@@ -92,7 +92,7 @@ impl DirectoryMeter for LocalDirectoryMeter {
         let mut usage = DirectoryUsage {
             bytes: volume.allocated(&root).unwrap_or_default(),
             truncated: false,
-            layerfs_store: None,
+            shared_pool: None,
         };
         let mut pending: Vec<PathBuf> = Vec::new();
         let mut visited = 0_usize;

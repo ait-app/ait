@@ -65,29 +65,31 @@ export const workspaceStorage = {
       "다음 워크스페이스는 worktree가 아니라 독립된 저장소입니다. 푸시되지 않은 커밋을 포함해 모든 커밋과 함께 삭제됩니다: {{names}}",
     failed: "보관하지 못했습니다: {{names}}",
   },
-  layerfs: {
-    title: "LayerFS 공유 저장소",
-    subtitle: "{{stores}}개 스토어 · 마운트된 워크스페이스 {{workspaces}}개",
-    subtitlePlural: "{{stores}}개 스토어 · 마운트된 워크스페이스 {{workspaces}}개",
+  shared: {
+    title: "공유 워크스페이스 저장 공간",
+    subtitle: "워크스페이스 {{workspaces}}개가 중복 제거된 공유 저장 공간 사용 중",
+    subtitlePlural: "워크스페이스 {{workspaces}}개가 중복 제거된 공유 저장 공간 사용 중",
     logicalTotal: "논리 총 크기",
     physicalUsage: "실제 디스크 사용량",
     dedupSaved: "중복 제거 절감량",
     dedupSavedWithPercent: "{{size}} ({{percent}}%)",
     reclaimable: "회수 가능 공간",
-    needsCompactHint: "해제된 공간을 회수하려면 압축을 실행하는 것이 좋습니다.",
+    needsCompactHint: "해제된 저장 공간을 회수하려면 압축을 실행하는 것이 좋습니다.",
     compact: "압축 및 공간 회수",
     compacting: "압축 중…",
     doctor: "상태 검사",
     checking: "검사 중…",
-    sharedStoreHint:
-      "공유 LayerFS 스토어({{store}}) — 워크스페이스 하나를 보관해도 전체 논리 크기가 즉시 해제되지 않으며, 공간을 회수하려면 스토어를 압축해야 합니다",
+    sharedHint:
+      "중복 제거된 공유 저장 공간을 사용합니다 — 워크스페이스 하나를 보관해도 전체 크기가 즉시 해제되지 않으며, 위의 ‘압축 및 공간 회수’로 공간을 회수할 수 있습니다",
     compactFreed: "압축 완료: {{freed}} 확보 ({{before}} → {{after}}).",
-    compactAlreadyCompact: "압축 완료: 스토어가 이미 최적화되어 있습니다 ({{after}}).",
+    compactAlreadyCompact: "압축 완료: 더 회수할 공간이 없습니다 ({{after}}).",
     compactBusy:
       "사용 중인 워크스페이스 {{busy}}개를 건너뛰었습니다. 활성 세션이나 터미널을 닫고 다시 시도하세요.",
     compactFreedWithBusy:
       "{{freed}} 확보 ({{before}} → {{after}}), 사용 중인 워크스페이스 {{busy}}개 건너뜀.",
-    doctorAllOk: "상태 검사 통과 ({{count}}개 스토어 정상).",
+    doctorAllOk: "상태 검사를 통과했습니다.",
     doctorIssues: "상태 검사에서 문제가 발견되었습니다: {{details}}",
+    doctorIssuesUnspecified:
+      "상태 검사에서 문제가 발견되었습니다. 자세한 내용은 호스트 로그를 확인하세요.",
   },
 };

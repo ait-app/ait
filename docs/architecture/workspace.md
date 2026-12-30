@@ -490,26 +490,30 @@ Host 按请求测量每个未归档 Workspace 的目录占用，客户端在主�
 - 测量口径与 `du` 相同：Unix 上累加已分配的块（`st_blocks × 512`），硬链接的文件只计一次，不跟随目录之下的符号链接
   （`path` 自身是链接时解析），不进入其他文件系统，读不出的子目录跳过；其他平台累加文件长度。APFS 上的写时复制克隆按完整
   大小计入，删除后实际释放的空间可能更少。一个目录最多访问 4,000,000 个条目，超出时 `truncated: true`，`bytes` 是下限。
-  对本机 `LayerFS` home 管理的 worktree，`LocalDirectoryMeter` 优先调用 `LayerFsStorage::workspace_usage` 直接获取逻辑字节数
-  与所属 `layerfsStore`，不再对挂载点跑 `du` 遍历，失败时回退原遍历；同时扫描在阻塞线程中收集每个 LayerFS Store 的
-  `physicalBytes`、`logicalBytes`、`storedBytes`、`reusableBytes`、`mountedWorkspaces` 与 `needsCompact`，随快照的
-  `layerfsStores` 返回（无 LayerFS Store 时省略，即使已无未归档 Workspace 仍报告待压缩的空闲 Store；
-  [ADR-1279](../decisions/workspace/adr-1279-layerfs-storage-usage-and-compaction.md)）。
+  文件存放在共享去重存储中的 worktree 不遍历：`LocalDirectoryMeter` 先调用 `SharedWorkspaceStorage::workspace_usage` 取得逻辑
+  字节数与所属存储池 `sharedPool`，不在共享存储中或查询失败时才遍历。扫描同时在阻塞线程中收集每个存储池的 `physicalBytes`、
+  `logicalBytes`、`storedBytes`、`reusableBytes`、`activeWorkspaces` 与 `needsCompact`，随快照的 `sharedPools` 返回；没有存储池时
+  省略，已无未归档 Workspace 时仍报告待压缩的空闲存储池
+  （[ADR-1279](../decisions/workspace/adr-1279-layerfs-storage-usage-and-compaction.md)）。
+- 共享存储目前由 LayerFS 工作树后端实现，这一点只有 `crates/filesystem` 知道。`domain`、`model`、`metadata`、协议、SDK 与客户端
+  用共享存储与存储池命名；存储池 ID 只用于请求过滤和分组，不显示给用户。适配器把 `compact` 与 `doctor` 的失败原文写入日志，
+  再去掉后端的错误前缀；仍含后端名称、Store 或其 ID 的体检消息不返回，客户端改用通用提示。`compact` 失败只返回
+  `project_io`。产品界面中只有主机设置的 Git worktree 实现下拉框写出 LayerFS。
 - 多个 Workspace 共用同一个 `path` 时只遍历一次，各条目报告同一个值；一个 `path` 在另一个之内（在 super workspace 目录里
   打开的 Workspace）时两个条目各自报告完整大小。汇总因此不能对各行求和：按不同的路径计数，并去掉位于另一个路径之内的。
 - 遍历在 `Runtime::tasks` 跟踪的阻塞线程上进行，同时最多 4 个目录，不占短任务额度，期间不持有任何服务锁；`get` 不取任务
   额度，`scan` 只在读取登记表和归属时排队一个额度。`workspace.storage.compact.request` 与
-  `workspace.storage.doctor.request`（可选 `{ store?: string }`）也在 `Runtime::tasks` 跟踪的阻塞线程上运行，不占用短任务
-  额度；`compact` 在服务内串行执行，成功后同步更新快照中的 `layerfsStores`。daemon 排空时遍历在 256 个条目之内停止，
+  `workspace.storage.doctor.request`（可选 `{ pool?: string }`）也在 `Runtime::tasks` 跟踪的阻塞线程上运行，不占用短任务
+  额度；`compact` 在服务内串行执行，成功后同步更新快照中的 `sharedPools`。daemon 排空时遍历在 256 个条目之内停止，
   快照停在 `scanning`。结果只保存在内存里：daemon 重启后回到 `idle`，不写盘，也不发事件，客户端在 `scanning` 期间轮询 `get`。
 - 四个方法的访客目标都是 `HostOperator`，只有整机操作者可用，按 Workspace 或 Project 分享的访客看不到所有 Workspace 的路径和大小。
   不新增 `features` 字符串：客户端在 `get`/`scan` 都被声明且自己不是受限访客时得出 `workspaceStorage`，在 `compact`/`doctor`
-  都被声明且不是受限访客时额外得出 `workspaceStorageLayerFs`；主机没有声明 `get`/`scan` 时提示更新主机，受限访客看到的说明见
+  都被声明且不是受限访客时额外得出 `workspaceStorageMaintenance`；主机没有声明 `get`/`scan` 时提示更新主机，受限访客看到的说明见
   本节最后一条。SDK 把它们放在拆分连接的第五条连接上，因为前四条已用满每条连接 64 个能力的预算。没有对应的 MCP 工具。
 - 客户端的“存储”分区（`/settings/hosts/<serverId>/storage`）进入时读取上一次结果，点击后才开始扫描，扫描期间每秒读取一次。
-  当快照包含 `layerfsStores` 时，页面顶部展示 **LayerFS 共享存储** 卡片，对比逻辑总大小、实际磁盘占用、去重节省空间与可回收
-  空间，并提供“压缩回收空间”与“健康检查”按钮及结果反馈；带有 `layerfsStore` 的工作区行标注共享 Store 提示，说明归档单个工作区
-  不会立即释放整份逻辑大小，需要压缩 Store 回收空间。列表从大到小排列，尚在测量的排在其后，目录不存在或读不出的排在最后；归档
+  当快照包含 `sharedPools` 时，页面顶部展示 **共享工作区存储** 卡片，对比逻辑总大小、实际磁盘占用、去重节省空间与可回收
+  空间，并提供“压缩回收空间”与“健康检查”按钮及结果反馈；带有 `sharedPool` 的工作区行标注共享存储提示，说明归档单个工作区
+  不会立即释放整份逻辑大小，需要压缩来回收空间。列表从大到小排列，尚在测量的排在其后，目录不存在或读不出的排在最后；归档
   不会删除文件的行照常列出并标明。
 - 这个页面上的每一次归档都先确认一次，不沿用侧边栏“干净的 worktree 直接归档”的规则：行被归档后下面的行上移，第二次点击会落在
   另一个 Workspace 上，所以单行归档的确认以 Workspace 名称为标题，并写明会删除的目录与释放的大小，不删除文件时也确认。扫描期间

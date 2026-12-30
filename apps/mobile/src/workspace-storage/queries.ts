@@ -18,15 +18,15 @@ const SCAN_POLL_MS = 1_000;
 const storageQueryKey = (serverId: string) => ["workspace-storage", serverId] as const;
 
 /**
- * The host's current or last storage scan, plus on-demand LayerFS Store compaction and health
- * checks. Reading measures nothing: `scan` starts one, and the host is polled only until that
+ * The host's current or last storage scan, plus on-demand compaction and health checks of its
+ * shared storage. Reading measures nothing: `scan` starts one, and the host is polled only until that
  * scan completes. A scan another client started shows up here too.
  */
 export function useWorkspaceStorage(serverId: string) {
   const visible = useAppVisible();
   const connected = useHostRuntimeIsConnected(serverId);
   const supported = useHostFeature(serverId, "workspaceStorage");
-  const maintenanceSupported = useHostFeature(serverId, "workspaceStorageLayerFs");
+  const maintenanceSupported = useHostFeature(serverId, "workspaceStorageMaintenance");
   const host = useHosts().find((candidate) => candidate.serverId === serverId);
   const scope = host ? getSharedHostScope(host) : null;
   const queryClient = useQueryClient();
@@ -78,17 +78,17 @@ export function useWorkspaceStorage(serverId: string) {
   }, [queryClient, serverId]);
 
   const compact = useCallback(
-    async (store?: string) => {
+    async (pool?: string) => {
       const client = getHostRuntimeStore().getClient(serverId);
       if (!client) return;
       setCompacting(true);
       setCompactError(null);
       try {
-        const result = await client.compactWorkspaceStorage(store ? { store } : {});
+        const result = await client.compactWorkspaceStorage(pool ? { pool } : {});
         setCompactResult(result.outcomes);
-        if (result.layerfsStores) {
+        if (result.sharedPools) {
           queryClient.setQueryData<WorkspaceStorage>(storageQueryKey(serverId), (current) =>
-            current ? { ...current, layerfsStores: result.layerfsStores } : current,
+            current ? { ...current, sharedPools: result.sharedPools } : current,
           );
         }
       } catch (error) {
@@ -101,13 +101,13 @@ export function useWorkspaceStorage(serverId: string) {
   );
 
   const doctor = useCallback(
-    async (store?: string) => {
+    async (pool?: string) => {
       const client = getHostRuntimeStore().getClient(serverId);
       if (!client) return;
       setChecking(true);
       setDoctorError(null);
       try {
-        const result = await client.doctorWorkspaceStorage(store ? { store } : {});
+        const result = await client.doctorWorkspaceStorage(pool ? { pool } : {});
         setDoctorResult(result.outcomes);
       } catch (error) {
         setDoctorError(toErrorMessage(error));

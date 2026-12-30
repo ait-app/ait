@@ -802,13 +802,13 @@ fn compose_workspace_services(
         ))),
         Box::new(storage.workspaces.clone()),
     );
-    let layerfs_storage = Arc::new(managed.clone());
+    let shared_storage = Arc::new(managed.clone());
     let workspace_storage = WorkspaceStorage::new(
         Box::new(storage.workspaces.clone()),
         Box::new(managed.clone()),
-        Arc::new(LocalDirectoryMeter::default().with_layerfs(layerfs_storage.clone())),
+        Arc::new(LocalDirectoryMeter::default().with_shared_storage(shared_storage.clone())),
     )
-    .with_layerfs(layerfs_storage);
+    .with_shared_storage(shared_storage);
     let workspace_recovery = WorkspaceRecovery::new(
         Box::new(storage.workspaces.clone()),
         Box::new(storage.projects.clone()),

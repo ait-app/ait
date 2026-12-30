@@ -1,6 +1,6 @@
 import type {
   WorkspaceStorageEntry,
-  WorkspaceStorageLayerFsStore,
+  WorkspaceStorageSharedPool,
 } from "@ait/protocol/workspace-storage";
 import { buildWorktreeArchiveRiskReasons } from "@/git/worktree-archive-warning";
 import type { WorkspaceDescriptor } from "@/stores/session-store";
@@ -22,16 +22,16 @@ export interface StorageRow {
    * `path` for a Workspace opened inside a super workspace directory.
    */
   reclaimPath: string | null;
-  /** Backing LayerFS Store identifier when measured via LayerFS instead of a directory walk. */
-  layerfsStore: string | null;
+  /** Opaque id of the shared pool that holds the files, for grouping only; never shown. */
+  sharedPool: string | null;
 }
 
-/** Aggregated physical vs logical usage across all LayerFS Stores on this host. */
-export interface LayerFsSummary {
-  stores: readonly WorkspaceStorageLayerFsStore[];
-  /** Combined logical bytes across all LayerFS Stores (or measured LayerFS workspace rows). */
+/** Aggregated physical vs logical usage across all shared storage pools of this host. */
+export interface SharedStorageSummary {
+  pools: readonly WorkspaceStorageSharedPool[];
+  /** Combined logical bytes across all pools (or the measured rows they hold). */
   logicalBytes: number;
-  /** Combined actual disk bytes occupied by all LayerFS Store databases and packs. */
+  /** Combined actual disk bytes occupied by all pools. */
   physicalBytes: number;
   /** Combined deduplicated and compressed pack bytes. */
   storedBytes: number;
@@ -39,11 +39,11 @@ export interface LayerFsSummary {
   savedBytes: number;
   /** Percentage of logical size saved (0–100), or `null` when `logicalBytes` is 0. */
   savedPercent: number | null;
-  /** Reclaimable bytes awaiting compaction across all Stores. */
+  /** Reclaimable bytes awaiting compaction across all pools. */
   reusableBytes: number;
-  /** Total currently mounted workspaces backed by LayerFS Stores. */
-  mountedWorkspaces: number;
-  /** Whether any Store reports deferred branches or reclaimable space awaiting compaction. */
+  /** Total active workspaces backed by shared pools. */
+  activeWorkspaces: number;
+  /** Whether any pool has deleted contents or reclaimable space awaiting compaction. */
   needsCompact: boolean;
 }
 
@@ -134,7 +134,7 @@ export function buildStorageRows(
       bytes: measured ? (entry.bytes ?? null) : null,
       truncated: measured && entry.truncated === true,
       reclaimPath: entry.reclaimPath,
-      layerfsStore: entry.layerfsStore ?? null,
+      sharedPool: entry.sharedPool ?? null,
     });
   }
   return rows.sort(
@@ -307,47 +307,47 @@ export function hasUncommittedChanges(workspace: WorkspaceDescriptor): boolean {
 }
 
 /**
- * Aggregate physical, logical, deduplication savings, and reclaimable space across all LayerFS
- * Stores reported by the host. Returns `null` when no LayerFS Stores exist.
+ * Aggregate physical, logical, deduplication savings, and reclaimable space across all shared
+ * storage pools reported by the host. Returns `null` when there are none.
  */
-export function summarizeLayerFsStores(
-  stores: readonly WorkspaceStorageLayerFsStore[],
+export function summarizeSharedStorage(
+  pools: readonly WorkspaceStorageSharedPool[],
   rows: readonly StorageRow[] = [],
-): LayerFsSummary | null {
-  if (stores.length === 0) return null;
-  let storeLogicalBytes = 0;
+): SharedStorageSummary | null {
+  if (pools.length === 0) return null;
+  let poolLogicalBytes = 0;
   let physicalBytes = 0;
   let storedBytes = 0;
   let reusableBytes = 0;
-  let mountedWorkspaces = 0;
+  let activeWorkspaces = 0;
   let needsCompact = false;
-  for (const store of stores) {
-    storeLogicalBytes += store.logicalBytes;
-    physicalBytes += store.physicalBytes;
-    storedBytes += store.storedBytes;
-    reusableBytes += store.reusableBytes;
-    mountedWorkspaces += store.mountedWorkspaces;
-    if (store.needsCompact || store.reusableBytes > 0) needsCompact = true;
+  for (const pool of pools) {
+    poolLogicalBytes += pool.logicalBytes;
+    physicalBytes += pool.physicalBytes;
+    storedBytes += pool.storedBytes;
+    reusableBytes += pool.reusableBytes;
+    activeWorkspaces += pool.activeWorkspaces;
+    if (pool.needsCompact || pool.reusableBytes > 0) needsCompact = true;
   }
-  const uniqueLayerFsRows = new Map<string, number>();
+  const uniqueSharedRows = new Map<string, number>();
   for (const row of rows) {
-    if (row.layerfsStore !== null && row.bytes !== null && !uniqueLayerFsRows.has(row.path)) {
-      uniqueLayerFsRows.set(row.path, row.bytes);
+    if (row.sharedPool !== null && row.bytes !== null && !uniqueSharedRows.has(row.path)) {
+      uniqueSharedRows.set(row.path, row.bytes);
     }
   }
-  const rowLogicalBytes = [...uniqueLayerFsRows.values()].reduce((acc, value) => acc + value, 0);
-  const logicalBytes = Math.max(storeLogicalBytes, rowLogicalBytes);
+  const rowLogicalBytes = [...uniqueSharedRows.values()].reduce((acc, value) => acc + value, 0);
+  const logicalBytes = Math.max(poolLogicalBytes, rowLogicalBytes);
   const savedBytes = Math.max(0, logicalBytes - physicalBytes);
   const savedPercent = logicalBytes > 0 ? Math.round((savedBytes / logicalBytes) * 100) : null;
   return {
-    stores,
+    pools,
     logicalBytes,
     physicalBytes,
     storedBytes,
     savedBytes,
     savedPercent,
     reusableBytes,
-    mountedWorkspaces,
+    activeWorkspaces,
     needsCompact,
   };
 }

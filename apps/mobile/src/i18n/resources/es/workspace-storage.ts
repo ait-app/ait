@@ -72,30 +72,33 @@ export const workspaceStorage = {
       "Estos son repositorios propios, no worktrees. Se eliminan con todas sus confirmaciones, incluidas las que nunca se enviaron: {{names}}",
     failed: "No se pudo archivar: {{names}}",
   },
-  layerfs: {
-    title: "Almacenamiento compartido LayerFS",
-    subtitle: "{{stores}} almacén · {{workspaces}} espacios de trabajo montados",
-    subtitlePlural: "{{stores}} almacenes · {{workspaces}} espacios de trabajo montados",
+  shared: {
+    title: "Almacenamiento compartido de espacios de trabajo",
+    subtitle: "{{workspaces}} espacio de trabajo usa almacenamiento deduplicado",
+    subtitlePlural: "{{workspaces}} espacios de trabajo usan almacenamiento deduplicado",
     logicalTotal: "Tamaño lógico total",
     physicalUsage: "Uso real en disco",
     dedupSaved: "Ahorro por deduplicación",
     dedupSavedWithPercent: "{{size}} ({{percent}}%)",
     reclaimable: "Espacio recuperable",
-    needsCompactHint: "Se recomienda compactar para recuperar el espacio liberado.",
+    needsCompactHint:
+      "Se recomienda compactar para recuperar el espacio de almacenamiento liberado.",
     compact: "Compactar y recuperar espacio",
     compacting: "Compactando…",
     doctor: "Comprobación de estado",
     checking: "Comprobando…",
-    sharedStoreHint:
-      "Almacén compartido LayerFS ({{store}}) — archivar un espacio de trabajo no libera de inmediato todo su tamaño lógico; compacta el almacén para recuperar espacio",
+    sharedHint:
+      "Comparte almacenamiento deduplicado: archivar un espacio de trabajo no libera de inmediato todo su tamaño; compacta arriba para recuperar espacio",
     compactFreed: "Compactación completada: {{freed}} liberados ({{before}} → {{after}}).",
     compactAlreadyCompact:
-      "Compactación completada: los almacenes ya están compactados ({{after}}).",
+      "Compactación completada: el almacenamiento ya está compactado ({{after}}).",
     compactBusy:
       "Se omitieron {{busy}} espacio(s) de trabajo ocupados; cierra sesiones o terminales activos e inténtalo de nuevo.",
     compactFreedWithBusy:
       "{{freed}} liberados ({{before}} → {{after}}), {{busy}} espacio(s) de trabajo ocupados omitidos.",
-    doctorAllOk: "Comprobación de estado correcta ({{count}} almacén(es) en buen estado).",
+    doctorAllOk: "Comprobación de estado correcta.",
     doctorIssues: "La comprobación de estado detectó problemas: {{details}}",
+    doctorIssuesUnspecified:
+      "La comprobación de estado detectó problemas. Consulta el registro del host para ver los detalles.",
   },
 };

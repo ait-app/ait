@@ -69,29 +69,31 @@ export const workspaceStorage = {
       "次のワークスペースは worktree ではなく独立したリポジトリです。未プッシュのものを含め、すべてのコミットとともに削除されます: {{names}}",
     failed: "アーカイブできませんでした: {{names}}",
   },
-  layerfs: {
-    title: "LayerFS 共有ストレージ",
-    subtitle: "{{stores}} ストア · {{workspaces}} マウント済みワークスペース",
-    subtitlePlural: "{{stores}} ストア · {{workspaces}} マウント済みワークスペース",
+  shared: {
+    title: "共有ワークスペースストレージ",
+    subtitle: "{{workspaces}} 件のワークスペースが重複排除された共有ストレージを使用中",
+    subtitlePlural: "{{workspaces}} 件のワークスペースが重複排除された共有ストレージを使用中",
     logicalTotal: "論理合計サイズ",
     physicalUsage: "実際のディスク使用量",
     dedupSaved: "重複排除による節約",
     dedupSavedWithPercent: "{{size}}（{{percent}}%）",
     reclaimable: "回収可能な容量",
-    needsCompactHint: "解放済み領域を回収するため、圧縮の実行をおすすめします。",
+    needsCompactHint: "解放済みのストレージ容量を回収するため、圧縮の実行をおすすめします。",
     compact: "圧縮して容量を回収",
     compacting: "圧縮中…",
     doctor: "ヘルスチェック",
     checking: "チェック中…",
-    sharedStoreHint:
-      "共有 LayerFS ストア（{{store}}）— 1 つのワークスペースをアーカイブしても論理サイズ全体が直ちに解放されるわけではありません。容量を回収するにはストアを圧縮してください",
+    sharedHint:
+      "重複排除された共有ストレージを使用しています — ワークスペースを 1 つアーカイブしても全容量がすぐに解放されるわけではありません。上の「圧縮して容量を回収」で解放できます",
     compactFreed: "圧縮が完了しました: {{freed}} を解放（{{before}} → {{after}}）。",
-    compactAlreadyCompact: "圧縮が完了しました: ストアはすでに最適化されています（{{after}}）。",
+    compactAlreadyCompact: "圧縮が完了しました: これ以上回収できる容量はありません（{{after}}）。",
     compactBusy:
       "使用中のワークスペース {{busy}} 件をスキップしました。アクティブなセッションやターミナルを閉じて再試行してください。",
     compactFreedWithBusy:
       "{{freed}} を解放（{{before}} → {{after}}）、使用中のワークスペース {{busy}} 件をスキップしました。",
-    doctorAllOk: "ヘルスチェックに合格しました（{{count}} 件のストアが正常）。",
+    doctorAllOk: "ヘルスチェックに合格しました。",
     doctorIssues: "ヘルスチェックで問題を検出しました: {{details}}",
+    doctorIssuesUnspecified:
+      "ヘルスチェックで問題を検出しました。詳細はホストのログを確認してください。",
   },
 };

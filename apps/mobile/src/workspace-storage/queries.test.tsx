@@ -18,14 +18,14 @@ const state = vi.hoisted(() => ({
   } as null | {
     getWorkspaceStorage: () => unknown;
     scanWorkspaceStorage: () => unknown;
-    compactWorkspaceStorage: (options?: { store?: string }) => unknown;
-    doctorWorkspaceStorage: (options?: { store?: string }) => unknown;
+    compactWorkspaceStorage: (options?: { pool?: string }) => unknown;
+    doctorWorkspaceStorage: (options?: { pool?: string }) => unknown;
   },
 }));
 vi.mock("@/hooks/use-app-visible", () => ({ useAppVisible: () => true }));
 vi.mock("@/runtime/host-features", () => ({
   useHostFeature: (_serverId: string, feature: string) =>
-    feature === "workspaceStorageLayerFs" ? state.maintenanceSupported : state.supported,
+    feature === "workspaceStorageMaintenance" ? state.maintenanceSupported : state.supported,
 }));
 vi.mock("@/runtime/host-runtime", () => ({
   useHostRuntimeIsConnected: () => state.connected,
@@ -207,60 +207,60 @@ it("does nothing when the connection is gone by the time a scan is asked for", a
   expect(result.current.scanning).toBe(false);
 });
 
-it("compacts LayerFS stores, updates cached store stats, and runs health checks", async () => {
-  const storeBefore = {
-    store: "store-1",
+it("compacts shared storage, updates the cached pool stats, and runs health checks", async () => {
+  const poolBefore = {
+    pool: "pool-1",
     physicalBytes: 2048,
     logicalBytes: 8192,
     storedBytes: 1024,
     reusableBytes: 512,
-    mountedWorkspaces: 2,
+    activeWorkspaces: 2,
     needsCompact: true,
   };
-  const storeAfter = {
-    ...storeBefore,
+  const poolAfter = {
+    ...poolBefore,
     physicalBytes: 1536,
     reusableBytes: 0,
     needsCompact: false,
   };
-  get.mockResolvedValue({ ...COMPLETE, layerfsStores: [storeBefore] });
+  get.mockResolvedValue({ ...COMPLETE, sharedPools: [poolBefore] });
   compact.mockResolvedValue({
     requestId: "c1",
     outcomes: [
       {
-        store: "store-1",
+        pool: "pool-1",
         freedBytes: 512,
         physicalBytesBefore: 2048,
         physicalBytesAfter: 1536,
         busyWorkspaces: 0,
       },
     ],
-    layerfsStores: [storeAfter],
+    sharedPools: [poolAfter],
   });
   doctor.mockResolvedValue({
     requestId: "d1",
-    outcomes: [{ store: "store-1", ok: true }],
+    outcomes: [{ pool: "pool-1", ok: true }],
   });
 
   const { result } = renderStorage();
   await act(() => vi.advanceTimersByTimeAsync(1)); // virtual time
   expect(result.current.maintenanceSupported).toBe(true);
-  expect(result.current.storage?.layerfsStores).toEqual([storeBefore]);
+  expect(result.current.storage?.sharedPools).toEqual([poolBefore]);
 
   await act(() => result.current.compact());
   expect(compact).toHaveBeenCalledWith({});
   expect(result.current.compactResult).toEqual([
     {
-      store: "store-1",
+      pool: "pool-1",
       freedBytes: 512,
       physicalBytesBefore: 2048,
       physicalBytesAfter: 1536,
       busyWorkspaces: 0,
     },
   ]);
-  expect(result.current.storage?.layerfsStores).toEqual([storeAfter]);
+  expect(result.current.storage?.sharedPools).toEqual([poolAfter]);
 
-  await act(() => result.current.doctor("store-1"));
-  expect(doctor).toHaveBeenCalledWith({ store: "store-1" });
-  expect(result.current.doctorResult).toEqual([{ store: "store-1", ok: true }]);
+  await act(() => result.current.doctor("pool-1"));
+  expect(doctor).toHaveBeenCalledWith({ pool: "pool-1" });
+  expect(result.current.doctorResult).toEqual([{ pool: "pool-1", ok: true }]);
 });

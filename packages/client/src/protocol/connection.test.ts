@@ -1486,11 +1486,11 @@ describe("Rust v1 connection", () => {
         payload: { ...storage, requestId: "storage-1" },
       });
 
-      h.send({ type: "workspace.storage.compact.request", requestId: "storage-2", store: "s1" });
+      h.send({ type: "workspace.storage.compact.request", requestId: "storage-2", pool: "pool-1" });
       expect(h.last(4)).toMatchObject({
         method: "workspace.storage.compact.request",
         request_id: "storage-2",
-        params: { store: "s1" },
+        params: { pool: "pool-1" },
       });
       const compacted = { outcomes: [] };
       h.sockets[4].message({ type: "response", request_id: "storage-2", result: compacted });
@@ -1505,7 +1505,7 @@ describe("Rust v1 connection", () => {
         request_id: "storage-3",
         params: {},
       });
-      const doctor = { outcomes: [{ store: "s1", ok: true }] };
+      const doctor = { outcomes: [{ pool: "pool-1", ok: true }] };
       h.sockets[4].message({ type: "response", request_id: "storage-3", result: doctor });
       expect(h.received.at(-1)).toEqual({
         type: "workspace.storage.doctor.response",

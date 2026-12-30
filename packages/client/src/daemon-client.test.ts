@@ -8498,11 +8498,11 @@ test("workspace storage starts a scan and reads its progress", async () => {
     entries: [{ workspaceId: "wks_1", status: "measured", bytes: 4096 }],
   });
 
-  const compacting = client.compactWorkspaceStorage({ store: "store-1" });
+  const compacting = client.compactWorkspaceStorage({ pool: "pool-1" });
   const compact = parseSentFrame(mock.sent[2]);
   expect(compact).toMatchObject({
     type: "workspace.storage.compact.request",
-    store: "store-1",
+    pool: "pool-1",
   });
   mock.triggerMessage(
     wrapSessionMessage({
@@ -8511,7 +8511,7 @@ test("workspace storage starts a scan and reads its progress", async () => {
         requestId: compact.requestId,
         outcomes: [
           {
-            store: "store-1",
+            pool: "pool-1",
             freedBytes: 2048,
             physicalBytesBefore: 4096,
             physicalBytesAfter: 2048,
@@ -8522,7 +8522,7 @@ test("workspace storage starts a scan and reads its progress", async () => {
     }),
   );
   await expect(compacting).resolves.toMatchObject({
-    outcomes: [{ store: "store-1", freedBytes: 2048 }],
+    outcomes: [{ pool: "pool-1", freedBytes: 2048 }],
   });
 
   const checking = client.doctorWorkspaceStorage();
@@ -8533,12 +8533,12 @@ test("workspace storage starts a scan and reads its progress", async () => {
       type: "workspace.storage.doctor.response",
       payload: {
         requestId: doctor.requestId,
-        outcomes: [{ store: "store-1", ok: true }],
+        outcomes: [{ pool: "pool-1", ok: true }],
       },
     }),
   );
   await expect(checking).resolves.toMatchObject({
-    outcomes: [{ store: "store-1", ok: true }],
+    outcomes: [{ pool: "pool-1", ok: true }],
   });
 });
 
