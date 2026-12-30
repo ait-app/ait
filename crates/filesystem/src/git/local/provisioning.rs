@@ -7,6 +7,7 @@ use domain::workspace::provisioning::{Checkout, DirectorySourceError};
 use model::workspace::provisioning::DirectorySource;
 
 use crate::support::git_command::{self, GitError};
+use crate::support::process::CURRENT_BRANCH_ARGUMENTS;
 
 /// Local directory and Git inspector for Paseo-compatible provisioning.
 #[derive(Debug, Default)]
@@ -49,7 +50,7 @@ impl DirectorySource for LocalDirectorySource {
         } else {
             common_dir.parent().map(path_text).transpose()?
         };
-        let current_branch = optional_git(&cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
+        let current_branch = optional_git(&cwd, &CURRENT_BRANCH_ARGUMENTS)?;
         let remote_url = optional_git(&cwd, &["remote", "get-url", "origin"])?;
 
         Ok(Checkout {

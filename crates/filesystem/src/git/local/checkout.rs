@@ -29,6 +29,7 @@ use crate::git::ports::checkout::{
     CheckoutFailureKind, CheckoutMergeStrategy, CheckoutRuntime, CheckoutRuntimeError,
     CheckoutStashEntry, CheckoutStatus, ParsedDiffFile,
 };
+use crate::support::process::CURRENT_BRANCH_ARGUMENTS;
 use crate::support::{budget, directory};
 use branches::{
     list_branch_suggestions, normalize_branch_name, ref_exists, resolve_branch,
@@ -107,7 +108,7 @@ impl LocalCheckout {
         let common_dir = canonical_git_path(common_dir)?;
         let main_repo_root = main_repo_root(&common_dir);
         let managed = self.is_managed_worktree(&repo_root, main_repo_root.as_ref());
-        let current_branch = git_optional(&cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
+        let current_branch = git_optional(&cwd, &CURRENT_BRANCH_ARGUMENTS)?;
         let (dirty, has_conflicts) = working_tree_state(&cwd)?;
         let remotes = lines(&git_required(&cwd, &["remote"], SMALL_OUTPUT_LIMIT)?);
         let preferred_remote = preferred_remote(&remotes);
@@ -371,9 +372,7 @@ impl CheckoutRuntime for LocalCheckout {
                 commits: Vec::new(),
             });
         }
-        let Some(current_branch) =
-            git_optional(&cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])?
-        else {
+        let Some(current_branch) = git_optional(&cwd, &CURRENT_BRANCH_ARGUMENTS)? else {
             return Ok(CheckoutCommits {
                 base_ref: None,
                 commits: Vec::new(),
@@ -510,7 +509,7 @@ impl CheckoutRuntime for LocalCheckout {
             CheckoutBranchResolution::Local(name) => {
                 require_branch_free(&cwd, &name, self.config.as_deref())?;
                 require_switchable(&cwd)?;
-                let current = git_optional(&cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
+                let current = git_optional(&cwd, &CURRENT_BRANCH_ARGUMENTS)?;
                 if current.as_deref() != Some(name.as_str()) {
                     git_write(&cwd, &["checkout", &name])?;
                 }
@@ -531,7 +530,7 @@ impl CheckoutRuntime for LocalCheckout {
     fn rename_branch(&self, cwd: &str, branch: &str) -> Result<String, CheckoutRuntimeError> {
         let cwd = require_git_directory(cwd)?;
         let branch = validate_branch_slug(branch)?;
-        let current = git_optional(&cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
+        let current = git_optional(&cwd, &CURRENT_BRANCH_ARGUMENTS)?;
         if current.is_none() {
             return Err(checkout_error(
                 CheckoutFailureKind::Unknown,
@@ -539,11 +538,7 @@ impl CheckoutRuntime for LocalCheckout {
             ));
         }
         git_write(&cwd, &["branch", "-m", &branch])?;
-        git_required(
-            &cwd,
-            &["symbolic-ref", "--quiet", "--short", "HEAD"],
-            SMALL_OUTPUT_LIMIT,
-        )
+        git_required(&cwd, &CURRENT_BRANCH_ARGUMENTS, SMALL_OUTPUT_LIMIT)
     }
 
     fn commit(&self, cwd: &str, message: &str, add_all: bool) -> Result<(), CheckoutRuntimeError> {
@@ -589,10 +584,7 @@ impl CheckoutRuntime for LocalCheckout {
         let operation_cwd = worktree_for_branch(&cwd, &base, self.config.as_deref())?
             .unwrap_or_else(|| cwd.clone());
         let same_checkout = operation_cwd == cwd;
-        let original = git_optional(
-            &operation_cwd,
-            &["symbolic-ref", "--quiet", "--short", "HEAD"],
-        )?;
+        let original = git_optional(&operation_cwd, &CURRENT_BRANCH_ARGUMENTS)?;
         let mut cleanup = merge_cleanup(&operation_cwd);
         let outcome = (|| {
             git_write(&operation_cwd, &["checkout", &base])?;
@@ -763,7 +755,17 @@ impl CheckoutRuntime for LocalCheckout {
             .map(|_| ());
         }
         require_origin(&cwd)?;
-        git_write(&cwd, &["push", "-u", "origin", &current]).map(|_| ())
+        // The bare name is ambiguous as a source when a tag shares it.
+        git_write(
+            &cwd,
+            &[
+                "push",
+                "-u",
+                "origin",
+                &format!("HEAD:refs/heads/{current}"),
+            ],
+        )
+        .map(|_| ())
     }
 
     fn discard_changes(&self, cwd: &str, paths: &[String]) -> Result<(), CheckoutRuntimeError> {
@@ -1084,7 +1086,7 @@ fn require_branch_free(
 }
 
 fn current_branch(cwd: &Path, operation: &str) -> Result<String, CheckoutRuntimeError> {
-    git_optional(cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])?.ok_or_else(|| {
+    git_optional(cwd, &CURRENT_BRANCH_ARGUMENTS)?.ok_or_else(|| {
         checkout_error(
             CheckoutFailureKind::Unknown,
             format!("Unable to determine current branch for {operation}"),

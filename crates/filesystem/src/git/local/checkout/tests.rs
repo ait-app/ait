@@ -17,6 +17,7 @@ mod pull;
 mod rebase;
 mod remote_base;
 mod reset_workspace;
+mod same_named_tag;
 mod switch;
 mod untrusted_config;
 mod upstream;

@@ -4,6 +4,7 @@ use super::{
     CheckoutRuntime, LocalCheckout, git_optional, git_write, require_git_directory,
     validate_branch_slug,
 };
+use crate::support::process::CURRENT_BRANCH_ARGUMENTS;
 
 impl WorkspaceBranchNamer for LocalCheckout {
     fn rename(&self, cwd: &str, expected: &str, desired: &str) -> Option<String> {
@@ -32,7 +33,7 @@ impl WorkspaceBranchNamer for LocalCheckout {
             {
                 continue;
             }
-            if git_optional(&cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+            if git_optional(&cwd, &CURRENT_BRANCH_ARGUMENTS)
                 .ok()?
                 .as_deref()
                 != Some(expected)

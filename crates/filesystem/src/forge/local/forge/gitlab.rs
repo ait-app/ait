@@ -14,6 +14,7 @@ use super::{
     READ_TIMEOUT, WRITE_TIMEOUT, author_field, current_number, forge_error, git_optional, integer,
     malformed, optional_string, parse_json, run_command, string, strings, unavailable_search,
 };
+use crate::support::process::CURRENT_BRANCH_ARGUMENTS;
 
 pub(super) mod checkout;
 pub(super) mod follow;
@@ -191,12 +192,7 @@ fn current(
     cwd: &Path,
     context: &ForgeContext,
 ) -> Result<Option<super::PullRequestStatus>, ForgeRuntimeError> {
-    let Some(head) = git_optional(
-        cwd,
-        &["symbolic-ref", "--quiet", "--short", "HEAD"],
-        READ_TIMEOUT,
-    )?
-    else {
+    let Some(head) = git_optional(cwd, &CURRENT_BRANCH_ARGUMENTS, READ_TIMEOUT)? else {
         return Ok(None);
     };
     let sha = git_optional(cwd, &["rev-parse", "HEAD"], READ_TIMEOUT)?;

@@ -517,6 +517,43 @@ fn create_pushes_to_the_configured_remote_and_returns_the_mr_iid() {
 }
 
 #[test]
+fn create_names_the_branch_when_a_tag_shares_its_name() {
+    let fixture = Fixture::new();
+    let remote = fixture.root.path().join("remote.git");
+    fixture.git(&["init", "--bare", remote.to_str().unwrap()]);
+    fixture.git(&[
+        "config",
+        &format!("url.{}.insteadOf", remote.display()),
+        "git@gitlab.com:group/team/project.git",
+    ]);
+    fixture.git(&["tag", "feature"]);
+    fixture.git(&["commit", "--allow-empty", "-m", "feature change"]);
+
+    fixture
+        .forge
+        .create_pull_request(fixture.cwd(), "Title", "Details", Some("main"))
+        .unwrap();
+
+    assert!(
+        fixture
+            .calls()
+            .contains("--source-branch\nfeature\n--target-branch\nmain\n")
+    );
+    let published = Command::new("git")
+        .args(["rev-parse", "refs/heads/feature"])
+        .current_dir(&remote)
+        .output()
+        .unwrap();
+    let local = Command::new("git")
+        .args(["rev-parse", "refs/heads/feature"])
+        .current_dir(&fixture.repository)
+        .output()
+        .unwrap();
+    assert!(published.status.success());
+    assert_eq!(published.stdout, local.stdout);
+}
+
+#[test]
 fn publishes_and_closes_the_resolved_gitlab_draft() {
     let fixture = Fixture::new();
     let mut draft = mr();
