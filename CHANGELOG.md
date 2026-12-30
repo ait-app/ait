@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.4.3 - 2026-12-31
 
 - **LayerFS** workspaces now save their files at both ends of every turn and when an agent asks for
   approval. Expand a turn's changed files in the conversation to **rewind files to this turn** or
