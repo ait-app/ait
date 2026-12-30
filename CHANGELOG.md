@@ -19,6 +19,9 @@
   briefly runs out of open files, processes or memory while starting it. The failure now says
   that the Host ran out of resources and that the provider is installed, and **Pi** is no longer
   listed as unavailable after such a failed version check. Update the Host daemon to use it.
+- Fixed **Antigravity** usage disappearing from the usage page and the composer when one quota
+  bucket is used beyond 100%. Such a bucket now shows as fully used and the other windows stay
+  visible. Update the Host daemon to use it.
 
 ## 0.4.2 - 2026-12-30
 

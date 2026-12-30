@@ -173,12 +173,13 @@ fn report(windows: &[Value], pools: &[Value], missing: &str) -> Value {
 fn window(group: &str, id: &str, bucket: &Value) -> Result<Value, AgentSessionError> {
     let period = text(&bucket["window"])?;
     // Protobuf JSON omits zero values, so an exhausted bucket has no remaining fraction.
+    // A bucket used beyond its allowance reports a fraction outside `0..=1`. It reads as the
+    // nearest bound: rejecting it would hide every other window of the report.
     let remaining = bucket
         .get("remaining_fraction")
-        .map_or(Some(0.0), Value::as_f64);
-    let remaining = remaining
-        .filter(|fraction| fraction.is_finite() && (0.0..=1.0).contains(fraction))
+        .map_or(Some(0.0), Value::as_f64)
         .ok_or(AgentSessionError::Failed)?
+        .clamp(0.0, 1.0)
         * 100.0;
     let reset = if bucket["reset_time"].is_null() {
         None
