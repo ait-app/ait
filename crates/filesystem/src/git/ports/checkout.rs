@@ -386,7 +386,8 @@ pub trait CheckoutRuntime: std::fmt::Debug + Send + Sync {
     /// Commit the current index, optionally staging all changes first.
     ///
     /// # Errors
-    /// Returns categorized validation, Git, timeout, or output failures.
+    /// Refuses to stage all changes while a path is unmerged, as a conflict. Returns categorized
+    /// validation, Git, timeout, or output failures.
     fn commit(&self, cwd: &str, message: &str, add_all: bool) -> Result<(), CheckoutRuntimeError>;
 
     /// Merge the current branch into its base checkout.

@@ -5,6 +5,7 @@ use tempfile::TempDir;
 
 mod all_changes;
 mod base;
+mod commit;
 mod failures;
 mod file_diff;
 mod highlight;

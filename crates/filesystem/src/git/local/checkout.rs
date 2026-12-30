@@ -553,6 +553,13 @@ impl CheckoutRuntime for LocalCheckout {
             ));
         }
         if add_all {
+            // Staging an unmerged path marks it resolved, conflict markers included.
+            if lists_unmerged_paths(&cwd)? {
+                return Err(checkout_error(
+                    CheckoutFailureKind::MergeConflict,
+                    "Resolve the conflicted files and stage them with git add before committing",
+                ));
+            }
             git_write(&cwd, &["add", "-A"])?;
         }
         git_write(&cwd, &["commit", "-m", message]).map(|_| ())
@@ -966,8 +973,7 @@ fn working_tree_state(cwd: &Path) -> Result<(bool, bool), CheckoutRuntimeError> 
     }
 }
 
-// Whether any path is unmerged, for a working tree whose status is too large to list; a list of
-// unmerged paths that is itself too large has some.
+// Whether any path is unmerged; a list of unmerged paths that exceeds the output limit has some.
 fn lists_unmerged_paths(cwd: &Path) -> Result<bool, CheckoutRuntimeError> {
     match run_git(
         cwd,
