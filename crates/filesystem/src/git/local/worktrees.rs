@@ -203,10 +203,27 @@ impl LocalManagedWorktrees {
         }
     }
 
-    /// Periodically checkpoint live `LayerFS` worktrees, drop deferred branches, and compact
-    /// idle Stores; without any this does nothing.
+    /// Report whether this managed root has ever created a `LayerFS` worktree.
+    ///
+    /// Only inspects local `.layerfs` metadata without spawning subprocesses, and always
+    /// returns `false` on platforms where `LayerFS` is unsupported.
+    #[must_use]
+    pub fn is_layerfs_used(&self) -> bool {
+        self.layerfs().is_used()
+    }
+
+    /// Periodically checkpoint live `LayerFS` worktrees, promote quiescent build caches into
+    /// shared repository bases, drop deferred branches, and compact idle Stores; without any
+    /// this does nothing.
     pub fn sync_worktrees(&self) {
-        if let Err(error) = self.layerfs().maintain() {
+        self.sync_worktrees_idle(&[]);
+    }
+
+    /// Like [`Self::sync_worktrees`], while excluding worktrees overlapping `busy_roots` from
+    /// automatic background build-cache promotion so active Agent turns, scripts, or terminal
+    /// commands are never sampled mid-compile.
+    pub fn sync_worktrees_idle(&self, busy_roots: &[PathBuf]) {
+        if let Err(error) = self.layerfs().maintain_idle(busy_roots) {
             tracing::warn!(%error, "could not sync layerfs worktrees");
         }
     }

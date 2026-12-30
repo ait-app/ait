@@ -7,6 +7,7 @@ mod agent_notices;
 mod bot;
 mod follow;
 mod hub;
+mod layerfs_upkeep;
 #[cfg(unix)]
 mod mcp_socket;
 mod notifications;
@@ -84,6 +85,8 @@ pub(super) struct Server {
     usage_ledger: Option<Arc<SqliteUsageLedger>>,
     /// Agent records closed, with their deferred status written, before the lease is released.
     agent_status: FileBackedAgentRuntimeRegistry,
+    /// Background `LayerFS` worktree upkeep task, stopped cleanly on shutdown or drop.
+    layerfs_upkeep: layerfs_upkeep::Handle,
 }
 
 /// Process-owned listener and data-directory lease, retained across runtime restarts and diagnostics.
@@ -177,12 +180,12 @@ impl Server {
             None => None,
         };
         let launch_instance = instance.clone();
-        let (services, sources, device, usage_ledger, agent_status) =
+        let (services, sources, device, usage_ledger, agent_status, layerfs_upkeep) =
             tokio::task::spawn_blocking(move || {
                 let device =
                     crate::device::load_state(&config.data_dir, launch_instance.server_id)?;
                 let usage_ledger = open_usage_ledger(&config.data_dir);
-                let (mut services, sources, agent_status) = compose_services(
+                let (mut services, sources, agent_status, layerfs_upkeep) = compose_services(
                     &config,
                     address,
                     &launch_instance,
@@ -194,7 +197,14 @@ impl Server {
                     dependencies.daemon = dependencies.daemon.with_diagnostics(diagnostics);
                     services.metadata = metadata::Service::new(dependencies);
                 }
-                Ok::<_, anyhow::Error>((services, sources, device, usage_ledger, agent_status))
+                Ok::<_, anyhow::Error>((
+                    services,
+                    sources,
+                    device,
+                    usage_ledger,
+                    agent_status,
+                    layerfs_upkeep,
+                ))
             })
             .await
             .context("join server initialization")??;
@@ -239,6 +249,7 @@ impl Server {
             publication,
             usage_ledger,
             agent_status,
+            layerfs_upkeep,
         })
     }
 
@@ -262,6 +273,7 @@ impl Server {
             publication,
             usage_ledger,
             agent_status,
+            layerfs_upkeep,
         } = self;
         let cancel = tokio_util::sync::CancellationToken::new();
         let manager_cancel = cancel.clone();
@@ -323,6 +335,7 @@ impl Server {
         }
         .await;
         cancel.cancel();
+        layerfs_upkeep.cancel();
         let manager_result = match tokio::time::timeout(Duration::from_secs(15), manager).await {
             Ok(joined) => joined.context("join publication manager"),
             Err(_) => Err(anyhow::anyhow!(
@@ -374,11 +387,13 @@ async fn persist_agent_status(agent_status: FileBackedAgentRuntimeRegistry, fini
         Err(_) => tracing::error!("Agent status write did not complete"),
     }
 }
-/// Installed services, Hub publication sources and the Agent registry the host closes on exit.
+/// Installed services, Hub publication sources, the Agent registry the host closes on exit,
+/// and the background `LayerFS` upkeep handle.
 type ComposedServices = (
     Services,
     hub::sources::Sources,
     FileBackedAgentRuntimeRegistry,
+    layerfs_upkeep::Handle,
 );
 
 fn compose_services(
@@ -400,6 +415,7 @@ fn compose_services(
     } = compose_providers(&config.data_dir, &storage, &adapters, usage_ledger);
     let WorkspaceServices {
         automation: workspace_automation,
+        upkeep,
         state: workspace_state,
         recovery: workspace_recovery,
         storage: workspace_storage,
@@ -413,6 +429,8 @@ fn compose_services(
     let workspace_automation = Arc::new(Mutex::new(workspace_automation));
     let timeline = open_timeline(&config.data_dir)?;
     let terminals = compose_terminals(&config.data_dir, &storage);
+    let (agent_activity, terminal_activity, layerfs_upkeep) =
+        compose_layerfs_upkeep(upkeep, &storage, &timeline, &terminals);
     let (directory, forge) = compose_directory(
         config,
         &adapters,
@@ -424,11 +442,8 @@ fn compose_services(
     let directory = directory
         .with_worktrees(Arc::new(WorkspaceWorktrees::new(worktrees.clone())))
         .with_workspace_names(workspace_names.clone())
-        .with_activity_source(Arc::new(
-            AgentWorkspaceAttention::new(Box::new(storage.agents.clone()))
-                .with_timeline(timeline.clone()),
-        ))
-        .with_activity_source(Arc::new(terminals.activity_source()));
+        .with_activity_source(agent_activity)
+        .with_activity_source(terminal_activity);
     let agent_execution = compose_provider(
         (storage.agents.clone(), timeline, agent_mcp, usage_ledger),
         (&storage.workspaces, &storage.projects, &config.data_dir),
@@ -484,6 +499,7 @@ fn compose_services(
         },
         storage.publication_sources(),
         storage.agents,
+        layerfs_upkeep,
     ))
 }
 
@@ -768,8 +784,15 @@ fn compose_git(
     (checkout, fetch)
 }
 
+struct UpkeepHooks {
+    managed_worktrees: LocalManagedWorktrees,
+    automation: LocalWorkspaceAutomation,
+    automation_changes: model::changes::Changes,
+}
+
 struct WorkspaceServices {
     automation: WorkspaceAutomation,
+    upkeep: UpkeepHooks,
     state: WorkspaceState,
     recovery: WorkspaceRecovery,
     storage: WorkspaceStorage,
@@ -790,11 +813,12 @@ fn compose_workspace_services(
         &storage.workspaces,
         server_id,
     );
+    let automation_changes = model::changes::Changes::default();
+    let automation_runtime = LocalWorkspaceAutomation::new(Arc::new(LocalProjectConfigStore))
+        .with_activity_changes(automation_changes.clone());
     let workspace_automation = WorkspaceAutomation::new(
         Box::new(storage.workspaces.clone()),
-        Box::new(LocalWorkspaceAutomation::new(Arc::new(
-            LocalProjectConfigStore,
-        ))),
+        Box::new(automation_runtime.clone()),
     );
     let workspace_state = WorkspaceState::new(
         Box::new(AgentWorkspaceAttention::new(Box::new(
@@ -812,10 +836,15 @@ fn compose_workspace_services(
     let workspace_recovery = WorkspaceRecovery::new(
         Box::new(storage.workspaces.clone()),
         Box::new(storage.projects.clone()),
-        Box::new(managed),
+        Box::new(managed.clone()),
     );
     WorkspaceServices {
         automation: workspace_automation,
+        upkeep: UpkeepHooks {
+            managed_worktrees: managed,
+            automation: automation_runtime,
+            automation_changes,
+        },
         state: workspace_state,
         recovery: workspace_recovery,
         storage: workspace_storage,
@@ -929,7 +958,6 @@ fn compose_worktrees(
     managed.remount_worktrees_within(STARTUP_REMOUNT_LIMIT);
     adopt_saved_bases(&managed, workspaces);
     purge_removed_worktrees(managed.clone());
-    sync_layerfs_worktrees(managed.clone());
     let worktrees = Worktrees::new(
         Box::new(projects.clone()),
         Box::new(workspaces.clone()),
@@ -941,6 +969,37 @@ fn compose_worktrees(
     worktrees
 }
 
+/// Shared Workspace activity sources and the background `LayerFS` upkeep handle built from them.
+type UpkeepSources = (
+    Arc<dyn model::workspace::attention::WorkspaceActivitySource>,
+    Arc<dyn model::workspace::attention::WorkspaceActivitySource>,
+    layerfs_upkeep::Handle,
+);
+
+fn compose_layerfs_upkeep(
+    hooks: UpkeepHooks,
+    storage: &Registries,
+    timeline: &provider::storage::timeline::Timeline,
+    terminals: &terminal::service::Terminals,
+) -> UpkeepSources {
+    let agent_activity: Arc<dyn model::workspace::attention::WorkspaceActivitySource> = Arc::new(
+        AgentWorkspaceAttention::new(Box::new(storage.agents.clone()))
+            .with_timeline(timeline.clone()),
+    );
+    let terminal_activity: Arc<dyn model::workspace::attention::WorkspaceActivitySource> =
+        Arc::new(terminals.activity_source());
+    let handle = layerfs_upkeep::spawn(layerfs_upkeep::UpkeepDependencies {
+        managed: hooks.managed_worktrees,
+        workspaces: Arc::new(storage.workspaces.clone()),
+        agents: Arc::new(storage.agents.clone()),
+        activity_sources: vec![agent_activity.clone(), terminal_activity.clone()],
+        automation: hooks.automation,
+        directory_changes: storage.changes.subscribe(),
+        automation_changes: hooks.automation_changes.subscribe(),
+    });
+    (agent_activity, terminal_activity, handle)
+}
+
 /// Delete, on a background thread, archived checkouts an earlier run did not finish deleting.
 fn purge_removed_worktrees(managed: LocalManagedWorktrees) {
     let spawned = std::thread::Builder::new()
@@ -948,25 +1007,6 @@ fn purge_removed_worktrees(managed: LocalManagedWorktrees) {
         .spawn(move || managed.purge_removed());
     if let Err(error) = spawned {
         tracing::warn!(%error, "could not start trashed worktree purge");
-    }
-}
-
-/// Periodically run built-in `LayerFS` worktree checkpointing and idle Store compaction.
-fn sync_layerfs_worktrees(managed: LocalManagedWorktrees) {
-    const INTERVAL: Duration = Duration::from_secs(120);
-    let spawned = std::thread::Builder::new()
-        .name("worktree-layerfs-sync".to_owned())
-        .spawn(move || {
-            let (_tx, rx) = std::sync::mpsc::channel::<()>();
-            while matches!(
-                rx.recv_timeout(INTERVAL),
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-            ) {
-                managed.sync_worktrees();
-            }
-        });
-    if let Err(error) = spawned {
-        tracing::warn!(%error, "could not start layerfs worktree sync loop");
     }
 }
 

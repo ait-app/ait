@@ -1,6 +1,6 @@
 //! Stand-in where `LayerFS` does not run: no worktree is ever its own, and creating one fails.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use domain::workspace::worktrees::{
     SharedStorageCompactOutcome, SharedStorageDoctorOutcome, SharedStoragePoolUsage,
@@ -66,7 +66,10 @@ impl LayerFs {
         Ok(())
     }
 
-    pub(in crate::git::local::worktrees) fn maintain(&self) -> Result<(), WorktreeError> {
+    pub(in crate::git::local::worktrees) fn maintain_idle(
+        &self,
+        _busy_roots: &[PathBuf],
+    ) -> Result<(), WorktreeError> {
         Ok(())
     }
 

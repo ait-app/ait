@@ -209,8 +209,17 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
   每个工作树的记录（`layerfs.json`、检查点快照）在其私有 Git 目录，每个仓库的 Store 和共享基线在公共 Git 目录的
   `layerfs/`。归属按这些记录判断，与当前设置无关。
 - 删除托管工作树前先确认其中没有挂载：读不到挂载表、归属无法判断或卸载失败时返回错误并保留文件，不退回按普通目录删除。
-- daemon 启动时先把未挂载的工作树目录设为只读，再在后台重挂，最多等待 20 秒；之后每 2 分钟保存检查点，并重挂失去 LayerFS
-  进程的工作树。重挂后的文件只有在 HEAD、索引和未完成的合并状态都与该检查点一致时才沿用，否则检出 `HEAD`。
+- daemon 启动时先把未挂载的工作树目录设为只读，再在后台重挂，最多等待 20 秒；之后每 2 分钟执行后台维护
+  （保存检查点、重挂失去 LayerFS 进程的工作树、回收空闲 Store，并为静止空闲的工作树自动提升共享构建缓存基线）。
+  重挂后的文件只有在 HEAD、索引和未完成的合并状态都与该检查点一致时才沿用，否则检出 `HEAD`。
+- 后台维护每次都会汇总未归档且处于忙碌状态的 Workspace 根路径（包含运行中的 Agent 或原生子 Agent、活动终端前台任务、
+  以及正在运行的受管 `scripts` / `setup`，super workspace 同时覆盖全部成员路径）传给 `git-layerfs`，采样失败时保守沿用上次集合；
+  忙碌工作区只保存检查点、绝不参与缓存基线提升。工作区从忙碌转为空闲时，daemon 通过非阻塞变更信号先去抖 5 秒保存检查点，
+  再等待 15 秒静止窗口确认无新写入后触发热基线提升，重新变忙则取消待执行阶段；该能力不暴露任何用户开关或按钮
+  （[ADR-1269](../decisions/workspace/adr-1269-layerfs-worktrees.md)、
+  [ADR-1280](../decisions/workspace/adr-1280-automatic-layerfs-build-cache-sharing.md)）。
+  新建工作树已通过 LayerFS 热基线继承 `target/` 时，`scripts/seed-worktree-target.mjs` 直接跳过而不改动已有产物；
+  与主仓库跨设备时同样安全跳过，不做普通整目录拷贝。
 - Linux 上缺少 macOS `FSEvents`，Workspace 运行时每 2–30 秒轮询侧边栏 Git 摘要。对上次为干净状态的 LayerFS 工作树，
   `LocalCheckout` 在工作树元数据、`HEAD`、`index`、`layerfs.json` 与相关引用/配置均未变化且
   `Worktrees::is_dirty(path) == Ok(Some(false))` 时复用上次快照，避免在空闲挂载点上反复启动 Git 子进程；任意引用、
