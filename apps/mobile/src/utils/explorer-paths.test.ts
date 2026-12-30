@@ -57,6 +57,23 @@ describe("buildAbsoluteExplorerPath", () => {
     );
   });
 
+  it.each([
+    [" notes.txt", "/workspaces/ait/ notes.txt"],
+    ["notes.txt ", "/workspaces/ait/notes.txt "],
+    [" drafts /\tplan.md\n", "/workspaces/ait/ drafts /\tplan.md\n"],
+    [" ", "/workspaces/ait/ "],
+  ])("keeps the whitespace around the entry name in %j", (entryPath, expected) => {
+    expect(buildAbsoluteExplorerPath({ workspaceRoot: "/workspaces/ait", entryPath })).toBe(
+      expected,
+    );
+  });
+
+  it("keeps the whitespace around an already-absolute entry path", () => {
+    expect(
+      buildAbsoluteExplorerPath({ workspaceRoot: "/workspaces/ait", entryPath: "/tmp/ a.txt " }),
+    ).toBe("/tmp/ a.txt ");
+  });
+
   it.each(["", "."])("returns the filesystem root for entry path %j", (entryPath) => {
     expect(buildAbsoluteExplorerPath({ workspaceRoot: "/", entryPath })).toBe("/");
   });
