@@ -125,6 +125,8 @@ API 负责解析路径、完整标识和创建者标签，将资源事实交给 
   访客得到 `forbidden`（[ADR-1236](../decisions/workspace/adr-1236-super-workspace-members.md)）。
 - 把[隔离目录](workspace.md#隔离目录)的改动写回原目录只对所有者和获得整机操作授权的访客开放：原目录可能含有会在主机上执行命令的配置
   （[ADR-1281](../decisions/workspace/adr-1281-layerfs-isolated-directory-workspaces.md)）。
+- 把 Workspace 的文件回滚到某一轮、从某一轮分叉 Workspace，需要整台 Host 或 Project 分享的 `operate` 或 `collaborator`
+  角色，来源 Workspace 必须在分享范围内（[ADR-1278](../decisions/workspace/adr-1278-layerfs-turn-checkpoints-and-rewind.md)）。
 - Workspace 和 Project 的访客不能订阅整台 Host 的事件，也不能使用[目录同步](directory.md)的游标；
   客户端对这类连接改用按范围的读取。
 - 旧版 `operate` 整台 Host 的访客可以调用绝大多数方法，但分享、发布、推送等账号所有者的操作仍被排除，Bot 和定时任务只读。

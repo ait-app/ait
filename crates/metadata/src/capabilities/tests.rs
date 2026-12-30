@@ -8,7 +8,7 @@ use super::*;
 fn declarations_are_complete_and_unique() {
     let declared: Vec<_> = implemented_methods().collect();
     let names: BTreeSet<_> = declared.iter().map(|spec| spec.name).collect();
-    assert_eq!(declared.len(), 59);
+    assert_eq!(declared.len(), 61);
     assert!(names.contains("daemon.host_stats.request"));
     assert!(names.contains("workspace.directory.apply.request"));
     assert!(!names.contains("daemon.get_pairing_offer.request"));

@@ -354,6 +354,9 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   的屏障执行（[ADR-091](../decisions/providers/adr-091-independent-session-execution.md)，修订
   [ADR-088](../decisions/providers/adr-088-provider-catalog-startup-isolation.md)、
   [ADR-032](../decisions/providers/adr-032-daemon-native-provider-execution.md) 的全局串行）。
+- Host 替换 Workspace 的文件时用 `pause_workspaces` 设置同样的屏障：有 Agent 正在运行或启动时放弃，否则关闭这些 Workspace
+  的空闲原生会话并保持屏障，直到返回的句柄被释放；期间的输入排队，随后由恢复流程重启会话
+  （[ADR-1278](../decisions/workspace/adr-1278-layerfs-turn-checkpoints-and-rewind.md)）。
 - 普通原生执行与 Timeline 请求在连接 worker 内同步接纳，再由受追踪的任务等待响应；
   慢速会话操作不占用该连接的 Provider worker。`agent.create.request` 的原生启动同样只占用执行
   响应槽，创建观察与订阅建立仍在各自入口完成，掉线不取消已接纳的创建（其收据照常结算）。
@@ -469,6 +472,9 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   不计忽略文件、嵌套仓库与子模块。重叠轮次、无基线、冲突、脏文件需要过滤器或预算超限时放弃观察。
   宿主把完整结果存成一条随原生轮次保留的 Timeline plugin 记录，空列表清除本轮工作区内的工具估算。大补丁可省略，
   文件清单不截断。客户端保留工作区外的工具记录，点击文件查看该轮补丁。详见 [ADR-1092](../decisions/providers/adr-1092-turn-changes.md)。
+- LayerFS 工作树（含其子目录）中的轮次改用两端的检查点比较，记录带可选的 `checkpoint: { backend, commit }`。原生请求用户审批时、
+  没有留下这条记录的轮次结束时，在后台另存检查点，不阻塞审批或终态。保存失败只写日志
+  （[ADR-1278](../decisions/workspace/adr-1278-layerfs-turn-checkpoints-and-rewind.md)）。
 
 - 原生会话、认证与历史由原生程序持有；provider 的 Timeline SQLite 包含可重建的展示索引，
   也持有避免输入重复执行的收据和宿主记录的改动摘要。schema v9 在 v8 的预设创建首条输入收据标记基础上增加原生历史续读游标。旧数据库自动升级，

@@ -31,6 +31,14 @@ fn repo() -> TempDir {
     dir
 }
 
+/// A comparable turn outside `LayerFS` that changed nothing.
+fn unchanged() -> TurnChanges {
+    TurnChanges {
+        files: Vec::new(),
+        checkpoint: None,
+    }
+}
+
 #[test]
 fn compares_dirty_untracked_and_committed_content_without_touching_the_index() {
     let dir = repo();
@@ -50,7 +58,7 @@ fn compares_dirty_untracked_and_committed_content_without_touching_the_index() {
     fs::write(root.join("new file"), "line\n").unwrap();
     let committed = index();
 
-    let files = baseline.finish().unwrap();
+    let files = baseline.finish().unwrap().files;
     assert_eq!(index(), committed);
     assert_eq!(files.len(), 3);
     assert_eq!(
@@ -70,12 +78,12 @@ fn restored_files_net_to_zero_and_overlapping_turns_have_no_result() {
     let baseline = observer.begin(cwd).unwrap();
     fs::write(dir.path().join("a"), "temp").unwrap();
     fs::write(dir.path().join("a"), "original\n").unwrap();
-    assert_eq!(baseline.finish(), Some(vec![]));
+    assert_eq!(baseline.finish(), Some(unchanged()));
     let left = observer.begin(cwd).unwrap();
     let right = observer.begin(cwd).unwrap();
     assert!(left.finish().is_none());
     assert!(right.finish().is_none());
-    assert_eq!(observer.begin(cwd).unwrap().finish(), Some(vec![]));
+    assert_eq!(observer.begin(cwd).unwrap().finish(), Some(unchanged()));
 }
 
 #[test]
@@ -110,7 +118,7 @@ fn observes_a_first_commit_and_skips_ignored_files() {
     fs::write(root.join("added"), "one\ntwo").unwrap();
     git(root, &["add", "."]);
     git(root, &["commit", "-qm", "first"]);
-    let files = initial.finish().unwrap();
+    let files = initial.finish().unwrap().files;
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].path, "added");
     assert!(files[0].added);
@@ -125,7 +133,7 @@ fn oversized_patch_does_not_hide_the_file_or_other_patches() {
     let baseline = observer.begin(root.to_str().unwrap()).unwrap();
     fs::write(root.join("a"), "line\n".repeat(PATCH_BUDGET / 4)).unwrap();
     fs::write(root.join("b"), "short\n").unwrap();
-    let files = baseline.finish().unwrap();
+    let files = baseline.finish().unwrap().files;
     assert_eq!(files.len(), 2);
     assert_eq!(files[0].additions, PATCH_BUDGET as u64 / 4);
     assert!(files[0].patch.is_none());
@@ -143,7 +151,7 @@ fn nested_checkouts_do_not_disable_sibling_changes_or_create_shared_indices() {
         .begin(root.to_str().unwrap())
         .unwrap();
     fs::write(root.join("b"), "new").unwrap();
-    let files = baseline.finish().unwrap();
+    let files = baseline.finish().unwrap().files;
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].path, "b");
     assert!(!fs::read_dir(root.join(".git")).unwrap().any(|entry| {

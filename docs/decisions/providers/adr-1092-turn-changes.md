@@ -14,6 +14,8 @@ paths:
 
 # ADR-1092：轮次结束时记录 Git 工作树的净改动
 
+- 后续修订：[ADR-1278](../workspace/adr-1278-layerfs-turn-checkpoints-and-rewind.md) 在 LayerFS 工作树中用检查点比较轮次两端，子目录中的轮次也记录，条目增加可选的 `checkpoint`。
+
 ## 背景
 
 工具记录只能说明 Provider 报告了哪些操作。脚本和格式化工具可以改写任意文件，同一行也可能反复编辑或还原。

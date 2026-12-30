@@ -15,6 +15,8 @@ mod layerfs;
 mod storage;
 #[path = "worktrees/super_workspace.rs"]
 mod super_workspace;
+#[path = "worktrees/turns.rs"]
+mod turns;
 
 #[tokio::test]
 async fn host_worktree_subcommand_applies_live_to_workspace_and_checkout_requests() {

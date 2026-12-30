@@ -1,12 +1,14 @@
 //! Adapter from the `git-layerfs` library to Ait's worktree port.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use domain::workspace::worktrees::{
     AppliedDirectory, SharedStorageCompactOutcome, SharedStorageDoctorOutcome,
     SharedStoragePoolUsage, SharedWorkspaceUsage, WorktreeError,
 };
-use git_layerfs::{Error, Settings, Worktrees};
+use git_layerfs::{Error, FileChange, FileChangeKind, Settings, Worktrees};
+use model::workspace::git::TurnFileChange;
 
 use super::CopiedDirectory;
 
@@ -22,6 +24,17 @@ pub(in crate::git::local) struct LayerFs(Worktrees);
 impl LayerFs {
     /// Use the data below `worktrees_root`, with `program` or else the `layerfs` on `PATH`.
     pub(in crate::git::local) fn new(worktrees_root: &Path, program: Option<&Path>) -> Self {
+        Self::with_wait(worktrees_root, program, None)
+    }
+
+    /// Use the data below `worktrees_root`, with `program` or else the `layerfs` on `PATH`.
+    /// `wait` limits how long a call waits for another one that has the same repository;
+    /// `None` keeps the library's minute.
+    pub(in crate::git::local::worktrees) fn with_wait(
+        worktrees_root: &Path,
+        program: Option<&Path>,
+        wait: Option<Duration>,
+    ) -> Self {
         let from_env = |name| {
             std::env::var_os(name)
                 .filter(|value| !value.is_empty())
@@ -32,6 +45,9 @@ impl LayerFs {
             settings.program = program;
         }
         settings.build = from_env(BUILD_ENV);
+        if let Some(wait) = wait {
+            settings.wait = wait;
+        }
         Self(Worktrees::new(settings))
     }
 
@@ -274,6 +290,73 @@ impl LayerFs {
                     .collect()
             })
             .map_err(|error| maintenance_error(&error))
+    }
+
+    /// Save the files of the mounted worktree containing `path`.
+    ///
+    /// # Returns
+    /// The `LayerFS` commit, or `None` when `path` is not in a worktree of this backend.
+    pub(in crate::git::local::worktrees) fn checkpoint(
+        &self,
+        path: &Path,
+    ) -> Result<Option<String>, WorktreeError> {
+        self.0
+            .checkpoint(path)
+            .map(|saved| saved.map(|checkpoint| checkpoint.commit))
+            .map_err(|error| worktree_error(&error))
+    }
+
+    /// Net changes between two commits of the worktree containing `path`, relative to its root,
+    /// with at most `patch_budget` bytes of patches.
+    pub(in crate::git::local::worktrees) fn diff(
+        &self,
+        path: &Path,
+        (from, to): (&str, &str),
+        patch_budget: usize,
+    ) -> Result<Vec<TurnFileChange>, WorktreeError> {
+        self.0
+            .diff(path, from, to, patch_budget)
+            .map(|changes| changes.into_iter().map(turn_change).collect())
+            .map_err(|error| worktree_error(&error))
+    }
+
+    /// Remount the worktree containing `path` with the files of `commit`.
+    ///
+    /// Nothing may use the mount meanwhile. The replaced files stay in the Store.
+    pub(in crate::git::local::worktrees) fn rewind(
+        &self,
+        path: &Path,
+        commit: &str,
+    ) -> Result<String, WorktreeError> {
+        self.0
+            .rewind(path, commit)
+            .map(|checkpoint| checkpoint.commit)
+            .map_err(|error| worktree_error(&error))
+    }
+
+    /// Create and mount a worktree at `target` with the files that the one at `source` had at
+    /// `commit`, with the options and commit of `git worktree add`.
+    pub(in crate::git::local::worktrees) fn fork_at(
+        &self,
+        source: &Path,
+        target: &Path,
+        commit: &str,
+        arguments: &[&str],
+    ) -> Result<(), WorktreeError> {
+        self.0
+            .fork_at(source, target, commit, arguments)
+            .map_err(|error| worktree_error(&error))
+    }
+}
+
+fn turn_change(change: FileChange) -> TurnFileChange {
+    TurnFileChange {
+        path: change.path,
+        added: change.kind == FileChangeKind::Added,
+        deleted: change.kind == FileChangeKind::Deleted,
+        additions: change.additions,
+        deletions: change.deletions,
+        patch: change.patch,
     }
 }
 

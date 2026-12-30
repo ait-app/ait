@@ -3,8 +3,8 @@ use std::sync::{Arc, Mutex};
 
 use domain::workspace::registry::{ProjectMutation, WorkspaceMutation};
 use domain::workspace::worktrees::{
-    AppliedDirectory, CreatedIsolatedDirectory, IsolatedDirectoryCreate, OwnedSuperWorkspace,
-    SuperWorkspaceSlot,
+    AppliedDirectory, CreatedIsolatedDirectory, IsolatedDirectoryCreate, ManagedWorktreeFork,
+    OwnedSuperWorkspace, SuperWorkspaceSlot,
 };
 use model::workspace::registry::{MutationListener, MutationSubscription};
 
@@ -14,6 +14,7 @@ mod archive;
 mod isolated;
 mod provisioning;
 mod super_workspace;
+mod turns;
 
 #[test]
 fn rollback_failures_preserve_the_original_transport_error_category() {
@@ -426,6 +427,10 @@ struct ManagedState {
     directory_inputs: Vec<(String, domain::workspace::worktrees::DirectoryGit)>,
     listed: Vec<ManagedWorktreeInfo>,
     created_inputs: Vec<ManagedWorktreeCreate>,
+    /// Forks asked for; each one gives `create_result` with the wanted branch.
+    forked: Vec<ManagedWorktreeFork>,
+    /// Checkout and commit of each rewind, in order.
+    rewound: Vec<(String, String)>,
     removed: Vec<String>,
     create_result: CreatedManagedWorktree,
     /// Names asked of `create_super_directory`, in order.
@@ -467,6 +472,8 @@ impl Default for Managed {
                     head: Some("a".repeat(40)),
                 }],
                 created_inputs: Vec::new(),
+                forked: Vec::new(),
+                rewound: Vec::new(),
                 removed: Vec::new(),
                 super_directories: Vec::new(),
                 super_repositories: Vec::new(),
@@ -617,6 +624,22 @@ impl ManagedWorktrees for Managed {
         Ok(state.apply_result.clone())
     }
 
+    fn rewind(&self, worktree: &OwnedWorktree, commit: &str) -> Result<(), WorktreeError> {
+        let mut state = self.state.lock().expect("managed");
+        state
+            .rewound
+            .push((worktree.path.clone(), commit.to_owned()));
+        Ok(())
+    }
+
+    fn fork(&self, input: &ManagedWorktreeFork) -> Result<CreatedManagedWorktree, WorktreeError> {
+        let mut state = self.state.lock().expect("managed");
+        state.forked.push(input.clone());
+        Ok(CreatedManagedWorktree {
+            branch_name: input.branch_name.clone(),
+            ..state.create_result.clone()
+        })
+    }
     fn super_project_root(&self) -> Result<String, WorktreeError> {
         Ok("/managed/.super-workspaces".to_owned())
     }

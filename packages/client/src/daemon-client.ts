@@ -790,6 +790,14 @@ export type WorkspaceDirectoryApplyPayload = Extract<
   SessionOutboundMessage,
   { type: "workspace.directory.apply.response" }
 >["payload"];
+export type WorkspaceTurnRewindPayload = Extract<
+  SessionOutboundMessage,
+  { type: "workspace.turn.rewind.response" }
+>["payload"];
+export type WorkspaceTurnForkPayload = Extract<
+  SessionOutboundMessage,
+  { type: "workspace.turn.fork.response" }
+>["payload"];
 export type WorkspaceStoragePayload = Extract<
   SessionOutboundMessage,
   { type: "workspace.storage.get.response" }
@@ -5225,6 +5233,48 @@ export class DaemonClient {
         ...(input.force ? { force: true } : {}),
       },
       // Comparing a large directory has no useful upper bound.
+      timeout: 0,
+    });
+  }
+
+  /**
+   * Replace the files of a workspace with those a turn left behind; `commit` comes from that
+   * turn's Timeline entry. Requires `workspaceTurnCheckpoints`. Failures the host understands
+   * resolve with `commit: null` and an `error`.
+   */
+  rewindWorkspaceTurn(input: {
+    workspaceId: string;
+    commit: string;
+  }): Promise<WorkspaceTurnRewindPayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"workspace.turn.rewind.response">({
+      message: {
+        type: "workspace.turn.rewind.request",
+        workspaceId: input.workspaceId,
+        commit: input.commit,
+      },
+      // Agents finish what they are doing first, and a large tree takes a while to save.
+      timeout: 0,
+    });
+  }
+
+  /**
+   * Create a workspace with the files a turn left behind. Requires `workspaceTurnCheckpoints`.
+   * Failures the host understands resolve with `workspace: null` and an `error`.
+   */
+  forkWorkspaceTurn(input: {
+    sourceWorkspaceId: string;
+    commit: string;
+    branchName?: string;
+    title?: string;
+  }): Promise<WorkspaceTurnForkPayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"workspace.turn.fork.response">({
+      message: {
+        type: "workspace.turn.fork.request",
+        sourceWorkspaceId: input.sourceWorkspaceId,
+        commit: input.commit,
+        ...(input.branchName !== undefined ? { branchName: input.branchName } : {}),
+        ...(input.title !== undefined ? { title: input.title } : {}),
+      },
       timeout: 0,
     });
   }

@@ -10,11 +10,51 @@ use crate::service::agent_manager::auto_archive::Retirement;
 use crate::service::agent_manager::ownership::Barrier;
 use crate::service::agent_runtime::PARENT_AGENT_ID_LABEL;
 
-struct PendingFence {
+pub(super) struct PendingFence {
     ready: oneshot::Receiver<()>,
-    release: oneshot::Sender<()>,
+    release: oneshot::Sender<Vec<String>>,
     done: oneshot::Receiver<Result<(), ErrorCode>>,
     finish: oneshot::Sender<()>,
+}
+
+/// Lanes that reached their fence and wait there.
+pub(super) struct ParkedLanes(Vec<PendingFence>);
+
+impl ParkedLanes {
+    /// Wait until every lane has reached its fence. A lane that ended before is an error, and
+    /// the others stay parked.
+    pub(super) async fn park(mut pending: Vec<PendingFence>) -> (Self, Result<(), ErrorCode>) {
+        let mut result = Ok(());
+        for fence in &mut pending {
+            if (&mut fence.ready).await.is_err() {
+                result = Err(ErrorCode::AgentIo);
+            }
+        }
+        (Self(pending), result)
+    }
+
+    /// Let every lane adopt committed records and close its native sessions of `workspaces`.
+    ///
+    /// # Returns
+    /// The locks that hold the lanes until they are dropped, and the first failure.
+    pub(super) async fn settle(
+        self,
+        workspaces: &[String],
+    ) -> (Vec<oneshot::Sender<()>>, Result<(), ErrorCode>) {
+        let mut waiting = Vec::with_capacity(self.0.len());
+        for fence in self.0 {
+            let _ = fence.release.send(workspaces.to_vec());
+            waiting.push((fence.done, fence.finish));
+        }
+        let mut result = Ok(());
+        let mut holds = Vec::with_capacity(waiting.len());
+        for (done, finish) in waiting {
+            let closed = done.await.unwrap_or(Err(ErrorCode::AgentIo));
+            result = result.and(closed);
+            holds.push(finish);
+        }
+        (holds, result)
+    }
 }
 
 pub(super) fn is_mutation(method: Operation) -> bool {
@@ -187,36 +227,17 @@ impl Router {
                 return;
             };
             let _permit = permit;
-            let mut releases = Vec::with_capacity(pending.len());
-            let mut completions = Vec::with_capacity(pending.len());
-            let mut finishes = Vec::with_capacity(pending.len());
-            let mut ready_error = None;
-            for fence in pending {
-                if fence.ready.await.is_err() {
-                    ready_error.get_or_insert(ErrorCode::AgentIo);
-                }
-                releases.push(fence.release);
-                completions.push(fence.done);
-                finishes.push(fence.finish);
-            }
+            let (parked, ready) = ParkedLanes::park(pending).await;
             let started = std::time::Instant::now();
             let queue_ms = queued.elapsed().as_millis();
             let measured_method = method.as_str();
             let owners = state.owners.clone();
-            let (state, result) = match ready_error {
-                Some(error) => (Some(state), Err(error)),
-                None => execute_blocking(state, method, params, retirement.clone()).await,
+            let (state, result) = match ready {
+                Err(error) => (Some(state), Err(error)),
+                Ok(()) => execute_blocking(state, method, params, retirement.clone()).await,
             };
-            for release in releases {
-                let _ = release.send(());
-            }
-            let mut close_error = None;
-            for done in completions {
-                if let Err(error) = done.await.unwrap_or(Err(ErrorCode::AgentIo)) {
-                    close_error.get_or_insert(error);
-                }
-            }
-            let mut result = result.and_then(|value| close_error.map_or(Ok(value), Err));
+            let (holds, closed) = parked.settle(&[]).await;
+            let mut result = result.and_then(|value| closed.map(|()| value));
             if method == Operation::Delete
                 && let Some(state) = state
                 && let Ok(value) = &result
@@ -231,14 +252,12 @@ impl Router {
                 execution_ms = started.elapsed().as_millis(),
                 "provider.request.completed"
             );
-            for finish in finishes {
-                let _ = finish.send(());
-            }
+            drop(holds);
             let _ = reply.send(result);
         });
     }
 
-    fn fences(
+    pub(super) fn fences(
         &self,
         state: &ExecutionState,
         scopes: BTreeSet<String>,

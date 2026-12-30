@@ -6,6 +6,7 @@ mod include;
 mod isolated;
 pub(in crate::git::local) mod layerfs;
 mod removal;
+pub(super) mod turns;
 
 use std::fs::{File, OpenOptions};
 use std::path::{Component, Path, PathBuf};
@@ -22,9 +23,10 @@ use sha2::{Digest, Sha256};
 use domain::workspace::worktrees::{
     AppliedDirectory, ArchivedWorktreeRestore, ChangeRequestCheckout, CreatedIsolatedDirectory,
     CreatedManagedWorktree, DirectoryGit, IsolatedDirectoryCreate, ManagedWorktreeCreate,
-    ManagedWorktreeInfo, OwnedSuperWorkspace, OwnedWorktree, SharedStorageCompactOutcome,
-    SharedStorageDoctorOutcome, SharedStoragePoolUsage, SharedWorkspaceUsage, SuperWorkspaceSlot,
-    WorkspaceRecoveryRuntimeError, WorktreeChangeRequest, WorktreeCreateMode, WorktreeError,
+    ManagedWorktreeFork, ManagedWorktreeInfo, OwnedSuperWorkspace, OwnedWorktree,
+    SharedStorageCompactOutcome, SharedStorageDoctorOutcome, SharedStoragePoolUsage,
+    SharedWorkspaceUsage, SuperWorkspaceSlot, WorkspaceRecoveryRuntimeError, WorktreeChangeRequest,
+    WorktreeCreateMode, WorktreeError,
 };
 use model::storage::daemon_config::DaemonConfigStore;
 use model::workspace::worktrees::{
@@ -418,6 +420,14 @@ impl ManagedWorktrees for LocalManagedWorktrees {
         force: bool,
     ) -> Result<AppliedDirectory, WorktreeError> {
         isolated::apply(self, root, force)
+    }
+
+    fn rewind(&self, worktree: &OwnedWorktree, commit: &str) -> Result<(), WorktreeError> {
+        self.rewind_worktree(worktree, commit)
+    }
+
+    fn fork(&self, input: &ManagedWorktreeFork) -> Result<CreatedManagedWorktree, WorktreeError> {
+        self.fork_worktree(input)
     }
 
     fn owned(&self, path: &str) -> Result<OwnedWorktree, WorktreeError> {

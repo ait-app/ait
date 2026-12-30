@@ -202,6 +202,8 @@ async fn workspace_management_rules_obey_share_scope() {
         ("workspace.create.request", Rule::WorkspaceCreate),
         ("workspace.archive.request", Rule::WorkspaceManage),
         ("workspace.worktree.create.request", Rule::WorktreeCreate),
+        ("workspace.turn.rewind.request", Rule::WorkspaceManage),
+        ("workspace.turn.fork.request", Rule::WorkspaceFork),
         ("workspace.worktree.archive.request", Rule::WorktreeArchive),
         ("workspace.worktree.list.request", Rule::WorktreePaths),
         ("workspace.open.request", Rule::WorkspaceOpen),

@@ -1,11 +1,13 @@
 //! Stand-in where `LayerFS` does not run: no worktree is ever its own, and creating one fails.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use domain::workspace::worktrees::{
     AppliedDirectory, SharedStorageCompactOutcome, SharedStorageDoctorOutcome,
     SharedStoragePoolUsage, SharedWorkspaceUsage, WorktreeError,
 };
+use model::workspace::git::TurnFileChange;
 
 use super::CopiedDirectory;
 
@@ -22,6 +24,14 @@ impl LayerFs {
         Self
     }
 
+    pub(in crate::git::local::worktrees) fn with_wait(
+        _root: &Path,
+        _program: Option<&Path>,
+        _wait: Option<Duration>,
+    ) -> Self {
+        Self
+    }
+
     pub(in crate::git::local) fn is_used(&self) -> bool {
         false
     }
@@ -32,9 +42,7 @@ impl LayerFs {
         _target: &Path,
         _arguments: &[String],
     ) -> Result<(), WorktreeError> {
-        Err(WorktreeError::Invalid(
-            "LayerFS worktrees require Linux or macOS".to_owned(),
-        ))
+        Err(unsupported())
     }
 
     pub(in crate::git::local::worktrees) fn add_directory(
@@ -132,6 +140,48 @@ impl LayerFs {
     ) -> Result<Vec<SharedStorageDoctorOutcome>, WorktreeError> {
         Ok(Vec::new())
     }
+
+    pub(in crate::git::local::worktrees) fn checkpoint(
+        &self,
+        _path: &Path,
+    ) -> Result<Option<String>, WorktreeError> {
+        Ok(None)
+    }
+
+    pub(in crate::git::local::worktrees) fn diff(
+        &self,
+        _path: &Path,
+        _commits: (&str, &str),
+        _patch_budget: usize,
+    ) -> Result<Vec<TurnFileChange>, WorktreeError> {
+        Err(unsupported_checkpoints())
+    }
+
+    pub(in crate::git::local::worktrees) fn rewind(
+        &self,
+        _path: &Path,
+        _commit: &str,
+    ) -> Result<String, WorktreeError> {
+        Err(unsupported_checkpoints())
+    }
+
+    pub(in crate::git::local::worktrees) fn fork_at(
+        &self,
+        _source: &Path,
+        _target: &Path,
+        _commit: &str,
+        _arguments: &[&str],
+    ) -> Result<(), WorktreeError> {
+        Err(unsupported_checkpoints())
+    }
+}
+
+fn unsupported() -> WorktreeError {
+    WorktreeError::Invalid("LayerFS worktrees require Linux or macOS".to_owned())
+}
+
+fn unsupported_checkpoints() -> WorktreeError {
+    WorktreeError::Invalid("This host does not support turn file checkpoints".to_owned())
 }
 
 #[expect(

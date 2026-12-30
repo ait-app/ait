@@ -276,6 +276,8 @@ async fn workspace_composition_owns_its_requests_before_metadata() {
         ("workspace.worktree.archive.request", json!({})),
         ("workspace.member.add.request", json!({})),
         ("workspace.member.remove.request", json!({})),
+        ("workspace.turn.rewind.request", json!({})),
+        ("workspace.turn.fork.request", json!({})),
     ] {
         let (outbound, mut receiver) = Outbound::new();
         let mut subscriptions = ConnectionSubscriptions::default();
@@ -396,6 +398,8 @@ async fn every_declared_request_routes_to_the_component_that_declares_it() {
                         | "workspace.worktree.archive.request"
                         | "workspace.member.add.request"
                         | "workspace.member.remove.request"
+                        | "workspace.turn.rewind.request"
+                        | "workspace.turn.fork.request"
                 )
             })
             .collect(),

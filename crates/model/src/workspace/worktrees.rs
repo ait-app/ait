@@ -7,8 +7,8 @@ use std::path::Path;
 use domain::workspace::worktrees::{
     AppliedDirectory, ArchivedWorktreeRestore, ChangeRequestCheckout, CreatedIsolatedDirectory,
     CreatedManagedWorktree, CreatedWorktreeWorkspace, DirectoryGit, IsolatedDirectoryCreate,
-    ManagedWorktreeCreate, ManagedWorktreeInfo, OwnedSuperWorkspace, OwnedWorktree,
-    SharedStorageCompactOutcome, SharedStorageDoctorOutcome, SharedStoragePoolUsage,
+    ManagedWorktreeCreate, ManagedWorktreeFork, ManagedWorktreeInfo, OwnedSuperWorkspace,
+    OwnedWorktree, SharedStorageCompactOutcome, SharedStorageDoctorOutcome, SharedStoragePoolUsage,
     SharedWorkspaceUsage, SuperWorkspaceCreation, SuperWorkspaceSlot,
     WorkspaceRecoveryRuntimeError, WorktreeChangeRequest, WorktreeCreation, WorktreeCreationError,
     WorktreeError,
@@ -180,6 +180,36 @@ pub trait ManagedWorktrees: Debug + Send + Sync {
         root: &str,
         force: bool,
     ) -> Result<AppliedDirectory, WorktreeError>;
+
+    /// Replace the files of `worktree` with those it had at the checkpoint `commit`.
+    ///
+    /// Git's HEAD, branch and commits stay, so later commits show as changes in the working
+    /// tree. The replaced files are saved as a checkpoint first. No process may use the
+    /// directory meanwhile. The default refuses, for an adapter that keeps no checkpoints.
+    ///
+    /// # Errors
+    /// Returns `NotAllowed` for a path outside the managed root, `Invalid` for a malformed
+    /// commit or a checkout without checkpoints, and `Io` when `commit` is unknown or a program
+    /// still uses the directory. The files stay as they were then.
+    fn rewind(&self, _worktree: &OwnedWorktree, _commit: &str) -> Result<(), WorktreeError> {
+        Err(WorktreeError::Invalid(
+            "Checkpoints are not supported by this host".to_owned(),
+        ))
+    }
+
+    /// Create one managed checkout with the files another one had at a checkpoint, on a new
+    /// branch from that one's current Git commit. The source stays as it is.
+    ///
+    /// The default refuses, as [`Self::rewind`] does.
+    ///
+    /// # Errors
+    /// Returns the failures of [`Self::rewind`] and [`Self::create`]. A failed call leaves
+    /// neither checkout nor branch where possible.
+    fn fork(&self, _input: &ManagedWorktreeFork) -> Result<CreatedManagedWorktree, WorktreeError> {
+        Err(WorktreeError::Invalid(
+            "Checkpoints are not supported by this host".to_owned(),
+        ))
+    }
 
     /// Directory standing as the root of the Project that owns every super workspace,
     /// created on first use.

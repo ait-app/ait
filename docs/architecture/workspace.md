@@ -239,6 +239,7 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
 - daemon 启动时先把未挂载的工作树目录设为只读，再在后台重挂，最多等待 20 秒；之后每 2 分钟执行后台维护
   （保存检查点、重挂失去 LayerFS 进程的工作树、回收空闲 Store，并为静止空闲的工作树自动提升共享构建缓存基线）。
   重挂后的文件只有在 HEAD、索引和未完成的合并状态都与该检查点一致时才沿用，否则检出 `HEAD`。
+- LayerFS 工作树还在每一轮的两端保存检查点，见[轮次检查点](#轮次检查点)。
 - 后台维护每次都会汇总未归档且处于忙碌状态的 Workspace 根路径（包含运行中的 Agent 或原生子 Agent、活动终端前台任务、
   以及正在运行的受管 `scripts` / `setup`，super workspace 同时覆盖全部成员路径）传给 `git-layerfs`，采样失败时保守沿用上次集合；
   忙碌工作区只保存检查点、绝不参与缓存基线提升。工作区从忙碌转为空闲时，daemon 通过非阻塞变更信号先去抖 5 秒保存检查点，
@@ -413,6 +414,23 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
   调用 `provider_native::workspace::export`，宿主的值优先于调用方的环境覆盖
   （[ADR-344](../decisions/workspace/adr-344-agent-workspace-id-environment.md)）。
 - 该变量只用于定位，不是凭据：MCP 调用仍按凭据（主机凭据下再加 `X-Ait-Agent-Id`）鉴别调用者。
+
+## 轮次检查点
+
+LayerFS 工作树中的轮次把结束时的文件存成检查点，并记在 Timeline 的 `ait/turn-changes` 条目里
+（[轮次规格](turn.md#文件改动)）。Host 以 feature `workspace-turn-checkpoints-v1` 声明下面两个请求
+（[ADR-1278](../decisions/workspace/adr-1278-layerfs-turn-checkpoints-and-rewind.md)）：
+
+- `workspace.turn.rewind.request`（`workspaceId`、`commit`）把整个 checkout 的文件换成检查点中的内容，包括 Git 忽略的文件；
+  `HEAD`、分支和对话不变，暂存区在 `HEAD` 未变时恢复到当时的内容，否则重置为 `HEAD`。执行前先保存当前文件，保存失败就不替换。使用这个 checkout 的任何 Workspace 有轮次在运行时返回
+  `workspace_busy`；空闲的原生会话先关闭，由下一条输入恢复。终端或脚本仍占用目录时返回错误，Ait 不结束它们。
+- `workspace.turn.fork.request`（`sourceWorkspaceId`、`commit`、可选 `branchName` 与 `title`）建立新的 LayerFS 工作树和 Workspace：
+  文件取自检查点，新分支从来源当前的 `HEAD` 开始。分支名缺省为来源分支名加 `-fork`，重名时加后缀。
+  新 Workspace 沿用来源的 Project、写入限制、基础分支和等待信任的状态，随后启动 setup；登记失败时移除工作树和新分支。
+- 只读、已归档的 Workspace 和 super workspace 都拒绝；在 super workspace 目录本身运行的轮次没有检查点。
+  检查点属于来源工作树，工作树删除后不能再使用。
+- 客户端在这一轮的改动卡片展开后显示「回滚文件到此轮」和「从此轮分叉工作区」；没有声明 feature、没有写入权限、只读的时间线
+  或没有检查点的轮次不显示。回滚先确认，分叉成功后打开新 Workspace。
 
 ## 沙箱
 
