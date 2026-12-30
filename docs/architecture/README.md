@@ -210,7 +210,9 @@ RPC envelope 的 JSON 编解码由 `model::rpc` 统一提供；metadata 与 file
   PR 面板提交写操作时，`filesystem` 在执行前重新解析当前分支关联的变更请求，核对其身份和状态
   （[ADR-1089](../decisions/workspace/adr-1089-pull-request-actions.md)）。
 - `filesystem` 通过 `model` 的工作树观察接口提供轮次前后的净改动，`provider` 将其保存在 Timeline
-  （[ADR-1092](../decisions/providers/adr-1092-turn-changes.md)）。
+  （[ADR-1092](../decisions/providers/adr-1092-turn-changes.md)）。LayerFS 工作树的两端是检查点；回滚和分叉由 `api` 组合：
+  `provider` 暂停 Agent，`metadata` 校验并登记，`filesystem` 替换或复制文件
+  （[ADR-1278](../decisions/workspace/adr-1278-layerfs-turn-checkpoints-and-rewind.md)）。
 - `provider` 拥有原生历史适配、Timeline SQLite 展示索引和 preset catalog；沙箱 Workspace 的写入
   confinement 由 agent manager 解析，`provider_native::sandbox` 负责生成平台命令（Linux bubblewrap 见 [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)，macOS Seatbelt 见 [ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)，只读 Workspace 见 [ADR-340](../decisions/workspace/adr-340-read-only-workspace-isolation.md)）；
   原生 Provider 的认证、工具和会话仍由各原生程序持有，不能合并为一个通用数据库入口。

@@ -6,10 +6,15 @@ use serde_json::json;
 
 use super::*;
 use crate::dispatch::State;
-use crate::worktrees::protocol::storage::{EntryStatus, ScanState, StorageEntry, StorageSnapshot};
+use crate::worktrees::protocol::storage::{
+    CompactOutcomeEntry, CompactResponse, DoctorOutcomeEntry, DoctorResponse, EntryStatus,
+    ScanState, SharedPoolEntry, StorageEntry, StorageSnapshot,
+};
 
 const GET: &str = "workspace.storage.get.request";
 const SCAN: &str = "workspace.storage.scan.request";
+const COMPACT: &str = "workspace.storage.compact.request";
+const DOCTOR: &str = "workspace.storage.doctor.request";
 
 fn state(root: &std::path::Path) -> State {
     let runtime = Arc::new(Runtime::new(ServerInfo {
@@ -124,14 +129,18 @@ async fn an_unreadable_registry_starts_nothing() {
 
 #[test]
 fn a_snapshot_has_the_contracted_field_names_and_status_strings() {
-    let entry = |reclaim_path: Option<&str>, status, bytes, truncated| StorageEntry {
-        workspace_id: "wks_a".to_owned(),
-        path: "/worktrees/a".to_owned(),
-        reclaim_path: reclaim_path.map(str::to_owned),
-        status,
-        bytes,
-        truncated,
-    };
+    let entry =
+        |reclaim_path: Option<&str>, status, bytes, truncated, shared_pool: Option<&str>| {
+            StorageEntry {
+                workspace_id: "wks_a".to_owned(),
+                path: "/worktrees/a".to_owned(),
+                reclaim_path: reclaim_path.map(str::to_owned),
+                status,
+                bytes,
+                truncated,
+                shared_pool: shared_pool.map(str::to_owned),
+            }
+        };
     let snapshot = StorageSnapshot {
         state: ScanState::Scanning,
         started_at: Some("2026-12-22T10:00:00.000Z".to_owned()),
@@ -142,11 +151,13 @@ fn a_snapshot_has_the_contracted_field_names_and_status_strings() {
                 EntryStatus::Measured,
                 Some(4096),
                 true,
+                None,
             ),
-            entry(Some("/worktrees"), EntryStatus::Pending, None, false),
-            entry(None, EntryStatus::Missing, None, false),
-            entry(None, EntryStatus::Failed, None, false),
+            entry(Some("/worktrees"), EntryStatus::Pending, None, false, None),
+            entry(None, EntryStatus::Missing, None, false, None),
+            entry(None, EntryStatus::Failed, None, false, None),
         ],
+        shared_pools: Vec::new(),
     };
     let expected = |reclaim_path: Option<&str>, status, bytes: Option<u64>, truncated| {
         json!({
@@ -156,7 +167,7 @@ fn a_snapshot_has_the_contracted_field_names_and_status_strings() {
     };
 
     assert_eq!(
-        serde_json::to_value(snapshot).unwrap(),
+        serde_json::to_value(snapshot).expect("serialize snapshot"),
         json!({
             "state":"scanning",
             "startedAt":"2026-12-22T10:00:00.000Z",
@@ -170,7 +181,130 @@ fn a_snapshot_has_the_contracted_field_names_and_status_strings() {
         })
     );
     assert_eq!(
-        serde_json::to_value([ScanState::Idle, ScanState::Complete]).unwrap(),
+        serde_json::to_value([ScanState::Idle, ScanState::Complete]).expect("serialize states"),
         json!(["idle", "complete"])
+    );
+}
+
+#[test]
+fn shared_storage_snapshot_and_maintenance_responses_match_wire_contract() {
+    let shared_snapshot = StorageSnapshot {
+        state: ScanState::Complete,
+        started_at: Some("2026-12-30T10:00:00.000Z".to_owned()),
+        completed_at: Some("2026-12-30T10:00:02.000Z".to_owned()),
+        entries: vec![StorageEntry {
+            workspace_id: "wks_a".to_owned(),
+            path: "/worktrees/a".to_owned(),
+            reclaim_path: Some("/worktrees/a".to_owned()),
+            status: EntryStatus::Measured,
+            bytes: Some(8192),
+            truncated: false,
+            shared_pool: Some("pool-1".to_owned()),
+        }],
+        shared_pools: vec![SharedPoolEntry {
+            pool: "pool-1".to_owned(),
+            physical_bytes: 2048,
+            logical_bytes: 8192,
+            stored_bytes: 1024,
+            reusable_bytes: 512,
+            active_workspaces: 2,
+            needs_compact: true,
+        }],
+    };
+    assert_eq!(
+        serde_json::to_value(shared_snapshot).expect("serialize shared snapshot"),
+        json!({
+            "state":"complete",
+            "startedAt":"2026-12-30T10:00:00.000Z",
+            "completedAt":"2026-12-30T10:00:02.000Z",
+            "entries":[{
+                "workspaceId":"wks_a","path":"/worktrees/a","reclaimPath":"/worktrees/a",
+                "status":"measured","bytes":8192,"truncated":false,"sharedPool":"pool-1"
+            }],
+            "sharedPools":[{
+                "pool":"pool-1","physicalBytes":2048,"logicalBytes":8192,
+                "storedBytes":1024,"reusableBytes":512,"activeWorkspaces":2,"needsCompact":true
+            }]
+        })
+    );
+    assert_eq!(
+        serde_json::to_value(CompactResponse {
+            outcomes: vec![CompactOutcomeEntry {
+                pool: "pool-1".to_owned(),
+                freed_bytes: 512,
+                physical_bytes_before: 2048,
+                physical_bytes_after: 1536,
+                busy_workspaces: 0,
+            }],
+            shared_pools: Vec::new(),
+        })
+        .expect("serialize compact"),
+        json!({
+            "outcomes":[{
+                "pool":"pool-1","freedBytes":512,
+                "physicalBytesBefore":2048,"physicalBytesAfter":1536,"busyWorkspaces":0
+            }]
+        })
+    );
+    assert_eq!(
+        serde_json::to_value(DoctorResponse {
+            outcomes: vec![DoctorOutcomeEntry {
+                pool: "pool-1".to_owned(),
+                ok: false,
+                message: Some("corrupt pack".to_owned()),
+            }],
+        })
+        .expect("serialize doctor"),
+        json!({
+            "outcomes":[{"pool":"pool-1","ok":false,"message":"corrupt pack"}]
+        })
+    );
+}
+
+#[tokio::test]
+async fn compact_and_doctor_route_validate_and_respect_draining() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let state = state(root.path());
+    // Both run outside the 3 short-job permits, so full short-job permits do not block them.
+    let jobs = state.runtime.jobs.clone().acquire_many_owned(3).await;
+    assert_eq!(
+        respond(&state, COMPACT, json!({})).await["result"],
+        json!({"outcomes":[]})
+    );
+    assert_eq!(
+        respond(&state, DOCTOR, json!({"pool":"pool-1"})).await["result"],
+        json!({"outcomes":[]})
+    );
+    drop(jobs);
+
+    for method in [COMPACT, DOCTOR] {
+        for invalid in [
+            json!(null),
+            json!([]),
+            json!({"pool": ""}),
+            json!({"pool": "   "}),
+            json!({"unknown": true}),
+        ] {
+            assert_eq!(
+                execute(
+                    &state.workspace_storage,
+                    &state.runtime,
+                    &method.into(),
+                    invalid.clone()
+                ),
+                Err(ErrorCode::InvalidMessage),
+                "{method} {invalid}"
+            );
+        }
+    }
+
+    state.runtime.cancellation.cancel();
+    assert_eq!(
+        respond(&state, COMPACT, json!({})).await["code"],
+        "server_draining"
+    );
+    assert_eq!(
+        respond(&state, DOCTOR, json!({})).await["code"],
+        "server_draining"
     );
 }

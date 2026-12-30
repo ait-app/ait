@@ -2,9 +2,14 @@ import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { Check, RotateCw } from "lucide-react-native";
+import { Check, HardDrive, RotateCw, ShieldCheck } from "lucide-react-native";
 import { useShallow } from "zustand/shallow";
-import type { WorkspaceStorageEntry } from "@ait/protocol/workspace-storage";
+import type {
+  WorkspaceStorageCompactOutcome,
+  WorkspaceStorageDoctorOutcome,
+  WorkspaceStorageEntry,
+  WorkspaceStorageSharedPool,
+} from "@ait/protocol/workspace-storage";
 import { SettingsSection } from "@/components/settings/headings/settings-section";
 import { Button } from "@/components/ui/button";
 import { accentForegroundIconColorMapping } from "@/components/ui/icon-color";
@@ -24,8 +29,10 @@ import {
   measuredTotal,
   scanProgress,
   strands,
+  summarizeSharedStorage,
   unlistedWorkspaces,
   type ArchiveEffect,
+  type SharedStorageSummary,
   type StorageRow,
 } from "./model";
 import { useWorkspaceStorage } from "./queries";
@@ -33,6 +40,7 @@ import { useWorkspaceStorage } from "./queries";
 const ThemedCheck = withUnistyles(Check);
 const NO_WORKSPACES: readonly WorkspaceDescriptor[] = [];
 const NO_ENTRIES: readonly WorkspaceStorageEntry[] = [];
+const NO_SHARED_POOLS: readonly WorkspaceStorageSharedPool[] = [];
 
 /**
  * One host's Storage page in Settings: how much disk each Workspace's folder uses, measured when
@@ -41,8 +49,25 @@ const NO_ENTRIES: readonly WorkspaceStorageEntry[] = [];
 export function WorkspaceStorageSettingsPage({ serverId }: { serverId: string }) {
   const { t } = useTranslation();
   const toast = useToast();
-  const { storage, connected, supported, restricted, loading, scanning, error, scan } =
-    useWorkspaceStorage(serverId);
+  const {
+    storage,
+    connected,
+    supported,
+    maintenanceSupported,
+    restricted,
+    loading,
+    scanning,
+    error,
+    scan,
+    compacting,
+    compactResult,
+    compactError,
+    compact,
+    checking,
+    doctorResult,
+    doctorError,
+    doctor,
+  } = useWorkspaceStorage(serverId);
   const workspaces = useSessionStore(
     useShallow((state) => {
       const known = state.sessions[serverId]?.workspaces;
@@ -53,7 +78,12 @@ export function WorkspaceStorageSettingsPage({ serverId }: { serverId: string })
     (state) => state.sessions[serverId]?.hasHydratedWorkspaces ?? false,
   );
   const entries = storage?.entries ?? NO_ENTRIES;
+  const sharedPools = storage?.sharedPools ?? NO_SHARED_POOLS;
   const rows = useMemo(() => buildStorageRows(entries, workspaces), [entries, workspaces]);
+  const sharedSummary = useMemo(
+    () => summarizeSharedStorage(sharedPools, rows),
+    [sharedPools, rows],
+  );
   // The host keeps a directory for a Workspace opened after the scan, so they count as its users.
   const unlisted = useMemo(() => unlistedWorkspaces(entries, workspaces), [entries, workspaces]);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
@@ -160,6 +190,8 @@ export function WorkspaceStorageSettingsPage({ serverId }: { serverId: string })
   );
   const handleArchiveRow = useCallback((row: StorageRow) => void archiveRow(row), [archiveRow]);
   const handleScan = useCallback(() => void scan(), [scan]);
+  const handleCompact = useCallback(() => void compact(), [compact]);
+  const handleDoctor = useCallback(() => void doctor(), [doctor]);
 
   const available = connected && supported;
   const scanned = storage !== null && storage.state !== "idle";
@@ -201,6 +233,21 @@ export function WorkspaceStorageSettingsPage({ serverId }: { serverId: string })
         </View>
       ) : (
         <>
+          {sharedSummary ? (
+            <SharedStorageCard
+              summary={sharedSummary}
+              maintenanceSupported={maintenanceSupported}
+              disabled={busy || scanning}
+              compacting={compacting}
+              compactResult={compactResult}
+              compactError={compactError}
+              onCompact={handleCompact}
+              checking={checking}
+              doctorResult={doctorResult}
+              doctorError={doctorError}
+              onDoctor={handleDoctor}
+            />
+          ) : null}
           {rows.length > 0 ? (
             <Text style={styles.summary} testID="workspace-storage-summary">
               {summaryText(t, rows, storage)}
@@ -357,6 +404,7 @@ function bulkMessage(t: Translate, count: number, effect: ArchiveEffect): string
     ),
   );
   const unsaved = [...atRisk.values()].filter((row) => hasUncommittedChanges(row.workspace));
+  const isolated = [...atRisk.values()].filter((row) => row.workspace.isolatedDirectory);
   const repositories = deleted.flatMap((directory) => directory.repositories);
   // Named by the Workspace opened on it when that is selected, otherwise by the folder itself.
   const folders = deleted
@@ -371,6 +419,7 @@ function bulkMessage(t: Translate, count: number, effect: ArchiveEffect): string
     gone.length > 0 ? t("workspaceStorage.bulk.missing", { names: paths(gone) }) : null,
     held.length > 0 ? t("workspaceStorage.bulk.held", { names: paths(held) }) : null,
     unsaved.length > 0 ? t("workspaceStorage.bulk.unsaved", { names: names(unsaved) }) : null,
+    isolated.length > 0 ? t("workspaceStorage.bulk.isolated", { names: names(isolated) }) : null,
     folders.length > 0 ? t("workspaceStorage.bulk.folders", { names: folders.join(", ") }) : null,
     repositories.length > 0
       ? t("workspaceStorage.bulk.repositories", { names: names(repositories) })
@@ -419,6 +468,14 @@ function rowMessage(t: Translate, row: StorageRow, effect: ArchiveEffect): strin
       deletesLine(t, directory),
       t("workspaceStorage.single.wholeFolder"),
       t("workspace.git.actions.archiveWarning.superWorkspace", { projects }),
+    ]);
+  }
+  const original = row.workspace.isolatedDirectory?.sourceDirectory;
+  if (original) {
+    return paragraphs([
+      closes,
+      deletesLine(t, directory),
+      t("workspace.git.actions.archiveWarning.isolatedDirectory", { directory: original }),
     ]);
   }
   return paragraphs([
@@ -496,6 +553,14 @@ function StorageRowView({
           {`${workspace.projectDisplayName} · ${row.path}`}
         </Text>
         {note ? <Text style={settingsStyles.rowHint}>{note}</Text> : null}
+        {row.sharedPool ? (
+          <Text
+            style={settingsStyles.rowHint}
+            testID={`workspace-storage-shared-hint-${row.workspaceId}`}
+          >
+            {t("workspaceStorage.shared.sharedHint")}
+          </Text>
+        ) : null}
       </View>
       <Text style={styles.size} testID={`workspace-storage-size-${row.workspaceId}`}>
         {rowSize(t, row)}
@@ -560,6 +625,193 @@ function Checkbox({
       {checked ? <ThemedCheck size={14} uniProps={accentForegroundIconColorMapping} /> : null}
     </Pressable>
   );
+}
+
+function SharedStorageCard({
+  summary,
+  maintenanceSupported,
+  disabled,
+  compacting,
+  compactResult,
+  compactError,
+  onCompact,
+  checking,
+  doctorResult,
+  doctorError,
+  onDoctor,
+}: {
+  summary: SharedStorageSummary;
+  maintenanceSupported: boolean;
+  disabled: boolean;
+  compacting: boolean;
+  compactResult: readonly WorkspaceStorageCompactOutcome[] | null;
+  compactError: string | null;
+  onCompact: () => void;
+  checking: boolean;
+  doctorResult: readonly WorkspaceStorageDoctorOutcome[] | null;
+  doctorError: string | null;
+  onDoctor: () => void;
+}) {
+  const { t } = useTranslation();
+  const subtitle =
+    summary.activeWorkspaces === 1
+      ? t("workspaceStorage.shared.subtitle", {
+          workspaces: summary.activeWorkspaces,
+        })
+      : t("workspaceStorage.shared.subtitlePlural", {
+          workspaces: summary.activeWorkspaces,
+        });
+  const savedLabel =
+    summary.savedPercent !== null
+      ? t("workspaceStorage.shared.dedupSavedWithPercent", {
+          size: bytes(summary.savedBytes),
+          percent: summary.savedPercent,
+        })
+      : bytes(summary.savedBytes);
+  const doctorHealthy = doctorResult ? doctorResult.every((outcome) => outcome.ok) : true;
+
+  return (
+    <View style={[settingsStyles.card, styles.sharedCard]} testID="workspace-storage-shared-card">
+      <View style={styles.sharedHeader}>
+        <View style={styles.grow}>
+          <Text style={settingsStyles.rowTitle}>{t("workspaceStorage.shared.title")}</Text>
+          <Text style={settingsStyles.rowHint}>{subtitle}</Text>
+        </View>
+        {maintenanceSupported ? (
+          <View style={styles.sharedActions}>
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={HardDrive}
+              loading={compacting}
+              disabled={disabled || checking}
+              onPress={onCompact}
+              testID="workspace-storage-shared-compact"
+            >
+              {compacting
+                ? t("workspaceStorage.shared.compacting")
+                : t("workspaceStorage.shared.compact")}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={ShieldCheck}
+              loading={checking}
+              disabled={disabled || compacting}
+              onPress={onDoctor}
+              testID="workspace-storage-shared-doctor"
+            >
+              {checking
+                ? t("workspaceStorage.shared.checking")
+                : t("workspaceStorage.shared.doctor")}
+            </Button>
+          </View>
+        ) : null}
+      </View>
+
+      <View style={styles.sharedMetrics} testID="workspace-storage-shared-metrics">
+        <View style={styles.sharedMetric}>
+          <Text style={settingsStyles.rowHint}>{t("workspaceStorage.shared.logicalTotal")}</Text>
+          <Text style={styles.sharedMetricValue} testID="workspace-storage-shared-logical">
+            {bytes(summary.logicalBytes)}
+          </Text>
+        </View>
+        <View style={styles.sharedMetric}>
+          <Text style={settingsStyles.rowHint}>{t("workspaceStorage.shared.physicalUsage")}</Text>
+          <Text style={styles.sharedMetricValue} testID="workspace-storage-shared-physical">
+            {bytes(summary.physicalBytes)}
+          </Text>
+        </View>
+        <View style={styles.sharedMetric}>
+          <Text style={settingsStyles.rowHint}>{t("workspaceStorage.shared.dedupSaved")}</Text>
+          <Text style={styles.sharedMetricValue} testID="workspace-storage-shared-saved">
+            {savedLabel}
+          </Text>
+        </View>
+        <View style={styles.sharedMetric}>
+          <Text style={settingsStyles.rowHint}>{t("workspaceStorage.shared.reclaimable")}</Text>
+          <Text style={styles.sharedMetricValue} testID="workspace-storage-shared-reclaimable">
+            {bytes(summary.reusableBytes)}
+          </Text>
+        </View>
+      </View>
+
+      {summary.needsCompact ? (
+        <Text style={settingsStyles.rowHint} testID="workspace-storage-shared-needs-compact">
+          {t("workspaceStorage.shared.needsCompactHint")}
+        </Text>
+      ) : null}
+      {compactError ? (
+        <Text accessibilityRole="alert" style={settingsStyles.rowError}>
+          {compactError}
+        </Text>
+      ) : null}
+      {compactResult ? (
+        <Text style={styles.feedbackText} testID="workspace-storage-shared-compact-result">
+          {compactSummaryText(t, compactResult)}
+        </Text>
+      ) : null}
+      {doctorError ? (
+        <Text accessibilityRole="alert" style={settingsStyles.rowError}>
+          {doctorError}
+        </Text>
+      ) : null}
+      {doctorResult ? (
+        <Text
+          accessibilityRole={doctorHealthy ? undefined : "alert"}
+          style={doctorHealthy ? styles.feedbackText : settingsStyles.rowError}
+          testID="workspace-storage-shared-doctor-result"
+        >
+          {doctorSummaryText(t, doctorResult)}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function compactSummaryText(
+  t: Translate,
+  outcomes: readonly WorkspaceStorageCompactOutcome[],
+): string {
+  const freed = outcomes.reduce((total, item) => total + item.freedBytes, 0);
+  const before = outcomes.reduce((total, item) => total + item.physicalBytesBefore, 0);
+  const after = outcomes.reduce((total, item) => total + item.physicalBytesAfter, 0);
+  const busy = outcomes.reduce((total, item) => total + item.busyWorkspaces, 0);
+  if (freed > 0 && busy > 0) {
+    return t("workspaceStorage.shared.compactFreedWithBusy", {
+      freed: bytes(freed),
+      before: bytes(before),
+      after: bytes(after),
+      busy,
+    });
+  }
+  if (freed > 0) {
+    return t("workspaceStorage.shared.compactFreed", {
+      freed: bytes(freed),
+      before: bytes(before),
+      after: bytes(after),
+    });
+  }
+  if (busy > 0) {
+    return t("workspaceStorage.shared.compactBusy", { busy });
+  }
+  return t("workspaceStorage.shared.compactAlreadyCompact", { after: bytes(after) });
+}
+
+function doctorSummaryText(
+  t: Translate,
+  outcomes: readonly WorkspaceStorageDoctorOutcome[],
+): string {
+  const failed = outcomes.filter((item) => !item.ok);
+  if (failed.length === 0) {
+    return t("workspaceStorage.shared.doctorAllOk");
+  }
+  // A pool's id means nothing to the user, so a failure without a message gets a general text.
+  const messages = new Set(failed.map((item) => item.message?.trim()).filter(Boolean));
+  if (messages.size === 0) {
+    return t("workspaceStorage.shared.doctorIssuesUnspecified");
+  }
+  return t("workspaceStorage.shared.doctorIssues", { details: [...messages].join("; ") });
 }
 
 const styles = StyleSheet.create((theme) => ({
@@ -627,5 +879,40 @@ const styles = StyleSheet.create((theme) => ({
   },
   disabled: {
     opacity: theme.opacity[50],
+  },
+  sharedCard: {
+    padding: theme.spacing[3],
+    gap: theme.spacing[3],
+  },
+  sharedHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: theme.spacing[3],
+  },
+  sharedActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: theme.spacing[2],
+  },
+  sharedMetrics: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: theme.spacing[4],
+  },
+  sharedMetric: {
+    minWidth: 110,
+    gap: 2,
+  },
+  sharedMetricValue: {
+    color: theme.colors.foreground,
+    fontSize: theme.fontSize.base,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+  feedbackText: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
   },
 }));

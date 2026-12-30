@@ -7,6 +7,7 @@ use super::*;
 use crate::service::agent_execution::Operation as Op;
 
 mod cached_timeline;
+mod pause;
 use provider_core::ports::agent_session::{
     AgentClient, AgentResumePurpose, AgentSession, AgentSessionSpec,
 };

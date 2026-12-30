@@ -34,6 +34,7 @@ export function useWorkspaceScreenArchive({
     name: descriptor.name,
     workspaceKind: descriptor.workspaceKind,
     superWorkspace: descriptor.superWorkspace,
+    isolatedDirectory: descriptor.isolatedDirectory,
     workspaceDirectory: descriptor.workspaceDirectory ?? null,
     isDirty: descriptor.gitRuntime?.isDirty,
     aheadOfOrigin: descriptor.gitRuntime?.aheadOfOrigin,
@@ -58,6 +59,7 @@ export function useWorkspaceScreenArchive({
     workspaceId: workspace?.id ?? "",
     workspaceKind: workspace?.workspaceKind ?? "directory",
     superWorkspace: workspace?.superWorkspace,
+    isolatedDirectory: workspace?.isolatedDirectory,
     name: workspace?.name ?? "",
     isDirty,
     aheadOfOrigin,
@@ -110,5 +112,7 @@ function getWorktreeArchiveWarningLabels(
       ),
     superWorkspace: (projects) =>
       t("workspace.git.actions.archiveWarning.superWorkspace", { projects }),
+    isolatedDirectory: (directory) =>
+      t("workspace.git.actions.archiveWarning.isolatedDirectory", { directory }),
   };
 }

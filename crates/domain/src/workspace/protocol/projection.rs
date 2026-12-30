@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use super::workspace::{
-    SuperWorkspaceMemberPayload, SuperWorkspacePayload, WorkspaceDescriptorPayload,
-    WorkspaceProjectDescriptorPayload,
+    IsolatedDirectoryPayload, SuperWorkspaceMemberPayload, SuperWorkspacePayload,
+    WorkspaceDescriptorPayload, WorkspaceProjectDescriptorPayload,
 };
 use crate::workspace::activity::WorkspaceStateBucket;
 use crate::workspace::records::{
@@ -62,8 +62,7 @@ pub fn workspace_descriptor(
             .and_then(|root| Path::new(root).file_name())
             .and_then(|name| name.to_str())
             .map(str::to_owned),
-        initial_branch: workspace
-            .is_managed_worktree
+        initial_branch: (workspace.is_managed_worktree && !workspace.is_isolated_directory())
             .then(|| workspace.display_name.clone()),
         project_kind: project.map_or_else(
             || match workspace.kind {
@@ -76,6 +75,13 @@ pub fn workspace_descriptor(
         ),
         workspace_kind: workspace.kind,
         super_workspace: workspace.super_workspace.as_ref().map(super_workspace),
+        isolated_directory: workspace
+            .main_repo_root
+            .as_ref()
+            .filter(|_| workspace.is_isolated_directory())
+            .map(|source| IsolatedDirectoryPayload {
+                source_directory: source.clone(),
+            }),
         sandbox: workspace.sandbox,
         name: workspace.display_name().to_owned(),
         title: workspace.title.clone(),

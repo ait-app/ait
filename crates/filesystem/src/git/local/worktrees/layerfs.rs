@@ -9,15 +9,24 @@
 )]
 mod backend;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-pub(super) use backend::LayerFs;
+pub(in crate::git::local) use backend::LayerFs;
 
 /// Configured `gitWorktreeSubcommand` value that selects the `LayerFS` backend.
 const SUBCOMMAND: &str = "layerfs";
 
 /// Whether `LayerFS` runs on this system. Elsewhere every worktree is a plain Git one.
 pub(super) const SUPPORTED: bool = cfg!(any(target_os = "linux", target_os = "macos"));
+
+/// A copy of a directory outside Git that is kept in `LayerFS`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct CopiedDirectory {
+    /// Original directory.
+    pub(super) source: PathBuf,
+    /// Mountpoint of the copy.
+    pub(super) root: PathBuf,
+}
 
 /// Report whether `subcommand` selects the `LayerFS` worktree backend.
 pub(crate) fn is_layerfs_subcommand(subcommand: &str) -> bool {

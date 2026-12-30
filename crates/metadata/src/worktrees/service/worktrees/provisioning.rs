@@ -1,12 +1,12 @@
 //! Adapter from the unified Workspace creation port to the shared worktree service.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use domain::workspace::worktrees::{
-    CreatedWorktreeWorkspace, DirectoryGit, SuperWorkspaceCreation, WorktreeAction,
-    WorktreeCreation, WorktreeCreationError, WorktreeError,
+    CreatedIsolatedDirectory, CreatedWorktreeWorkspace, DirectoryGit, SuperWorkspaceCreation,
+    WorktreeAction, WorktreeCreation, WorktreeCreationError, WorktreeError,
 };
-use model::workspace::worktrees::WorktreeProvisioning;
+use model::workspace::worktrees::{ManagedWorktrees, WorktreeProvisioning};
 
 use super::{CreateAction, CreateWorktree, Worktrees, WorktreesError};
 
@@ -14,13 +14,20 @@ use super::{CreateAction, CreateWorktree, Worktrees, WorktreesError};
 #[derive(Debug, Clone)]
 pub struct WorkspaceWorktrees {
     worktrees: Arc<Mutex<Worktrees>>,
+    /// The adapter of `worktrees`, for reads that must not wait for its running creation.
+    managed: Arc<dyn ManagedWorktrees>,
 }
 
 impl WorkspaceWorktrees {
     /// Bind unified workspace creation to an existing shared worktree service.
     #[must_use]
     pub fn new(worktrees: Arc<Mutex<Worktrees>>) -> Self {
-        Self { worktrees }
+        let managed = worktrees
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .managed
+            .clone();
+        Self { worktrees, managed }
     }
 }
 
@@ -123,6 +130,16 @@ impl WorktreeProvisioning for WorkspaceWorktrees {
         Ok(CreatedWorktreeWorkspace {
             workspace: created.workspace,
             project: created.project,
+        })
+    }
+
+    fn isolated_directory(&self, cwd: &str) -> Option<CreatedIsolatedDirectory> {
+        self.managed.isolated_source(cwd).ok()??;
+        let root = self.managed.owned(cwd).ok()?.path;
+        Some(CreatedIsolatedDirectory {
+            source: self.managed.isolated_source(&root).ok()??,
+            root,
+            workspace_cwd: cwd.to_owned(),
         })
     }
 

@@ -1,4 +1,7 @@
 //! Net worktree changes without modifying the checkout's index, refs or object store.
+//!
+//! In a `LayerFS` worktree the two ends of a turn are checkpoints of the files, which also keeps
+//! them over a crash and lets the user go back to them. Elsewhere they are private Git trees.
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -6,9 +9,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use model::workspace::git::{TurnBaseline, TurnChangeObserver, TurnFileChange};
+use model::workspace::git::{
+    TurnBaseline, TurnChangeObserver, TurnChanges, TurnCheckpoint, TurnFileChange,
+};
 use tempfile::TempDir;
 
+use super::worktrees::{LocalManagedWorktrees, turns::TurnWorktree};
 use crate::support::process::{self, Bounds};
 
 const DEADLINE: Duration = Duration::from_secs(2);
@@ -21,62 +27,172 @@ const PATCH_BUDGET: usize = 256 * 1024;
 #[derive(Debug, Default)]
 pub struct GitTurnChanges {
     active: Mutex<HashMap<PathBuf, Weak<AtomicBool>>>,
+    managed: Option<LocalManagedWorktrees>,
 }
 
 #[derive(Debug)]
 struct Observation {
     exclusive: Arc<AtomicBool>,
-    baseline: Option<(Checkout, String)>,
+    baseline: Option<Baseline>,
+}
+
+/// The files at the start of a turn.
+#[derive(Debug)]
+enum Baseline {
+    /// A tree in a private object directory.
+    Git(Checkout, String),
+    /// A checkpoint, or `None` when an overlapping turn rules out a comparison and only the end
+    /// of this one is saved.
+    LayerFs(TurnWorktree, Option<TurnCheckpoint>),
+}
+
+impl GitTurnChanges {
+    /// Take checkpoints in the `LayerFS` worktrees of `managed`.
+    #[must_use]
+    pub fn with_worktrees(mut self, managed: LocalManagedWorktrees) -> Self {
+        self.managed = Some(managed);
+        self
+    }
+
+    fn worktree(&self, cwd: &Path) -> Option<TurnWorktree> {
+        self.managed.as_ref()?.turn_worktree(cwd)
+    }
+
+    /// Join the turns running at `root`; the flag is false once two of them overlapped.
+    fn join(&self, root: &Path) -> Option<Arc<AtomicBool>> {
+        let mut active = self.active.lock().ok()?;
+        active.retain(|_, group| group.strong_count() > 0);
+        if let Some(group) = active.get(root).and_then(Weak::upgrade) {
+            group.store(false, Ordering::Release);
+            return Some(group);
+        }
+        let group = Arc::new(AtomicBool::new(true));
+        active.insert(root.to_owned(), Arc::downgrade(&group));
+        Some(group)
+    }
 }
 
 impl TurnChangeObserver for GitTurnChanges {
     fn begin(&self, cwd: &str) -> Option<Box<dyn TurnBaseline>> {
-        let root = Path::new(cwd).canonicalize().ok()?;
+        let cwd = Path::new(cwd).canonicalize().ok()?;
+        let worktree = self.worktree(&cwd);
+        let root = worktree.as_ref().map_or(&*cwd, TurnWorktree::root);
         if !root.join(".git").exists() {
             return None;
         }
-        let exclusive = {
-            let mut active = self.active.lock().ok()?;
-            active.retain(|_, group| group.strong_count() > 0);
-            if let Some(group) = active.get(&root).and_then(Weak::upgrade) {
-                group.store(false, Ordering::Release);
-                group
-            } else {
-                let group = Arc::new(AtomicBool::new(true));
-                active.insert(root.clone(), Arc::downgrade(&group));
-                group
+        let exclusive = self.join(root)?;
+        let checkpoint = worktree.and_then(|worktree| {
+            let saved = save(&worktree)?;
+            Some((worktree, saved))
+        });
+        let alone = exclusive.load(Ordering::Acquire);
+        let baseline = match checkpoint {
+            Some((worktree, before)) => Some(Baseline::LayerFs(worktree, alone.then_some(before))),
+            None if alone && cwd.join(".git").exists() => {
+                Checkout::open(cwd).and_then(|mut checkout| {
+                    let tree = checkout.tree()?;
+                    Some(Baseline::Git(checkout, tree))
+                })
             }
-        };
-        let baseline = if exclusive.load(Ordering::Acquire) {
-            Checkout::open(root).and_then(|mut checkout| {
-                let tree = checkout.tree()?;
-                Some((checkout, tree))
-            })
-        } else {
-            None
+            None => None,
         };
         Some(Box::new(Observation {
             exclusive,
             baseline,
         }))
     }
+
+    fn checkpoint(&self, cwd: &str) {
+        if let Ok(cwd) = Path::new(cwd).canonicalize()
+            && let Some(worktree) = self.worktree(&cwd)
+        {
+            save(&worktree);
+        }
+    }
+}
+
+/// Checkpoint `worktree`; `None` when `LayerFS` does not hold it or could not save it.
+fn save(worktree: &TurnWorktree) -> Option<TurnCheckpoint> {
+    worktree.checkpoint().unwrap_or_else(|error| {
+        tracing::warn!(root = %worktree.root().display(), %error, "could not checkpoint a turn");
+        None
+    })
 }
 
 impl TurnBaseline for Observation {
-    fn finish(self: Box<Self>) -> Option<Vec<TurnFileChange>> {
-        if !self.exclusive.load(Ordering::Acquire) {
-            return None;
+    fn finish(self: Box<Self>) -> Option<TurnChanges> {
+        let exclusive = || self.exclusive.load(Ordering::Acquire);
+        match self.baseline? {
+            Baseline::Git(mut checkout, before) => {
+                if !exclusive() {
+                    return None;
+                }
+                checkout.deadline = Instant::now() + DEADLINE;
+                let after = checkout.tree()?;
+                if !exclusive() {
+                    return None;
+                }
+                let files = if before == after {
+                    Vec::new()
+                } else {
+                    checkout.compare(&before, &after)?
+                };
+                Some(TurnChanges {
+                    files,
+                    checkpoint: None,
+                })
+            }
+            Baseline::LayerFs(worktree, before) => {
+                // The end of an overlapping turn is saved as well, although nothing is told
+                // about it.
+                let after = save(&worktree)?;
+                let before = before.filter(|_| exclusive())?;
+                let files = compare_checkpoints(&worktree, &before, &after)?;
+                Some(TurnChanges {
+                    files,
+                    checkpoint: Some(after),
+                })
+            }
         }
-        let (mut checkout, before) = self.baseline?;
-        checkout.deadline = Instant::now() + DEADLINE;
-        let after = checkout.tree()?;
-        if !self.exclusive.load(Ordering::Acquire) {
-            return None;
+    }
+}
+
+fn compare_checkpoints(
+    worktree: &TurnWorktree,
+    before: &TurnCheckpoint,
+    after: &TurnCheckpoint,
+) -> Option<Vec<TurnFileChange>> {
+    let mut files = worktree
+        .diff((before, after), PATCH_BUDGET)
+        .inspect_err(|error| {
+            tracing::warn!(root = %worktree.root().display(), %error, "could not compare a turn");
+        })
+        .ok()?;
+    if files.iter().any(|file| file.patch.is_some()) {
+        hide_filtered(worktree.root(), &mut files);
+    }
+    worktree.relative_to_agent(&mut files);
+    Some(files)
+}
+
+/// Drop the patches of files that a Git filter converts, because checkpoints hold the converted
+/// content, such as decrypted text. Drops every patch when Git cannot tell which they are.
+fn hide_filtered(root: &Path, files: &mut [TurnFileChange]) {
+    let checkout = Checkout::open(root.to_owned()).and_then(|mut checkout| {
+        checkout.load_filters()?;
+        Some(checkout)
+    });
+    for files in files.chunks_mut(96) {
+        let paths = files.iter().map(|file| &*file.path).collect::<Vec<_>>();
+        let plain = checkout
+            .as_ref()
+            .and_then(|checkout| checkout.are_plain(&paths))
+            .unwrap_or_default();
+        for (index, file) in files.iter_mut().enumerate() {
+            if plain.get(index) != Some(&true) {
+                file.patch = None;
+            }
         }
-        if before == after {
-            return Some(Vec::new());
-        }
-        checkout.compare(&before, &after)
     }
 }
 
@@ -162,11 +278,7 @@ impl Checkout {
         String::from_utf8(output.stdout).ok()
     }
 
-    // Start with the current commit, then replace only dirty paths with their on-disk
-    // versions. Staging or committing an existing edit therefore has no effect.
-    fn tree(&mut self) -> Option<String> {
-        // Even status can invoke a clean filter. Recheck names at both ends since a
-        // command may change repository configuration or switch conditional includes.
+    fn load_filters(&mut self) -> Option<()> {
         self.filters.clear();
         let names = self.git(&["config", "--name-only", "--null", "--list"], false)?;
         for key in names.split_terminator('\0') {
@@ -180,6 +292,34 @@ impl Checkout {
                 self.filters.insert(driver.to_owned());
             }
         }
+        Some(())
+    }
+
+    /// Whether each of `paths` has the same content on disk and in Git, without a filter.
+    fn are_plain(&self, paths: &[&str]) -> Option<Vec<bool>> {
+        if self.filters.is_empty() {
+            return Some(vec![true; paths.len()]);
+        }
+        let mut args = vec!["check-attr", "-z", "filter", "--"];
+        args.extend_from_slice(paths);
+        let attrs = self.git(&args, false)?;
+        let mut fields = attrs.split_terminator('\0');
+        let mut plain = Vec::with_capacity(paths.len());
+        for path in paths {
+            if fields.next()? != *path || fields.next()? != "filter" {
+                return None;
+            }
+            plain.push(matches!(fields.next()?, "unspecified" | "unset"));
+        }
+        Some(plain)
+    }
+
+    // Start with the current commit, then replace only dirty paths with their on-disk
+    // versions. Staging or committing an existing edit therefore has no effect.
+    fn tree(&mut self) -> Option<String> {
+        // Even status can invoke a clean filter. Recheck names at both ends since a
+        // command may change repository configuration or switch conditional includes.
+        self.load_filters()?;
         let status = self.git(
             &[
                 "status",
@@ -239,19 +379,8 @@ impl Checkout {
     fn index_paths(&self, paths: &[&str]) -> Option<()> {
         // A smudged file may contain private data absent from its Git representation.
         // Do not substitute the raw content when conversion has been disabled.
-        if !self.filters.is_empty() {
-            let mut args = vec!["check-attr", "-z", "filter", "--"];
-            args.extend_from_slice(paths);
-            let attrs = self.git(&args, false)?;
-            let mut fields = attrs.split_terminator('\0');
-            for path in paths {
-                if fields.next()? != *path
-                    || fields.next()? != "filter"
-                    || !matches!(fields.next()?, "unspecified" | "unset")
-                {
-                    return None;
-                }
-            }
+        if self.are_plain(paths)?.contains(&false) {
+            return None;
         }
         let mut args = vec!["update-index", "--add", "--remove", "--"];
         args.extend_from_slice(paths);

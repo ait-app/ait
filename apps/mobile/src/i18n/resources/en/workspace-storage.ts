@@ -61,10 +61,38 @@ export const workspaceStorage = {
     held: "These folders stay on disk while other workspaces are in them. Without those, archiving deletes them: {{names}}",
     unsaved:
       "These workspaces have uncommitted changes, which are deleted with their folders: {{names}}",
+    isolated:
+      "These are isolated copies of folders. Changes that were not applied to the original folders are lost: {{names}}",
     folders:
       "These folders are deleted with everything in them, which includes every worktree with its uncommitted changes and any repository cloned there with all its commits: {{names}}",
     repositories:
       "These are repositories of their own, not worktrees. They are deleted with all their commits, including any that were never pushed: {{names}}",
     failed: "Could not archive: {{names}}",
+  },
+  shared: {
+    title: "Shared workspace storage",
+    subtitle: "{{workspaces}} workspace using deduplicated storage",
+    subtitlePlural: "{{workspaces}} workspaces using deduplicated storage",
+    logicalTotal: "Logical total",
+    physicalUsage: "Actual disk usage",
+    dedupSaved: "Deduplication savings",
+    dedupSavedWithPercent: "{{size}} ({{percent}}%)",
+    reclaimable: "Reclaimable space",
+    needsCompactHint: "Compaction is recommended to reclaim freed storage space.",
+    compact: "Compact & reclaim space",
+    compacting: "Compacting…",
+    doctor: "Health check",
+    checking: "Checking…",
+    sharedHint:
+      "Shares deduplicated storage — archiving one workspace does not immediately free its full size; compact above to reclaim space",
+    compactFreed: "Compaction complete: freed {{freed}} ({{before}} → {{after}}).",
+    compactAlreadyCompact: "Compaction complete: storage is already compact ({{after}}).",
+    compactBusy:
+      "Skipped {{busy}} busy workspace(s); close active sessions or terminals and try again.",
+    compactFreedWithBusy:
+      "Freed {{freed}} ({{before}} → {{after}}), skipped {{busy}} busy workspace(s).",
+    doctorAllOk: "Health check passed.",
+    doctorIssues: "Health check found issues: {{details}}",
+    doctorIssuesUnspecified: "Health check found issues. See the host's log for details.",
   },
 };

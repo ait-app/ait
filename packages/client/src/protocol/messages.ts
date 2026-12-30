@@ -24,7 +24,10 @@ import {
 import { compactProviderSnapshot } from "@ait/protocol/provider-snapshot-codec";
 import { sessionEventMethod } from "@ait/protocol/session-event-kinds";
 import { WORKSPACE_NOTEPAD_METHODS } from "@ait/protocol/workspace-notepad";
-import { WORKSPACE_STORAGE_METHODS } from "@ait/protocol/workspace-storage";
+import {
+  WORKSPACE_STORAGE_MAINTENANCE_METHODS,
+  WORKSPACE_STORAGE_METHODS,
+} from "@ait/protocol/workspace-storage";
 import { object, type Payload } from "./types.js";
 import type { HubShareResourceKind } from "../hub/index.js";
 
@@ -107,6 +110,7 @@ export function serverInfo(
     workspaceNotepad: supports(WORKSPACE_NOTEPAD_METHODS),
     // Sizes and paths of every Workspace on the host: whole-host operators only.
     workspaceStorage: !scopedGuest && supports(WORKSPACE_STORAGE_METHODS),
+    workspaceStorageMaintenance: !scopedGuest && supports(WORKSPACE_STORAGE_MAINTENANCE_METHODS),
     workspaceBotFeishuSetup:
       serverFeatures.has("workspace-bots-v2") &&
       BOT_METHODS.every(has) &&
@@ -258,6 +262,10 @@ export function serverInfo(
     workspaceSuperMembers:
       serverFeatures.has("workspace-super-members-v1") &&
       supports(["workspace.member.add.request", "workspace.member.remove.request"]),
+    workspaceDirectoryApply: has("workspace.directory.apply.request"),
+    workspaceTurnCheckpoints:
+      serverFeatures.has("workspace-turn-checkpoints-v1") &&
+      supports(["workspace.turn.rewind.request", "workspace.turn.fork.request"]),
     selectiveAgentTimeline: has("agent.timeline.set_subscription.request"),
     agentTimelineCachedReads:
       has("agent.timeline.get.request") && serverFeatures.has("agent-timeline-cached-reads-v1"),

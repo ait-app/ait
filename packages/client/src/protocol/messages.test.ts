@@ -370,6 +370,25 @@ describe("Ait host capabilities", () => {
     expect(read(["workspace-super-members-v1"], methods.slice(0, 1))).toBe(false);
     expect(read(["workspace-super-members-v1"], methods.slice(1))).toBe(false);
   });
+  it("offers to apply an isolated directory only with the method", () => {
+    const read = (methods: string[]) =>
+      parseServerInfoStatusPayload(
+        object(object(serverInfo({ server_id: "ait", features: [] }, new Set(methods))).payload),
+      )?.features?.workspaceDirectoryApply;
+    expect(read(["workspace.directory.apply.request"])).toBe(true);
+    expect(read(["workspace.create.request"])).toBe(false);
+  });
+  it("offers turn checkpoints only with the feature and both methods", () => {
+    const read = (features: string[], methods: string[]) =>
+      parseServerInfoStatusPayload(
+        object(object(serverInfo({ server_id: "ait", features }, new Set(methods))).payload),
+      )?.features?.workspaceTurnCheckpoints;
+    const methods = ["workspace.turn.rewind.request", "workspace.turn.fork.request"];
+    expect(read(["workspace-turn-checkpoints-v1"], methods)).toBe(true);
+    expect(read([], methods)).toBe(false);
+    expect(read(["workspace-turn-checkpoints-v1"], methods.slice(0, 1))).toBe(false);
+    expect(read(["workspace-turn-checkpoints-v1"], methods.slice(1))).toBe(false);
+  });
   it("offers the all-changes comparison only when the host advertises it", () => {
     const read = (features: string[], methods: string[]) =>
       parseServerInfoStatusPayload(
@@ -714,9 +733,16 @@ it("advertises workspace storage to whole-host operators of a daemon that declar
   const methods = ["workspace.storage.get.request", "workspace.storage.scan.request"];
   expect(info(methods.slice(0, 1))?.features?.workspaceStorage).toBe(false);
   expect(info(methods)?.features?.workspaceStorage).toBe(true);
+  expect(info(methods)?.features?.workspaceStorageMaintenance).toBe(false);
+  const maintenance = ["workspace.storage.compact.request", "workspace.storage.doctor.request"];
+  expect(info(maintenance.slice(0, 1))?.features?.workspaceStorageMaintenance).toBe(false);
+  expect(info([...methods, ...maintenance])?.features?.workspaceStorageMaintenance).toBe(true);
   // A scoped guest would learn the path and size of every Workspace on the host.
-  const guest = serverInfo({ server_id: "ait" }, new Set(methods), "project");
-  expect(object(object(guest).payload).features).toMatchObject({ workspaceStorage: false });
+  const guest = serverInfo({ server_id: "ait" }, new Set([...methods, ...maintenance]), "project");
+  expect(object(object(guest).payload).features).toMatchObject({
+    workspaceStorage: false,
+    workspaceStorageMaintenance: false,
+  });
 });
 
 it("turns a storage result into the response the client validates", () => {

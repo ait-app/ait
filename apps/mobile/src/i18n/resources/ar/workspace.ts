@@ -13,6 +13,8 @@ export const workspace = {
       local: "إعدادات المضيف والوكيل",
       worktree: "لا قيود إضافية خارج شجرة العمل",
       sandboxedWorktree: "شجرة العمل وبيانات Git المسموحة والملفات المؤقتة وحالة المزوّد",
+      isolatedDirectory: "لا قيود إضافية خارج النسخة",
+      sandboxedDirectory: "النسخة والملفات المؤقتة وحالة المزوّد",
       readOnly: "الملفات المؤقتة وحالة المزوّد فقط",
     },
     tools: "أدوات MCP",
@@ -346,6 +348,18 @@ export const workspace = {
       },
     },
   },
+  applyDirectory: {
+    action: "تطبيق التغييرات على المجلد الأصلي",
+    applying: "جارٍ تطبيق التغييرات...",
+    applied:
+      "طُبّقت التغييرات على المجلد الأصلي. الملفات المكتوبة: {{written}}، المحذوفة: {{deleted}}",
+    nothing: "لا توجد تغييرات لتطبيقها",
+    conflictTitle: "استبدال ملفات في المجلد الأصلي؟",
+    conflictMessage:
+      "تغيّرت هذه الملفات أيضًا في المجلد الأصلي. لم يُطبّق أي شيء بعد.\n\n{{files}}\n\nسيؤدي الاستبدال إلى إحلال نسخ مساحة العمل هذه محلها.",
+    moreConflicts: "و{{count}} أخرى",
+    overwrite: "استبدال",
+  },
   header: {
     actions: {
       workspaceActions: "إجراءات مساحة العمل",
@@ -574,6 +588,8 @@ export const workspace = {
         unpushedCommits: "{{count}} التزامات لم تُدفع",
         superWorkspace:
           "ستُحذف أشجار العمل لهذه المشاريع من القرص مع أي تغييرات غير ملتزم بها: {{projects}}\n\nتبقى الالتزامات الموجودة على فروعها في كل مستودع.",
+        isolatedDirectory:
+          "ستُحذف هذه النسخة المعزولة من القرص. ستُفقد التغييرات التي لم تُطبّق على {{directory}}.",
       },
     },
     diff: {

@@ -500,6 +500,21 @@ describe("recorded checkout changes", () => {
     expect(partial.get("answer")?.files).toEqual(recorded?.files);
   });
 
+  it("keeps the turn's checkpoint, and the files beside an unreadable one", () => {
+    const tail = [assistant("answer")];
+    const read = (checkpoint: unknown) =>
+      createTurnChangesIndexer()({
+        tail,
+        head: [{ ...snapshot([file]), data: { files: [file], checkpoint } } as StreamItem],
+      }).latest;
+    const checkpoint = { backend: "worktree", commit: "c0ffee" };
+    expect(read(checkpoint)?.checkpoint).toEqual(checkpoint);
+    for (const unreadable of [undefined, { backend: "worktree" }, { ...checkpoint, commit: "" }]) {
+      expect(read(unreadable)?.files).toHaveLength(1);
+      expect(read(unreadable)).not.toHaveProperty("checkpoint");
+    }
+  });
+
   it("treats an empty snapshot as a net revert and preserves external writes", () => {
     const index = createTurnChangesIndexer();
     const tail = [write("w1", "temp", "a"), assistant("answer")];

@@ -149,7 +149,8 @@ pub struct PersistedWorkspaceRecord {
     /// Git branch identity, independent of the title.
     #[serde(default)]
     pub branch: Option<String>,
-    /// Exact backing checkout/worktree root, retained after deletion.
+    /// Exact backing checkout/worktree root, retained after deletion. For an isolated directory,
+    /// the root of the managed copy.
     #[serde(default)]
     pub worktree_root: Option<String>,
     /// Base branch recorded at creation, else the creation-time comparison base; retained on
@@ -160,7 +161,7 @@ pub struct PersistedWorkspaceRecord {
     // COMPAT(0.5.0): read the 0.3.x key until existing registries have been rewritten.
     #[serde(default, alias = "isPaseoOwnedWorktree")]
     pub is_managed_worktree: bool,
-    /// Main checkout root for a linked worktree.
+    /// Main checkout root for a linked worktree, or the original directory of an isolated one.
     #[serde(default)]
     pub main_repo_root: Option<String>,
     /// Original creation timestamp string.
@@ -217,6 +218,18 @@ impl PersistedWorkspaceRecord {
     #[must_use]
     pub fn display_name(&self) -> &str {
         self.title.as_deref().unwrap_or(&self.display_name)
+    }
+
+    /// Whether this is an isolated copy of a directory outside Git: a managed isolated copy at
+    /// `worktree_root` whose files came from the directory `main_repo_root`.
+    ///
+    /// The placement has no `kind` of its own, because released readers accept only the known
+    /// ones: it is a `directory` that Ait manages, which no other record is.
+    #[must_use]
+    pub fn is_isolated_directory(&self) -> bool {
+        self.kind == PersistedWorkspaceKind::Directory
+            && self.is_managed_worktree
+            && self.super_workspace.is_none()
     }
 
     /// Whether the workspace is archived; an empty archive timestamp counts as active.

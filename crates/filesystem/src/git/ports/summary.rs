@@ -16,7 +16,7 @@ pub struct CheckoutIdentity {
 }
 
 /// Checkout presentation facts and commit identity used to invalidate Forge observations.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct GitSummary {
     /// Latest Git facts, absent for a non-Git directory.
     pub(crate) git: Option<WorkspaceGitSnapshot>,

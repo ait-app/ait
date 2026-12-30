@@ -1,26 +1,30 @@
-//! Disk usage of unarchived Workspace directories, measured in the background on request.
+//! Disk usage of unarchived Workspace directories, measured in the background on request, plus
+//! on-demand shared pool compaction and health checks.
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use model::Runtime;
 use model::workspace::registry::WorkspaceRegistry;
-use model::workspace::worktrees::ManagedWorktrees;
+use model::workspace::worktrees::{ManagedWorktrees, SharedWorkspaceStorage};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use crate::support::time::now_timestamp;
 use crate::worktrees::ports::storage::{DirectoryMeter, DirectoryUsage, MeterError};
-use crate::worktrees::protocol::storage::{EntryStatus, ScanState, StorageEntry, StorageSnapshot};
+use crate::worktrees::protocol::storage::{
+    CompactResponse, DoctorResponse, EntryStatus, ScanState, SharedPoolEntry, StorageEntry,
+    StorageSnapshot,
+};
 use crate::worktrees::service::worktrees::{archive_removed_directory, same_path};
 
 /// Directories one scan measures at the same time.
 const CONCURRENT_WALKS: usize = 4;
 
-/// Failure to start a storage scan.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+/// Failure to start a storage scan or run a shared storage maintenance operation.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum StorageError {
     /// The Workspace registry could not be read.
     #[error("workspace registry operation failed")]
@@ -28,6 +32,9 @@ pub(crate) enum StorageError {
     /// The daemon stopped accepting background work.
     #[error("server is draining")]
     Draining,
+    /// Compacting or checking a shared pool failed.
+    #[error("storage maintenance failed: {0}")]
+    Maintenance(String),
 }
 
 /// Workspace storage scan, at most one at a time, with its last result kept in memory.
@@ -39,7 +46,10 @@ pub struct WorkspaceStorage {
     workspaces: Box<dyn WorkspaceRegistry>,
     managed: Box<dyn ManagedWorktrees>,
     meter: Arc<dyn DirectoryMeter>,
+    shared_storage: Option<Arc<dyn SharedWorkspaceStorage>>,
     progress: Arc<watch::Sender<Progress>>,
+    /// Serializes on-demand shared pool compaction so concurrent requests do not race.
+    compaction: Mutex<()>,
 }
 
 /// Published scan result and the walkers still working on it.
@@ -66,8 +76,17 @@ impl WorkspaceStorage {
             workspaces,
             managed,
             meter,
+            shared_storage: None,
             progress: Arc::new(watch::Sender::new(Progress::default())),
+            compaction: Mutex::new(()),
         }
+    }
+
+    /// Attach a shared storage adapter for pool summaries, compaction, and health checks.
+    #[must_use]
+    pub fn with_shared_storage(mut self, shared_storage: Arc<dyn SharedWorkspaceStorage>) -> Self {
+        self.shared_storage = Some(shared_storage);
+        self
     }
 
     /// Copy the running scan, or the last one, without starting anything.
@@ -102,6 +121,68 @@ impl WorkspaceStorage {
         Ok(self.snapshot())
     }
 
+    /// Compact `pool` (or every shared pool when `None`) and refresh the cached pool summaries.
+    ///
+    /// # Errors
+    /// Returns [`StorageError::Maintenance`] when compaction fails.
+    pub(crate) fn compact(&self, pool: Option<&str>) -> Result<CompactResponse, StorageError> {
+        let _guard = self
+            .compaction
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(shared_storage) = &self.shared_storage else {
+            return Ok(CompactResponse {
+                outcomes: Vec::new(),
+                shared_pools: Vec::new(),
+            });
+        };
+        let outcomes = shared_storage
+            .compact(pool)
+            .map_err(|error| StorageError::Maintenance(error.to_string()))?
+            .into_iter()
+            .map(Into::into)
+            .collect();
+        let shared_pools = match shared_storage.pools() {
+            Ok(pools) => {
+                let entries: Vec<SharedPoolEntry> = pools.into_iter().map(Into::into).collect();
+                self.progress.send_modify(|progress| {
+                    progress.snapshot.shared_pools.clone_from(&entries);
+                });
+                entries
+            }
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    "could not refresh shared pool usage after compaction"
+                );
+                Vec::new()
+            }
+        };
+        Ok(CompactResponse {
+            outcomes,
+            shared_pools,
+        })
+    }
+
+    /// Run health checks on `pool` (or every shared pool when `None`).
+    ///
+    /// # Errors
+    /// Returns [`StorageError::Maintenance`] when the pools cannot be listed.
+    pub(crate) fn doctor(&self, pool: Option<&str>) -> Result<DoctorResponse, StorageError> {
+        let Some(shared_storage) = &self.shared_storage else {
+            return Ok(DoctorResponse {
+                outcomes: Vec::new(),
+            });
+        };
+        let outcomes = shared_storage
+            .doctor(pool)
+            .map_err(|error| StorageError::Maintenance(error.to_string()))?
+            .into_iter()
+            .map(Into::into)
+            .collect();
+        Ok(DoctorResponse { outcomes })
+    }
+
     fn is_scanning(&self) -> bool {
         self.progress.borrow().snapshot.state == ScanState::Scanning
     }
@@ -124,6 +205,7 @@ impl WorkspaceStorage {
                 status: EntryStatus::Pending,
                 bytes: None,
                 truncated: false,
+                shared_pool: None,
             })
             .collect();
         self.unify_removed_directories(&mut entries);
@@ -178,12 +260,15 @@ impl WorkspaceStorage {
 
     /// Publish the planned scan and start its walkers; the caller holds `runtime`'s admission.
     fn start(&self, runtime: &Runtime, entries: Vec<StorageEntry>, targets: Vec<Target>) {
-        let walkers = targets.len().min(CONCURRENT_WALKS);
+        let directory_walkers = targets.len().min(CONCURRENT_WALKS);
+        let pool_walker = usize::from(self.shared_storage.is_some());
+        let walkers = directory_walkers + pool_walker;
         let mut snapshot = StorageSnapshot {
             state: ScanState::Scanning,
             started_at: Some(now_timestamp()),
             completed_at: None,
             entries,
+            shared_pools: Vec::new(),
         };
         if walkers == 0 {
             snapshot.state = ScanState::Complete;
@@ -197,9 +282,15 @@ impl WorkspaceStorage {
             next: AtomicUsize::new(0),
             cancellation: runtime.cancellation.clone(),
         });
-        for _ in 0..walkers {
+        for _ in 0..directory_walkers {
             let walker = Walker(walks.clone());
             runtime.tasks.spawn_blocking(move || walker.run());
+        }
+        if let Some(shared_storage) = self.shared_storage.clone() {
+            let walker = Walker(walks);
+            runtime.tasks.spawn_blocking(move || {
+                walker.run_shared_pools(&*shared_storage);
+            });
         }
     }
 }
@@ -242,15 +333,40 @@ impl Walker {
             walks.record(target, measured);
         }
     }
+
+    /// Collect the shared pool summaries for this scan unless draining.
+    fn run_shared_pools(&self, shared_storage: &dyn SharedWorkspaceStorage) {
+        let walks = &self.0;
+        if walks.cancellation.is_cancelled() {
+            return;
+        }
+        match shared_storage.pools() {
+            Ok(pools) if !walks.cancellation.is_cancelled() => {
+                let entries: Vec<SharedPoolEntry> = pools.into_iter().map(Into::into).collect();
+                walks.progress.send_modify(|progress| {
+                    progress.snapshot.shared_pools = entries;
+                });
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(%error, "could not read shared pool summaries during storage scan");
+            }
+        }
+    }
 }
 
 impl Walks {
     /// Publish the final status of every entry reporting `target`.
     fn record(&self, target: &Target, measured: Result<DirectoryUsage, MeterError>) {
-        let (status, bytes, truncated) = match measured {
-            Ok(usage) => (EntryStatus::Measured, Some(usage.bytes), usage.truncated),
-            Err(MeterError::Missing) => (EntryStatus::Missing, None, false),
-            Err(MeterError::Unreadable) => (EntryStatus::Failed, None, false),
+        let (status, bytes, truncated, shared_pool) = match measured {
+            Ok(usage) => (
+                EntryStatus::Measured,
+                Some(usage.bytes),
+                usage.truncated,
+                usage.shared_pool,
+            ),
+            Err(MeterError::Missing) => (EntryStatus::Missing, None, false, None),
+            Err(MeterError::Unreadable) => (EntryStatus::Failed, None, false, None),
             Err(MeterError::Stopped) => return,
         };
         self.progress.send_modify(|progress| {
@@ -259,6 +375,7 @@ impl Walks {
                 entry.status = status;
                 entry.bytes = bytes;
                 entry.truncated = truncated;
+                entry.shared_pool.clone_from(&shared_pool);
             }
         });
     }

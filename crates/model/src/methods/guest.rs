@@ -47,6 +47,9 @@ pub enum GuestTarget {
     WorkspaceCreate,
     /// Worktree creation is forced into the shared project; project and node shares only.
     WorktreeCreate,
+    /// `sourceWorkspaceId` must name a workspace in scope, whose project the new one joins;
+    /// project and node shares only.
+    WorkspaceFork,
     /// Worktree archive names only workspaces and paths in scope; project and node shares only.
     WorktreeArchive,
     /// Opening reuses a workspace of the shared project; project and node shares only.

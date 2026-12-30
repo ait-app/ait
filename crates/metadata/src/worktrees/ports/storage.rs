@@ -6,12 +6,15 @@ use std::path::Path;
 use tokio_util::sync::CancellationToken;
 
 /// Disk space taken by one directory with everything in it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirectoryUsage {
-    /// Bytes allocated on disk, or file lengths where the platform reports no allocation.
+    /// Bytes allocated on disk, file lengths where the platform reports no allocation, or logical
+    /// bytes when measured through shared storage.
     pub bytes: u64,
     /// Whether the walk stopped at its entry budget, which makes `bytes` a lower bound.
     pub truncated: bool,
+    /// Backing shared pool identifier when measured through shared storage instead of a walk.
+    pub shared_pool: Option<String>,
 }
 
 /// Why a directory has no measurement.

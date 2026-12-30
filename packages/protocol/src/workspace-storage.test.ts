@@ -1,7 +1,11 @@
 import { expect, it } from "vitest";
 import { SessionInboundMessageSchema, WSOutboundMessageSchema } from "./messages.js";
 import { validateWSOutboundMessage } from "./validation/ws-outbound.js";
-import { WORKSPACE_STORAGE_METHODS, WorkspaceStorageSchema } from "./workspace-storage.js";
+import {
+  WORKSPACE_STORAGE_MAINTENANCE_METHODS,
+  WORKSPACE_STORAGE_METHODS,
+  WorkspaceStorageSchema,
+} from "./workspace-storage.js";
 
 function outbound(type: string, payload: Record<string, unknown>) {
   const message = { type: "session", message: { type, payload: { ...payload, requestId: "r1" } } };
@@ -22,17 +26,30 @@ const measured = {
 };
 const pending = { ...measured, workspaceId: "wks_2", status: "pending", bytes: null };
 
-it("declares the two storage methods", () => {
+it("declares the storage and maintenance methods", () => {
   expect(WORKSPACE_STORAGE_METHODS).toEqual([
     "workspace.storage.get.request",
     "workspace.storage.scan.request",
   ]);
+  expect(WORKSPACE_STORAGE_MAINTENANCE_METHODS).toEqual([
+    "workspace.storage.compact.request",
+    "workspace.storage.doctor.request",
+  ]);
 });
 
-it("validates storage requests", () => {
+it("validates storage and maintenance requests", () => {
   for (const type of WORKSPACE_STORAGE_METHODS) {
     expect(SessionInboundMessageSchema.safeParse({ type, requestId: "r1" }).success).toBe(true);
     expect(SessionInboundMessageSchema.safeParse({ type }).success).toBe(false);
+  }
+  for (const type of WORKSPACE_STORAGE_MAINTENANCE_METHODS) {
+    expect(SessionInboundMessageSchema.safeParse({ type, requestId: "r1" }).success).toBe(true);
+    expect(
+      SessionInboundMessageSchema.safeParse({ type, requestId: "r1", pool: "pool-1" }).success,
+    ).toBe(true);
+    expect(SessionInboundMessageSchema.safeParse({ type, requestId: "r1", pool: "" }).success).toBe(
+      false,
+    );
   }
 });
 
@@ -84,4 +101,52 @@ it("rejects sizes and states a client could not show", () => {
     false,
   );
   expect(outbound("workspace.storage.get.response", { state: "idle" }).success).toBe(false);
+});
+
+it("validates shared pool summaries, compact responses, and doctor responses", () => {
+  const pool = {
+    pool: "repo-pool-1",
+    physicalBytes: 2_048_000,
+    logicalBytes: 10_240_000,
+    storedBytes: 1_536_000,
+    reusableBytes: 512_000,
+    activeWorkspaces: 3,
+    needsCompact: true,
+  };
+  const withPools = {
+    state: "complete",
+    startedAt: "2026-12-30T10:00:00.000Z",
+    completedAt: "2026-12-30T10:00:01.000Z",
+    entries: [{ ...measured, sharedPool: "repo-pool-1" }],
+    sharedPools: [pool],
+  };
+  expect(outbound("workspace.storage.get.response", withPools).success).toBe(true);
+  expect(
+    outbound("workspace.storage.compact.response", {
+      outcomes: [
+        {
+          pool: "repo-pool-1",
+          freedBytes: 512_000,
+          physicalBytesBefore: 2_048_000,
+          physicalBytesAfter: 1_536_000,
+          busyWorkspaces: 0,
+        },
+      ],
+      sharedPools: [{ ...pool, physicalBytes: 1_536_000, reusableBytes: 0, needsCompact: false }],
+    }).success,
+  ).toBe(true);
+  expect(
+    outbound("workspace.storage.doctor.response", {
+      outcomes: [
+        { pool: "repo-pool-1", ok: true },
+        { pool: "repo-pool-2", ok: false, message: "corrupt pack" },
+      ],
+    }).success,
+  ).toBe(true);
+  expect(
+    outbound("workspace.storage.get.response", {
+      ...withPools,
+      entries: [{ ...measured, sharedPool: "" }],
+    }).success,
+  ).toBe(false);
 });

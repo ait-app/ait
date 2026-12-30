@@ -58,10 +58,12 @@ const OUTPUT_EXCEEDED: &str = "Git output exceeded the configured limit";
 pub struct LocalCheckout {
     managed_worktrees_root: PathBuf,
     config: Option<Arc<dyn DaemonConfigStore>>,
+    layerfs_program: Option<PathBuf>,
     highlighter: Arc<highlight::DiffHighlighter>,
     memo: Arc<memo::DiffMemo>,
     untracked: Arc<untracked::UntrackedPatches>,
     renames: Arc<renames::RenameCache>,
+    clean_summary: Arc<summary::CleanSummaryCache>,
 }
 
 impl LocalCheckout {
@@ -71,10 +73,12 @@ impl LocalCheckout {
         Self {
             managed_worktrees_root,
             config: None,
+            layerfs_program: None,
             highlighter: Arc::new(highlight::DiffHighlighter::default()),
             memo: Arc::new(memo::DiffMemo::default()),
             untracked: Arc::new(untracked::UntrackedPatches::default()),
             renames: Arc::new(renames::RenameCache::default()),
+            clean_summary: Arc::new(summary::CleanSummaryCache::default()),
         }
     }
 
@@ -85,11 +89,26 @@ impl LocalCheckout {
         self
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_layerfs_program(mut self, program: PathBuf) -> Self {
+        self.layerfs_program = Some(program);
+        self
+    }
+
     fn inspect(&self, cwd: &str) -> Result<CheckoutStatus, CheckoutRuntimeError> {
         let cwd = expanded_directory(cwd)?;
         let repo_root = match git_optional(&cwd, &["rev-parse", "--show-toplevel"])? {
             Some(root) => canonical_git_path(&root)?,
-            None => return Ok(CheckoutStatus::default()),
+            None => {
+                return Ok(CheckoutStatus {
+                    can_isolate_directory: super::worktrees::can_isolate(
+                        &self.managed_worktrees_root,
+                        self.config.as_deref(),
+                        &cwd,
+                    ),
+                    ..CheckoutStatus::default()
+                });
+            }
         };
         let git_dirs = git_required(
             &cwd,
@@ -171,6 +190,7 @@ impl LocalCheckout {
             has_remote: !remotes.is_empty(),
             remote_url,
             is_managed_worktree: managed,
+            can_isolate_directory: false,
         })
     }
 }

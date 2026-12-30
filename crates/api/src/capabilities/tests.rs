@@ -35,6 +35,7 @@ async fn features_are_constant_and_add_only_the_installed_forges_and_terminal_ho
         "creation-lifecycle-v1",
         "workspace-super-v1",
         "workspace-super-members-v1",
+        "workspace-turn-checkpoints-v1",
         "forge-gitlab-v1",
         "forge-cnb-v1",
     ] {
