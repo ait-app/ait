@@ -1002,11 +1002,13 @@ fn sync_worktrees_idle_accepts_busy_roots_when_layerfs_is_unused_or_mocked() {
     let adapter = layerfs_adapter(temp.path()).with_layerfs_program(mock);
 
     // Unused home is a quiet no-op even with busy roots supplied.
+    assert!(!adapter.is_layerfs_used());
     adapter.sync_worktrees_idle(&[temp.path().join("busy-nowhere")]);
 
     let first = adapter
         .create(&branch_off_input(&repo, "idle-mock"))
         .expect("create mock worktree");
+    assert!(adapter.is_layerfs_used());
     let first_path = PathBuf::from(&first.worktree_path);
     adapter.sync_worktrees_idle(&[first_path]);
     adapter

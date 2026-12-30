@@ -121,6 +121,9 @@ trait BusyRootsSource: Send + Sync {
 /// warm-base promotion.
 #[async_trait::async_trait]
 trait LayerFsMaintenance: Send + Sync {
+    /// Whether `LayerFS` has been used under this managed root and background upkeep should run.
+    fn is_active(&self) -> bool;
+
     async fn sync_idle(&self, busy_roots: Vec<PathBuf>);
 }
 
@@ -169,6 +172,10 @@ struct ManagedWorktreeMaintenance {
 
 #[async_trait::async_trait]
 impl LayerFsMaintenance for ManagedWorktreeMaintenance {
+    fn is_active(&self) -> bool {
+        self.managed.is_layerfs_used()
+    }
+
     async fn sync_idle(&self, busy_roots: Vec<PathBuf>) {
         let managed = self.managed.clone();
         if let Err(error) =
@@ -284,6 +291,12 @@ impl UpkeepState {
         }
     }
 
+    /// Clear tracked busy roots and pending idle timers when `LayerFS` is inactive.
+    fn clear_tracking(&mut self) {
+        self.known_busy.clear();
+        self.pending.clear();
+    }
+
     /// Reconcile `current_busy` against the previously observed busy set, scheduling debounced
     /// idle checkpoints for roots that just left `known_busy` and cancelling pending idle work
     /// for roots that became busy again.
@@ -376,6 +389,19 @@ async fn sample_or_keep(
     }
 }
 
+async fn handle_activity_change(
+    state: &mut UpkeepState,
+    busy_source: &dyn BusyRootsSource,
+    maintenance: &dyn LayerFsMaintenance,
+) {
+    if !maintenance.is_active() {
+        state.clear_tracking();
+        return;
+    }
+    let current = sample_or_keep(busy_source, &state.known_busy).await;
+    state.observe_busy(&current, Instant::now());
+}
+
 async fn run(
     busy_source: Arc<dyn BusyRootsSource>,
     maintenance: Arc<dyn LayerFsMaintenance>,
@@ -386,7 +412,11 @@ async fn run(
 ) {
     let mut directory_changes = Some(directory_changes);
     let mut automation_changes = Some(automation_changes);
-    let initial_busy = sample_or_keep(busy_source.as_ref(), &BTreeSet::new()).await;
+    let initial_busy = if maintenance.is_active() {
+        sample_or_keep(busy_source.as_ref(), &BTreeSet::new()).await
+    } else {
+        BTreeSet::new()
+    };
     let mut state = UpkeepState::new(Instant::now(), initial_busy, schedule);
 
     loop {
@@ -396,18 +426,23 @@ async fn run(
             () = cancel.cancelled() => break,
             changed = wait_change(&mut directory_changes) => {
                 if changed {
-                    let current = sample_or_keep(busy_source.as_ref(), &state.known_busy).await;
-                    state.observe_busy(&current, Instant::now());
+                    handle_activity_change(&mut state, busy_source.as_ref(), maintenance.as_ref())
+                        .await;
                 }
             }
             changed = wait_change(&mut automation_changes) => {
                 if changed {
-                    let current = sample_or_keep(busy_source.as_ref(), &state.known_busy).await;
-                    state.observe_busy(&current, Instant::now());
+                    handle_activity_change(&mut state, busy_source.as_ref(), maintenance.as_ref())
+                        .await;
                 }
             }
             () = tokio::time::sleep_until(deadline) => {
                 let now = Instant::now();
+                if !maintenance.is_active() {
+                    state.clear_tracking();
+                    state.next_periodic = now + state.schedule.periodic;
+                    continue;
+                }
                 let is_periodic = now >= state.next_periodic;
                 let current = sample_or_keep(busy_source.as_ref(), &state.known_busy).await;
                 state.observe_busy(&current, now);

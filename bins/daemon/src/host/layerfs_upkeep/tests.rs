@@ -1,5 +1,6 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -27,6 +28,7 @@ use super::*;
 struct FakeBusySource {
     responses: Mutex<VecDeque<Result<BTreeSet<PathBuf>, String>>>,
     current: Mutex<Result<BTreeSet<PathBuf>, String>>,
+    samples: AtomicUsize,
 }
 
 impl FakeBusySource {
@@ -34,6 +36,7 @@ impl FakeBusySource {
         Self {
             responses: Mutex::new(VecDeque::new()),
             current: Mutex::new(Ok(initial)),
+            samples: AtomicUsize::new(0),
         }
     }
 
@@ -47,11 +50,16 @@ impl FakeBusySource {
             .expect("lock responses")
             .push_back(Err(message.to_owned()));
     }
+
+    fn sample_count(&self) -> usize {
+        self.samples.load(Ordering::SeqCst)
+    }
 }
 
 #[async_trait::async_trait]
 impl BusyRootsSource for FakeBusySource {
     async fn busy_roots(&self) -> Result<BTreeSet<PathBuf>, String> {
+        self.samples.fetch_add(1, Ordering::SeqCst);
         if let Some(next) = self.responses.lock().expect("lock responses").pop_front() {
             return next;
         }
@@ -61,11 +69,36 @@ impl BusyRootsSource for FakeBusySource {
 
 #[derive(Debug)]
 struct RecordingMaintenance {
+    active: AtomicBool,
     calls: mpsc::UnboundedSender<Vec<PathBuf>>,
+}
+
+impl RecordingMaintenance {
+    fn new(calls: mpsc::UnboundedSender<Vec<PathBuf>>) -> Self {
+        Self {
+            active: AtomicBool::new(true),
+            calls,
+        }
+    }
+
+    fn inactive(calls: mpsc::UnboundedSender<Vec<PathBuf>>) -> Self {
+        Self {
+            active: AtomicBool::new(false),
+            calls,
+        }
+    }
+
+    fn set_active(&self, active: bool) {
+        self.active.store(active, Ordering::SeqCst);
+    }
 }
 
 #[async_trait::async_trait]
 impl LayerFsMaintenance for RecordingMaintenance {
+    fn is_active(&self) -> bool {
+        self.active.load(Ordering::SeqCst)
+    }
+
     async fn sync_idle(&self, busy_roots: Vec<PathBuf>) {
         let _ = self.calls.send(busy_roots);
     }
@@ -316,7 +349,7 @@ fn collect_busy_roots_aggregates_running_agents_terminals_scripts_and_super_memb
 async fn periodic_upkeep_passes_current_busy_roots() {
     let busy = Arc::new(FakeBusySource::new(roots(&["/wt/building"])));
     let (tx, mut rx) = mpsc::unbounded_channel();
-    let maintenance = Arc::new(RecordingMaintenance { calls: tx });
+    let maintenance = Arc::new(RecordingMaintenance::new(tx));
     let dir_changes = Changes::default();
     let auto_changes = Changes::default();
     let cancel = CancellationToken::new();
@@ -350,7 +383,7 @@ async fn periodic_upkeep_passes_current_busy_roots() {
 async fn idle_transition_runs_debounced_checkpoint_then_quiet_confirmation_pass() {
     let busy = Arc::new(FakeBusySource::new(roots(&["/wt/first"])));
     let (tx, mut rx) = mpsc::unbounded_channel();
-    let maintenance = Arc::new(RecordingMaintenance { calls: tx });
+    let maintenance = Arc::new(RecordingMaintenance::new(tx));
     let dir_changes = Changes::default();
     let auto_changes = Changes::default();
     let cancel = CancellationToken::new();
@@ -406,7 +439,7 @@ async fn idle_transition_runs_debounced_checkpoint_then_quiet_confirmation_pass(
 async fn resuming_work_cancels_pending_debounce_and_quiet_confirmation() {
     let busy = Arc::new(FakeBusySource::new(roots(&["/wt/active"])));
     let (tx, mut rx) = mpsc::unbounded_channel();
-    let maintenance = Arc::new(RecordingMaintenance { calls: tx });
+    let maintenance = Arc::new(RecordingMaintenance::new(tx));
     let dir_changes = Changes::default();
     let auto_changes = Changes::default();
     let cancel = CancellationToken::new();
@@ -470,7 +503,7 @@ async fn resuming_work_cancels_pending_debounce_and_quiet_confirmation() {
 async fn partial_idle_transition_keeps_sibling_busy_worktree_protected() {
     let busy = Arc::new(FakeBusySource::new(roots(&["/wt/done", "/wt/compiling"])));
     let (tx, mut rx) = mpsc::unbounded_channel();
-    let maintenance = Arc::new(RecordingMaintenance { calls: tx });
+    let maintenance = Arc::new(RecordingMaintenance::new(tx));
     let dir_changes = Changes::default();
     let auto_changes = Changes::default();
     let cancel = CancellationToken::new();
@@ -511,7 +544,7 @@ async fn partial_idle_transition_keeps_sibling_busy_worktree_protected() {
 async fn sampling_error_conservatively_retains_previous_busy_roots() {
     let busy = Arc::new(FakeBusySource::new(roots(&["/wt/building"])));
     let (tx, mut rx) = mpsc::unbounded_channel();
-    let maintenance = Arc::new(RecordingMaintenance { calls: tx });
+    let maintenance = Arc::new(RecordingMaintenance::new(tx));
     let dir_changes = Changes::default();
     let auto_changes = Changes::default();
     let cancel = CancellationToken::new();
@@ -537,6 +570,109 @@ async fn sampling_error_conservatively_retains_previous_busy_roots() {
         vec![PathBuf::from("/wt/building")],
         "transient read failures must never drop busy protection"
     );
+
+    cancel.cancel();
+    task.await.expect("loop exits cleanly");
+}
+
+#[tokio::test(start_paused = true)]
+async fn inactive_layerfs_skips_all_sampling_and_maintenance() {
+    let busy = Arc::new(FakeBusySource::new(roots(&["/wt/plain"])));
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let maintenance = Arc::new(RecordingMaintenance::inactive(tx));
+    let dir_changes = Changes::default();
+    let auto_changes = Changes::default();
+    let cancel = CancellationToken::new();
+
+    let task = tokio::spawn(run(
+        busy.clone(),
+        maintenance,
+        dir_changes.subscribe(),
+        auto_changes.subscribe(),
+        test_schedule(),
+        cancel.clone(),
+    ));
+    tokio::task::yield_now().await;
+
+    // Simulate ordinary non-LayerFS workspace activity and idle transitions.
+    dir_changes.notify();
+    tokio::task::yield_now().await;
+    busy.set(BTreeSet::new());
+    dir_changes.notify();
+    auto_changes.notify();
+    tokio::task::yield_now().await;
+
+    for step in [
+        Duration::from_secs(5),
+        Duration::from_secs(15),
+        Duration::from_secs(120),
+        Duration::from_secs(120),
+    ] {
+        tokio::time::advance(step).await;
+        tokio::task::yield_now().await;
+    }
+
+    assert_eq!(busy.sample_count(), 0, "inactive LayerFS must never sample");
+    assert!(
+        rx.try_recv().is_err(),
+        "inactive LayerFS must never invoke sync_idle"
+    );
+
+    cancel.cancel();
+    task.await.expect("loop exits cleanly");
+}
+
+#[tokio::test(start_paused = true)]
+async fn activating_layerfs_at_runtime_resumes_tracking_and_idle_promotion() {
+    let busy = Arc::new(FakeBusySource::new(BTreeSet::new()));
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let maintenance = Arc::new(RecordingMaintenance::inactive(tx));
+    let dir_changes = Changes::default();
+    let auto_changes = Changes::default();
+    let cancel = CancellationToken::new();
+
+    let task = tokio::spawn(run(
+        busy.clone(),
+        maintenance.clone(),
+        dir_changes.subscribe(),
+        auto_changes.subscribe(),
+        test_schedule(),
+        cancel.clone(),
+    ));
+    tokio::task::yield_now().await;
+
+    // Stay completely inert before the first LayerFS worktree is created.
+    dir_changes.notify();
+    tokio::time::advance(Duration::from_secs(120)).await;
+    tokio::task::yield_now().await;
+    assert_eq!(busy.sample_count(), 0);
+    assert!(rx.try_recv().is_err());
+
+    // User creates the first LayerFS worktree and runs an Agent turn without restarting daemon.
+    maintenance.set_active(true);
+    busy.set(roots(&["/wt/first-layerfs"]));
+    dir_changes.notify();
+    tokio::task::yield_now().await;
+    assert_eq!(busy.sample_count(), 1);
+
+    // Turn finishes: debounced checkpoint (5s) + quiet confirm (15s) run normally.
+    busy.set(BTreeSet::new());
+    dir_changes.notify();
+    tokio::task::yield_now().await;
+
+    tokio::time::advance(Duration::from_secs(5)).await;
+    let checkpoint = tokio::time::timeout(Duration::from_secs(1), rx.recv()) // virtual time
+        .await
+        .expect("checkpoint fires after runtime activation")
+        .expect("channel open");
+    assert!(checkpoint.is_empty());
+
+    tokio::time::advance(Duration::from_secs(15)).await;
+    let confirm = tokio::time::timeout(Duration::from_secs(1), rx.recv()) // virtual time
+        .await
+        .expect("quiet confirm fires after runtime activation")
+        .expect("channel open");
+    assert!(confirm.is_empty());
 
     cancel.cancel();
     task.await.expect("loop exits cleanly");

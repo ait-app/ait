@@ -203,6 +203,15 @@ impl LocalManagedWorktrees {
         }
     }
 
+    /// Report whether this managed root has ever created a `LayerFS` worktree.
+    ///
+    /// Only inspects local `.layerfs` metadata without spawning subprocesses, and always
+    /// returns `false` on platforms where `LayerFS` is unsupported.
+    #[must_use]
+    pub fn is_layerfs_used(&self) -> bool {
+        self.layerfs().is_used()
+    }
+
     /// Periodically checkpoint live `LayerFS` worktrees, promote quiescent build caches into
     /// shared repository bases, drop deferred branches, and compact idle Stores; without any
     /// this does nothing.
