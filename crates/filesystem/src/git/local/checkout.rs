@@ -309,6 +309,8 @@ impl CheckoutRuntime for LocalCheckout {
         let mut arguments = vec![
             "diff".to_owned(),
             "--no-ext-diff".to_owned(),
+            // A textconv driver is a configured command, and its output is not the file.
+            "--no-textconv".to_owned(),
             "--no-color".to_owned(),
             "--find-renames".to_owned(),
         ];
@@ -448,6 +450,7 @@ impl CheckoutRuntime for LocalCheckout {
             "--format=",
             "--diff-merges=first-parent",
             "--no-ext-diff",
+            "--no-textconv",
             "--no-color",
             "--src-prefix=a/",
             "--dst-prefix=b/",

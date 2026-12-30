@@ -120,6 +120,9 @@ pub(super) fn run_git_raw(
     command
         .arg("--no-optional-locks")
         .args(["-c", "core.fsmonitor=false"])
+        // A Git directory that is only a directory of the tree, without a work tree's `.git`,
+        // is not a checkout: its configuration could name any work tree and command.
+        .args(["-c", "safe.bareRepository=explicit"])
         .args(["-c", "color.ui=false"])
         .args(["-c", "core.quotepath=false"])
         .args(["-c", "diff.noprefix=false"])

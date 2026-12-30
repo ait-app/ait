@@ -305,6 +305,33 @@ fi
 }
 
 #[test]
+fn a_git_directory_found_without_a_work_tree_is_not_a_forge_checkout() {
+    let root = tempfile::tempdir().unwrap();
+    let repository = root.path().join("repo");
+    create_repository(&repository, false);
+    let embedded = repository.join("embedded.git");
+    let embedded_path = embedded.to_str().unwrap();
+    run(&repository, &["init", "--bare", embedded_path]);
+    // Its configuration would otherwise name the work tree and the remote this adapter reads.
+    run(&embedded, &["config", "core.bare", "false"]);
+    run(
+        &embedded,
+        &["config", "core.worktree", repository.to_str().unwrap()],
+    );
+    run(
+        &embedded,
+        &["remote", "add", "origin", "git@github.com:acme/app.git"],
+    );
+    let forge = LocalForge::with_executable(root.path().join("unused-gh"));
+
+    let error = forge
+        .admits_repository(embedded_path, "acme", "app")
+        .unwrap_err();
+
+    assert_eq!(error.kind, ForgeFailureKind::NotGitRepository);
+}
+
+#[test]
 fn guest_repository_identity_must_match_the_checkout_origin() {
     let root = tempfile::tempdir().unwrap();
     let repository = root.path().join("repo");

@@ -18,6 +18,7 @@ mod rebase;
 mod remote_base;
 mod reset_workspace;
 mod switch;
+mod untrusted_config;
 mod upstream;
 
 use super::{LocalCheckout, is_below};

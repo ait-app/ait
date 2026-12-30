@@ -106,7 +106,13 @@ impl UntrackedPatches {
         {
             return Ok(patch);
         }
-        let mut arguments = vec!["diff", "--no-ext-diff", "--no-color", "--no-index"];
+        let mut arguments = vec![
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            "--no-index",
+        ];
         if ignore_whitespace {
             arguments.push("--ignore-all-space");
         }
