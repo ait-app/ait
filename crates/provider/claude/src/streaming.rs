@@ -37,7 +37,8 @@ pub(super) struct Stream {
     next_block: usize,
     blocks_without_delta: usize,
     suppress_progress: bool,
-    compacting: bool,
+    /// Identity of the compaction whose start was reported and whose boundary is still due.
+    compacting: Option<String>,
     /// Subagent launches; their completion notices belong to the child, not the parent timeline.
     agent_calls: BTreeSet<String>,
     /// Handback calls shown as messages; their acknowledgements stay hidden.
@@ -143,26 +144,29 @@ impl Stream {
             Some("user") => self.user(record),
             Some("attachment") => self.attachment(record),
             Some("system") if record["subtype"] == "status" && record["status"] == "compacting" => {
-                if !self.compacting {
-                    let id = format!(
-                        "compaction-start:{}",
-                        record["uuid"]
-                            .as_str()
-                            .map_or_else(|| Uuid::new_v4().to_string(), str::to_owned)
-                    );
-                    self.complete(&id, json!({"type":"compaction","status":"loading"}), record)?;
-                    self.compacting = true;
+                if self.compacting.is_none() {
+                    let operation = record["uuid"]
+                        .as_str()
+                        .map_or_else(|| Uuid::new_v4().to_string(), str::to_owned);
+                    self.complete(
+                        &format!("compaction-start:{operation}"),
+                        json!({"type":"compaction","compactionId":operation,"status":"loading"}),
+                        record,
+                    )?;
+                    self.compacting = Some(operation);
                 }
                 Ok(())
             }
             Some("system") if record["subtype"] == "compact_boundary" => {
                 let id = text(record, "uuid")?;
-                self.compacting = false;
-                self.complete(
-                    id,
-                    json!({"type":"compaction","status":"completed"}),
-                    record,
-                )
+                let mut item = json!({"type":"compaction","status":"completed"});
+                // The start and the boundary are separate rows, which a client can receive on
+                // different timeline pages; only a shared identity lets it close the loading
+                // marker then. A transcript replay has boundaries alone and adds none.
+                if let Some(operation) = self.compacting.take() {
+                    item["compactionId"] = json!(operation);
+                }
+                self.complete(id, item, record)
             }
             _ => Ok(()),
         }

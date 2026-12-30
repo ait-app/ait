@@ -26,6 +26,9 @@
   keeping their workspace marked as running, after the Host daemon crashed or was killed while
   they worked. On the next start they are shown as ended with an unknown result. Update the Host
   daemon to use it.
+- Fixed the "compacting" indicator of a **Claude Code** conversation spinning for good when the
+  start and the end of the compaction were loaded on different pages of the chat history. This
+  applies to compactions that run after the update. Update the Host daemon to use it.
 
 ## 0.4.2 - 2026-12-30
 

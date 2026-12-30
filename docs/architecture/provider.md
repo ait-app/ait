@@ -543,6 +543,8 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
     （不是错误，其后没有新的提示）且 sidecar 标 `finished: true` 的子 Agent 重放为 `completed`，其历史不再视为活动。
 - adapter 识别原生压缩开始/结束并输出 `compaction` 条目；原生执行结束时仍未关闭的压缩标为
   `failed`（[ADR-150](../decisions/providers/adr-150-provider-compaction-lifecycle.md)）。
+  开始与结束是两行，可能落在不同的时间线分页里，客户端只能靠相同的 `compactionId` 把加载标记收尾，
+  所以实时流里同一次压缩的两行必须带同一个 ID。Claude 的转录重放只有结束行，不带 ID。
 
 ## 错误与失败展示
 

@@ -20,6 +20,7 @@ fn compaction_status_emits_one_loading_marker_for_each_boundary() {
     assert!(stream.events.is_empty());
 
     let timeline = memory_timeline().unwrap();
+    let mut identities = Vec::new();
     for (index, with_uuid) in [(0, true), (1, false)] {
         let mut status = json!({"type":"system","subtype":"status","status":"compacting"});
         if with_uuid {
@@ -41,16 +42,41 @@ fn compaction_status_emits_one_loading_marker_for_each_boundary() {
             }))
             .unwrap();
         assert_eq!(stream.events.len(), 2);
+        let mut operations = Vec::new();
         for expected in ["loading", "completed"] {
             let AgentTurnEvent::Timeline(entry) = stream.events.pop_front().unwrap() else {
                 panic!("compaction must emit durable timeline markers");
             };
             assert_eq!(entry.item["type"], "compaction");
             assert_eq!(entry.item["status"], expected);
+            assert!(entry.turn_id.is_none());
+            operations.push(entry.item["compactionId"].as_str().unwrap().to_owned());
             append_timeline(&timeline, "agent", "claude", &[entry]).unwrap();
         }
+        // Both rows of one compaction name it, so a client holding them on different timeline
+        // pages can still pair them; without a native uuid the identity is generated.
+        assert_eq!(operations[0], operations[1]);
+        assert_eq!(operations[0] == "status", with_uuid);
+        identities.push(operations.remove(0));
     }
+    assert_ne!(identities[0], identities[1]);
     assert_eq!(timeline_entries(&timeline, "agent").unwrap().1.len(), 4);
+}
+
+#[test]
+fn a_boundary_without_a_reported_start_stays_an_anonymous_completed_marker() {
+    let mut stream = streaming::Stream::default();
+    stream
+        .record(&json!({"type":"system","subtype":"compact_boundary","uuid":"boundary"}))
+        .unwrap();
+
+    let Some(AgentTurnEvent::Timeline(entry)) = stream.events.pop_front() else {
+        panic!("a boundary must emit a durable timeline marker");
+    };
+    assert_eq!(
+        entry.item,
+        json!({"type":"compaction","status":"completed"})
+    );
 }
 
 #[test]
