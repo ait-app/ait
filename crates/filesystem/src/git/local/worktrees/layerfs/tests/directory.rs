@@ -135,6 +135,23 @@ fn directories_that_cannot_be_copied_are_refused_before_layerfs_runs() {
 }
 
 #[test]
+fn isolated_copy_failures_strip_backend_refusal_prefix() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let source = plain_directory(temp.path());
+    std::fs::write(temp.path().join("fail-mount"), "").expect("arm fail-mount");
+    let adapter = mocked_adapter(temp.path());
+
+    let error = adapter
+        .create_isolated_directory(&input(&source, &source, "refused-copy"))
+        .unwrap_err();
+
+    assert_eq!(
+        error,
+        WorktreeError::Io("simulated mount failure".to_owned())
+    );
+}
+
+#[test]
 #[ignore = "requires official layerfs 2.0.1+ binary via AIT_LAYERFS_PROGRAM (or PATH)"]
 fn official_layerfs_applies_changes_unless_the_source_changed_too() {
     let temp = tempfile::tempdir().expect("tempdir");

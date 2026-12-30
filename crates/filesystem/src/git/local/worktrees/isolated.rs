@@ -85,7 +85,10 @@ pub(super) fn create(
     create_private_directory(&managed.root)?;
     create_private_directory(&project_root)?;
     let target = available_path(&project_root.join(&input.slug))?;
-    managed.layerfs().add_directory(&source, &target)?;
+    managed
+        .layerfs()
+        .add_directory(&source, &target)
+        .map_err(sanitize_backend_error)?;
 
     let created = describe(&source, &target, relative);
     if created.is_err() {
@@ -141,5 +144,31 @@ pub(super) fn apply(
             copy.source.display()
         )));
     }
-    backend.apply_directory(&root, force)
+    backend
+        .apply_directory(&root, force)
+        .map_err(sanitize_backend_error)
 }
+
+/// Remove the internal `"layerfs refused (<kind>): "` prefix from backend I/O errors so callers
+/// and client UIs see a clean, backend-agnostic reason.
+fn sanitize_backend_error(error: WorktreeError) -> WorktreeError {
+    match error {
+        WorktreeError::Io(message) => {
+            let cleaned = strip_refusal_prefix(&message)
+                .map(str::to_owned)
+                .unwrap_or(message);
+            WorktreeError::Io(cleaned)
+        }
+        other => other,
+    }
+}
+
+fn strip_refusal_prefix(message: &str) -> Option<&str> {
+    let rest = message.strip_prefix("layerfs refused (")?;
+    let (_, reason) = rest.split_once("): ")?;
+    let reason = reason.trim();
+    (!reason.is_empty()).then_some(reason)
+}
+
+#[cfg(test)]
+mod tests;

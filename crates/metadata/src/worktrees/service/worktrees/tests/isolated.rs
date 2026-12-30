@@ -148,7 +148,12 @@ fn a_directory_outside_git_refuses_branches_and_hosts_that_cannot_copy_it() {
     managed.state.lock().unwrap().isolation_unavailable = true;
     let error = service.create(&plain(), "created").unwrap_err();
     assert_eq!(error.code(), "not_git_repository");
-    assert!(error.to_string().contains("layerfs"), "{error}");
+    assert!(
+        error
+            .to_string()
+            .contains("not supported by this host's worktree setting"),
+        "{error}"
+    );
     assert!(workspaces.list().unwrap().is_empty());
 }
 

@@ -294,10 +294,7 @@ pub enum WorktreeError {
     #[error("Not in a git repository")]
     NotGitRepository,
     /// The selected directory is outside Git and this host cannot make an isolated copy of it.
-    #[error(
-        "Not in a git repository. Isolating a directory outside Git requires a Linux or macOS \
-         host whose git worktree command is set to \"layerfs\""
-    )]
+    #[error("Isolating a directory outside Git is not supported by this host's worktree setting")]
     DirectoryIsolationUnavailable,
     /// The target path is not inside the server-managed root.
     #[error("Ait does not manage this worktree")]

@@ -220,7 +220,7 @@ impl PersistedWorkspaceRecord {
         self.title.as_deref().unwrap_or(&self.display_name)
     }
 
-    /// Whether this is an isolated copy of a directory outside Git: a managed `LayerFS` mount at
+    /// Whether this is an isolated copy of a directory outside Git: a managed isolated copy at
     /// `worktree_root` whose files came from the directory `main_repo_root`.
     ///
     /// The placement has no `kind` of its own, because released readers accept only the known
