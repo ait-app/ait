@@ -29,6 +29,7 @@ paths:
   [ADR-109](../daemon/adr-109-local-incident-evidence.md) 的 Harness 来源改由 adapter 声明。
 - 后续修订：[ADR-337](adr-337-remove-agent-preset-catalog.md) 删除 Agent 预设目录，决策 2 中为其 schema 保留的例外随之取消。
 - 后续修订：[ADR-1260](adr-1260-saved-session-config-validation.md) 将持久句柄与候选配置的兼容性校验纳入 adapter 的行为声明。
+- 后续修订：[ADR-1282](adr-1282-idle-acp-transport-release.md) 新增 `AgentSession::release_idle` 端口钩子，由运行时在完全空闲边界触发，交由各 adapter 自行决定是否回收原生进程。
 
 ## 背景
 
