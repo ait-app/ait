@@ -290,9 +290,12 @@ export function runMessageInputKeyboardAction(
     return true;
   }
   if (action === "voice-mute-toggle") {
-    if (actions.isRealtimeVoiceActive) {
-      actions.toggleRealtimeVoiceMute();
+    // Bound to a bare Space by default: without a voice session the key belongs to whatever
+    // has focus, so it is not claimed.
+    if (!actions.isRealtimeVoiceActive) {
+      return false;
     }
+    actions.toggleRealtimeVoiceMute();
     return true;
   }
   if (action === "dictation-cancel") {

@@ -555,7 +555,13 @@ function dispatchComposerKeyboardAction(args: DispatchComposerKeyboardActionArgs
   const passthroughAction = resolveMessageInputPassthroughAction(action.id);
   if (!passthroughAction) return false;
   const result = messageInputRef.current?.runKeyboardAction(passthroughAction);
-  if (passthroughAction === "send" || passthroughAction === "dictation-confirm") {
+  // Enter and Space are these actions' default keys. The editor claims them only when it acts,
+  // so they still reach a focused control otherwise.
+  if (
+    passthroughAction === "send" ||
+    passthroughAction === "dictation-confirm" ||
+    passthroughAction === "voice-mute-toggle"
+  ) {
     return result ?? false;
   }
   return true;
