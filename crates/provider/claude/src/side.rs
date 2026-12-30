@@ -483,7 +483,7 @@ fn spawn(
     #[cfg(unix)]
     command.process_group(0);
     let mut child = provider_native::sandbox::spawn(&mut command)
-        .map_err(|_| AgentSessionError::Unavailable)?;
+        .map_err(|error| provider_native::diagnostics::spawn_failure(&error))?;
     let group = child.id();
     let marker = locator::path(&spec.directory, request_id);
     if locator::create(

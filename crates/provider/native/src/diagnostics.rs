@@ -90,6 +90,47 @@ pub fn classify(text: &str) -> Category {
     }
 }
 
+/// Windows codes for exhausted handles, kernel resources and commit charge; the standard
+/// library classifies its two out-of-memory codes itself.
+#[cfg(windows)]
+const EXHAUSTED_OS_ERRORS: [i32; 3] = [4, 1450, 1455];
+/// `EMFILE` and `ENFILE`, which have no stable `ErrorKind`.
+#[cfg(unix)]
+const EXHAUSTED_OS_ERRORS: [i32; 2] = [
+    nix::errno::Errno::EMFILE as i32,
+    nix::errno::Errno::ENFILE as i32,
+];
+
+/// Whether a process creation `error` reports exhausted Host resources rather than an
+/// unusable executable: no free file descriptor (`EMFILE`, `ENFILE`), process slot (`EAGAIN`)
+/// or memory (`ENOMEM`), and their Windows counterparts. Such a failure passes by itself and
+/// says nothing about whether the program is installed.
+#[must_use]
+pub fn resources_exhausted(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::OutOfMemory
+    ) || error
+        .raw_os_error()
+        .is_some_and(|code| EXHAUSTED_OS_ERRORS.contains(&code))
+}
+
+/// The session error of a failed process creation.
+///
+/// # Returns
+///
+/// `AgentSessionError::Failed` when the Host ran out of resources, so callers do not report
+/// an installed provider as missing or unsupported; `AgentSessionError::Unavailable` for
+/// every other launch failure.
+#[must_use]
+pub fn spawn_failure(error: &std::io::Error) -> AgentSessionError {
+    if resources_exhausted(error) {
+        AgentSessionError::Failed
+    } else {
+        AgentSessionError::Unavailable
+    }
+}
+
 /// Read `output` until it closes, passing each line to `observe` with bounded memory.
 ///
 /// # Arguments
@@ -268,10 +309,21 @@ impl Diagnostics {
     }
 
     /// Report safe OS failure facts without formatting paths or launch arguments.
+    ///
+    /// # Returns
+    ///
+    /// The error of [`spawn_failure`]; exhausted Host resources are recorded as
+    /// `Category::HostResources` instead of an unavailable executable.
     pub fn spawn_error(&self, error: &std::io::Error) -> AgentSessionError {
-        self.observe(Diagnostic::new(Category::Unavailable, "spawn"), "spawn");
+        let failure = spawn_failure(error);
+        let category = if failure == AgentSessionError::Unavailable {
+            Category::Unavailable
+        } else {
+            Category::HostResources
+        };
+        self.observe(Diagnostic::new(category, "spawn"), "spawn");
         tracing::warn!(provider = self.provider, error_kind = ?error.kind(), os_error = error.raw_os_error(), "Native provider spawn failed");
-        AgentSessionError::Unavailable
+        failure
     }
 
     /// Read the last non-retrying failure, with specific causes preferred over stream closure.

@@ -381,3 +381,57 @@ fn subscription_limit_requires_a_plan_rejection() {
         assert!(!native(&json!({"message":message}), "result").subscription_limit);
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn exhausted_host_resources_are_not_reported_as_an_unavailable_executable() {
+    use nix::errno::Errno;
+
+    for errno in [Errno::EMFILE, Errno::ENFILE, Errno::EAGAIN, Errno::ENOMEM] {
+        let error = std::io::Error::from_raw_os_error(errno as i32);
+        let diagnostics = Diagnostics::new("codex");
+
+        assert!(resources_exhausted(&error), "{errno}");
+        assert_eq!(spawn_failure(&error), AgentSessionError::Failed, "{errno}");
+        assert_eq!(
+            diagnostics.spawn_error(&error),
+            AgentSessionError::Failed,
+            "{errno}"
+        );
+        let failure = diagnostics.failure().unwrap();
+        assert_eq!(failure.category, Category::HostResources, "{errno}");
+        assert_eq!(failure.source, "spawn");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_executable_that_cannot_run_stays_unavailable() {
+    use nix::errno::Errno;
+
+    for errno in [
+        Errno::ENOENT,
+        Errno::EACCES,
+        Errno::ENOEXEC,
+        Errno::ELOOP,
+        Errno::ENOTDIR,
+    ] {
+        let error = std::io::Error::from_raw_os_error(errno as i32);
+        let diagnostics = Diagnostics::new("codex");
+
+        assert!(!resources_exhausted(&error), "{errno}");
+        assert_eq!(
+            diagnostics.spawn_error(&error),
+            AgentSessionError::Unavailable,
+            "{errno}"
+        );
+        assert_eq!(
+            diagnostics.failure().unwrap().category,
+            Category::Unavailable
+        );
+    }
+    assert_eq!(
+        spawn_failure(&std::io::Error::other("launcher stopped")),
+        AgentSessionError::Unavailable
+    );
+}

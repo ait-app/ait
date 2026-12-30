@@ -15,6 +15,10 @@
 - Fixed the Ait schedule and heartbeat tools rejecting durations given in days. `every` and
   `expiresIn` now accept `d`, alone or combined as in `5d` and `1d12h`. Update the Host daemon to
   use it.
+- Fixed an installed provider being reported as not installed or unsupported when the Host
+  briefly runs out of open files, processes or memory while starting it. The failure now says
+  that the Host ran out of resources and that the provider is installed, and **Pi** is no longer
+  listed as unavailable after such a failed version check. Update the Host daemon to use it.
 
 ## 0.4.2 - 2026-12-30
 

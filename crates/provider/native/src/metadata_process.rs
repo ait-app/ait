@@ -82,11 +82,12 @@ impl Process {
 ///
 /// # Errors
 ///
-/// Returns `AgentSessionError::Unavailable` when the command cannot start, otherwise the
+/// Returns `AgentSessionError::Unavailable` when the command cannot start, or
+/// `AgentSessionError::Failed` when the Host had no resources to start it, otherwise the
 /// output failures of [`Process::output`].
 pub async fn output(command: &mut Command) -> Result<String, AgentSessionError> {
     Process::spawn(command)
-        .map_err(|_| AgentSessionError::Unavailable)?
+        .map_err(|error| crate::diagnostics::spawn_failure(&error))?
         .output(MAX_OUTPUT)
         .await
 }
@@ -108,13 +109,14 @@ pub async fn output(command: &mut Command) -> Result<String, AgentSessionError> 
 /// # Errors
 ///
 /// Returns `AgentSessionError::Unavailable` when the command cannot start, and
-/// `AgentSessionError::Failed` for read or wait failures or stdout exceeding `limit`.
+/// `AgentSessionError::Failed` when the Host had no resources to start it, for read or wait
+/// failures or stdout exceeding `limit`.
 pub async fn bounded_output(
     command: &mut Command,
     limit: u64,
 ) -> Result<(ExitStatus, Vec<u8>), AgentSessionError> {
     Process::spawn(command)
-        .map_err(|_| AgentSessionError::Unavailable)?
+        .map_err(|error| crate::diagnostics::spawn_failure(&error))?
         .collect(limit)
         .await
 }
