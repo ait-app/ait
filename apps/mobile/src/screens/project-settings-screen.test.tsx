@@ -171,6 +171,7 @@ function hostEntry(overrides: Partial<ProjectHostEntry> = {}): ProjectHostEntry 
     serverName: "alpha",
     isOnline: true,
     repoRoot: "/home/me/proj",
+    projectKind: "git",
     workspaces: [],
     ...overrides,
   };

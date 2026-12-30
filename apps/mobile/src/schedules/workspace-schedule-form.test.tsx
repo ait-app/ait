@@ -938,6 +938,7 @@ function seedScopeProjects() {
           serverName: serverId,
           isOnline: true,
           repoRoot: "/repo/root",
+          projectKind: "git",
           workspaces: [],
         },
       ],
