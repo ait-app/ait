@@ -1,5 +1,28 @@
 # Ait changelog
 
+## Unreleased
+
+- **Pull** no longer aborts a merge or rebase that was already in progress, which discarded its
+  staged conflict resolutions. It is refused until that operation is finished or aborted.
+  Update the Host daemon to use it.
+
+- **Commit** no longer commits files that still hold conflict markers. While files are unmerged,
+  committing all changes is refused: resolve them and stage them with `git add` first. Update
+  the Host daemon to use it.
+
+- In a repository where a tag has the same name as a branch, the workspace shows the branch's
+  name instead of `heads/<name>`, push follows the branch's upstream, and a pull request is
+  opened from the branch. Merging the branch into its base branch, or the base branch into it,
+  merges the branch instead of the tag, and the ahead and behind counts, the commit history and
+  the base diff are measured against the base branch. Update the Host daemon to use it.
+
+- With Git's `diff.relative` turned on, the commit history of a workspace opened in a
+  subdirectory lists full paths and the files outside that directory again.
+
+- Workspace diffs show the content of a file instead of the output of a `textconv` driver
+  configured for it. A Git directory that only sits inside a project, without a work tree of its
+  own, is no longer read as a repository.
+
 ## 0.4.2 - 2026-12-30
 
 - **Claude Code** approval requests now show why Claude Code asked. When one of its safety checks

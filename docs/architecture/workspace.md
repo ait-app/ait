@@ -281,6 +281,15 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
   各用独立错误。它执行 `git rebase --rebase-merges --no-fork-point`，关闭 `rebase.updateRefs`；成功后若被替换的提交已被远端跟踪引用包含，就重置回原位并拒绝，
   因此推送后又在本地变基到基础分支的分支不会被重复发布，但也不会被修复。它不推送，成功后由普通推送完成
   （[ADR-304](../decisions/workspace/adr-304-workspace-git-control-grouped-panel-and-rebase.md)）。
+- 本地 Git 适配器不让进行中的操作、仓库配置和同名标签改变一次读取或写入的含义：
+  - 拉取与变基一样，在有未合并路径或进行中的变基、合并、cherry-pick、revert、序列时拒绝且不改动 checkout；
+    拉取自身因冲突停下时撤销。“全部提交”在有未合并路径时按冲突拒绝，不执行 `git add -A`；冲突已全部暂存的合并照常提交。
+  - checkout 与 Forge 的 Git 调用固定 `core.fsmonitor=false` 和 `safe.bareRepository=explicit`，
+    树里一个没有工作区的 Git 目录不算 checkout。checkout 读取另固定 `diff.relative=false`，生成补丁的读取带 `--no-textconv`。
+    worktree 适配器不固定 `safe.bareRepository`，它要在链接 worktree 的裸公共目录里运行。
+  - 当前分支名取自 `git branch --show-current`。交给 Git 比较、合并或推送的分支写成完整引用
+    （`refs/heads/<分支>`、`refs/remotes/origin/<分支>`、`HEAD:refs/heads/<分支>`），同名标签不会被当成分支；
+    合并提交的说明仍按分支短名生成。
 - `Forge::pull_request(cwd, number)` 按编号读取 `cwd` 的 origin 仓库中的一个 PR/MR，供跟随它的 Bot 工单使用：
   状态（合并、关闭、打开；GitLab 的 `locked` 为打开）、头提交、至多 100 个检查与最新的审查活动，本账号写的条目带标记，
   每个条目带作者在仓库中的权限（能写入、其他人、机器人）；结果为中性的 `domain::forge::PullSnapshot`。
