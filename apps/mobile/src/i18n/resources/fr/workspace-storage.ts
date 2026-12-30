@@ -67,6 +67,8 @@ export const workspaceStorage = {
     held: "Ces dossiers restent sur le disque tant que d’autres espaces de travail s’y trouvent. Sans eux, l’archivage les supprime : {{names}}",
     unsaved:
       "Ces espaces de travail contiennent des modifications non validées, supprimées avec leurs dossiers : {{names}}",
+    isolated:
+      "Ces espaces de travail sont des copies isolées de dossiers. Les modifications non appliquées aux dossiers d’origine seront perdues : {{names}}",
     folders:
       "Ces dossiers sont supprimés avec tout leur contenu, ce qui comprend chaque worktree avec ses modifications non validées et tout dépôt cloné à cet endroit avec tous ses commits : {{names}}",
     repositories:

@@ -168,6 +168,7 @@ impl GitFetchRuntime for Backend {
             has_remote: false,
             remote_url: None,
             is_managed_worktree: false,
+            can_isolate_directory: false,
         })
     }
 }

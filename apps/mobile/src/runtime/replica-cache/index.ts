@@ -26,6 +26,7 @@ import {
   VoiceTimelineItemSchema,
 } from "@ait/protocol/messages";
 import { AgentProviderSchema } from "@ait/protocol/provider-manifest";
+import { IsolatedDirectorySchema } from "@ait/protocol/isolated-directory";
 import { SuperWorkspaceSchema } from "@ait/protocol/super-workspace";
 import { z } from "zod";
 import {
@@ -367,6 +368,7 @@ const StoredWorkspaceSchema = z.strictObject({
   sandbox: WorkspaceSandboxSchema.optional(),
   readOnly: z.boolean().optional(),
   superWorkspace: SuperWorkspaceSchema.optional(),
+  isolatedDirectory: IsolatedDirectorySchema.optional(),
   name: z.string(),
   title: z.string().nullable(),
   pinnedAt: z.string().nullable(),
@@ -802,6 +804,7 @@ function serializeWorkspace(workspace: WorkspaceDescriptor): StoredWorkspace {
     sandbox: workspace.sandbox,
     readOnly: workspace.readOnly,
     superWorkspace: workspace.superWorkspace,
+    isolatedDirectory: workspace.isolatedDirectory,
     name: workspace.name,
     title: workspace.title ?? null,
     pinnedAt: workspace.pinnedAt ?? null,

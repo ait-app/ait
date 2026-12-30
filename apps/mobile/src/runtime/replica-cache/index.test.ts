@@ -549,6 +549,20 @@ describe("ReplicaCache", () => {
     expect(restored?.workspace.superWorkspace).toEqual(superWorkspace);
   });
 
+  it("restores the original directory of an isolated one", async () => {
+    const storage = new MemoryStorage();
+    const writer = createCache(storage);
+    const isolatedDirectory = { sourceDirectory: "/work/notes" };
+    const workspace = normalizeWorkspaceDescriptor({ ...workspacePayload(), isolatedDirectory });
+    writer.commitDirectoryMutations(SERVER_ID, [
+      { kind: "workspace", type: "upsert", id: workspace.id, value: workspace },
+    ]);
+    await writer.flush();
+
+    const restored = await createCache(storage).readWorkspace(SERVER_ID, workspace.id);
+    expect(restored?.workspace.isolatedDirectory).toEqual(isolatedDirectory);
+  });
+
   it.each([
     { readMode: "directory", projectionVersion: undefined },
     { readMode: "workspace", projectionVersion: undefined },

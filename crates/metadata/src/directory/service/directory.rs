@@ -511,6 +511,16 @@ impl Directory {
             timestamp,
         );
         workspace.sandbox = sandbox;
+        // It then warns before archiving and can apply its changes, as the first one there does.
+        if !checkout.is_git
+            && let Some(isolated) = self
+                .worktrees()
+                .and_then(|worktrees| worktrees.isolated_directory(&checkout.cwd))
+        {
+            workspace.is_managed_worktree = true;
+            workspace.worktree_root = Some(isolated.root);
+            workspace.main_repo_root = Some(isolated.source);
+        }
         if workspace.title.is_none() {
             workspace.auto_name = Some(domain::workspace::records::PendingWorkspaceName {
                 placeholder_branch: None,
@@ -1227,13 +1237,14 @@ fn is_super_project(project: &PersistedProjectRecord) -> bool {
 }
 
 /// Apply the checkout placement to `workspace`. A super workspace is a plain directory
-/// wherever it lies, so its record is returned unchanged.
+/// wherever it lies, and an isolated directory stays one whatever is done inside it, so their
+/// records are returned unchanged.
 fn placement(
     mut workspace: PersistedWorkspaceRecord,
     checkout: &Checkout,
     timestamp: &str,
 ) -> PersistedWorkspaceRecord {
-    if workspace.super_workspace.is_some() {
+    if workspace.super_workspace.is_some() || workspace.is_isolated_directory() {
         return workspace;
     }
     let kind = workspace_kind(checkout);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   availableIsolations,
+  copiesDirectory,
   createsWorktree,
   parseIsolationOptionId,
   resolveEffectiveIsolation,
@@ -76,6 +77,26 @@ describe("resolveWorktreeSupport", () => {
     });
     expect(resolveWorktreeSupport("supported", failed)).toBe("supported");
     expect(resolveWorktreeSupport("unsupported", failed)).toBe("unsupported");
+  });
+});
+
+describe("copiesDirectory", () => {
+  const directory = probe({ isGit: false, branchStatus: null, canIsolateDirectory: true });
+
+  it("accepts a directory outside Git whose host can copy it", () => {
+    expect(copiesDirectory(directory)).toBe(true);
+    // The directory still cannot join a super workspace, which needs Git members.
+    expect(resolveWorktreeSupport("unsupported", directory)).toBe("unsupported");
+  });
+
+  it("needs a successful read, and leaves Git checkouts to worktrees", () => {
+    expect(copiesDirectory(null)).toBe(false);
+    expect(copiesDirectory({ ...directory, isGit: true })).toBe(false);
+    expect(copiesDirectory({ ...directory, canIsolateDirectory: false })).toBe(false);
+    // Hosts from before this feature leave the field out.
+    expect(copiesDirectory({ ...directory, canIsolateDirectory: undefined })).toBe(false);
+    const error = { code: "UNKNOWN" as const, message: "git timed out" };
+    expect(copiesDirectory({ ...directory, error })).toBe(false);
   });
 });
 

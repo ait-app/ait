@@ -6,6 +6,7 @@ import {
   Copy,
   CalendarClock,
   Ellipsis,
+  FolderSync,
   Globe,
   Import as ImportIcon,
   Settings,
@@ -32,6 +33,7 @@ import {
   useWorkspaceScriptsMenuPages,
   type UseWorkspaceScriptsMenuPagesInput,
 } from "@/screens/workspace/scripts/workspace-scripts-menu-pages";
+import { useApplyDirectory } from "@/workspace/use-apply-directory";
 import { useWorkspaceScreenArchive } from "@/workspace/use-workspace-screen-archive";
 import { navigateToWorkspace } from "@/stores/navigation-active-workspace-store";
 
@@ -39,6 +41,7 @@ const ThemedEllipsis = withUnistyles(Ellipsis);
 const ThemedArchive = withUnistyles(Archive);
 const ThemedCopy = withUnistyles(Copy);
 const ThemedCalendarClock = withUnistyles(CalendarClock);
+const ThemedFolderSync = withUnistyles(FolderSync);
 const ThemedGlobe = withUnistyles(Globe);
 const ThemedImport = withUnistyles(ImportIcon);
 const ThemedSettings = withUnistyles(Settings);
@@ -50,6 +53,7 @@ const MENU_IMPORT_ICON = <ThemedImport size={16} uniProps={mutedIconColorMapping
 const MENU_COPY_ICON = <ThemedCopy size={16} uniProps={mutedIconColorMapping} />;
 const MENU_SETTINGS_ICON = <ThemedSettings size={16} uniProps={mutedIconColorMapping} />;
 const MENU_SETUP_ICON = <ThemedSettings2 size={16} uniProps={mutedIconColorMapping} />;
+const MENU_APPLY_ICON = <ThemedFolderSync size={16} uniProps={mutedIconColorMapping} />;
 const MENU_ARCHIVE_ICON = <ThemedArchive size={16} uniProps={mutedIconColorMapping} />;
 function WorkspaceHeaderMenuTriggerIcon() {
   return (
@@ -157,6 +161,29 @@ function WorkspaceHeaderWorkspaceActionItems({
   );
 }
 
+type WorkspaceHeaderApply = ReturnType<typeof useApplyDirectory>;
+
+/** Only on an isolated directory. The menus call the hook for the same reason as for archive. */
+function WorkspaceHeaderApplyItem({ applyDirectory }: { applyDirectory: WorkspaceHeaderApply }) {
+  const { t } = useTranslation();
+  if (!applyDirectory.isAvailable) return null;
+  return (
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        testID="workspace-apply-directory-action"
+        leading={MENU_APPLY_ICON}
+        disabled={applyDirectory.isApplying}
+        status={applyDirectory.isApplying ? "pending" : "idle"}
+        pendingLabel={t("workspace.applyDirectory.applying")}
+        onSelect={applyDirectory.apply}
+      >
+        {t("workspace.applyDirectory.action")}
+      </DropdownMenuItem>
+    </>
+  );
+}
+
 type WorkspaceHeaderArchive = ReturnType<typeof useWorkspaceScreenArchive>;
 
 /**
@@ -213,6 +240,7 @@ export function WorkspaceHeaderMenuDesktop({
   ...workspaceActions
 }: WorkspaceHeaderWorkspaceActions) {
   const { t } = useTranslation();
+  const applyDirectory = useApplyDirectory({ serverId, workspaceId });
   const archive = useWorkspaceScreenArchive({ serverId, workspaceId });
   return (
     <DropdownMenu>
@@ -230,6 +258,7 @@ export function WorkspaceHeaderMenuDesktop({
           workspaceId={workspaceId}
           {...workspaceActions}
         />
+        <WorkspaceHeaderApplyItem applyDirectory={applyDirectory} />
         <WorkspaceHeaderArchiveItem archive={archive} />
       </DropdownMenuContent>
     </DropdownMenu>
@@ -262,6 +291,7 @@ export function WorkspaceHeaderMenuMobile({
   const { t } = useTranslation();
   const triggerStyle = useIconButtonChromeStyle({ size: "large" });
   const scriptsMenu = useWorkspaceScriptsMenuPages(scripts);
+  const applyDirectory = useApplyDirectory({ serverId, workspaceId });
   const archive = useWorkspaceScreenArchive({ serverId, workspaceId });
 
   return (
@@ -312,6 +342,7 @@ export function WorkspaceHeaderMenuMobile({
           workspaceId={workspaceId}
           {...workspaceActions}
         />
+        <WorkspaceHeaderApplyItem applyDirectory={applyDirectory} />
         <WorkspaceHeaderArchiveItem archive={archive} />
       </DropdownMenuContent>
     </DropdownMenu>

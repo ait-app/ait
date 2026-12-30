@@ -86,3 +86,38 @@ fn a_member_reply_holds_the_workspace_or_the_reason_nothing_changed() {
         );
     }
 }
+
+#[test]
+fn an_apply_reply_always_names_the_workspace_and_the_counts() {
+    let request: WorkspaceDirectoryApplyRequest =
+        decode(json!({"workspaceId": "wks_copy"})).unwrap();
+    assert!(!request.force);
+
+    let reply = |applied, error| apply_reply("wks_copy".to_owned(), applied, error);
+    assert_eq!(
+        encode(
+            reply(
+                AppliedDirectory {
+                    written: 2,
+                    deleted: 1,
+                    conflicts: Vec::new(),
+                },
+                None
+            ),
+            ErrorCode::RegistryIo
+        )
+        .unwrap(),
+        json!({"workspaceId": "wks_copy", "written": 2, "deleted": 1, "conflicts": [],
+            "error": null})
+    );
+    let refused = WorktreesError::UnknownWorkspace("wks_copy".to_owned());
+    assert_eq!(
+        encode(
+            reply(AppliedDirectory::default(), Some(refused)),
+            ErrorCode::RegistryIo
+        )
+        .unwrap(),
+        json!({"workspaceId": "wks_copy", "written": 0, "deleted": 0, "conflicts": [],
+            "error": "Unknown workspace: wks_copy", "errorCode": "unknown_workspace"})
+    );
+}

@@ -28,6 +28,7 @@ export interface WorktreeArchiveWarningLabels {
   deletedLine: (count: number) => string;
   unpushedCommit: (count: number) => string;
   superWorkspace: (projects: string) => string;
+  isolatedDirectory: (directory: string) => string;
 }
 
 export const DEFAULT_WORKTREE_ARCHIVE_WARNING_LABELS: WorktreeArchiveWarningLabels = {
@@ -51,6 +52,8 @@ export const DEFAULT_WORKTREE_ARCHIVE_WARNING_LABELS: WorktreeArchiveWarningLabe
       : i18n.t("workspace.git.actions.archiveWarning.unpushedCommits", { count }),
   superWorkspace: (projects) =>
     i18n.t("workspace.git.actions.archiveWarning.superWorkspace", { projects }),
+  isolatedDirectory: (directory) =>
+    i18n.t("workspace.git.actions.archiveWarning.isolatedDirectory", { directory }),
 };
 
 export function toWorktreeArchiveRisk(input: WorktreeArchiveRiskInput): WorktreeArchiveRisk {
@@ -146,6 +149,23 @@ export async function confirmSuperWorkspaceArchive(
   return await confirmDialog({
     title: labels.title(input.workspaceName),
     message: labels.superWorkspace(input.members.map((member) => member.name).join(", ")),
+    confirmLabel: labels.confirm,
+    cancelLabel: labels.cancel,
+    destructive: true,
+  });
+}
+
+/**
+ * Archiving an isolated directory deletes the copy. The host does not report whether it holds
+ * changes that were not applied to the original directory, so this always asks.
+ */
+export async function confirmIsolatedDirectoryArchive(
+  input: { workspaceName: string; sourceDirectory: string },
+  labels: WorktreeArchiveWarningLabels = DEFAULT_WORKTREE_ARCHIVE_WARNING_LABELS,
+): Promise<boolean> {
+  return await confirmDialog({
+    title: labels.title(input.workspaceName),
+    message: labels.isolatedDirectory(input.sourceDirectory),
     confirmLabel: labels.confirm,
     cancelLabel: labels.cancel,
     destructive: true,

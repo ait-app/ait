@@ -13,6 +13,8 @@ export const workspace = {
       local: "遵循主机和 Agent 设置",
       worktree: "工作树外写入不受额外限制",
       sandboxedWorktree: "工作树、部分 Git 数据、临时目录和服务商状态",
+      isolatedDirectory: "隔离副本外写入不受额外限制",
+      sandboxedDirectory: "隔离副本、临时目录和服务商状态",
       readOnly: "仅临时目录和服务商状态可写",
     },
     tools: "MCP 工具",
@@ -339,6 +341,17 @@ export const workspace = {
       },
     },
   },
+  applyDirectory: {
+    action: "应用改动回原目录",
+    applying: "正在应用改动...",
+    applied: "已应用到原目录：写回 {{written}} 个文件，删除 {{deleted}} 个文件",
+    nothing: "没有需要应用的改动",
+    conflictTitle: "覆盖原目录中的文件？",
+    conflictMessage:
+      "以下文件在原目录中也有改动，目前尚未应用任何改动。\n\n{{files}}\n\n覆盖后，这些文件将替换为此工作区中的版本。",
+    moreConflicts: "另有 {{count}} 个文件",
+    overwrite: "强制覆盖",
+  },
   header: {
     actions: {
       workspaceActions: "工作区操作",
@@ -566,6 +579,7 @@ export const workspace = {
         unpushedCommits: "{{count}} 个未推送的提交",
         superWorkspace:
           "以下项目的工作树将从磁盘删除，其中未提交的变更也会一并删除：{{projects}}\n\n已提交到各分支的提交会保留在对应仓库中。",
+        isolatedDirectory: "此隔离副本将从磁盘删除，尚未应用回 {{directory}} 的改动会丢失。",
       },
     },
     diff: {

@@ -472,6 +472,10 @@ Workspace，`project` 列与该 Workspace 同一项目键（`projectKey`）的�
 接受同样的参数，并在 macOS/Linux 上限制该 Workspace 中受支持 Agent 进程的写入范围，
 详见 [ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)；Linux 要求安装 bubblewrap 并允许非特权 user namespace，详见 [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)；macOS/Linux 以外的平台会拒绝创建。
 
+来源目录不在 Git 中时，`worktree` 与 `sandboxed-worktree` 建立该目录的 LayerFS 副本，要求 Host 运行在 Linux 或 macOS 上并已选择
+[LayerFS](daemon.md#git-工作树子命令)，否则返回 `not_git_repository`。此时可以传 `worktreeSlug`，不能传分支、基准或变更请求参数。
+改动只留在副本里，由用户在客户端写回原目录，没有对应的 MCP 工具；用 `workspace_archive` 归档会直接删除尚未写回的改动。规则见[隔离目录](../architecture/workspace.md#隔离目录)。
+
 `isolation: "readonly"` 与 `local` 一样使用已有目录、不接受 worktree 参数，并在同样的平台要求下让该
 Workspace 中受支持 Agent 进程无法修改项目，以及 Provider 状态目录和临时目录之外的用户文件；Provider
 自身的状态目录（如 `~/.claude`、`~/.codex`）和系统临时目录仍可写，其中的文件不受保护。这类 Workspace 中的 Agent 调用 MCP 时只能使用只读工具、`notepad_write`、Bot 的记忆与任务单

@@ -3,10 +3,12 @@
 use std::path::{Path, PathBuf};
 
 use domain::workspace::worktrees::{
-    SharedStorageCompactOutcome, SharedStorageDoctorOutcome, SharedStoragePoolUsage,
-    SharedWorkspaceUsage, WorktreeError,
+    AppliedDirectory, SharedStorageCompactOutcome, SharedStorageDoctorOutcome,
+    SharedStoragePoolUsage, SharedWorkspaceUsage, WorktreeError,
 };
 use git_layerfs::{Error, Settings, Worktrees};
+
+use super::CopiedDirectory;
 
 /// Environment variable naming the `layerfs` program, for tests and bundles.
 const PROGRAM_ENV: &str = "AIT_LAYERFS_PROGRAM";
@@ -47,6 +49,55 @@ impl LayerFs {
     ) -> Result<(), WorktreeError> {
         self.0
             .add(repo_root, target, arguments)
+            .map_err(|error| worktree_error(&error))
+    }
+
+    /// Copy the files of the directory `source` into `LayerFS` and mount the copy at `target`.
+    ///
+    /// Copies of one `source` share the storage of equal files.
+    pub(in crate::git::local::worktrees) fn add_directory(
+        &self,
+        source: &Path,
+        target: &Path,
+    ) -> Result<(), WorktreeError> {
+        self.0
+            .add_directory(source, target)
+            .map(|_| ())
+            .map_err(|error| worktree_error(&error))
+    }
+
+    /// Return the copy of a directory that is or contains `path`, mounted or not.
+    pub(in crate::git::local::worktrees) fn directory(
+        &self,
+        path: &Path,
+    ) -> Result<Option<CopiedDirectory>, WorktreeError> {
+        self.0
+            .directory(path)
+            .map(|found| {
+                found.map(|info| CopiedDirectory {
+                    source: info.source,
+                    root: info.path,
+                })
+            })
+            .map_err(|error| worktree_error(&error))
+    }
+
+    /// Write the changes made in the copy that contains `path` to its original directory.
+    ///
+    /// Unless `force` is set, a file that also changed there is a conflict, and with any conflict
+    /// nothing is written.
+    pub(in crate::git::local::worktrees) fn apply_directory(
+        &self,
+        path: &Path,
+        force: bool,
+    ) -> Result<AppliedDirectory, WorktreeError> {
+        self.0
+            .apply_directory(path, force)
+            .map(|outcome| AppliedDirectory {
+                written: outcome.written,
+                deleted: outcome.deleted,
+                conflicts: outcome.conflicts,
+            })
             .map_err(|error| worktree_error(&error))
     }
 

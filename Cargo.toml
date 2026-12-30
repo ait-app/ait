@@ -72,7 +72,7 @@ clap = { version = "4.6.6", features = ["derive"] }
 futures-util = "0.3.34"
 getrandom = "0.4.3"
 # LayerFS-backed Git worktrees, shared with the `git layerfs` command.
-git-layerfs = { git = "https://github.com/KirisameLonnet/git-layerfs", rev = "50d2458d7aeba72978f77677de4104cbee3d3e15" }
+git-layerfs = { git = "https://github.com/KirisameLonnet/git-layerfs", rev = "7c76080a405779647adeb77615ab5fb21b2a8eff" }
 icu_collator = "2.3.0"
 icu_locale_core = "2.3.0"
 indexmap = "2.14.2"

@@ -455,6 +455,7 @@ pub(crate) fn protocol_status(
         has_remote: status.has_remote,
         remote_url: status.remote_url,
         is_managed_worktree: status.is_managed_worktree,
+        can_isolate_directory: status.can_isolate_directory,
         error,
     }
 }

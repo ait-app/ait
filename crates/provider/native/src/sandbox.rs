@@ -252,6 +252,9 @@ fn policy(
 ) -> io::Result<WritePolicy> {
     let root = confinement.root().canonicalize()?;
     let mut policy = match confinement.level() {
+        WorkspaceSandbox::WorktreeWrites if confinement.is_isolated_directory() => {
+            WritePolicy::isolated_directory(&root)
+        }
         WorkspaceSandbox::WorktreeWrites => {
             let (git_dir, common_dir) = git_dirs(&root)?;
             WritePolicy::worktree(&root, &git_dir, &common_dir)

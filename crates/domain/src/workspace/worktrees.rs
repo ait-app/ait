@@ -203,6 +203,40 @@ pub struct ManagedWorktreeCreate {
     pub mode: WorktreeCreateMode,
 }
 
+/// Input to the creation of an isolated copy of a directory outside Git.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IsolatedDirectoryCreate {
+    /// Directory whose files are copied and that later takes the changes back.
+    pub source: String,
+    /// `source` or a directory below it, whose copy the Workspace opens.
+    pub cwd: String,
+    /// Validated managed directory name.
+    pub slug: String,
+}
+
+/// Placement of an isolated copy, before a Workspace on it is recorded in the registry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreatedIsolatedDirectory {
+    /// Canonical original directory.
+    pub source: String,
+    /// Root of the managed copy.
+    pub root: String,
+    /// Selected directory inside the copy.
+    pub workspace_cwd: String,
+}
+
+/// Outcome of applying an isolated directory's changes to its original directory.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AppliedDirectory {
+    /// Files written to the original directory.
+    pub written: usize,
+    /// Files deleted from the original directory.
+    pub deleted: usize,
+    /// Paths relative to the original directory that changed on both sides. When there are any,
+    /// nothing was written or deleted.
+    pub conflicts: Vec<String>,
+}
+
 /// Where a member worktree of a super workspace is placed: `<directory>/<name>` instead of
 /// the repository's own `<repository-hash>/<slug>`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -259,6 +293,9 @@ pub enum WorktreeError {
     /// The selected path is outside a Git repository.
     #[error("Not in a git repository")]
     NotGitRepository,
+    /// The selected directory is outside Git and this host cannot make an isolated copy of it.
+    #[error("Isolating a directory outside Git is not supported by this host's worktree setting")]
+    DirectoryIsolationUnavailable,
     /// The target path is not inside the server-managed root.
     #[error("Ait does not manage this worktree")]
     NotAllowed,

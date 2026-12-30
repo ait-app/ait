@@ -3,9 +3,11 @@
 use std::path::{Path, PathBuf};
 
 use domain::workspace::worktrees::{
-    SharedStorageCompactOutcome, SharedStorageDoctorOutcome, SharedStoragePoolUsage,
-    SharedWorkspaceUsage, WorktreeError,
+    AppliedDirectory, SharedStorageCompactOutcome, SharedStorageDoctorOutcome,
+    SharedStoragePoolUsage, SharedWorkspaceUsage, WorktreeError,
 };
+
+use super::CopiedDirectory;
 
 #[derive(Debug)]
 pub(in crate::git::local) struct LayerFs;
@@ -33,6 +35,29 @@ impl LayerFs {
         Err(WorktreeError::Invalid(
             "LayerFS worktrees require Linux or macOS".to_owned(),
         ))
+    }
+
+    pub(in crate::git::local::worktrees) fn add_directory(
+        &self,
+        _source: &Path,
+        _target: &Path,
+    ) -> Result<(), WorktreeError> {
+        Err(WorktreeError::DirectoryIsolationUnavailable)
+    }
+
+    pub(in crate::git::local::worktrees) fn directory(
+        &self,
+        _path: &Path,
+    ) -> Result<Option<CopiedDirectory>, WorktreeError> {
+        Ok(None)
+    }
+
+    pub(in crate::git::local::worktrees) fn apply_directory(
+        &self,
+        _path: &Path,
+        _force: bool,
+    ) -> Result<AppliedDirectory, WorktreeError> {
+        Err(WorktreeError::DirectoryIsolationUnavailable)
     }
 
     pub(in crate::git::local::worktrees) fn owns(

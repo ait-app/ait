@@ -1393,6 +1393,51 @@ describe("workspace message schemas", () => {
     expect(parsed.workspaceKind).toBe("directory");
   });
 
+  test("parses an isolated directory and the RPC that applies it", () => {
+    const isolatedDirectory = { sourceDirectory: "/work/notes" };
+    const parsed = WorkspaceDescriptorPayloadSchema.parse({
+      id: "ws-copy",
+      projectId: "proj-notes",
+      projectDisplayName: "notes",
+      projectRootPath: "/work/notes",
+      workspaceDirectory: "/data/worktrees/hash/brave-otter",
+      projectKind: "non_git",
+      workspaceKind: "directory",
+      name: "brave-otter",
+      status: "done",
+      activityAt: null,
+      scripts: [],
+      isolatedDirectory,
+    });
+    expect(parsed.isolatedDirectory).toEqual(isolatedDirectory);
+
+    const request = {
+      type: "workspace.directory.apply.request",
+      requestId: "req-apply",
+      workspaceId: "ws-copy",
+    };
+    expect(SessionInboundMessageSchema.parse(request)).toEqual(request);
+    expect(SessionInboundMessageSchema.parse({ ...request, force: true })).toMatchObject({
+      force: true,
+    });
+    expect(SessionInboundMessageSchema.safeParse({ ...request, workspaceId: "" }).success).toBe(
+      false,
+    );
+
+    const payload = {
+      requestId: "req-apply",
+      workspaceId: "ws-copy",
+      written: 0,
+      deleted: 0,
+      conflicts: ["notes.md"],
+    };
+    const type = "workspace.directory.apply.response";
+    expect(SessionOutboundMessageSchema.parse({ type, payload })).toEqual({
+      type,
+      payload: { ...payload, error: null },
+    });
+  });
+
   test.each(["add", "remove"])("parses the super workspace member %s RPC", (operation) => {
     const request = {
       type: `workspace.member.${operation}.request`,

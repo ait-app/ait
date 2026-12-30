@@ -3,15 +3,18 @@
 /// Client methods implemented by this component; consumed by capability discovery.
 ///
 /// A member of a super workspace is a checkout of another project, so only a whole-Host share
-/// reaches the `workspace.member` methods.
+/// reaches the `workspace.member` methods. `workspace.directory.apply` writes to the original
+/// directory of a Workspace, which can hold configuration that runs commands on the Host.
 pub const METHODS: &[MethodSpec] = &[
     MethodSpec::request("workspace.worktree.list.request").read(GuestTarget::WorktreePaths),
     MethodSpec::request("workspace.worktree.create.request").write(GuestTarget::WorktreeCreate),
     MethodSpec::request("workspace.worktree.archive.request").write(GuestTarget::WorktreeArchive),
     MethodSpec::request("workspace.member.add.request").write(GuestTarget::Node),
     MethodSpec::request("workspace.member.remove.request").write(GuestTarget::Node),
+    MethodSpec::request("workspace.directory.apply.request").write(GuestTarget::HostOperator),
 ];
 
+use domain::workspace::worktrees::AppliedDirectory;
 use model::methods::{GuestTarget, Method, MethodSpec, split};
 use serde::Serialize;
 use serde_json::Value;
@@ -19,7 +22,8 @@ use serde_json::Value;
 use crate::support::error::ErrorCode;
 use crate::support::time::now_timestamp;
 use crate::worktrees::protocol::worktrees::{
-    CheckoutError, CheckoutErrorCode, WorkspaceMemberRequest, WorkspaceMemberResult,
+    CheckoutError, CheckoutErrorCode, WorkspaceDirectoryApplyRequest,
+    WorkspaceDirectoryApplyResult, WorkspaceMemberRequest, WorkspaceMemberResult,
     WorktreeArchiveRequest, WorktreeArchiveResult, WorktreeArchiveScope, WorktreeCreateAction,
     WorktreeCreateRequest, WorktreeCreateResult, WorktreeListEntry, WorktreeListRequest,
     WorktreeListResult,
@@ -56,6 +60,7 @@ pub(crate) fn execute(
         ("worktree", "list") => list(worktrees, decode(params)?),
         ("worktree", "create") => create(worktrees, decode(params)?),
         ("worktree", "archive") => archive(worktrees, decode(params)?),
+        ("directory", "apply") => apply_directory(worktrees, decode(params)?),
         _ => Err(ErrorCode::MethodNotFound),
     }
 }
@@ -183,6 +188,33 @@ fn archive(
             removed_agents: Some(Vec::new()),
             error: Some(checkout_error(&error)),
         }),
+    }
+}
+
+fn apply_directory(
+    worktrees: &Worktrees,
+    request: WorkspaceDirectoryApplyRequest,
+) -> Result<Dispatched, ErrorCode> {
+    let outcome = worktrees.apply_directory(&request.workspace_id, request.force);
+    let (applied, error) = match outcome {
+        Ok(applied) => (applied, None),
+        Err(error) => (AppliedDirectory::default(), Some(error)),
+    };
+    value(apply_reply(request.workspace_id, applied, error))
+}
+
+fn apply_reply(
+    workspace_id: String,
+    applied: AppliedDirectory,
+    error: Option<WorktreesError>,
+) -> WorkspaceDirectoryApplyResult {
+    WorkspaceDirectoryApplyResult {
+        workspace_id,
+        written: applied.written,
+        deleted: applied.deleted,
+        conflicts: applied.conflicts,
+        error_code: error.as_ref().map(WorktreesError::code),
+        error: error.map(|error| error.to_string()),
     }
 }
 

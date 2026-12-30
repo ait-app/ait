@@ -51,7 +51,8 @@ fn methods_use_only_canonical_names() {
             "workspace.worktree.create.request",
             "workspace.worktree.archive.request",
             "workspace.member.add.request",
-            "workspace.member.remove.request"
+            "workspace.member.remove.request",
+            "workspace.directory.apply.request"
         ]
     );
 }
