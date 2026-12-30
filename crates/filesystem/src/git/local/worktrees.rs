@@ -794,19 +794,44 @@ impl LocalManagedWorktrees {
 
 impl LayerFsStorage for LocalManagedWorktrees {
     fn workspace_usage(&self, path: &Path) -> Result<Option<LayerFsWorkspaceUsage>, WorktreeError> {
-        self.layerfs().usage(path)
+        let layerfs = self.layerfs();
+        if !layerfs.is_used() {
+            return Ok(None);
+        }
+        let Ok(base) = normalized_absolute(&self.root) else {
+            return Ok(None);
+        };
+        let Ok(target) = normalized_absolute(path) else {
+            return Ok(None);
+        };
+        if target == base || !target.starts_with(&base) {
+            return Ok(None);
+        }
+        layerfs.usage(&target)
     }
 
     fn stores(&self) -> Result<Vec<LayerFsStoreUsage>, WorktreeError> {
-        self.layerfs().stores()
+        let layerfs = self.layerfs();
+        if !layerfs.is_used() {
+            return Ok(Vec::new());
+        }
+        layerfs.stores()
     }
 
     fn compact(&self, store: Option<&str>) -> Result<Vec<LayerFsCompactOutcome>, WorktreeError> {
-        self.layerfs().compact(store)
+        let layerfs = self.layerfs();
+        if !layerfs.is_used() {
+            return Ok(Vec::new());
+        }
+        layerfs.compact(store)
     }
 
     fn doctor(&self, store: Option<&str>) -> Result<Vec<LayerFsDoctorOutcome>, WorktreeError> {
-        self.layerfs().doctor(store)
+        let layerfs = self.layerfs();
+        if !layerfs.is_used() {
+            return Ok(Vec::new());
+        }
+        layerfs.doctor(store)
     }
 }
 

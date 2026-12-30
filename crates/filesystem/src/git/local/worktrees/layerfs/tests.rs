@@ -407,6 +407,93 @@ fn mock_layerfs_storage_usage_stores_compact_and_doctor_delegate_through_port() 
 }
 
 #[test]
+fn unused_layerfs_storage_short_circuits_without_invoking_layerfs() {
+    use model::workspace::worktrees::LayerFsStorage as _;
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let repo = init_repository(temp.path());
+    let managed_root = temp.path().join("worktrees");
+    let log_path = temp.path().join("layerfs.log");
+    let absent = temp.path().join("absent");
+    let mock = write_mock_layerfs(temp.path(), &log_path, &absent, &absent);
+
+    let adapter = LocalManagedWorktrees::new(managed_root.clone(), Arc::new(NoChangeRequests))
+        .with_layerfs_program(mock);
+
+    assert_eq!(
+        adapter.workspace_usage(&repo).expect("unused repo usage"),
+        None
+    );
+    assert_eq!(
+        adapter
+            .workspace_usage(&managed_root.join("hash/wt"))
+            .expect("unused managed path usage"),
+        None
+    );
+    assert_eq!(adapter.stores().expect("unused stores"), Vec::new());
+    assert_eq!(adapter.compact(None).expect("unused compact"), Vec::new());
+    assert_eq!(adapter.doctor(None).expect("unused doctor"), Vec::new());
+    assert!(
+        !log_path.exists(),
+        "unused LayerFS must not invoke the layerfs program"
+    );
+}
+
+#[test]
+fn used_layerfs_skips_outside_paths_and_resolves_symlinks_into_managed_root() {
+    use model::workspace::worktrees::LayerFsStorage as _;
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let repo = init_repository(temp.path());
+    let managed_root = temp.path().join("worktrees");
+    let log_path = temp.path().join("layerfs.log");
+    let absent = temp.path().join("absent");
+    let mock = write_mock_layerfs(temp.path(), &log_path, &absent, &absent);
+
+    let config = Arc::new(FileDaemonConfigStore::with_defaults(
+        temp.path().join("config.json"),
+    ));
+    config
+        .patch(&json!({"gitWorktreeSubcommand": "layerfs"}))
+        .expect("configure layerfs");
+    let adapter = LocalManagedWorktrees::new(managed_root.clone(), Arc::new(NoChangeRequests))
+        .with_daemon_config(config)
+        .with_layerfs_program(mock);
+
+    let created = adapter
+        .create(&branch_off_input(&repo, "inside-wt"))
+        .expect("create layerfs worktree");
+    std::fs::write(&log_path, "").expect("reset mock log");
+
+    // Paths outside the managed root (or the managed root itself) short-circuit immediately.
+    assert_eq!(
+        adapter.workspace_usage(&repo).expect("outside repo usage"),
+        None
+    );
+    assert_eq!(
+        adapter
+            .workspace_usage(&managed_root)
+            .expect("managed root usage"),
+        None
+    );
+    assert_eq!(
+        std::fs::read_to_string(&log_path).expect("read log"),
+        "",
+        "outside paths must not invoke layerfs"
+    );
+
+    // Symlinks targeting a managed LayerFS worktree still resolve inside the managed root.
+    let symlink = temp.path().join("wt-link");
+    std::os::unix::fs::symlink(&created.worktree_path, &symlink).expect("create symlink");
+    let usage = adapter
+        .workspace_usage(&symlink)
+        .expect("symlinked usage")
+        .expect("layerfs usage via symlink");
+    assert_eq!(usage.logical_bytes, 1_048_576);
+    assert_ne!(usage.store, "");
+}
+
+#[test]
 fn mock_layerfs_mount_failure_rolls_back_branch_and_registration() {
     let temp = tempfile::tempdir().expect("tempdir");
     let repo = init_repository(temp.path());
