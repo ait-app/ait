@@ -565,14 +565,25 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         return next;
       });
     }, []);
+    const checkpointWorkspaceId = readOnly ? undefined : context.workspaceId;
     const turnChangesActions = useMemo<TurnChangesActions>(
       () => ({
         cwd: context.cwd,
+        workspace: checkpointWorkspaceId
+          ? { serverId: resolvedServerId, workspaceId: checkpointWorkspaceId }
+          : null,
         expandedKeys: expandedTurnChangeKeys,
         onExpandedChange: setTurnChangesExpanded,
         onOpenFile: handleOpenTurnChangedFile,
       }),
-      [context.cwd, expandedTurnChangeKeys, handleOpenTurnChangedFile, setTurnChangesExpanded],
+      [
+        checkpointWorkspaceId,
+        context.cwd,
+        expandedTurnChangeKeys,
+        handleOpenTurnChangedFile,
+        resolvedServerId,
+        setTurnChangesExpanded,
+      ],
     );
 
     const handleForkAssistantTurn: AssistantTurnForkHandler = useStableEvent(

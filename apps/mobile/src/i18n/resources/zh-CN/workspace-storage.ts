@@ -55,6 +55,7 @@ export const workspaceStorage = {
     missing: "测量时未找到以下目录。其中已重新出现的会被删除：{{names}}",
     held: "只要其他工作区仍在其中，以下目录就会保留；没有它们时，归档会删除这些目录：{{names}}",
     unsaved: "以下工作区有未提交的更改，它们会随目录一并删除：{{names}}",
+    isolated: "以下工作区是目录的隔离副本，尚未应用回原目录的改动会丢失：{{names}}",
     folders:
       "以下目录及其中的所有内容都将被删除，包括每个 worktree 及其未提交的更改，以及克隆在其中的仓库及其全部提交：{{names}}",
     repositories:

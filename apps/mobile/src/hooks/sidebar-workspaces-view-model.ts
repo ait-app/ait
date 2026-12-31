@@ -51,6 +51,7 @@ export interface SidebarWorkspaceEntry extends SidebarStatusWorkspacePlacement {
   archiveHasUncommittedChanges: boolean | null;
   archiveUnpushedCommitCount: number | null;
   superWorkspace?: WorkspaceDescriptor["superWorkspace"];
+  isolatedDirectory?: WorkspaceDescriptor["isolatedDirectory"];
   scripts: WorkspaceDescriptor["scripts"];
   hasRunningScripts: boolean;
 }
@@ -187,6 +188,7 @@ export function createSidebarWorkspaceEntry(input: {
     archiveHasUncommittedChanges: input.workspace.gitRuntime?.isDirty ?? null,
     archiveUnpushedCommitCount: input.workspace.gitRuntime?.aheadOfOrigin ?? null,
     superWorkspace: input.workspace.superWorkspace,
+    isolatedDirectory: input.workspace.isolatedDirectory,
     scripts: input.workspace.scripts,
     hasRunningScripts: input.workspace.scripts.some((script) => script.lifecycle === "running"),
   };

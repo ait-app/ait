@@ -64,6 +64,7 @@ impl GitFetchRuntime for Backend {
             has_remote: true,
             remote_url: Some("https://example.test/repo".to_owned()),
             is_managed_worktree: false,
+            can_isolate_directory: false,
         })
     }
 }

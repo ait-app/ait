@@ -3,8 +3,10 @@
 mod change_request;
 mod directory;
 mod include;
+mod isolated;
 pub(in crate::git::local) mod layerfs;
 mod removal;
+pub(super) mod turns;
 
 use std::fs::{File, OpenOptions};
 use std::path::{Component, Path, PathBuf};
@@ -19,8 +21,9 @@ use domain::workspace::records::PersistedWorkspaceRecord;
 use sha2::{Digest, Sha256};
 
 use domain::workspace::worktrees::{
-    ArchivedWorktreeRestore, ChangeRequestCheckout, CreatedManagedWorktree, DirectoryGit,
-    ManagedWorktreeCreate, ManagedWorktreeInfo, OwnedSuperWorkspace, OwnedWorktree,
+    AppliedDirectory, ArchivedWorktreeRestore, ChangeRequestCheckout, CreatedIsolatedDirectory,
+    CreatedManagedWorktree, DirectoryGit, IsolatedDirectoryCreate, ManagedWorktreeCreate,
+    ManagedWorktreeFork, ManagedWorktreeInfo, OwnedSuperWorkspace, OwnedWorktree,
     SharedStorageCompactOutcome, SharedStorageDoctorOutcome, SharedStoragePoolUsage,
     SharedWorkspaceUsage, SuperWorkspaceSlot, WorkspaceRecoveryRuntimeError, WorktreeChangeRequest,
     WorktreeCreateMode, WorktreeError,
@@ -29,6 +32,8 @@ use model::storage::daemon_config::DaemonConfigStore;
 use model::workspace::worktrees::{
     ChangeRequestResolver, ManagedWorktrees, SharedWorkspaceStorage, WorkspaceRecoveryRuntime,
 };
+
+pub(super) use isolated::can_isolate;
 
 use crate::support::checkout_base;
 use crate::support::process::{self, Bounds, RunError};
@@ -203,10 +208,27 @@ impl LocalManagedWorktrees {
         }
     }
 
-    /// Periodically checkpoint live `LayerFS` worktrees, drop deferred branches, and compact
-    /// idle Stores; without any this does nothing.
+    /// Report whether this managed root has ever created a `LayerFS` worktree.
+    ///
+    /// Only inspects local `.layerfs` metadata without spawning subprocesses, and always
+    /// returns `false` on platforms where `LayerFS` is unsupported.
+    #[must_use]
+    pub fn is_layerfs_used(&self) -> bool {
+        self.layerfs().is_used()
+    }
+
+    /// Periodically checkpoint live `LayerFS` worktrees, promote quiescent build caches into
+    /// shared repository bases, drop deferred branches, and compact idle Stores; without any
+    /// this does nothing.
     pub fn sync_worktrees(&self) {
-        if let Err(error) = self.layerfs().maintain() {
+        self.sync_worktrees_idle(&[]);
+    }
+
+    /// Like [`Self::sync_worktrees`], while excluding worktrees overlapping `busy_roots` from
+    /// automatic background build-cache promotion so active Agent turns, scripts, or terminal
+    /// commands are never sampled mid-compile.
+    pub fn sync_worktrees_idle(&self, busy_roots: &[PathBuf]) {
+        if let Err(error) = self.layerfs().maintain_idle(busy_roots) {
             tracing::warn!(%error, "could not sync layerfs worktrees");
         }
     }
@@ -379,6 +401,33 @@ impl ManagedWorktrees for LocalManagedWorktrees {
         input: &ManagedWorktreeCreate,
     ) -> Result<CreatedManagedWorktree, WorktreeError> {
         self.create_worktree(input, self.subcommand()?.as_str())
+    }
+
+    fn isolated_source(&self, cwd: &str) -> Result<Option<String>, WorktreeError> {
+        isolated::source(self, cwd)
+    }
+
+    fn create_isolated_directory(
+        &self,
+        input: &IsolatedDirectoryCreate,
+    ) -> Result<CreatedIsolatedDirectory, WorktreeError> {
+        isolated::create(self, input)
+    }
+
+    fn apply_isolated_directory(
+        &self,
+        root: &str,
+        force: bool,
+    ) -> Result<AppliedDirectory, WorktreeError> {
+        isolated::apply(self, root, force)
+    }
+
+    fn rewind(&self, worktree: &OwnedWorktree, commit: &str) -> Result<(), WorktreeError> {
+        self.rewind_worktree(worktree, commit)
+    }
+
+    fn fork(&self, input: &ManagedWorktreeFork) -> Result<CreatedManagedWorktree, WorktreeError> {
+        self.fork_worktree(input)
     }
 
     fn owned(&self, path: &str) -> Result<OwnedWorktree, WorktreeError> {
@@ -1122,6 +1171,7 @@ fn map_recovery_error(error: WorktreeError) -> WorkspaceRecoveryRuntimeError {
         WorktreeError::Invalid(message) => WorkspaceRecoveryRuntimeError::Invalid(message),
         WorktreeError::Io(message) => WorkspaceRecoveryRuntimeError::Io(message),
         error @ (WorktreeError::NotGitRepository
+        | WorktreeError::DirectoryIsolationUnavailable
         | WorktreeError::NotAllowed
         | WorktreeError::MissingCheckoutTarget
         | WorktreeError::ForgeUnavailable) => {

@@ -24,11 +24,21 @@ import {
   WorkspaceStorageScanResponseSchema,
 } from "./workspace-storage.js";
 import {
+  IsolatedDirectorySchema,
+  WorkspaceDirectoryApplyRequestSchema,
+  WorkspaceDirectoryApplyResponseSchema,
+} from "./isolated-directory.js";
+import {
   SuperWorkspaceMemberAddRequestSchema,
   SuperWorkspaceMemberRemoveRequestSchema,
   SuperWorkspaceSchema,
   SuperWorkspaceSourceSchema,
 } from "./super-workspace.js";
+import {
+  WorkspaceTurnForkRequestSchema,
+  WorkspaceTurnRewindRequestSchema,
+  WorkspaceTurnRewindResponseSchema,
+} from "./workspace-turn.js";
 import { BOT_REQUEST_SCHEMAS, BOT_RESPONSE_SCHEMAS } from "./bot/rpc-schemas.js";
 import { AgentProfileSchema, AgentSkillSelectionSchema } from "./agent-profile.js";
 export {
@@ -3934,6 +3944,9 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   CreatePaseoWorktreeRequestSchema,
   SuperWorkspaceMemberAddRequestSchema,
   SuperWorkspaceMemberRemoveRequestSchema,
+  WorkspaceDirectoryApplyRequestSchema,
+  WorkspaceTurnRewindRequestSchema,
+  WorkspaceTurnForkRequestSchema,
   WorkspaceSetupStatusRequestSchema,
   WorkspaceSetupSubscribeRequestSchema,
   WorkspaceSetupSummaryRequestSchema,
@@ -4362,6 +4375,11 @@ export const ServerInfoStatusPayloadSchema = z
         workspaceSuper: z.boolean().optional(),
         // Host can add and remove super workspace members (`workspace-super-members-v1`).
         workspaceSuperMembers: z.boolean().optional(),
+        // Host can write an isolated directory's changes to the original directory.
+        workspaceDirectoryApply: z.boolean().optional(),
+        // Turns in supported worktrees leave checkpoints that the host can rewind to and fork
+        // (`workspace-turn-checkpoints-v1`).
+        workspaceTurnCheckpoints: z.boolean().optional(),
         // COMPAT(selectiveAgentTimeline): added in v0.1.106, remove after 2027-01-12.
         selectiveAgentTimeline: z.boolean().optional(),
         agentTimelineCachedReads: z.boolean().optional(),
@@ -4684,6 +4702,8 @@ export const WorkspaceDescriptorPayloadSchema = z.object({
   // Present only for super workspaces, whose workspaceKind stays "directory":
   // shipped clients parse that enum as closed.
   superWorkspace: SuperWorkspaceSchema.optional(),
+  // Present only on an isolated copy of a directory outside Git.
+  isolatedDirectory: IsolatedDirectorySchema.optional(),
   name: z.string(),
   // COMPAT(workspaceTitles): added in v0.1.97, drop the optional gate when floor >= v0.1.97.
   // When the user has titled a workspace, `name` carries the resolved value
@@ -6017,6 +6037,8 @@ const CheckoutStatusNotGitSchema = CheckoutStatusCommonSchema.extend({
   behindOfOrigin: z.null(),
   hasRemote: z.boolean(),
   remoteUrl: z.null(),
+  // Whether the host can make an isolated copy of this directory. Absent on older hosts.
+  canIsolateDirectory: z.boolean().optional(),
 });
 
 const CheckoutStatusUnmanagedGitSchema = CheckoutStatusCommonSchema.extend({
@@ -6791,8 +6813,8 @@ export const PaseoWorktreeArchiveResponseSchema = z.object({
   }),
 });
 
-const SuperWorkspaceMemberResultSchema = z.object({
-  // The updated workspace, or null when the edit failed.
+const WorkspaceResultSchema = z.object({
+  // The changed or created workspace, or null after a failure.
   workspace: WorkspaceDescriptorPayloadSchema.nullable(),
   error: z.string().nullable(),
   errorCode: z.string().optional(),
@@ -6801,12 +6823,17 @@ const SuperWorkspaceMemberResultSchema = z.object({
 
 export const SuperWorkspaceMemberAddResponseSchema = z.object({
   type: z.literal("workspace.member.add.response"),
-  payload: SuperWorkspaceMemberResultSchema,
+  payload: WorkspaceResultSchema,
 });
 
 export const SuperWorkspaceMemberRemoveResponseSchema = z.object({
   type: z.literal("workspace.member.remove.response"),
-  payload: SuperWorkspaceMemberResultSchema,
+  payload: WorkspaceResultSchema,
+});
+
+export const WorkspaceTurnForkResponseSchema = z.object({
+  type: z.literal("workspace.turn.fork.response"),
+  payload: WorkspaceResultSchema,
 });
 
 export const CreatePaseoWorktreeResponseSchema = z.object({
@@ -7808,6 +7835,9 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   CreatePaseoWorktreeResponseSchema,
   SuperWorkspaceMemberAddResponseSchema,
   SuperWorkspaceMemberRemoveResponseSchema,
+  WorkspaceDirectoryApplyResponseSchema,
+  WorkspaceTurnRewindResponseSchema,
+  WorkspaceTurnForkResponseSchema,
   FileExplorerResponseSchema,
   FileSubscribeResponseSchema,
   FileUnsubscribeResponseSchema,

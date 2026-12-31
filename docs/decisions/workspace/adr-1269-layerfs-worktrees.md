@@ -10,7 +10,12 @@ paths:
 
 # ADR-1269：LayerFS 工作树由 git-layerfs 库管理
 
-后续修订：[ADR-1279](adr-1279-layerfs-storage-usage-and-compaction.md) 通过后端无关的 `SharedWorkspaceStorage` 端口公开占用查询、按需压缩、健康检查与 Linux 轮询快路。
+- 后续修订：[ADR-1278](adr-1278-layerfs-turn-checkpoints-and-rewind.md) 在轮次两端和请求审批时另存检查点，并可回滚到某一轮或从它分叉出新的工作树。
+- 后续修订：[ADR-1279](adr-1279-layerfs-storage-usage-and-compaction.md) 通过后端无关的 `SharedWorkspaceStorage` 端口公开占用查询、按需压缩、健康检查与 Linux 轮询快路。
+- 后续修订：[ADR-1280](adr-1280-automatic-layerfs-build-cache-sharing.md) 将后台维护接入忙碌工作区集合与空闲去抖触发，
+  在无用户开关和按钮的前提下由 `git-layerfs` 自动将静止空闲工作树的构建产物提升为共享热基线。
+- 后续修订：[ADR-1281](adr-1281-layerfs-isolated-directory-workspaces.md) 让同一个库也管理非 Git 目录的隔离副本，
+  其记录与 Store 都在 LayerFS home 中。
 
 ## 背景
 

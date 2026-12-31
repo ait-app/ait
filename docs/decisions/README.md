@@ -112,8 +112,11 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 ## 工作区、文件与 Git
 
+- [ADR-1281：非 Git 目录用 LayerFS 副本隔离，改动经冲突检查写回](workspace/adr-1281-layerfs-isolated-directory-workspaces.md)
+- [ADR-1280：LayerFS 工作树空闲时自动共享构建缓存基线](workspace/adr-1280-automatic-layerfs-build-cache-sharing.md)
 - [ADR-1279：存储面板展示共享存储的去重占用、按需压缩体检与 Linux 轮询快路](workspace/adr-1279-layerfs-storage-usage-and-compaction.md)
-- [ADR-1269：LayerFS 工作树由 git-layerfs 库管理](workspace/adr-1269-layerfs-worktrees.md)（经 [ADR-1279](workspace/adr-1279-layerfs-storage-usage-and-compaction.md) 修订）
+- [ADR-1278：LayerFS 工作树按轮次保存检查点，可回滚和分叉](workspace/adr-1278-layerfs-turn-checkpoints-and-rewind.md)
+- [ADR-1269：LayerFS 工作树由 git-layerfs 库管理](workspace/adr-1269-layerfs-worktrees.md)（经 [ADR-1278](workspace/adr-1278-layerfs-turn-checkpoints-and-rewind.md)、[ADR-1279](workspace/adr-1279-layerfs-storage-usage-and-compaction.md)、[ADR-1280](workspace/adr-1280-automatic-layerfs-build-cache-sharing.md)、[ADR-1281](workspace/adr-1281-layerfs-isolated-directory-workspaces.md) 修订）
 - [ADR-1236：super workspace 的成员可以增删，合成 Project 只在有 Workspace 时存在](workspace/adr-1236-super-workspace-members.md)
 - [ADR-1195：按请求测量 Workspace 目录的磁盘占用](workspace/adr-1195-workspace-storage-usage.md)（经 [ADR-1279](workspace/adr-1279-layerfs-storage-usage-and-compaction.md) 修订）
 - [ADR-1190：Workspace 运行时缓存只依赖 Git 与 Forge 端口](workspace/adr-1190-workspace-runtime-through-ports.md)
@@ -177,7 +180,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 - [ADR-1171：当前会话的聊天用量与生成速度](providers/adr-1171-agent-chat-statistics.md)
 - [ADR-1167：宿主托管输入队列投影、投递落位与队列控制](providers/adr-1167-host-owned-input-queue-projection.md)（经 [ADR-1207](providers/adr-1207-queued-input-start-retry-status.md) 修订）
 - [ADR-1165：AGY 同进程 harness 默认开启，仅在捕获运行期错误时关闭](providers/adr-1165-agy-harness-runtime-gating.md)
-- [ADR-1092：轮次结束时记录 Git 工作树的净改动](providers/adr-1092-turn-changes.md)
+- [ADR-1092：轮次结束时记录 Git 工作树的净改动](providers/adr-1092-turn-changes.md)（经 [ADR-1278](workspace/adr-1278-layerfs-turn-checkpoints-and-rewind.md) 修订）
 - [ADR-1086：按轮次确定 AIT Agent 的文件和命令审批权限](providers/adr-1086-ait-agent-tool-modes.md)
 - [ADR-1062：Codex 按需读取展示历史，独立恢复原生会话](providers/adr-1062-codex-on-demand-history.md)
 - [ADR-1055：主机系统提示作为会话私有的启动覆盖层](providers/adr-1055-host-system-prompt.md)

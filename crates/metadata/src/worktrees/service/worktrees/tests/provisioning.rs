@@ -234,3 +234,30 @@ fn generated_titles_preserve_explicit_branches_and_only_rename_placeholders() {
         assert_eq!(naming.placeholder_branch.is_some(), expects_placeholder);
     }
 }
+
+#[test]
+fn a_directory_in_a_copy_leads_to_the_copy_and_its_original() {
+    let projects = Projects::default();
+    projects
+        .upsert(&isolated::plain_project("plain", "/plain"))
+        .unwrap();
+    let managed = Managed::default();
+    let service = service(&projects, &Workspaces::default(), &managed);
+    service
+        .create(
+            &isolated::directory_input(Some("plain"), "/plain"),
+            "created",
+        )
+        .unwrap();
+    let shared = Arc::new(Mutex::new(service));
+    let adapter = WorkspaceWorktrees::new(shared.clone());
+    // A running creation holds the service.
+    let _creating = shared.lock().unwrap();
+    let found = adapter
+        .isolated_directory("/managed/copy/topic/notes")
+        .unwrap();
+    assert_eq!(found.source, "/plain");
+    assert_eq!(found.root, "/managed/copy/topic");
+    assert_eq!(found.workspace_cwd, "/managed/copy/topic/notes");
+    assert_eq!(adapter.isolated_directory("/plain/notes"), None);
+}

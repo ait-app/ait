@@ -8542,6 +8542,45 @@ test("workspace storage starts a scan and reads its progress", async () => {
   });
 });
 
+test("applying an isolated directory asks for force only when told to and returns conflicts", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "directory-apply",
+    logger: createMockLogger(),
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+  const connected = client.connect();
+  mock.triggerOpen();
+  await connected;
+
+  const respond = (requestId: unknown, result: Record<string, unknown>) =>
+    mock.triggerMessage(
+      wrapSessionMessage({
+        type: "workspace.directory.apply.response",
+        payload: { requestId, workspaceId: "ws-copy", written: 0, deleted: 0, ...result },
+      }),
+    );
+
+  const checking = client.applyWorkspaceDirectory({ workspaceId: "ws-copy" });
+  const check = parseSentFrame(mock.sent[0]);
+  expect(check).toMatchObject({
+    type: "workspace.directory.apply.request",
+    workspaceId: "ws-copy",
+  });
+  expect(check).not.toHaveProperty("force");
+  respond(check.requestId, { conflicts: ["notes.md"] });
+  await expect(checking).resolves.toMatchObject({ conflicts: ["notes.md"], error: null });
+
+  const forcing = client.applyWorkspaceDirectory({ workspaceId: "ws-copy", force: true });
+  const forced = parseSentFrame(mock.sent[1]);
+  expect(forced).toMatchObject({ force: true });
+  respond(forced.requestId, { written: 1, conflicts: [] });
+  await expect(forcing).resolves.toMatchObject({ written: 1, conflicts: [] });
+});
+
 test("super workspace member edits resolve with the workspace or the host's refusal", async () => {
   const mock = createMockTransport();
   const client = new DaemonClient({
@@ -8607,6 +8646,76 @@ test("super workspace member edits resolve with the workspace or the host's refu
     wrapSessionMessage({ type: "workspace.member.remove.response", payload: refusal }),
   );
   await expect(removing).resolves.toEqual(refusal);
+});
+
+test("turn rewinds and forks resolve with their result or the host's refusal", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "turn-checkpoints",
+    logger: createMockLogger(),
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+  const connected = client.connect();
+  mock.triggerOpen();
+  await connected;
+
+  const rewinding = client.rewindWorkspaceTurn({ workspaceId: "ws-1", commit: "c0ffee" });
+  const rewind = parseSentFrame(mock.sent[0]);
+  expect(rewind).toMatchObject({
+    type: "workspace.turn.rewind.request",
+    workspaceId: "ws-1",
+    commit: "c0ffee",
+  });
+  const busy = {
+    requestId: rewind.requestId,
+    commit: null,
+    error: "An agent is still working in this workspace",
+    errorCode: "workspace_busy",
+  };
+  mock.triggerMessage(
+    wrapSessionMessage({ type: "workspace.turn.rewind.response", payload: busy }),
+  );
+  await expect(rewinding).resolves.toEqual(busy);
+
+  const forking = client.forkWorkspaceTurn({
+    sourceWorkspaceId: "ws-1",
+    commit: "c0ffee",
+    branchName: "second-try",
+  });
+  const fork = parseSentFrame(mock.sent[1]);
+  expect(fork).toMatchObject({
+    type: "workspace.turn.fork.request",
+    sourceWorkspaceId: "ws-1",
+    commit: "c0ffee",
+    branchName: "second-try",
+  });
+  expect(fork).not.toHaveProperty("title");
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "workspace.turn.fork.response",
+      payload: {
+        requestId: fork.requestId,
+        workspace: {
+          id: "ws-2",
+          projectId: "proj-1",
+          projectDisplayName: "server",
+          projectRootPath: "/server",
+          workspaceDirectory: "/data/worktrees/hash/second-try",
+          projectKind: "git",
+          workspaceKind: "worktree",
+          name: "second-try",
+          status: "done",
+          activityAt: null,
+          scripts: [],
+        },
+        error: null,
+      },
+    }),
+  );
+  await expect(forking).resolves.toMatchObject({ workspace: { id: "ws-2" }, error: null });
 });
 
 test("host resource statistics gate old hosts and correlate a typed snapshot", async () => {

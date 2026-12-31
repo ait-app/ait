@@ -22,7 +22,9 @@ pub mod process;
 
 pub(super) const BWRAP: &str = "/usr/bin/bwrap";
 pub(super) static LAUNCHER: launcher::Launcher = launcher::Launcher::new();
-const PROTECTED_DIRECTORIES: [&str; 13] = [
+const PROTECTED_DIRECTORIES: [&str; 14] = [
+    // Git ignores an empty directory of this name, but refuses to work around an empty file.
+    ".git",
     "hooks",
     "worktrees",
     "modules",

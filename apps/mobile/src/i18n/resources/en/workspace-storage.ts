@@ -61,6 +61,8 @@ export const workspaceStorage = {
     held: "These folders stay on disk while other workspaces are in them. Without those, archiving deletes them: {{names}}",
     unsaved:
       "These workspaces have uncommitted changes, which are deleted with their folders: {{names}}",
+    isolated:
+      "These are isolated copies of folders. Changes that were not applied to the original folders are lost: {{names}}",
     folders:
       "These folders are deleted with everything in them, which includes every worktree with its uncommitted changes and any repository cloned there with all its commits: {{names}}",
     repositories:

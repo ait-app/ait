@@ -66,6 +66,8 @@ export const workspaceStorage = {
     held: "Estas carpetas permanecen en el disco mientras haya otros espacios de trabajo en ellas. Sin ellos, al archivar se eliminan: {{names}}",
     unsaved:
       "Estos espacios de trabajo tienen cambios sin confirmar, que se eliminan con sus carpetas: {{names}}",
+    isolated:
+      "Estos espacios de trabajo son copias aisladas de carpetas. Los cambios que no se hayan aplicado a las carpetas originales se perderán: {{names}}",
     folders:
       "Estas carpetas se eliminan con todo su contenido, lo que incluye cada worktree con sus cambios sin confirmar y cualquier repositorio clonado allí con todas sus confirmaciones: {{names}}",
     repositories:

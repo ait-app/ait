@@ -1,12 +1,16 @@
 //! Adapter from the `git-layerfs` library to Ait's worktree port.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use domain::workspace::worktrees::{
-    SharedStorageCompactOutcome, SharedStorageDoctorOutcome, SharedStoragePoolUsage,
-    SharedWorkspaceUsage, WorktreeError,
+    AppliedDirectory, SharedStorageCompactOutcome, SharedStorageDoctorOutcome,
+    SharedStoragePoolUsage, SharedWorkspaceUsage, WorktreeError,
 };
-use git_layerfs::{Error, Settings, Worktrees};
+use git_layerfs::{Error, FileChange, FileChangeKind, Settings, Worktrees};
+use model::workspace::git::TurnFileChange;
+
+use super::CopiedDirectory;
 
 /// Environment variable naming the `layerfs` program, for tests and bundles.
 const PROGRAM_ENV: &str = "AIT_LAYERFS_PROGRAM";
@@ -20,6 +24,17 @@ pub(in crate::git::local) struct LayerFs(Worktrees);
 impl LayerFs {
     /// Use the data below `worktrees_root`, with `program` or else the `layerfs` on `PATH`.
     pub(in crate::git::local) fn new(worktrees_root: &Path, program: Option<&Path>) -> Self {
+        Self::with_wait(worktrees_root, program, None)
+    }
+
+    /// Use the data below `worktrees_root`, with `program` or else the `layerfs` on `PATH`.
+    /// `wait` limits how long a call waits for another one that has the same repository;
+    /// `None` keeps the library's minute.
+    pub(in crate::git::local::worktrees) fn with_wait(
+        worktrees_root: &Path,
+        program: Option<&Path>,
+        wait: Option<Duration>,
+    ) -> Self {
         let from_env = |name| {
             std::env::var_os(name)
                 .filter(|value| !value.is_empty())
@@ -30,6 +45,9 @@ impl LayerFs {
             settings.program = program;
         }
         settings.build = from_env(BUILD_ENV);
+        if let Some(wait) = wait {
+            settings.wait = wait;
+        }
         Self(Worktrees::new(settings))
     }
 
@@ -47,6 +65,55 @@ impl LayerFs {
     ) -> Result<(), WorktreeError> {
         self.0
             .add(repo_root, target, arguments)
+            .map_err(|error| worktree_error(&error))
+    }
+
+    /// Copy the files of the directory `source` into `LayerFS` and mount the copy at `target`.
+    ///
+    /// Copies of one `source` share the storage of equal files.
+    pub(in crate::git::local::worktrees) fn add_directory(
+        &self,
+        source: &Path,
+        target: &Path,
+    ) -> Result<(), WorktreeError> {
+        self.0
+            .add_directory(source, target)
+            .map(|_| ())
+            .map_err(|error| worktree_error(&error))
+    }
+
+    /// Return the copy of a directory that is or contains `path`, mounted or not.
+    pub(in crate::git::local::worktrees) fn directory(
+        &self,
+        path: &Path,
+    ) -> Result<Option<CopiedDirectory>, WorktreeError> {
+        self.0
+            .directory(path)
+            .map(|found| {
+                found.map(|info| CopiedDirectory {
+                    source: info.source,
+                    root: info.path,
+                })
+            })
+            .map_err(|error| worktree_error(&error))
+    }
+
+    /// Write the changes made in the copy that contains `path` to its original directory.
+    ///
+    /// Unless `force` is set, a file that also changed there is a conflict, and with any conflict
+    /// nothing is written.
+    pub(in crate::git::local::worktrees) fn apply_directory(
+        &self,
+        path: &Path,
+        force: bool,
+    ) -> Result<AppliedDirectory, WorktreeError> {
+        self.0
+            .apply_directory(path, force)
+            .map(|outcome| AppliedDirectory {
+                written: outcome.written,
+                deleted: outcome.deleted,
+                conflicts: outcome.conflicts,
+            })
             .map_err(|error| worktree_error(&error))
     }
 
@@ -102,9 +169,15 @@ impl LayerFs {
             .map_err(|error| worktree_error(&error))
     }
 
-    /// Save every worktree's files, remount those that lost their daemon, and free unused space.
-    pub(in crate::git::local::worktrees) fn maintain(&self) -> Result<(), WorktreeError> {
-        self.0.maintain().map_err(|error| worktree_error(&error))
+    /// Save every worktree's files, remount those that lost their daemon, promote quiescent build
+    /// caches into shared repository bases while excluding `busy_roots`, and free unused space.
+    pub(in crate::git::local::worktrees) fn maintain_idle(
+        &self,
+        busy_roots: &[PathBuf],
+    ) -> Result<(), WorktreeError> {
+        self.0
+            .maintain_idle(busy_roots)
+            .map_err(|error| worktree_error(&error))
     }
 
     /// Return logical usage and backing Store for the `LayerFS` workspace matching or containing
@@ -217,6 +290,73 @@ impl LayerFs {
                     .collect()
             })
             .map_err(|error| maintenance_error(&error))
+    }
+
+    /// Save the files of the mounted worktree containing `path`.
+    ///
+    /// # Returns
+    /// The `LayerFS` commit, or `None` when `path` is not in a worktree of this backend.
+    pub(in crate::git::local::worktrees) fn checkpoint(
+        &self,
+        path: &Path,
+    ) -> Result<Option<String>, WorktreeError> {
+        self.0
+            .checkpoint(path)
+            .map(|saved| saved.map(|checkpoint| checkpoint.commit))
+            .map_err(|error| worktree_error(&error))
+    }
+
+    /// Net changes between two commits of the worktree containing `path`, relative to its root,
+    /// with at most `patch_budget` bytes of patches.
+    pub(in crate::git::local::worktrees) fn diff(
+        &self,
+        path: &Path,
+        (from, to): (&str, &str),
+        patch_budget: usize,
+    ) -> Result<Vec<TurnFileChange>, WorktreeError> {
+        self.0
+            .diff(path, from, to, patch_budget)
+            .map(|changes| changes.into_iter().map(turn_change).collect())
+            .map_err(|error| worktree_error(&error))
+    }
+
+    /// Remount the worktree containing `path` with the files of `commit`.
+    ///
+    /// Nothing may use the mount meanwhile. The replaced files stay in the Store.
+    pub(in crate::git::local::worktrees) fn rewind(
+        &self,
+        path: &Path,
+        commit: &str,
+    ) -> Result<String, WorktreeError> {
+        self.0
+            .rewind(path, commit)
+            .map(|checkpoint| checkpoint.commit)
+            .map_err(|error| worktree_error(&error))
+    }
+
+    /// Create and mount a worktree at `target` with the files that the one at `source` had at
+    /// `commit`, with the options and commit of `git worktree add`.
+    pub(in crate::git::local::worktrees) fn fork_at(
+        &self,
+        source: &Path,
+        target: &Path,
+        commit: &str,
+        arguments: &[&str],
+    ) -> Result<(), WorktreeError> {
+        self.0
+            .fork_at(source, target, commit, arguments)
+            .map_err(|error| worktree_error(&error))
+    }
+}
+
+fn turn_change(change: FileChange) -> TurnFileChange {
+    TurnFileChange {
+        path: change.path,
+        added: change.kind == FileChangeKind::Added,
+        deleted: change.kind == FileChangeKind::Deleted,
+        additions: change.additions,
+        deletions: change.deletions,
+        patch: change.patch,
     }
 }
 

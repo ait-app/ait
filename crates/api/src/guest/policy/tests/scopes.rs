@@ -634,3 +634,24 @@ async fn node_shares_manage_all_agents_and_keep_creation_attribution() {
     };
     assert_eq!(request.params, json!({"cwd": guest.outside()}));
 }
+
+#[tokio::test]
+async fn project_shares_fork_only_workspaces_of_the_project() {
+    let guest = Guest::with(ResourceKind::Project).await;
+    guest
+        .forwarded(
+            "workspace.turn.fork.request",
+            json!({"sourceWorkspaceId": guest.fixture.sibling, "commit": "c0ffee"}),
+        )
+        .await;
+    for params in [
+        json!({"sourceWorkspaceId": guest.fixture.other, "commit": "c0ffee"}),
+        // The other name for the source must not stand in for it.
+        json!({"workspaceId": guest.fixture.sibling, "commit": "c0ffee"}),
+    ] {
+        assert_eq!(
+            guest.refused("workspace.turn.fork.request", params).await,
+            ErrorCode::Forbidden
+        );
+    }
+}

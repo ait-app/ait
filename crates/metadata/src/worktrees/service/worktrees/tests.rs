@@ -2,20 +2,29 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use domain::workspace::registry::{ProjectMutation, WorkspaceMutation};
-use domain::workspace::worktrees::{OwnedSuperWorkspace, SuperWorkspaceSlot};
+use domain::workspace::worktrees::{
+    AppliedDirectory, CreatedIsolatedDirectory, IsolatedDirectoryCreate, ManagedWorktreeFork,
+    OwnedSuperWorkspace, SuperWorkspaceSlot,
+};
 use model::workspace::registry::{MutationListener, MutationSubscription};
 
 use super::*;
 
 mod archive;
+mod isolated;
 mod provisioning;
 mod super_workspace;
+mod turns;
 
 #[test]
 fn rollback_failures_preserve_the_original_transport_error_category() {
     for (error, kind) in [
         (
             WorktreeError::NotGitRepository,
+            WorktreeFailureKind::NotGitRepository,
+        ),
+        (
+            WorktreeError::DirectoryIsolationUnavailable,
             WorktreeFailureKind::NotGitRepository,
         ),
         (WorktreeError::NotAllowed, WorktreeFailureKind::NotAllowed),
@@ -418,6 +427,10 @@ struct ManagedState {
     directory_inputs: Vec<(String, domain::workspace::worktrees::DirectoryGit)>,
     listed: Vec<ManagedWorktreeInfo>,
     created_inputs: Vec<ManagedWorktreeCreate>,
+    /// Forks asked for; each one gives `create_result` with the wanted branch.
+    forked: Vec<ManagedWorktreeFork>,
+    /// Checkout and commit of each rewind, in order.
+    rewound: Vec<(String, String)>,
     removed: Vec<String>,
     create_result: CreatedManagedWorktree,
     /// Names asked of `create_super_directory`, in order.
@@ -437,6 +450,13 @@ struct ManagedState {
     local_branches: Vec<(String, String)>,
     /// Members removed from super workspace directories with their repositories, in order.
     removed_members: Vec<(SuperWorkspaceSlot, String)>,
+    /// Isolated directories created at `/managed/copy/<slug>`, in order.
+    isolated: Vec<IsolatedDirectoryCreate>,
+    /// Whether the host cannot make isolated directories.
+    isolation_unavailable: bool,
+    /// Root and force of each `apply_isolated_directory` call, in order.
+    applied: Vec<(String, bool)>,
+    apply_result: AppliedDirectory,
 }
 
 impl Default for Managed {
@@ -452,6 +472,8 @@ impl Default for Managed {
                     head: Some("a".repeat(40)),
                 }],
                 created_inputs: Vec::new(),
+                forked: Vec::new(),
+                rewound: Vec::new(),
                 removed: Vec::new(),
                 super_directories: Vec::new(),
                 super_repositories: Vec::new(),
@@ -462,6 +484,10 @@ impl Default for Managed {
                 removed_super: Vec::new(),
                 local_branches: Vec::new(),
                 removed_members: Vec::new(),
+                isolated: Vec::new(),
+                isolation_unavailable: false,
+                applied: Vec::new(),
+                apply_result: AppliedDirectory::default(),
                 create_result: CreatedManagedWorktree {
                     repo_root: "/repo".to_owned(),
                     source_cwd: "/repo/app".to_owned(),
@@ -498,6 +524,16 @@ fn resolved(path: &str) -> std::path::PathBuf {
     )
 }
 
+/// `relative` below `root`, without a separator left behind by an empty `relative`.
+fn joined(root: &str, relative: &Path) -> String {
+    Path::new(root)
+        .join(relative)
+        .components()
+        .collect::<std::path::PathBuf>()
+        .to_string_lossy()
+        .into_owned()
+}
+
 impl ManagedWorktrees for Managed {
     fn prepare_directory(
         &self,
@@ -517,6 +553,14 @@ impl ManagedWorktrees for Managed {
     }
 
     fn repository_root(&self, cwd: &str) -> Result<String, WorktreeError> {
+        // The repository a test creates worktrees from is one wherever it lies.
+        let created_from = self
+            .state
+            .lock()
+            .expect("managed")
+            .create_result
+            .repo_root
+            .clone();
         // Most specific first: `/repo/nested` and `/plain/nested` are repositories of their own.
         [
             "/repo/nested",
@@ -524,6 +568,7 @@ impl ManagedWorktrees for Managed {
             "/repo",
             "/managed/hash",
             "/elsewhere",
+            &created_from,
         ]
         .into_iter()
         .find(|root| self.contains(root, cwd))
@@ -540,6 +585,61 @@ impl ManagedWorktrees for Managed {
         Ok(state.create_result.clone())
     }
 
+    fn isolated_source(&self, cwd: &str) -> Result<Option<String>, WorktreeError> {
+        let state = self.state.lock().expect("managed");
+        Ok(state.isolated.iter().find_map(|input| {
+            let root = format!("/managed/copy/{}", input.slug);
+            let relative = Path::new(cwd).strip_prefix(root).ok()?;
+            Some(joined(&input.source, relative))
+        }))
+    }
+
+    fn create_isolated_directory(
+        &self,
+        input: &IsolatedDirectoryCreate,
+    ) -> Result<CreatedIsolatedDirectory, WorktreeError> {
+        let mut state = self.state.lock().expect("managed");
+        if state.isolation_unavailable {
+            return Err(WorktreeError::DirectoryIsolationUnavailable);
+        }
+        state.isolated.push(input.clone());
+        let root = format!("/managed/copy/{}", input.slug);
+        let relative = Path::new(&input.cwd)
+            .strip_prefix(&input.source)
+            .expect("cwd is in the source");
+        Ok(CreatedIsolatedDirectory {
+            source: input.source.clone(),
+            workspace_cwd: joined(&root, relative),
+            root,
+        })
+    }
+
+    fn apply_isolated_directory(
+        &self,
+        root: &str,
+        force: bool,
+    ) -> Result<AppliedDirectory, WorktreeError> {
+        let mut state = self.state.lock().expect("managed");
+        state.applied.push((root.to_owned(), force));
+        Ok(state.apply_result.clone())
+    }
+
+    fn rewind(&self, worktree: &OwnedWorktree, commit: &str) -> Result<(), WorktreeError> {
+        let mut state = self.state.lock().expect("managed");
+        state
+            .rewound
+            .push((worktree.path.clone(), commit.to_owned()));
+        Ok(())
+    }
+
+    fn fork(&self, input: &ManagedWorktreeFork) -> Result<CreatedManagedWorktree, WorktreeError> {
+        let mut state = self.state.lock().expect("managed");
+        state.forked.push(input.clone());
+        Ok(CreatedManagedWorktree {
+            branch_name: input.branch_name.clone(),
+            ..state.create_result.clone()
+        })
+    }
     fn super_project_root(&self) -> Result<String, WorktreeError> {
         Ok("/managed/.super-workspaces".to_owned())
     }
@@ -646,6 +746,16 @@ impl ManagedWorktrees for Managed {
             return Ok(OwnedWorktree {
                 path: "/managed/hash/topic".to_owned(),
                 repo_root: Some("/repo".to_owned()),
+            });
+        }
+        if let Some(name) = Path::new(path)
+            .strip_prefix("/managed/copy")
+            .ok()
+            .and_then(|below| below.components().next())
+        {
+            return Ok(OwnedWorktree {
+                path: joined("/managed/copy", Path::new(&name)),
+                repo_root: None,
             });
         }
         // Like the local adapter, any second-level directory of the managed root passes.

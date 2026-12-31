@@ -404,6 +404,7 @@ function bulkMessage(t: Translate, count: number, effect: ArchiveEffect): string
     ),
   );
   const unsaved = [...atRisk.values()].filter((row) => hasUncommittedChanges(row.workspace));
+  const isolated = [...atRisk.values()].filter((row) => row.workspace.isolatedDirectory);
   const repositories = deleted.flatMap((directory) => directory.repositories);
   // Named by the Workspace opened on it when that is selected, otherwise by the folder itself.
   const folders = deleted
@@ -418,6 +419,7 @@ function bulkMessage(t: Translate, count: number, effect: ArchiveEffect): string
     gone.length > 0 ? t("workspaceStorage.bulk.missing", { names: paths(gone) }) : null,
     held.length > 0 ? t("workspaceStorage.bulk.held", { names: paths(held) }) : null,
     unsaved.length > 0 ? t("workspaceStorage.bulk.unsaved", { names: names(unsaved) }) : null,
+    isolated.length > 0 ? t("workspaceStorage.bulk.isolated", { names: names(isolated) }) : null,
     folders.length > 0 ? t("workspaceStorage.bulk.folders", { names: folders.join(", ") }) : null,
     repositories.length > 0
       ? t("workspaceStorage.bulk.repositories", { names: names(repositories) })
@@ -466,6 +468,14 @@ function rowMessage(t: Translate, row: StorageRow, effect: ArchiveEffect): strin
       deletesLine(t, directory),
       t("workspaceStorage.single.wholeFolder"),
       t("workspace.git.actions.archiveWarning.superWorkspace", { projects }),
+    ]);
+  }
+  const original = row.workspace.isolatedDirectory?.sourceDirectory;
+  if (original) {
+    return paragraphs([
+      closes,
+      deletesLine(t, directory),
+      t("workspace.git.actions.archiveWarning.isolatedDirectory", { directory: original }),
     ]);
   }
   return paragraphs([

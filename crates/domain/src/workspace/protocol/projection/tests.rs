@@ -147,3 +147,29 @@ fn descriptors_list_super_workspace_members_without_their_host_placement() {
     let decoded: WorkspaceDescriptorPayload = serde_json::from_value(wire).unwrap();
     assert_eq!(decoded.super_workspace, descriptor.super_workspace);
 }
+
+#[test]
+fn descriptors_name_the_original_of_an_isolated_directory_and_no_branch() {
+    let project = project(PersistedProjectKind::NonGit);
+    let record = workspace(PersistedWorkspaceKind::Directory);
+
+    let descriptor = workspace_descriptor(&record, Some(&project));
+    let wire = serde_json::to_value(&descriptor).unwrap();
+
+    assert_eq!(wire["workspaceKind"], "directory");
+    assert_eq!(wire["projectKind"], "non_git");
+    assert_eq!(wire["worktreeSlug"], "feature");
+    assert_eq!(
+        wire["isolatedDirectory"],
+        json!({"sourceDirectory": "/main"})
+    );
+    assert!(wire.get("initialBranch").is_none());
+    let decoded: WorkspaceDescriptorPayload = serde_json::from_value(wire).unwrap();
+    assert_eq!(decoded.isolated_directory, descriptor.isolated_directory);
+
+    let worktree = workspace(PersistedWorkspaceKind::Worktree);
+    assert_eq!(
+        workspace_descriptor(&worktree, None).isolated_directory,
+        None
+    );
+}

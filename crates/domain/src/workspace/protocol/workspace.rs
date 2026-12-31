@@ -370,6 +370,14 @@ pub struct SuperWorkspaceMemberPayload {
     pub branch: String,
 }
 
+/// Origin of an isolated copy of a directory outside Git, as clients see it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IsolatedDirectoryPayload {
+    /// Directory that was copied and that takes the changes back.
+    pub source_directory: String,
+}
+
 /// Workspace identity, placement, activity and optional runtime observations.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -409,6 +417,13 @@ pub struct WorkspaceDescriptorPayload {
         skip_serializing_if = "Option::is_none"
     )]
     pub super_workspace: Option<SuperWorkspacePayload>,
+    /// Original directory, present only on an isolated copy of a directory outside Git.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub isolated_directory: Option<IsolatedDirectoryPayload>,
     /// OS-enforced Agent write confinement, when enabled: the `sandbox` or `readOnly` key
     /// (see `sandbox::split`).
     #[serde(flatten, with = "crate::workspace::sandbox::split")]

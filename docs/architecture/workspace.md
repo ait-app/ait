@@ -10,6 +10,8 @@ Workspace 是 Project 之下的一个具体工作目录：仓库的主 checkout�
 super workspace 是其中一种普通目录：daemon 在托管根目录下新建它，并在里面为选中的每个 Project 各建一个
 worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），之后可以逐个加入或移除成员
 （[ADR-1236](../decisions/workspace/adr-1236-super-workspace-members.md)）。
+隔离目录是另一种：非 Git 目录在托管根目录下的 LayerFS 副本，改动可以写回原目录
+（[ADR-1281](../decisions/workspace/adr-1281-layerfs-isolated-directory-workspaces.md)）。
 它是 [Agent](agent.md)、[终端](terminal.md)、[定时任务](schedule.md)、[Bot](bot.md) 和记事本的归属单位，
 也是侧边栏里的一行。
 
@@ -62,6 +64,8 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
 - 成员：`superWorkspace.members` 只出现在 super workspace 上，每个成员记下所属 Project、目录名和它自己的
   checkout 事实。此时记录本身的 `kind` 是 `directory`，`worktreeRoot`、`branch` 等字段为空。
   这份列表就是 super workspace 的配置，没有第二份清单：setup、teardown、归档清理和访客保护都从它推导。
+- 隔离目录：`kind` 是 `directory` 而 `isManagedWorktree` 为真，`worktreeRoot` 是副本的挂载点，`mainRepoRoot` 是原目录
+  （不是仓库），`branch` 与 `baseBranch` 为空。super workspace 之外没有别的记录是这个组合。
 - 时间：`createdAt`、`updatedAt`、`archivedAt`；`autoArchivedChangeRequestUrl` 记录已经触发过自动归档的变更请求。
 
 线路投影 `WorkspaceDescriptorPayload` 在此之上增加：
@@ -71,6 +75,7 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
 - `diffStat`、`gitRuntime`、`githubRuntime`、`forge`：来自 checkout 快照。
 - `scripts`：Workspace 脚本与服务的运行状态。
 - `superWorkspace`：成员的 Project、目录名、checkout 根和分支，不含主机上的其他位置信息。
+- `isolatedDirectory`：只出现在隔离目录上，`sourceDirectory` 是原目录。
 
 ### 活动状态
 
@@ -87,7 +92,8 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
 ### 不变量与生命周期
 
 - 创建有三种来源：登记一个已有目录，新建一个 linked worktree，或新建一个 super workspace。
-  后两种先执行 Git 再登记记录，登记失败时移除刚建的 checkout。
+  后两种先执行 Git 再登记记录，登记失败时移除刚建的 checkout。以非 Git 目录新建 worktree 时，
+  得到的是[隔离目录](#隔离目录)。
 - 归档是软删除：记录保留并写入 `archivedAt`，之后才清理托管 worktree 的 checkout。
   `worktreeRoot`、`baseBranch` 等字段在归档后保留，供恢复时使用。
 - 移除 Project 会归档它名下所有未归档的 Workspace。
@@ -101,6 +107,8 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
 - **`cwd` 与 `worktreeRoot`**：用户选中的目录和 checkout 的根。选中的是仓库子目录时两者不同。
 - **super workspace 与 `kind`**：super workspace 没有自己的 `kind`，判断依据是记录或描述符上有没有
   `superWorkspace`。它的 `cwd` 不在任何仓库里，所以没有 checkout 快照；Git 事实在各成员自己的目录里。
+- **隔离目录与 `kind`**：隔离目录同样没有自己的 `kind`。daemon 内用
+  `PersistedWorkspaceRecord::is_isolated_directory` 判断，客户端看描述符上有没有 `isolatedDirectory`。
 - **`baseBranch` 与 `baseRefName`**：记录上的 `baseBranch` 是创建时定下的比较基准；checkout 快照里变更请求的
   `baseRefName` 是那个变更请求的目标分支。两者可以不同。
 - **Project 的 `kind` 与目录此刻的 Git 状态**：`kind` 是 daemon 创建、打开或恢复该 Project 的 Workspace 时写下的记录，
@@ -135,7 +143,7 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
   [ADR-1190](../decisions/workspace/adr-1190-workspace-runtime-through-ports.md)）。RPC JSON 编解码统一从
   `model::rpc` 导入。
 - 单连接调度中，只有归属 crate 已声明的 `workspace.worktree.`、`workspace.recovery.`、
-  `workspace.github.`、`project.github.` 方法进入文件操作队列，长时间 clone/checkout 不阻塞目录读取
+  `workspace.directory.`、`workspace.github.`、`project.github.` 方法进入文件操作队列，长时间 clone/checkout 不阻塞目录读取
   （[ADR-130](../decisions/workspace/adr-130-workspace-methods-owned-by-metadata.md)）。
 
 ## 登记与生命周期
@@ -150,7 +158,7 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
   同一个仓库：包括该仓库的 linked worktree，不包括嵌在根目录里的其他仓库（如子模块）；两处都按共享的
   Git 目录判断。Project 根目录不在 Git 中时，来源目录必须在根目录之内。不相符时返回 `project_mismatch`，
   不登记记录。Worktree 来源在任何 Git 操作之前完成这项校验，未知或已归档的 Project 也在此时拒绝，
-  来源目录本身不在 Git 仓库中时仍返回 `not_git_repository`；省略 `cwd` 时使用 Project 根目录。
+  来源目录本身不在 Git 仓库中，又不能建立[隔离目录](#隔离目录)时返回 `not_git_repository`；省略 `cwd` 时使用 Project 根目录。
   MCP `workspace_create` 不传 `path` 时，`local` 沿用调用者 cwd；worktree 在给出 `projectId` 时不沿用
   调用者 cwd（它可能属于另一个仓库），没有 `projectId` 时才沿用。
 - 新建托管 worktree 时，Git 之后、登记之前按源 checkout 根目录的 `.worktreeinclude`（gitignore 语法）
@@ -198,6 +206,25 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
   `workspace.member.remove.request` 移除；目录移除后，其中的 Workspace 都不能恢复
   （[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)）。
 
+## 隔离目录
+
+- `worktree` 来源的目录不在 Git 中时，Host 的[工作树子命令](../operations/daemon.md#git-工作树子命令)为 `layerfs` 且系统是 Linux 或 macOS
+  就建立 LayerFS 副本，否则返回 `not_git_repository`，错误文字说明需要启用 LayerFS。分支、基准和变更请求参数同样以
+  `not_git_repository` 拒绝（[ADR-1281](../decisions/workspace/adr-1281-layerfs-isolated-directory-workspaces.md)）。
+- `checkout.status.get` 只对非 Git 目录返回 `canIsolateDirectory`：平台、子命令设置和目录位置都允许时为真，
+  不检查 `layerfs` 程序是否已安装，缺少程序在创建时报错。包含托管根目录的目录，以及托管根目录内不属于任何副本的目录，不能隔离。
+- 复制的来源是 Project 根目录；没有给出 `projectId` 时是包含所选目录的最内层非 Git Project，再没有则为所选目录新建 Project。
+  Workspace 的 `cwd` 是副本中相同的相对位置。所选目录在另一个副本内时，先换算成原目录中的位置，再从原目录复制。
+- `workspace.directory.apply.request`（`workspaceId`，可选 `force`）把创建或上次写回之后的改动写回原目录，返回 `written`、
+  `deleted` 和 `conflicts`。两边都改过且内容不同的文件是冲突，路径相对于原目录；有冲突时不写任何文件，`force: true` 以副本覆盖。
+  Workspace 不存在、已归档、只读或不是隔离目录，以及原目录已不存在时，结果带 `error` 与 `errorCode`。不写回空目录。写回中途失败时已写入的文件保留，可以重试。
+- 客户端在方法名被声明时得出 `workspaceDirectoryApply`，不新增 `features` 字符串。访客目标是 `HostOperator`。
+  Workspace 标题栏菜单提供“应用改动回原目录”，有冲突时列出文件，确认后才以 `force` 重发。
+- 在副本内打开的非 Git 目录同样登记为隔离目录；副本内的 Git 仓库按普通 checkout 登记，归档它不删除副本。
+- 归档在目录内没有其他未归档 Workspace 时卸载并删除副本，不触碰原目录；之后不能恢复。带 `autoArchive` 创建的 Agent
+  结束时保留它的隔离目录。Host 不报告副本里是否还有未写回的改动，
+  所以客户端归档隔离目录前总是确认。
+
 ## Git 操作与重置
 
 - Host 的[工作树子命令设置](../operations/daemon.md#git-工作树子命令)同时用于托管工作树的创建、列举、
@@ -207,10 +234,20 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
   `layerfs` CLI；`filesystem` crate 的 `git/local/worktrees/layerfs` 只负责适配
   （[ADR-1269](../decisions/workspace/adr-1269-layerfs-worktrees.md)）。Git 登记、列举仍用 `git worktree`。LayerFS home 位于 `<worktrees>/.layerfs`；
   每个工作树的记录（`layerfs.json`、检查点快照）在其私有 Git 目录，每个仓库的 Store 和共享基线在公共 Git 目录的
-  `layerfs/`。归属按这些记录判断，与当前设置无关。
+  `layerfs/`；隔离目录的记录与 Store 都在 LayerFS home 中。归属按这些记录判断，与当前设置无关。
 - 删除托管工作树前先确认其中没有挂载：读不到挂载表、归属无法判断或卸载失败时返回错误并保留文件，不退回按普通目录删除。
-- daemon 启动时先把未挂载的工作树目录设为只读，再在后台重挂，最多等待 20 秒；之后每 2 分钟保存检查点，并重挂失去 LayerFS
-  进程的工作树。重挂后的文件只有在 HEAD、索引和未完成的合并状态都与该检查点一致时才沿用，否则检出 `HEAD`。
+- daemon 启动时先把未挂载的工作树目录设为只读，再在后台重挂，最多等待 20 秒；之后每 2 分钟执行后台维护
+  （保存检查点、重挂失去 LayerFS 进程的工作树、回收空闲 Store，并为静止空闲的工作树自动提升共享构建缓存基线）。
+  重挂后的文件只有在 HEAD、索引和未完成的合并状态都与该检查点一致时才沿用，否则检出 `HEAD`。
+- LayerFS 工作树还在每一轮的两端保存检查点，见[轮次检查点](#轮次检查点)。
+- 后台维护每次都会汇总未归档且处于忙碌状态的 Workspace 根路径（包含运行中的 Agent 或原生子 Agent、活动终端前台任务、
+  以及正在运行的受管 `scripts` / `setup`，super workspace 同时覆盖全部成员路径）传给 `git-layerfs`，采样失败时保守沿用上次集合；
+  忙碌工作区只保存检查点、绝不参与缓存基线提升。工作区从忙碌转为空闲时，daemon 通过非阻塞变更信号先去抖 5 秒保存检查点，
+  再等待 15 秒静止窗口确认无新写入后触发热基线提升，重新变忙则取消待执行阶段；该能力不暴露任何用户开关或按钮
+  （[ADR-1269](../decisions/workspace/adr-1269-layerfs-worktrees.md)、
+  [ADR-1280](../decisions/workspace/adr-1280-automatic-layerfs-build-cache-sharing.md)）。
+  新建工作树已通过 LayerFS 热基线继承 `target/` 时，`scripts/seed-worktree-target.mjs` 直接跳过而不改动已有产物；
+  与主仓库跨设备时同样安全跳过，不做普通整目录拷贝。
 - Linux 上缺少 macOS `FSEvents`，Workspace 运行时每 2–30 秒轮询侧边栏 Git 摘要。对上次为干净状态的 LayerFS 工作树，
   `LocalCheckout` 在工作树元数据、`HEAD`、`index`、`layerfs.json` 与相关引用/配置均未变化且
   `Worktrees::is_dirty(path) == Ok(Some(false))` 时复用上次快照，避免在空闲挂载点上反复启动 Git 子进程；任意引用、
@@ -378,9 +415,26 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
   （[ADR-344](../decisions/workspace/adr-344-agent-workspace-id-environment.md)）。
 - 该变量只用于定位，不是凭据：MCP 调用仍按凭据（主机凭据下再加 `X-Ait-Agent-Id`）鉴别调用者。
 
+## 轮次检查点
+
+LayerFS 工作树中的轮次把结束时的文件存成检查点，并记在 Timeline 的 `ait/turn-changes` 条目里
+（[轮次规格](turn.md#文件改动)）。Host 以 feature `workspace-turn-checkpoints-v1` 声明下面两个请求
+（[ADR-1278](../decisions/workspace/adr-1278-layerfs-turn-checkpoints-and-rewind.md)）：
+
+- `workspace.turn.rewind.request`（`workspaceId`、`commit`）把整个 checkout 的文件换成检查点中的内容，包括 Git 忽略的文件；
+  `HEAD`、分支和对话不变，暂存区在 `HEAD` 未变时恢复到当时的内容，否则重置为 `HEAD`。执行前先保存当前文件，保存失败就不替换。使用这个 checkout 的任何 Workspace 有轮次在运行时返回
+  `workspace_busy`；空闲的原生会话先关闭，由下一条输入恢复。终端或脚本仍占用目录时返回错误，Ait 不结束它们。
+- `workspace.turn.fork.request`（`sourceWorkspaceId`、`commit`、可选 `branchName` 与 `title`）建立新的 LayerFS 工作树和 Workspace：
+  文件取自检查点，新分支从来源当前的 `HEAD` 开始。分支名缺省为来源分支名加 `-fork`，重名时加后缀。
+  新 Workspace 沿用来源的 Project、写入限制、基础分支和等待信任的状态，随后启动 setup；登记失败时移除工作树和新分支。
+- 只读、已归档的 Workspace 和 super workspace 都拒绝；在 super workspace 目录本身运行的轮次没有检查点。
+  检查点属于来源工作树，工作树删除后不能再使用。
+- 客户端在这一轮的改动卡片展开后显示「回滚文件到此轮」和「从此轮分叉工作区」；没有声明 feature、没有写入权限、只读的时间线
+  或没有检查点的轮次不显示。回滚先确认，分叉成功后打开新 Workspace。
+
 ## 沙箱
 
-- 隔离级别有两个，都不新增 Workspace kind：`worktree_writes` 只用于新建的 worktree，`read_only` 只用于
+- 隔离级别有两个，都不新增 Workspace kind：`worktree_writes` 只用于新建的 worktree 或隔离目录，`read_only` 只用于
   已有目录；错配由 metadata 以业务错误拒绝。创建请求在对应 source 的 `sandbox` 字段上携带级别
   （[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)、
   [ADR-340](../decisions/workspace/adr-340-read-only-workspace-isolation.md)）。
@@ -425,6 +479,9 @@ worktree（[ADR-1160](../decisions/workspace/adr-1160-super-workspace.md)），�
   自身私有 Git 目录在其中重新开放，后端按“保护、重新开放、再保护其中条目”的顺序生效。Provider 配置文件
   另行保护（[ADR-215](../decisions/workspace/adr-215-sandboxed-worktree-isolation.md)、
   [ADR-223](../decisions/workspace/adr-223-linux-worktree-sandbox.md)）。
+- 隔离目录的 `worktree_writes` 用 `WritePolicy::isolated_directory`：只开放副本，原目录与其他副本保持只读；
+  副本根目录的 `.git` 不可写，子目录中的仓库不受此保护
+  （[ADR-1281](../decisions/workspace/adr-1281-layerfs-isolated-directory-workspaces.md)）。
 - `WritePolicy::read_only` 不开放任何项目位置，并保护 Workspace 根，使它在共享临时目录或 Provider
   状态目录内时仍然只读；严格位于根之内的 Provider 状态目录、`TMPDIR` 和前缀重新开放，与根相等的
   位置保持只读。后端还要阻止重命名根的祖先目录（macOS 以 `literal` 拒绝，Linux 绑定为挂载点）。
@@ -535,7 +592,7 @@ Host 按请求测量每个未归档 Workspace 的目录占用，客户端在主�
   连同全部提交一并删除，包括从未推送的。会被删除的目录不只是这一行自己的 worktree 时（打开在 super workspace 目录上的普通
   Workspace、`path` 在 `reclaimPath` 之下的行，或里面还有别的 checkout 的 worktree），确认写明目录里的所有内容都会删除，包括
   每个 worktree 及其未提交的更改和克隆在其中的仓库及其提交，因为客户端看不到其他成员的更改，也看不到没有作为 Workspace 打开的
-  内容。super workspace 自己的行在这句之后再接侧边栏的文案，列出成员项目。
+  内容。super workspace 自己的行在这句之后再接侧边栏的文案，列出成员项目。隔离目录的行写明尚未写回原目录的改动会丢失。
 - 按 Project 或 Workspace 分享的访客看到“仅整机操作者可见”的说明而不是“更新主机”；客户端的 Workspace 列表尚未加载完时不显示
   “没有 Workspace”，扫描之后新增的 Workspace 以一行提示说明需要重新计算。
 

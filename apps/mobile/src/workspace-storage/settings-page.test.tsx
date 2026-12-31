@@ -449,6 +449,33 @@ describe("archiving one workspace", () => {
     );
   });
 
+  it("warns that an isolated directory's changes may not be in the original", async () => {
+    const isolatedDirectory = { sourceDirectory: "/work/notes" };
+    known(workspace("copy", { workspaceKind: "directory", isolatedDirectory }));
+    show(complete([entry("copy", 6 * GIB)]));
+    page();
+    expect(await archiveRow("copy")).toBe(
+      [
+        CLOSES,
+        "Archiving deletes /worktrees/copy and frees 6 GiB.",
+        "This isolated copy is removed from disk. Changes that were not applied to /work/notes are lost.",
+      ].join("\n\n"),
+    );
+  });
+
+  it("warns about the changes of selected isolated directories", async () => {
+    const isolatedDirectory = { sourceDirectory: "/work/notes" };
+    known(workspace("copy", { workspaceKind: "directory", isolatedDirectory }));
+    show(complete([entry("copy", 6 * GIB)]));
+    page();
+    fireEvent.click(screen.getByTestId("workspace-storage-select-copy"));
+    fireEvent.click(screen.getByTestId("workspace-storage-archive-selected"));
+    await waitFor(() => expect(mocks.confirmDialog).toHaveBeenCalledOnce());
+    expect(mocks.confirmDialog.mock.calls[0]?.[0].message).toContain(
+      "Changes that were not applied to the original folders are lost: copy",
+    );
+  });
+
   it("names the projects of a super workspace, as the sidebar does", async () => {
     const superWorkspace = {
       members: [

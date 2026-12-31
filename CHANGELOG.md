@@ -9,6 +9,29 @@
   transparently reconnecting to the same native conversation (`session/resume` or `session/load`)
   on the next message. This prevents idle `agy acp` and other ACP processes from staying resident
   and blocking account switching or upgrades. Update the Host daemon to use it.
+
+## 0.4.3 - 2026-12-31
+
+- **LayerFS** workspaces now save their files at both ends of every turn and when an agent asks for
+  approval. Expand a turn's changed files in the conversation to **rewind files to this turn** or
+  **fork the workspace from this turn**. A rewind replaces all files of the workspace, including
+  ignored ones, and leaves Git commits and the conversation alone; it needs idle agents and closed
+  terminals. A fork opens a new workspace on its own branch. Update the Host daemon and clients to
+  use it.
+- Projects outside Git can now have isolated workspaces. When a Linux or macOS Host uses
+  **LayerFS** for Git worktrees, **New workspace** offers **Isolated copy** and **Sandboxed copy**
+  for a plain folder: agents work on a copy-on-write copy, and the sandboxed one keeps them from
+  writing to the original. **Apply changes to original folder** in the workspace menu writes the
+  changes back. If a file also changed in the original folder, nothing is written until you review
+  the list and confirm. Archiving deletes only the copy, and asks first because changes that were
+  not applied are lost. The MCP tool `workspace_create` accepts these folders too. Update the Host
+  daemon and clients to use it.
+- **LayerFS worktrees** now automatically share build and dependency caches across worktrees of the
+  same repository. Once a workspace finishes compiling and becomes idle—with no active Agent turn,
+  running script, setup, or foreground terminal command—the Host updates the repository's shared
+  cache in the background so new worktrees start with pre-warmed builds right away while keeping
+  their source files clean, with no extra settings or manual steps required. Update the Host daemon
+  to use it.
 - **Workspace storage**: when workspaces share deduplicated storage, Host Settings → Storage now
   opens with a summary of their logical size, actual disk usage, savings and reclaimable space,
   with **Compact & reclaim space** (`workspace.storage.compact.request`) and **Health check**

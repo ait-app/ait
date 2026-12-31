@@ -19,6 +19,14 @@ impl super::AgentManager {
     }
 }
 
+/// Whether the working tree has unsaved changes that need a background checkpoint.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CheckpointState {
+    #[default]
+    Idle,
+    Due,
+}
+
 /// A checkout delta alone cannot attribute background edits to a conversational turn.
 #[derive(Debug)]
 pub(super) struct Observation {
@@ -67,6 +75,24 @@ pub(super) async fn begin(
     })
 }
 
+/// Save the files of `agent` in the background when that is due. The approval that the user is
+/// asked for, or the end of the turn, must not wait for it.
+pub(super) fn checkpoint_due(
+    observer: Option<&Arc<dyn TurnChangeObserver>>,
+    agent: &mut super::LiveAgent,
+) {
+    if std::mem::take(&mut agent.checkpoint) != CheckpointState::Due {
+        return;
+    }
+    let Some(observer) = observer.cloned() else {
+        return;
+    };
+    let cwd = agent.record.cwd.clone();
+    tokio::task::spawn_blocking(move || observer.checkpoint(&cwd));
+}
+
+/// Record what the turn that just ended changed, once. A turn that proves nothing leaves only
+/// [`checkpoint_due`] behind.
 pub(super) async fn settle(timeline: Option<&Timeline>, agent: &mut super::LiveAgent) {
     if !matches!(
         agent.pending,
@@ -74,8 +100,12 @@ pub(super) async fn settle(timeline: Option<&Timeline>, agent: &mut super::LiveA
     ) {
         return;
     }
+    let observation = agent.baseline.take();
+    if observation.is_some() || agent.turn.is_some() {
+        agent.checkpoint = CheckpointState::Due;
+    }
     let (Some(observation), Some(timeline), Some(turn)) =
-        (agent.baseline.take(), timeline, agent.turn.as_deref())
+        (observation, timeline, agent.turn.as_deref())
     else {
         return;
     };
@@ -86,9 +116,13 @@ pub(super) async fn settle(timeline: Option<&Timeline>, agent: &mut super::LiveA
             .flatten()
     })
     .await;
-    let Ok(Some(mut files)) = result else {
+    let Ok(Some(changes)) = result else {
         return;
     };
+    let mut files = changes.files;
+    if changes.checkpoint.is_some() {
+        agent.checkpoint = CheckpointState::Idle;
+    }
     // Keep the file list atomic even when escaping the patches exceeds the entry budget.
     let limit = MAX_ENTRY_BYTES - 8192;
     if serde_json::to_vec(&files).is_ok_and(|data| data.len() > limit) {
@@ -99,13 +133,17 @@ pub(super) async fn settle(timeline: Option<&Timeline>, agent: &mut super::LiveA
             return;
         }
     }
+    let mut data = json!({"files":files});
+    if let Some(checkpoint) = changes.checkpoint {
+        data["checkpoint"] = json!(checkpoint);
+    }
     let id = uuid::Uuid::new_v4().to_string();
     let entry = NativeItem {
         key: format!("host:turn-changes:{id}"),
         turn_id: Some(turn.to_owned()),
         timestamp: now_timestamp(),
         item: json!({"type":"plugin","pluginId":"ait","kind":"turn-changes","version":1,
-            "id":id,"data":{"files":files}}),
+            "id":id,"data":data}),
     };
     if let Err(error) = timeline.append(&agent.record.id, &agent.record.provider, &[entry]) {
         tracing::warn!(?error, "Could not record turn changes");
