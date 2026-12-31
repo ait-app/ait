@@ -51,6 +51,45 @@ struct Connection {
     servers: Vec<Value>,
 }
 
+/// Non-transport session state retained while an idle ACP process is released.
+#[derive(Debug)]
+struct Parked {
+    location: String,
+    clients: BTreeMap<String, String>,
+    identities: BTreeSet<String>,
+    reported_usage: bool,
+}
+
+impl Parked {
+    fn from_connection(connection: Connection) -> Self {
+        Self {
+            location: connection.location,
+            clients: connection.clients,
+            identities: connection.identities,
+            reported_usage: connection.reported_usage,
+        }
+    }
+
+    fn into_connection(
+        self,
+        transport: Transport,
+        capabilities: Value,
+        options: Value,
+        servers: Vec<Value>,
+    ) -> Connection {
+        Connection {
+            transport,
+            location: self.location,
+            options,
+            capabilities,
+            clients: self.clients,
+            identities: self.identities,
+            reported_usage: self.reported_usage,
+            servers,
+        }
+    }
+}
+
 #[derive(Debug)]
 struct Finished {
     connection: Connection,
@@ -72,6 +111,7 @@ pub(super) struct Session {
     spec: AgentSessionSpec,
     id: String,
     connection: Option<Connection>,
+    parked: Option<Parked>,
     /// ACP `promptCapabilities` of `connection`, kept here because a running turn holds the
     /// connection while input queued behind that turn still asks about pictures.
     prompt_capabilities: Value,
@@ -252,6 +292,7 @@ pub(super) async fn open(
             reported_usage: false,
             servers,
         }),
+        parked: None,
         pending: Arc::default(),
         children: Arc::new(Mutex::new(live)),
         commands: None,
@@ -373,6 +414,38 @@ async fn reload(
 }
 
 impl Session {
+    async fn acquire_connection(
+        &mut self,
+        selected: &StoredAgentConfig,
+    ) -> Result<Connection, AgentSessionError> {
+        if let Some(mut connection) = self.connection.take() {
+            let prepared = self.prepare(&mut connection, selected).await;
+            // Preparation can replace the native process, even when it then fails.
+            self.prompt_capabilities
+                .clone_from(&connection.capabilities["promptCapabilities"]);
+            if let Err(error) = prepared {
+                self.info = config::runtime(&self.id, &connection.options);
+                self.connection = Some(connection);
+                return Err(error);
+            }
+            return Ok(connection);
+        }
+        let Some(parked) = self.parked.take() else {
+            return Err(AgentSessionError::Failed);
+        };
+        match self.relaunch(&parked.location, selected).await {
+            Ok((transport, capabilities, options, servers)) => {
+                self.prompt_capabilities
+                    .clone_from(&capabilities["promptCapabilities"]);
+                Ok(parked.into_connection(transport, capabilities, options, servers))
+            }
+            Err(error) => {
+                self.parked = Some(parked);
+                Err(error)
+            }
+        }
+    }
+
     async fn start(
         &mut self,
         prompt: &AgentPrompt,
@@ -395,16 +468,7 @@ impl Session {
             .clone()
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let submitted = Stream::submitted(self.client.images.clone(), &turn, &blocks)?;
-        let mut connection = self.connection.take().ok_or(AgentSessionError::Failed)?;
-        let prepared = self.prepare(&mut connection, selected).await;
-        // Preparation can replace the native process, even when it then fails.
-        self.prompt_capabilities
-            .clone_from(&connection.capabilities["promptCapabilities"]);
-        if let Err(error) = prepared {
-            self.info = config::runtime(&self.id, &connection.options);
-            self.connection = Some(connection);
-            return Err(error);
-        }
+        let mut connection = self.acquire_connection(selected).await?;
         self.diagnostics = connection.transport.diagnostics.clone();
         self.diagnostics.clear();
         let rpc_id = match connection
@@ -468,18 +532,15 @@ impl Session {
         Ok(turn)
     }
 
-    async fn prepare(
-        &self,
-        connection: &mut Connection,
+    async fn relaunch(
+        &mut self,
+        location: &str,
         selected: &StoredAgentConfig,
-    ) -> Result<(), AgentSessionError> {
-        if config::permission(selected) != config::permission(&self.spec.config)
-            || selected.system_prompt != self.spec.config.system_prompt
-            || (selected.system_prompt.is_some() && selected.mode_id != self.spec.config.mode_id)
-        {
-            let (mut transport, capabilities) =
-                launcher::session(&self.client, &self.spec, selected).await?;
-            let location = &connection.location;
+    ) -> Result<(Transport, Value, Value, Vec<Value>), AgentSessionError> {
+        let (mut transport, capabilities) =
+            launcher::session(&self.client, &self.spec, selected).await?;
+        self.diagnostics = transport.diagnostics.clone();
+        let opened = async {
             let servers = servers(&capabilities, selected)?;
             let mut options = if capabilities["sessionCapabilities"]["resume"].is_object() {
                 let result = transport
@@ -510,6 +571,29 @@ impl Session {
                 return Err(AgentSessionError::Unavailable);
             };
             config::apply(&mut transport, &self.id, &mut options, selected).await?;
+            Ok((options, servers))
+        }
+        .await;
+        match opened {
+            Ok((options, servers)) => Ok((transport, capabilities, options, servers)),
+            Err(error) => {
+                let _ = transport.close().await;
+                Err(error)
+            }
+        }
+    }
+
+    async fn prepare(
+        &mut self,
+        connection: &mut Connection,
+        selected: &StoredAgentConfig,
+    ) -> Result<(), AgentSessionError> {
+        if config::permission(selected) != config::permission(&self.spec.config)
+            || selected.system_prompt != self.spec.config.system_prompt
+            || (selected.system_prompt.is_some() && selected.mode_id != self.spec.config.mode_id)
+        {
+            let (transport, capabilities, options, servers) =
+                self.relaunch(&connection.location, selected).await?;
             connection.transport.close().await?;
             self.children
                 .lock()
@@ -1261,11 +1345,57 @@ impl AgentSession for Session {
         }
         Ok(event)
     }
+    async fn release_idle(&mut self) -> Result<(), AgentSessionError> {
+        if self.closed
+            || self.failed
+            || self.history_only
+            || self.turn.is_some()
+            || self.finished.is_some()
+            || self.task.is_some()
+            || !self.initial.is_empty()
+            || !self.queued.is_empty()
+        {
+            return Ok(());
+        }
+        if !self
+            .pending
+            .lock()
+            .map_err(|_| AgentSessionError::Failed)?
+            .is_empty()
+            || self
+                .children
+                .lock()
+                .map_err(|_| AgentSessionError::Failed)?
+                .running()
+        {
+            return Ok(());
+        }
+        let Some(connection) = &self.connection else {
+            return Ok(());
+        };
+        let resumable = connection.capabilities["sessionCapabilities"]["resume"].is_object()
+            || connection.capabilities["loadSession"] == true;
+        if !resumable {
+            return Ok(());
+        }
+        let mut connection = self.connection.take().ok_or(AgentSessionError::Failed)?;
+        let capabilities = connection.capabilities.clone();
+        let closed =
+            provider_native::acp_session::close(&mut connection.transport, &self.id, &capabilities)
+                .await;
+        self.parked = Some(Parked::from_connection(connection));
+        if closed.is_err() {
+            self.diagnostics.clear();
+        }
+        closed
+    }
+
     async fn close(&mut self) -> Result<(), AgentSessionError> {
         if self.closed {
             return Ok(());
         }
         self.closed = true;
+        self.parked = None;
         let failed_cancellation = self.failed
             && self
                 .cancellation

@@ -238,6 +238,11 @@ impl SideQuestions for Runner {
 
     async fn side_history(&mut self) -> Result<Vec<SideTopic>, AgentSessionError> {
         self.drain();
+        if !self.running()
+            && let Some(mut ready) = self.ready.take()
+        {
+            ready.transport.close().await?;
+        }
         Ok(self.panel.history())
     }
 

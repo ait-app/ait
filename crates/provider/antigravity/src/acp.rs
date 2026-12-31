@@ -71,6 +71,20 @@ impl From<AgentSessionError> for OpenError {
     }
 }
 
+/// Grace period for trailing same-process harness frames after a prompt completes.
+const HARNESS_SETTLE_GRACE: Duration = Duration::from_secs(5);
+
+/// Lifecycle state for idle ACP transport release while the session stays registered.
+#[derive(Debug, Default, Clone, Copy)]
+enum IdleState {
+    #[default]
+    Live,
+    Settling(tokio::time::Instant),
+    Parked {
+        supports_steer: bool,
+    },
+}
+
 /// One native conversation over official ACP, with no history replay.
 #[derive(Debug)]
 pub(super) struct Session {
@@ -92,6 +106,7 @@ pub(super) struct Session {
     input_error: Option<&'static str>,
     closed: bool,
     harness: Option<super::harness::bridge::Bridge>,
+    idle: IdleState,
     account: Option<provider_core::ports::account_usage::UsageIdentity>,
     child_events: child_events::Pending,
 }
@@ -232,6 +247,7 @@ async fn open_with_selection(
         input_error: None,
         closed: false,
         harness: None,
+        idle: IdleState::Live,
         account: account.filter(|identity| Some(identity) == observed_account.as_ref()),
     };
     session.connect_harness(harness, handle.is_some()).await;
@@ -340,6 +356,7 @@ impl Session {
             return Err(AgentSessionError::Rejected);
         }
         self.harness.take();
+        self.idle = IdleState::Live;
         if let Some(mut transport) = self.transport.take() {
             transport.close().await?;
         }
@@ -408,6 +425,7 @@ impl Session {
         if self.transport.is_none() || self.spec.config != *config {
             self.reconnect(config).await?;
         }
+        self.idle = IdleState::Live;
         self.diagnostics.clear();
         if let Some(harness) = &self.harness {
             harness.begin_turn().await;
@@ -534,11 +552,79 @@ impl AgentSession for Session {
             {
                 // No active prompt can fail here. Reconnect on the next explicit input.
                 self.harness.take();
+                self.idle = IdleState::Live;
                 self.transport = None;
                 self.daemons = daemons::Daemons::default();
             }
         }
         Ok(())
+    }
+
+    async fn release_idle(&mut self) -> Result<(), AgentSessionError> {
+        if self.closed || self.active.is_some() {
+            return Ok(());
+        }
+        self.reap().await?;
+        if self.running.is_some() || !self.events.is_empty() || !self.child_events.is_empty() {
+            return Ok(());
+        }
+        if self.transport.is_none() {
+            self.harness.take();
+            if matches!(self.idle, IdleState::Settling(_)) {
+                self.idle = IdleState::Live;
+            }
+            return Ok(());
+        }
+        if !self.capabilities["sessionCapabilities"]["resume"].is_object() {
+            return Ok(());
+        }
+        if self.daemons.has_active() {
+            self.idle = IdleState::Live;
+            return Ok(());
+        }
+        if let Some(harness) = &self.harness {
+            if harness.has_pending_events() {
+                return Ok(());
+            }
+            if harness.connected()
+                && (harness.has_running_children() || harness.has_active_background_tasks())
+            {
+                let since = match self.idle {
+                    IdleState::Settling(since) => since,
+                    IdleState::Live | IdleState::Parked { .. } => {
+                        let now = tokio::time::Instant::now();
+                        self.idle = IdleState::Settling(now);
+                        now
+                    }
+                };
+                if since.elapsed() < HARNESS_SETTLE_GRACE {
+                    return Ok(());
+                }
+            }
+        }
+        let had_background = self
+            .harness
+            .as_ref()
+            .is_some_and(super::harness::bridge::Bridge::has_active_background_tasks);
+        let supports_steer = self
+            .harness
+            .as_ref()
+            .is_some_and(super::harness::bridge::Bridge::connected);
+        self.harness.take();
+        self.idle = IdleState::Parked { supports_steer };
+        self.daemons = daemons::Daemons::default();
+        let Some(mut transport) = self.transport.take() else {
+            return Ok(());
+        };
+        let closed = acp_session::close(&mut transport, &self.id, &self.capabilities).await;
+        if closed.is_err() {
+            self.diagnostics.clear();
+        }
+        if had_background {
+            self.events
+                .push_back(AgentTurnEvent::RuntimeInfo(self.runtime()));
+        }
+        closed
     }
 
     fn supports_descendant_controls(&self) -> bool {
@@ -558,9 +644,19 @@ impl AgentSession for Session {
             .harness
             .as_ref()
             .is_some_and(super::harness::bridge::Bridge::connected);
+        let supports_steer = connected
+            || (self.transport.is_none()
+                && !self.closed
+                && self.active.is_none()
+                && matches!(
+                    self.idle,
+                    IdleState::Parked {
+                        supports_steer: true
+                    }
+                ));
         settings["capabilities"]["supportsChildGuide"] = json!(connected);
         settings["capabilities"]["supportsChildStop"] = json!(connected);
-        settings["capabilities"]["supportsSteer"] = json!(connected);
+        settings["capabilities"]["supportsSteer"] = json!(supports_steer);
         Some(settings)
     }
     async fn steer_turn(&mut self, turn_id: &str, text: &str) -> Result<(), AgentSessionError> {
@@ -846,6 +942,7 @@ impl AgentSession for Session {
         }
         self.closed = true;
         self.harness.take();
+        self.idle = IdleState::Live;
         self.reap().await?;
         if let Some(mut transport) = self.transport.take() {
             acp_session::close(&mut transport, &self.id, &self.capabilities).await?;

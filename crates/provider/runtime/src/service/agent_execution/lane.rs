@@ -74,7 +74,7 @@ pub(super) async fn serve(
                     let _ = close(state).await;
                     break;
                 }
-                (poll(state).await, true)
+                (poll(state, commands.is_empty()).await, true)
             }
         };
         match step {
@@ -184,7 +184,10 @@ pub(super) async fn request(
     .map_err(|_| ErrorCode::AgentIo)
 }
 
-async fn poll(mut state: ExecutionState) -> Result<ExecutionState, ErrorCode> {
+async fn poll(
+    mut state: ExecutionState,
+    commands_empty: bool,
+) -> Result<ExecutionState, ErrorCode> {
     let handle = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
         handle.block_on(async move {
@@ -223,6 +226,16 @@ async fn poll(mut state: ExecutionState) -> Result<ExecutionState, ErrorCode> {
             }
             if let Err(error) = state.manager.dispatch_pending_inputs().await {
                 tracing::warn!(error = ?error, "Queued Agent input dispatch failed");
+            }
+            if commands_empty
+                && state.preset_lookups.is_empty()
+                && state.pending_voices.is_empty()
+                && state.pending_creations.is_empty()
+                && state.pending_preparations.is_empty()
+                && state.child_controls.is_empty()
+                && let Err(error) = state.manager.release_idle_sessions().await
+            {
+                tracing::warn!(error = ?error, "Idle Agent transport release failed");
             }
             if let Err(error) = state.commit() {
                 tracing::warn!(error = ?error, "Agent state publication failed");
