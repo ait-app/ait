@@ -131,6 +131,11 @@ pub(super) struct Daemons {
 }
 
 impl Daemons {
+    /// Whether any explicitly daemonized command or schedule is still running on this connection.
+    pub(super) fn has_active(&self) -> bool {
+        !self.commands.is_empty()
+    }
+
     /// Keep at most one live stream's worth of bounded daemon cards across all turns.
     pub(super) fn remaining_capacity(&self) -> usize {
         MAX_DAEMONS - self.commands.len()

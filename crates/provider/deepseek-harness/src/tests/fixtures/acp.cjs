@@ -81,6 +81,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       process.env.ACP_FIXTURE_LOG,
       JSON.stringify({
         ...message,
+        pid: process.pid,
         hasEnvironment: process.env.ACP_TEST_ENV === "test-only-value",
       }) + "\n",
     );

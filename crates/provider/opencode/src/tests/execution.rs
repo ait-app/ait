@@ -458,3 +458,59 @@ async fn long_session_accepts_input_before_the_first_timeline_read() {
     );
     restarted.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn execution_worker_releases_acp_process_on_idle_and_reconnects_on_followup() {
+    let fixture = fixture();
+    let execution = worker(&fixture);
+    let created = request(
+        &execution,
+        "agent.create.request",
+        json!({"config":{
+            "provider":"opencode","cwd":fixture.cwd,"model":"local/model","modeId":"build"
+        }}),
+    )
+    .await;
+    let id = created["agentId"].as_str().unwrap();
+
+    send_and_finish(&execution, id, "first turn", Some("idle-1".into())).await;
+    // Before shutdown, the ACP process spawned for the first turn must already have exited.
+    let pids_after_first: Vec<String> =
+        std::fs::read_to_string(fixture.root.path().join("pids.txt"))
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+    assert!(!pids_after_first.is_empty());
+    assert_helpers_stopped(fixture.root.path()).await;
+
+    send_and_finish(&execution, id, "second turn", Some("idle-2".into())).await;
+    let pids_after_second: Vec<String> =
+        std::fs::read_to_string(fixture.root.path().join("pids.txt"))
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+    assert!(pids_after_second.len() > pids_after_first.len());
+    assert_helpers_stopped(fixture.root.path()).await;
+
+    let frames: Vec<Value> = std::fs::read_to_string(fixture.root.path().join("requests.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(
+        frames
+            .iter()
+            .any(|frame| frame["method"] == "session/resume"),
+        "expected session/resume reconnect: {frames:?}"
+    );
+    assert!(
+        frames
+            .iter()
+            .filter(|frame| frame["method"] == "session/close")
+            .count()
+            >= 2
+    );
+    execution.shutdown().await.unwrap();
+}

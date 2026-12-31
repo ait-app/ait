@@ -450,6 +450,20 @@ pub trait AgentSession: Debug + Send + Sync {
         Ok(None)
     }
 
+    /// Release any idle native process or transport without closing this session or deleting
+    /// durable history, when the session can transparently reconnect on later input.
+    ///
+    /// Called by the runtime once no foreground turn, queued input, or host-tracked pending
+    /// interaction remains. Adapters that still own active background work (such as detached
+    /// daemons or running native subagents) or cannot resume their native session must retain
+    /// their transport and return `Ok(())`.
+    ///
+    /// # Errors
+    /// Returns a provider error if releasing the idle transport left runtime ownership uncertain.
+    async fn release_idle(&mut self) -> Result<(), AgentSessionError> {
+        Ok(())
+    }
+
     /// Release the live native runtime without deleting its durable history.
     ///
     /// # Errors

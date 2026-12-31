@@ -205,6 +205,15 @@ async fn frozen_followup_and_history_survive_auxiliary_process_cleanup() {
 }
 
 #[tokio::test]
+async fn side_history_closes_unconsumed_idle_ready_transport() {
+    let fixture = fixture::Fixture::new(false).await;
+    let mut runner = fixture.runner();
+    runner.ready = Some(fixture.connection());
+    assert!(runner.side_history().await.unwrap().is_empty());
+    assert!(runner.ready.is_none());
+}
+
+#[tokio::test]
 #[ignore = "uses installed authenticated AGY and two explicitly requested model turns"]
 async fn installed_native_btw_freezes_context_follows_up_and_reaps() {
     let directory = tempfile::tempdir().unwrap();
