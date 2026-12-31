@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.4.4 - 2027-01-01
 
 - **ACP providers (Antigravity, MiniMax Code, DeepSeek Harness ACP mode, and OpenCode)** now
   close and reap idle native ACP child processes (`session/close`) once a session is completely
