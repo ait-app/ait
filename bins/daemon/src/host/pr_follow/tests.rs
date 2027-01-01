@@ -33,7 +33,7 @@ async fn one_event_wakes_only_workspaces_sharing_the_pull_and_preserves_updates_
 }
 
 #[tokio::test(start_paused = true)]
-async fn polling_discovers_workspaces_and_survives_silent_and_evicted_streams() {
+async fn polling_discovers_workspaces_and_survives_silent_and_closed_streams() {
     let mut subscriptions = Subscriptions::default();
     let mut ticks = tokio::time::interval(Duration::from_secs(30));
     assert!(subscriptions.next(&mut ticks).await.is_none()); // virtual time

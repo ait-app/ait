@@ -26,8 +26,8 @@
 - Browse PR commits by date with per-commit checks, copyable SHAs and cursor pagination.
 - Pick reviewers, assignees and colored labels in searchable GitHub sidebar menus.
 - Show PR creation time, commit counts, branch owners and author roles on GitHub reviews.
-- Share GitHub event streams between open reviews and background PR follow-up. Checks, reviews and
-  merges can trigger updates with the panel closed. Polling covers missed events and older gh versions.
+- Share GitHub event streams between open reviews and background PR follow-up. Opening a fourth PR
+  keeps the other listeners running. Polling covers missed events, subscription limits and older gh versions.
 - Prefetch GitHub reviews and file changes within a bounded queue and a GraphQL quota budget.
 - Open the saved GitHub list and recent discussions in one host read while the host refreshes them.
   Stale snapshots are read-only.

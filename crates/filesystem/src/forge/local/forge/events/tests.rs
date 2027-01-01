@@ -37,17 +37,16 @@ async fn duplicate_and_adjacent_events_fold_and_each_reattach_catches_up() {
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn viewers_share_a_lease_and_expiration_and_shutdown_stop_the_child() {
-    let dir = tempfile::tempdir().unwrap();
-    let gh = dir.path().join("gh");
+fn listener(dir: &Path, on_start: &str) -> std::path::PathBuf {
+    let gh = dir.join("gh");
     std::fs::write(
         &gh,
-        r#"#!/bin/sh
-echo $$ > "$0.pid"
-echo 'Listening for events' >&2
+        format!(
+            r#"#!/bin/sh
+{on_start}
 exec cat "$0.fifo"
-"#,
+"#
+        ),
     )
     .unwrap();
     std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -57,6 +56,17 @@ exec cat "$0.fifo"
             .status()
             .unwrap()
             .success()
+    );
+    gh
+}
+
+#[tokio::test(start_paused = true)]
+async fn viewers_share_a_lease_and_expiration_and_shutdown_stop_the_child() {
+    let dir = tempfile::tempdir().unwrap();
+    let gh = listener(
+        dir.path(),
+        r#"echo $$ > "$0.pid"
+echo 'Listening for events' >&2"#,
     );
     for shutdown in [false, true] {
         let streams = Streams::default();
@@ -74,11 +84,11 @@ exec cat "$0.fifo"
                 })
             ));
         }
-        assert_eq!(streams.0.lock().unwrap().len(), 1);
+        assert_eq!(streams.active.lock().unwrap().len(), 1);
         while rx.try_recv().is_err() {
             tokio::task::yield_now().await;
             advance(Duration::from_millis(10)).await; // virtual time
-            assert!(lease(&streams.0.lock().unwrap()[url].clients).is_some());
+            assert!(lease(&streams.active.lock().unwrap()[url].clients).is_some());
         }
         assert_eq!(rx.try_recv(), Ok(3));
         follow.changed().await.unwrap();
@@ -86,11 +96,11 @@ exec cat "$0.fifo"
         if !shutdown {
             advance(HOLD).await; // virtual time
             tokio::task::yield_now().await;
-            assert!(!streams.0.lock().unwrap()[url].worker.is_finished());
+            assert!(streams.active.lock().unwrap().contains_key(url));
             drop(follow);
             advance(HOLD).await; // virtual time
             tokio::task::yield_now().await;
-            assert!(streams.0.lock().unwrap()[url].worker.is_finished());
+            assert!(streams.active.lock().unwrap().is_empty());
         }
         drop(streams);
         for _ in 0..2000 {
@@ -117,7 +127,7 @@ exec cat "$0.fifo"
 }
 
 #[tokio::test]
-async fn background_leases_only_use_verified_github_pulls_and_yield_to_viewers() {
+async fn background_leases_only_use_verified_github_pulls() {
     let gh = Path::new("unused-gh");
     let streams = Streams::default();
     for url in [
@@ -129,25 +139,103 @@ async fn background_leases_only_use_verified_github_pulls_and_yield_to_viewers()
     ] {
         assert!(streams.follow(gh, url, 1).is_none());
     }
+    assert!(streams.active.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn six_pulls_attach_without_evicting_or_duplicating_listeners() {
+    let dir = tempfile::tempdir().unwrap();
+    let gh = listener(
+        dir.path(),
+        r#"echo "$5" >> "$0.calls"
+echo 'Listening for events.' >&2"#,
+    );
+    let streams = Streams::default();
     let url = |n| format!("https://github.com/acme/repo/pull/{n}");
-    let first = streams.follow(gh, &url(1), 1).unwrap();
-    let second = streams.follow(gh, &url(2), 2).unwrap();
-    let third = streams.follow(gh, &url(3), 3).unwrap();
-    assert!(first.same_channel(&streams.follow(gh, &url(1), 1).unwrap()));
-    assert!(streams.follow(gh, &url(4), 4).is_none());
-    let view = |n| streams.watch(gh, &url(n), "one", Box::new(|_| {}));
-    assert!(view(1));
-    drop(third);
-    assert!(view(4));
-    assert!(second.same_channel(&streams.follow(gh, &url(2), 2).unwrap()));
-    assert!(view(5));
-    assert!(!view(6));
-    let entries = streams.0.lock().unwrap();
-    assert_eq!(entries.len(), 3);
-    assert!(entries.contains_key(&url(1)));
-    assert!(entries.contains_key(&url(4)));
-    assert!(entries.contains_key(&url(5)));
-    drop(entries);
+    let mut followers: Vec<_> = (1..=6)
+        .map(|n| streams.follow(&gh, &url(n), n).unwrap())
+        .collect();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    for n in 1..=6 {
+        let tx = tx.clone();
+        assert!(streams.watch(
+            &gh,
+            &url(n),
+            "page",
+            Box::new(move |_| {
+                let _ = tx.send(n);
+            })
+        ));
+    }
+    tokio::time::timeout(Duration::from_secs(10), async {
+        for follower in &mut followers {
+            follower.changed().await.unwrap();
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        while seen.len() < 6 {
+            seen.insert(rx.recv().await.unwrap());
+        }
+    })
+    .await
+    .unwrap();
+    let calls = std::fs::read_to_string(gh.with_extension("calls")).unwrap();
+    let mut pulls: Vec<_> = calls.lines().collect();
+    pulls.sort_unstable();
+    assert_eq!(pulls, (1..=6).map(url).collect::<Vec<_>>());
+    assert_eq!(streams.active.lock().unwrap().len(), 6);
+    assert!(followers[0].same_channel(&streams.follow(&gh, &url(1), 1).unwrap()));
+    assert_eq!(
+        streams.starts.handshakes.available_permits(),
+        MAX_HANDSHAKES
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stalled_attach_returns_its_permit() {
+    let dir = tempfile::tempdir().unwrap();
+    let gh = listener(dir.path(), "");
+    let clients = Clients::default();
+    let _follow = clients.changes.subscribe();
+    let starts = ListenerStarts::default();
+    let mut batch = Batch::default();
+    let start = Instant::now();
+    let url = "https://github.com/acme/repo/pull/1";
+    session(&gh, url, &clients, &starts, &mut batch).await; // virtual time
+    assert!(start.elapsed() >= ATTACH_TIMEOUT);
+    assert!(!batch.connected);
+    assert_eq!(starts.handshakes.available_permits(), MAX_HANDSHAKES);
+}
+
+#[tokio::test(start_paused = true)]
+async fn subscription_quota_pauses_only_new_listeners_and_recovers() {
+    let gh = Path::new("unused-gh");
+    let streams = Streams::default();
+    let active = "https://github.com/acme/app/pull/1";
+    let new = "https://github.com/acme/app/pull/2";
+    let first = streams.follow(gh, active, 1).unwrap();
+    assert!(
+        !streams
+            .starts
+            .rejected("invalid subscription request: resource_url")
+    );
+    assert!(
+        streams
+            .starts
+            .rejected("request rejected, or the subscription limit may have been reached")
+    );
+    assert!(!streams.unsupported());
+    assert!(first.same_channel(&streams.follow(gh, active, 1).unwrap()));
+    assert!(streams.watch(gh, active, "one", Box::new(|_| {})));
+    assert!(!streams.watch(gh, new, "two", Box::new(|_| {})));
+    assert!(streams.follow(gh, new, 2).is_none());
+    advance(RETRY_DELAY).await; // virtual time
+    assert!(streams.follow(gh, new, 2).is_some());
+    assert!(
+        streams
+            .starts
+            .rejected("HTTP 422: Subscription limit exceeded")
+    );
+    assert!(!streams.starts.available());
 }
 
 #[tokio::test(start_paused = true)]

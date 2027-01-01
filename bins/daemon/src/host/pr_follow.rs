@@ -80,7 +80,7 @@ impl Subscriptions {
                     let (result, index, _) = futures_util::future::select_all(waits).await;
                     (result, index)
                 }, if listening => {
-                    // A foreground viewer can reclaim a background slot.
+                    // The CLI stopped. Polling will also retry the subscription.
                     if result.is_err() {
                         self.0.swap_remove(index);
                         continue;
