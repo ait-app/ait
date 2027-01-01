@@ -1,16 +1,17 @@
 # 未完成工作
 
 这里只保留尚需实施、决策或验收的工作。已完成或被取代的设计见[归档](../archive/README.md)。
-2026-12-26 复核了下列六份计划和索引中的独立待办。实网、真机及人工验收单独列出。
+各计划分别列出实现进度和验收条件。跨计划的独立待办见表后各节。
 
 | 计划                                                            | 已有进展                                                                                   | 剩余工作                                                             |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| [AGY 编排与原生子代理](agy-orchestration.md)                    | 已有编排、子代理、额度查询与 `/btw`，AGY 1.6.2 已实测主会话轮中插话                        | 子项权限、交接顺序、并发与重启、升级回退、AGY 多端界面验收           |
+| [AGY 编排与原生子代理](agy-orchestration.md)                    | 已有编排、子代理、额度查询与 `/btw`，AGY 1.6.4 已实测轮中图文插话                          | 子项权限、交接顺序、并发与重启、升级回退、AGY 多端界面验收           |
 | [Workspace Bot 后续工作](workspace-bot-followups.md)            | [管理者重设计](../archive/plans/workspace-bot-manager.md)、工单、PR 跟随和图片输入已实现   | 真实平台、会话与仓库验收，PR 跟随改进、重启与降级、Channel 能力      |
-| [用 Ait 开发 Ait](ait-on-ait.md)                                | 已有脚本输出、运行记录、参数与 teardown，可从 PR 面板合并                                  | 本地验证与 PR 关联、构建缓存、配置来源、移动端脚本启停及沙箱验收     |
+| [用 Ait 开发 Ait](ait-on-ait.md)                                | GitHub 合并核对头提交，LayerFS 可共享构建缓存，移动端已接入受管脚本停止接口                | 本地验证与 PR 关联、其他后端的缓存、配置来源、脚本重启与沙箱验收     |
 | [远程 Workspace 打开性能](remote-workspace-open-performance.md) | 可先显示缓存页、按需补读历史，Web 已修复工具行合并时丢失阅读位置的问题                     | TCP、SSH、Hub 实网基线，存储读取与投影量，跨平台验收                 |
 | [客户端登录续期](relay-client-session-persistence.md)           | 首个包含续期与节点授权同步的标签为 v0.3.23，模拟 Authing 下已验证双标签页                  | 中心部署、真实 Authing 授权、安装包与多设备验收                      |
 | [审查遗留事项](review-followups.md)                             | 归档时已[停止脚本并清理运行记录](../../crates/metadata/src/automation/local/retirement.rs) | 11 月 13 日审查余 10 项，另有 2 项待确认、等待超时策略和文档人工复核 |
+| [0.5.0 兼容性清理](compatibility-0.5.md)                        | [0.4.0 清理](../archive/plans/compatibility-0.4.md)已归档，旧登记仍可读                    | 逐项核对旧数据、Host 和客户端的退役条件，再移除保护并回归            |
 
 ## PR #612 后续
 
@@ -43,7 +44,7 @@
   远程父子关系及关闭接收后的拒绝行为。跨主机完成通知与级联归档不在范围内。
 - [工具命名和 Workspace 记事本](../archive/plans/mcp-catalog-reorganization.md)已实现。
   记事本仍需变更事件、并发编辑合并、投递、已读位置和 Project 级支持。定时任务、终端和待处理权限列表待补分页。
-  需决定是否将 `agent_mode_set` 并入 `agent_update`，并在发布后更新 ait-web 公开文档中的工具名。
+  需决定是否将 `agent_mode_set` 并入 `agent_update`。0.4.0 已移除[旧工具名](../operations/mcp.md#旧工具名)，仍需核对 ait-web 公开文档和客户端允许清单。
 - [WebSocket 直连与 Hub RPC 压缩](../decisions/daemon/adr-1002-websocket-frame-compression.md)已实现。
   待确认中心发布 `deflate` 后的实际传输字节数、Android 和 iOS 真机直连协商，以及同机反向代理的回环判定。
   React Native 的 Hub 会话仍缺解压支持，需决定是否引入 JS 或原生实现。
@@ -56,8 +57,7 @@
 
 ## 兼容性清理
 
-- [0.4.0 清理计划](../archive/plans/compatibility-0.4.md)已归档。旧配置、Agent 与记事本的迁移顺序见[升级指引](../operations/daemon.md#从-03x-及更早版本升级到-040)。
-- [0.5.0 清理计划](compatibility-0.5.md)列出仍需兼容的旧数据、客户端和 Host，以及每项保护的移除条件。
+- 旧配置、Agent 与记事本的迁移顺序见[升级指引](../operations/daemon.md#从-03x-及更早版本升级到-040)。
 - [Agent 等待与通知的设计](../archive/plans/agent-wait-notifications.md)和[实施计划](../archive/plans/agent-wait-notifications-plan.md)已归档。
   旧父标签 `paseo.parent-agent-id` 不早于 2027-03-01 且停止支持变更前的客户端后移除。
   `paseo.open-agent-tab.<clientId>` 仍在记录打开的标签页，不能随旧父标签删除。
