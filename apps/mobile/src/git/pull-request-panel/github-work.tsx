@@ -489,8 +489,15 @@ function RepositoryView(props: RepositoryProps) {
   const sourceUrl =
     list.data?.items[0]?.url ?? issues.data?.items[0]?.url ?? pulls.data?.items[0]?.url;
   const repo = sourceUrl?.split("/").slice(3, 5).join("/") || list.data?.repository;
+  const filterScroll = useRef<ScrollView>(null);
+  const filterOffsets = useRef<Partial<Record<Filter, number>>>({});
+  const revealFilter = useCallback(() => {
+    if (label) filterScroll.current?.scrollToEnd({ animated: false });
+    else filterScroll.current?.scrollTo({ x: filterOffsets.current[filter] ?? 0, animated: false });
+  }, [filter, label]);
+  useEffect(revealFilter, [revealFilter, width]);
   const filters = (
-    <View style={work.tools}>
+    <>
       {(["assigned", "review", "authored"] as const)
         .filter((key) => kind === "pr" || key !== "review")
         .map((key) => (
@@ -498,6 +505,14 @@ function RepositoryView(props: RepositoryProps) {
             accessibilityRole="button"
             accessibilityState={{ selected: filter === key }}
             key={key}
+            onLayout={
+              narrow
+                ? (event) => {
+                    filterOffsets.current[key] = event.nativeEvent.layout.x;
+                    if (filter === key && !label) revealFilter();
+                  }
+                : undefined
+            }
             onPress={() => {
               beginFilter();
               setFilter(filter === key ? "all" : key);
@@ -525,7 +540,7 @@ function RepositoryView(props: RepositoryProps) {
           setLabel(id);
         }}
       />
-    </View>
+    </>
   );
   const refresh = () => {
     if (active) choose(active);
@@ -575,6 +590,24 @@ function RepositoryView(props: RepositoryProps) {
       </>
     );
 
+  const back = (
+    <Button
+      variant="ghost"
+      size="xs"
+      testID="github-back"
+      leftIcon={ArrowLeft}
+      onPress={() => {
+        const origin = history.at(-1);
+        if (!origin) return choose(undefined);
+        setHistory(history.slice(0, -1));
+        setKind(origin.kind);
+        selectRow(origin.row, origin.tab, true);
+      }}
+    >
+      {tr("Back", "返回")}
+      {history.length ? " #" + history.at(-1)?.row.number : ""}
+    </Button>
+  );
   return (
     <View
       style={work.root}
@@ -638,16 +671,20 @@ function RepositoryView(props: RepositoryProps) {
             />
           </ToolbarButton>
         ) : null}
-        <Picker
-          label={tr("Repository", "仓库")}
-          items={options}
-          value={projectId}
-          change={select}
-        />
+        {narrow && active ? (
+          back
+        ) : (
+          <Picker
+            label={tr("Repository", "仓库")}
+            items={options}
+            value={projectId}
+            change={select}
+          />
+        )}
         {!narrow ? hosts : null}
       </Header>
       {!narrow || !active ? (
-        <View style={[ui.bar, work.toolbar]}>
+        <View style={[ui.bar, work.toolbar, narrow && work.narrowToolbar]}>
           <View style={work.tools}>
             {(["pr", "issue"] as const).map((k) => {
               const count = (k === "pr" ? pulls : issues).data?.items.length;
@@ -674,7 +711,20 @@ function RepositoryView(props: RepositoryProps) {
             })}
           </View>
           {narrow ? hosts : null}
-          {filters}
+          {narrow ? (
+            <ScrollView
+              ref={filterScroll}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={work.filterScroll}
+              contentContainerStyle={work.filterRow}
+              onContentSizeChange={revealFilter}
+            >
+              {filters}
+            </ScrollView>
+          ) : (
+            <View style={work.tools}>{filters}</View>
+          )}
           <View style={[ui.row, work.search, focused && work.searchFocus]}>
             <Search size={14} color={theme.colors.foregroundMuted} />
             <TextInput
@@ -777,26 +827,7 @@ function RepositoryView(props: RepositoryProps) {
         {active ? (
           <GithubLinks key={active.url} url={active.url} open={openReference}>
             <View testID="github-detail" style={[ui.fill, fullTable && work.hidden]}>
-              {narrow || history.length ? (
-                <View style={ui.row}>
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    testID="github-back"
-                    leftIcon={ArrowLeft}
-                    onPress={() => {
-                      const origin = history.at(-1);
-                      if (!origin) return choose(undefined);
-                      setHistory(history.slice(0, -1));
-                      setKind(origin.kind);
-                      selectRow(origin.row, origin.tab, true);
-                    }}
-                  >
-                    {tr("Back", "返回")}
-                    {history.length ? " #" + history.at(-1)?.row.number : ""}
-                  </Button>
-                </View>
-              ) : null}
+              {!narrow && history.length ? <View style={ui.row}>{back}</View> : null}
               {readError ? (
                 <View style={ui.bar}>
                   <Text style={[ui.warning, ui.fill]}>{readError.message}</Text>

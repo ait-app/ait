@@ -426,7 +426,7 @@ describe("GitHub work dashboard", () => {
       screen.getByTestId("github-row-48").contains(screen.getByTestId("github-checks-48")),
     ).toBe(false);
     expect(screen.getByTestId("github-checks-48").getAttribute("aria-label")).toContain("2 failed");
-    expect(screen.getByTestId("github-checks-48").textContent).toBe("");
+    expect(screen.getByTestId("github-checks-48").textContent).toBe("2");
     expect(screen.getByTestId("github-checks-47").textContent).toBe("");
     expect(screen.getByText("+1")).toBeTruthy();
     expect(screen.getByText("Blocked")).toBeTruthy();

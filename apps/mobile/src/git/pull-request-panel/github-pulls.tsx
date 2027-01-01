@@ -86,7 +86,7 @@ function Checks({
       accessibilityRole="button"
       accessibilityLabel={"#" + row.number + " " + label}
       onPress={() => select("checks")}
-      style={({ hovered }) => [styles.ci, hovered && work.hover]}
+      style={({ hovered }) => [styles.ci, !compact && styles.tableCi, hovered && work.hover]}
     >
       <Icon
         size={state === "pending" ? 9 : 15}
@@ -94,6 +94,9 @@ function Checks({
         fill={state === "pending" ? color : "none"}
         strokeWidth={2.5}
       />
+      {state === "failure" || state === "pending" ? (
+        <Text style={[styles.meta, { color }]}>{count}</Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -175,60 +178,60 @@ function Title({
       </Tooltip>
       {id}
       <View style={styles.context} pointerEvents="box-none">
-        <View pointerEvents="none" style={[styles.inline, styles.subject]}>
-          <Text
-            testID={"github-title-" + row.number}
-            style={[styles.title, styles.flexTitle]}
-            numberOfLines={1}
-            ellipsizeMode="tail"
-          >
-            {row.title}
-          </Text>
-          {!table
-            ? (row.labels ?? []).slice(0, 2).map((tag) => <Label {...tag} key={tag.name} />)
-            : null}
-        </View>
-        <View style={styles.inline} pointerEvents="box-none">
-          <View style={[styles.inline, { flexShrink: 1 }]} pointerEvents="none">
-            {!table ? (
-              <Text numberOfLines={1} style={[styles.meta, { flexShrink: 0 }]}>
+        <Text
+          pointerEvents="none"
+          testID={"github-title-" + row.number}
+          style={styles.title}
+          numberOfLines={table ? 1 : 2}
+          ellipsizeMode="tail"
+        >
+          {row.title}
+        </Text>
+        <View style={[styles.inline, styles.metadata]} pointerEvents="box-none">
+          {table ? (
+            <>
+              {row.author ? (
+                <Text pointerEvents="none" numberOfLines={1} style={[styles.meta, styles.author]}>
+                  {row.author.login}
+                </Text>
+              ) : null}
+              {linked ? (
+                <FolderOpen
+                  pointerEvents="none"
+                  size={13}
+                  accessibilityLabel={tr("Existing workspace", "已有工作区")}
+                  color={colors.link}
+                />
+              ) : null}
+            </>
+          ) : (
+            <>
+              <Text pointerEvents="none" style={styles.meta}>
                 #{row.number}
               </Text>
-            ) : null}
-            <Text numberOfLines={1} style={[styles.meta, styles.author]}>
-              {row.author?.login}
-            </Text>
-            {!table ? (
-              <>
-                {time ? (
-                  <Text numberOfLines={1} style={[styles.meta, { flexShrink: 0.35 }]}>
-                    {tr("opened " + time, time + "创建")}
+              {!issue && row.checkStatuses?.length ? (
+                <View style={styles.inline} pointerEvents="box-none">
+                  <Text pointerEvents="none" style={styles.meta}>
+                    ·
                   </Text>
-                ) : null}
-                {row.isDraft ? (
-                  <Text numberOfLines={1} style={styles.meta}>
-                    {tr("Draft", "草稿")}
-                  </Text>
-                ) : null}
-                {review ? (
-                  <Text numberOfLines={1} style={styles.meta}>
-                    {review}
-                  </Text>
-                ) : null}
-              </>
-            ) : null}
-            {table && linked ? (
-              <FolderOpen
-                size={13}
-                accessibilityLabel={tr("Existing workspace", "已有工作区")}
-                color={colors.link}
-              />
-            ) : null}
-            {table
-              ? (row.labels ?? []).slice(0, 3).map((tag) => <Label {...tag} key={tag.name} />)
-              : null}
-          </View>
-          {!table && !issue ? <Checks compact row={row} select={select} /> : null}
+                  <Checks compact row={row} select={select} />
+                </View>
+              ) : null}
+              {[row.isDraft ? tr("Draft", "草稿") : review, row.author?.login, time].map(
+                (part, index) =>
+                  part ? (
+                    <Text key={index} pointerEvents="none" numberOfLines={1} style={styles.meta}>
+                      {"·  " + part}
+                    </Text>
+                  ) : null,
+              )}
+            </>
+          )}
+          {(row.labels ?? []).slice(0, table ? 3 : 2).map((tag) => (
+            <View key={tag.name} pointerEvents="none" style={styles.wholeLabel}>
+              <Label {...tag} />
+            </View>
+          ))}
         </View>
       </View>
     </View>
@@ -245,7 +248,7 @@ export function CompactRow(props: RowProps & { issue: boolean; commentCount?: nu
     <View
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
-      style={[styles.row, hover && work.hover, active && work.selected]}
+      style={[styles.row, styles.compactRow, hover && work.hover, active && work.selected]}
     >
       <Title {...props} table={false} />
       {props.row.assignees?.slice(0, 2).map(({ login }) => (
@@ -388,10 +391,10 @@ export function PullRow(props: RowProps) {
           onPress={open}
           style={({ hovered }) => [styles.start, hovered && work.hover]}
         >
-          <Text style={ui.strong}>
+          <Text style={ui.muted}>
             {linked ? tr("Open", "打开") : tr("New workspace", "新建工作区")}
           </Text>
-          <ArrowRight size={13} color={colors.foreground} />
+          <ArrowRight size={13} color={colors.foregroundMuted} />
         </Pressable>
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -431,8 +434,8 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     paddingHorizontal: 12,
     gap: 6,
-    height: 60,
   },
+  compactRow: { minHeight: 60, paddingVertical: 7 },
   tableRow: { height: 68, paddingHorizontal: 16, gap: 12 },
   header: { height: 34, paddingHorizontal: 16, gap: 12, backgroundColor: theme.colors.surface1 },
   target: {
@@ -444,9 +447,19 @@ const styles = StyleSheet.create((theme) => ({
     gap: 10,
   },
   context: { flex: 1, minWidth: 0, gap: 4 },
-  ci: { height: 20, minWidth: 20, alignItems: "center", justifyContent: "center", borderRadius: 4 },
-  subject: { height: 23 },
-  flexTitle: { flexShrink: 1, minWidth: 0 },
+  ci: {
+    height: 20,
+    minWidth: 20,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    borderRadius: 4,
+  },
+  tableCi: { marginLeft: -4, paddingHorizontal: 4 },
+  // Keep the first line of whole items. Lower-priority fields wrap out of view
+  // instead of taking space from the title or shrinking each other to ellipses.
+  metadata: { flexWrap: "wrap", alignContent: "flex-start" },
+  wholeLabel: { flexShrink: 0 },
   title: { color: theme.colors.foreground, fontSize: 14, fontWeight: "600", lineHeight: 20 },
   inline: {
     flexDirection: "row",
@@ -507,10 +520,10 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     justifyContent: "center",
     gap: 4,
+    marginLeft: -7,
     paddingHorizontal: 7,
     height: 25,
     borderRadius: 7,
-    maxWidth: "100%",
   },
   badgeLabel: { fontSize: 12, flexShrink: 1 },
   small: { paddingHorizontal: 5, gap: 3, height: 21 },

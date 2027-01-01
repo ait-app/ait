@@ -18,6 +18,7 @@ import {
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { SidebarMenuToggle } from "@/components/headers/menu-header";
 import { ScreenHeader } from "@/components/headers/screen-header";
+import { HEADER_INNER_HEIGHT } from "@/constants/layout";
 import { useGithubTarget } from "@/git/pull-request-panel/github-target";
 import { GithubWork } from "@/git/pull-request-panel/github-work";
 import { isSharedResourceHost } from "@/runtime/host-runtime";
@@ -612,7 +613,7 @@ const styles = StyleSheet.create((theme) => ({
   pageTabs: { flexDirection: "row", alignItems: "stretch", gap: 4 },
   pageTab: {
     justifyContent: "center",
-    height: 36,
+    height: { xs: 36, md: HEADER_INNER_HEIGHT - theme.borderWidth[1] },
     paddingHorizontal: 10,
     borderBottomWidth: 2,
     borderBottomColor: "transparent",

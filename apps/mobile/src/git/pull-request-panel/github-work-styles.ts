@@ -3,7 +3,7 @@ import { themeColorWithAlpha } from "@/utils/color";
 
 export const work = StyleSheet.create((theme) => ({
   root: { flex: 1, minHeight: 0, backgroundColor: theme.colors.surface0 },
-  scope: { paddingHorizontal: 16, paddingBottom: 0 },
+  scope: { paddingHorizontal: 16 },
   toolbar: {
     paddingHorizontal: 16,
     paddingVertical: 10,
@@ -11,7 +11,10 @@ export const work = StyleSheet.create((theme) => ({
     borderColor: theme.colors.border,
     gap: 12,
   },
+  narrowToolbar: { rowGap: 6, paddingVertical: 8 },
   tools: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap", maxWidth: "100%" },
+  filterScroll: { flexGrow: 0, maxWidth: "100%" },
+  filterRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   select: {
     flexDirection: "row",
     alignItems: "center",
