@@ -120,6 +120,10 @@ function Title({
   const date = row.createdAt ?? row.updatedAt;
   const time = useTimeAgo(date && !table ? new Date(date) : null);
   const decision = row.reviewDecision?.toUpperCase();
+  const author = row.author?.login;
+  const authorPart = author ? <MetadataPart text={author} /> : null;
+  // Give short labels a chance to fit before a long handle wraps the rest of the line.
+  const authorLast = !table && (author?.length ?? 0) > 20;
   const review =
     decision === "APPROVED"
       ? tr("Approved", "已批准")
@@ -187,7 +191,10 @@ function Title({
         >
           {row.title}
         </Text>
-        <View style={[styles.inline, styles.metadata]} pointerEvents="box-none">
+        <View
+          style={[styles.inline, styles.metadata, !table && styles.partGap]}
+          pointerEvents="box-none"
+        >
           {table ? (
             <>
               {row.author ? (
@@ -210,21 +217,16 @@ function Title({
                 #{row.number}
               </Text>
               {!issue && row.checkStatuses?.length ? (
-                <View style={styles.inline} pointerEvents="box-none">
+                <View style={[styles.inline, styles.checkPart]} pointerEvents="box-none">
                   <Text pointerEvents="none" style={styles.meta}>
                     ·
                   </Text>
                   <Checks compact row={row} select={select} />
                 </View>
               ) : null}
-              {[row.isDraft ? tr("Draft", "草稿") : review, row.author?.login, time].map(
-                (part, index) =>
-                  part ? (
-                    <Text key={index} pointerEvents="none" numberOfLines={1} style={styles.meta}>
-                      {"·  " + part}
-                    </Text>
-                  ) : null,
-              )}
+              <MetadataPart text={row.isDraft ? tr("Draft", "草稿") : review} />
+              <MetadataPart text={time} />
+              {!authorLast ? authorPart : null}
             </>
           )}
           {(row.labels ?? []).slice(0, table ? 3 : 2).map((tag) => (
@@ -232,8 +234,21 @@ function Title({
               <Label {...tag} />
             </View>
           ))}
+          {authorLast ? authorPart : null}
         </View>
       </View>
+    </View>
+  );
+}
+
+function MetadataPart({ text }: { text: string }) {
+  if (!text) return null;
+  return (
+    <View style={[styles.inline, styles.partGap]} pointerEvents="none">
+      <Text style={styles.meta}>·</Text>
+      <Text style={styles.meta} numberOfLines={1}>
+        {text}
+      </Text>
     </View>
   );
 }
@@ -450,12 +465,16 @@ const styles = StyleSheet.create((theme) => ({
   ci: {
     height: 20,
     minWidth: 20,
+    paddingHorizontal: 3,
     flexDirection: "row",
     alignItems: "center",
     gap: 3,
     borderRadius: 4,
   },
   tableCi: { marginLeft: -4, paddingHorizontal: 4 },
+  partGap: { gap: 5 },
+  // The check button already contributes 3px to each side of the 5px gap.
+  checkPart: { gap: 2, marginRight: -3 },
   // Keep the first line of whole items. Lower-priority fields wrap out of view
   // instead of taking space from the title or shrinking each other to ellipses.
   metadata: { flexWrap: "wrap", alignContent: "flex-start" },

@@ -4,6 +4,9 @@ import { themeColorWithAlpha } from "@/utils/color";
 export const work = StyleSheet.create((theme) => ({
   root: { flex: 1, minHeight: 0, backgroundColor: theme.colors.surface0 },
   scope: { paddingHorizontal: 16 },
+  // Retain the xs button's total padding. Including its border, the arrow is
+  // inset 10px for reviews, or 18px with the issue header's extra 8px.
+  narrowBack: { paddingLeft: 9, paddingRight: 15 },
   toolbar: {
     paddingHorizontal: 16,
     paddingVertical: 10,

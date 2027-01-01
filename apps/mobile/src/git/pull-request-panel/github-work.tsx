@@ -134,9 +134,17 @@ export function GithubWork({ hosts, initial }: { hosts: Host[]; initial?: string
   );
 }
 
-function Header({ children, right }: { children?: ReactNode; right?: ReactNode }) {
+function Header({
+  children,
+  right,
+  back,
+}: {
+  children?: ReactNode;
+  right?: ReactNode;
+  back?: GithubKind;
+}) {
   return (
-    <View style={[ui.bar, work.scope]}>
+    <View style={[ui.bar, work.scope, back && { paddingLeft: back === "issue" ? 8 : 0 }]}>
       <View style={[ui.row, ui.fill]}>{children}</View>
       {right}
     </View>
@@ -596,6 +604,7 @@ function RepositoryView(props: RepositoryProps) {
       size="xs"
       testID="github-back"
       leftIcon={ArrowLeft}
+      style={narrow ? work.narrowBack : undefined}
       onPress={() => {
         const origin = history.at(-1);
         if (!origin) return choose(undefined);
@@ -615,6 +624,7 @@ function RepositoryView(props: RepositoryProps) {
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
     >
       <Header
+        back={narrow && active ? kind : undefined}
         right={
           <View style={ui.row}>
             {(list.error && list.data) || (readError && item) ? (
