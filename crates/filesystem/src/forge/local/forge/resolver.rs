@@ -116,7 +116,11 @@ fn valid_host(host: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
 }
 
-fn ssh_hostname(forge: &LocalForge, host: &str) -> Option<String> {
+/// Return the effective SSH host, or None if the input or local SSH config is unavailable.
+pub(super) fn ssh_hostname(forge: &LocalForge, host: &str) -> Option<String> {
+    if !valid_host(host) {
+        return None;
+    }
     let mut command = Command::new(&forge.ssh_executable);
     command.args(["-G", "--", host]);
     let output = run_command(command, PROBE_TIMEOUT, CommandFamily::Git).ok()?;

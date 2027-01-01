@@ -1,3 +1,4 @@
+import path from "node:path";
 import { expect, test, type Page } from "../fixtures";
 import { readFile } from "node:fs/promises";
 import { buildHostWorkspaceRoute } from "@/utils/host-routes";
@@ -138,15 +139,15 @@ export async function verifyDelayedWorkspaceCreation(
         expect(
           agents.entries.find((entry) => entry.agent.workspaceId === created.id)?.agent,
         ).toMatchObject({
-          cwd: created.workspaceDirectory,
+          cwd: path.resolve(created.workspaceDirectory),
         });
         expect(delay.agentRequests[0]).toMatchObject({
           initialPrompt: PROMPT,
           config: {
-            provider: "mock",
-            model: "ten-second-stream",
-            modeId: "load-test",
-            thinkingOptionId: "low",
+            provider: "codex",
+            model: "offline-model",
+            modeId: "auto",
+            thinkingOptionId: "high",
             cwd: repo.path,
           },
           attachments: [

@@ -103,6 +103,7 @@ fn list(worktrees: &Worktrees, request: WorktreeListRequest) -> Result<Dispatche
 fn create(worktrees: &Worktrees, request: WorktreeCreateRequest) -> Result<Dispatched, ErrorCode> {
     let context = request.first_agent_context;
     let input = CreateWorktree {
+        linked_work: None,
         workspace_id: None,
         title: None,
         branch_name: None,

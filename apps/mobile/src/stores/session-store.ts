@@ -138,6 +138,7 @@ export interface WorkspaceDescriptor {
   diffStat: { additions: number; deletions: number } | null;
   scripts: WorkspaceDescriptorPayload["scripts"];
   gitRuntime?: WorkspaceDescriptorPayload["gitRuntime"];
+  github?: WorkspaceDescriptorPayload["github"];
   githubRuntime?: WorkspaceDescriptorPayload["githubRuntime"];
   forge?: WorkspaceDescriptorPayload["forge"];
   project?: ProjectPlacementPayload;
@@ -181,6 +182,7 @@ export function normalizeWorkspaceDescriptor(
     diffStat: payload.diffStat ?? null,
     scripts: (payload.scripts ?? []).map((s) => Object.assign({}, s)),
     gitRuntime: payload.gitRuntime,
+    github: payload.github,
     githubRuntime: payload.githubRuntime,
     forge: payload.forge,
     project: payload.project,

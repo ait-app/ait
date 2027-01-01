@@ -78,14 +78,8 @@ async function seedAgentWithFileLink(input: LinkedFile) {
   const session = await seedMockAgentWorkspace({
     repoPrefix: "file-editing-chat-link-",
     title: "Chat file link e2e",
-    initialPrompt: [
-      "Generate a title and a git branch name for a coding agent from the user prompt and attachments.",
-      "Return JSON only with fields 'title' and 'branch'.",
-      "",
-      "<user-prompt>",
-      `Open \`${input.target}\` now`,
-      "</user-prompt>",
-    ].join("\n"),
+    initialPrompt: "Which source line should I open?",
+    featureValues: { mockAssistantResponse: `Open \`${input.target}\` now` },
   });
   await writeFile(path.join(session.cwd, input.fileName), input.content, "utf8");
   return session;
@@ -241,7 +235,9 @@ test.describe("CodeMirror workspace file editing", () => {
       await openAgentRoute(page, session);
 
       await openWorkspaceFile(page, "target.ts");
-      await expect(page.getByTestId("workspace-tabs-row").filter({ visible: true })).toHaveCount(2);
+      const rows = page.getByTestId("workspace-tabs-row").filter({ visible: true });
+      await expect(rows.filter({ hasNot: page.getByTestId("workspace-tab-files") })).toHaveCount(2);
+      await expect(rows.filter({ has: page.getByTestId("workspace-tab-files") })).toHaveCount(1);
 
       await page
         .getByTestId(`workspace-tab-agent_${session.agentId}`)
@@ -425,6 +421,8 @@ test.describe("CodeMirror workspace file editing", () => {
     await editor(page).press("Control+s");
     await expect.poll(() => readFile(sourcePath, "utf8")).toBe("const immediate = 3;\n");
 
+    await expect(page.getByLabel("Editor status clean")).toBeVisible();
+    await gate.waitForFileSubscription("source.ts");
     await writeFile(sourcePath, "const external = 4;\nconst line = 2;\n", "utf8");
     await expect(editor(page)).toContainText("const external = 4;");
     await expect(page.getByLabel("3 lines")).toBeVisible();

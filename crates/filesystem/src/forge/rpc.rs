@@ -4,11 +4,16 @@
 
 /// Client methods implemented by this component; consumed by capability discovery.
 pub const METHODS: &[MethodSpec] = &[
+    MethodSpec::request("checkout.github.browse.request").read(GuestTarget::Git),
+    MethodSpec::request("checkout.github.change.request").write(GuestTarget::GitRemote),
+    MethodSpec::request("github.account.request"),
     MethodSpec::request("forge.search.request").read(GuestTarget::Git),
     MethodSpec::request("github.search.request").read(GuestTarget::Git),
     MethodSpec::request("checkout.pr.create.request").write(GuestTarget::GitRemote),
     MethodSpec::request("checkout.pr.merge.request").write(GuestTarget::GitRemote),
     MethodSpec::request("checkout.pr.update.request").write(GuestTarget::GitRemote),
+    MethodSpec::request("checkout.pr.diff.request").read(GuestTarget::Git),
+    MethodSpec::request("checkout.pr.rerun.request").write(GuestTarget::GitRemote),
     MethodSpec::request("checkout.pr.status.request").read(GuestTarget::Git),
     MethodSpec::request("checkout.pr.timeline.request").read(GuestTarget::Git),
     MethodSpec::request("checkout.forge.set_auto_merge.request").write(GuestTarget::GitRemote),
@@ -33,14 +38,99 @@ use model::rpc::{decode, encode};
 /// # Errors
 /// Rejects invalid parameters, unknown methods, or failed result encoding.
 pub(crate) fn execute(forge: &Forge, method: &Method, params: Value) -> Result<Value, ErrorCode> {
+    if let ("checkout", path) = method.split()
+        && matches!(
+            split(path),
+            ("github", "browse") | ("pr", "timeline" | "diff")
+        )
+    {
+        return read_snapshot(forge, method, path, params);
+    }
+    execute_live(forge, method, params)
+}
+
+fn read_snapshot(
+    forge: &Forge,
+    method: &Method,
+    path: &str,
+    params: Value,
+) -> Result<Value, ErrorCode> {
+    let cwd = params["cwd"].as_str().ok_or(ErrorCode::InvalidMessage)?;
+    let account = forge.cache.as_ref().and_then(|_| forge.github_account(cwd));
+    let scope = account.as_ref().map(|a| a.scope.clone());
+    let browse = split(path) == ("github", "browse");
+    if browse && params["action"] == "identity" {
+        let mut identity = serde_json::json!({"data":{"scope":scope},"error":null});
+        if params["cacheOnly"] == true
+            && let (Some(cache), Some(scope)) = (&forge.cache, scope.as_deref())
+            && let Some(initial) = cache.initial(scope, cwd)
+        {
+            identity["data"]["initial"] = initial;
+        }
+        return Ok(identity);
+    }
+    if browse && params["action"] == "budget" {
+        return execute_live(forge, method, params);
+    }
+    let only = params["cacheOnly"] == true;
+    let files = split(path) == ("pr", "diff")
+        && params["prNumber"].is_u64()
+        && params.get("path").is_none();
+    let key = scope
+        .as_ref()
+        .map(|scope| super::cache::key(scope, path, &params));
+    if let (Some(cache), Some(key)) = (&forge.cache, &key)
+        && (only || files)
+        && let Some(mut data) = cache.read(key)
+    {
+        if data.get("cwd").is_some() {
+            data["cwd"] = Value::String(cwd.to_owned());
+        }
+        return Ok(data);
+    }
+    if only {
+        return Ok(serde_json::json!({"data":null,"error":null}));
+    }
+    let should_store = browse || files || split(path) == ("pr", "timeline");
+    let directory = cwd.to_owned();
+    let reader = account.as_ref().and_then(|a| forge.scoped_reader(Some(a)));
+    let data = execute_live(reader.as_ref().unwrap_or(forge), method, params)?;
+    if scope.is_some() && forge.github_scope(&directory) != scope {
+        return Err(ErrorCode::ProjectIo);
+    }
+    if should_store
+        && data["error"].is_null()
+        && let (Some(cache), Some(key)) = (&forge.cache, key)
+    {
+        let _ = cache.store(&key, &data);
+    }
+    Ok(data)
+}
+
+fn execute_live(forge: &Forge, method: &Method, params: Value) -> Result<Value, ErrorCode> {
     match method.split() {
+        ("github", "account") => Ok(github(
+            forge,
+            "",
+            &serde_json::json!({"action":"account"}),
+            false,
+        )),
         ("forge", "search") => search(forge, &decode(params)?, false),
         ("github", "search") => search(forge, &decode(params)?, true),
         ("checkout", path) => match split(path) {
+            ("github", action @ ("browse" | "change")) => {
+                let cwd = params["cwd"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .ok_or(ErrorCode::InvalidMessage)?;
+                Ok(github(forge, cwd, &params, action == "change"))
+            }
             ("pr", action) => match action {
                 "create" => create(forge, decode(params)?),
                 "merge" => merge(forge, &decode(params)?),
                 "update" => update(forge, &decode(params)?),
+                "diff" => review_diff(forge, &decode(params)?),
+                "rerun" => rerun(forge, &decode(params)?),
                 "status" => status(forge, &decode(params)?),
                 "timeline" => timeline(forge, decode(params)?),
                 _ => Err(ErrorCode::MethodNotFound),
@@ -50,6 +140,18 @@ pub(crate) fn execute(forge: &Forge, method: &Method, params: Value) -> Result<V
             _ => Err(ErrorCode::MethodNotFound),
         },
         _ => Err(ErrorCode::MethodNotFound),
+    }
+}
+
+fn github(forge: &Forge, cwd: &str, input: &Value, write: bool) -> Value {
+    match forge.github(cwd, input, write) {
+        Ok(port::GithubResponse { mut data, status }) => {
+            if let Some(status) = status {
+                data["prStatus"] = serde_json::json!(protocol_status(status));
+            }
+            serde_json::json!({"data":data,"error":null})
+        }
+        Err(error) => serde_json::json!({"data":null,"error":protocol_error(error)}),
     }
 }
 
@@ -170,6 +272,46 @@ fn update(forge: &Forge, request: &protocol::PullRequestUpdateRequest) -> Result
     )
 }
 
+fn review_diff(forge: &Forge, request: &protocol::ReviewRequest) -> Result<Value, ErrorCode> {
+    let target = port::ReviewTarget {
+        number: request.pr_number,
+        url: &request.expected_url,
+        head: &request.head_sha,
+    };
+    let response = match forge.review_content(
+        &request.cwd,
+        target,
+        &request.base_sha,
+        request.path.as_deref(),
+    ) {
+        Ok(port::ReviewContent::Files(files)) => {
+            return encode(
+                crate::git::protocol::CheckoutDiffResult::from_diff(&request.cwd, files),
+                ErrorCode::ProjectIo,
+            );
+        }
+        Ok(port::ReviewContent::Source(source)) => serde_json::json!({
+            "cwd":request.cwd, "files":[], "source":source, "error":null
+        }),
+        Err(error) => serde_json::json!({
+            "cwd":request.cwd, "files":[], "error":protocol_error(error)
+        }),
+    };
+    Ok(response)
+}
+
+fn rerun(forge: &Forge, request: &protocol::RerunRequest) -> Result<Value, ErrorCode> {
+    let target = port::ReviewTarget {
+        number: request.pr_number,
+        url: &request.expected_url,
+        head: &request.head_sha,
+    };
+    mutation(
+        &request.cwd,
+        forge.rerun_check(&request.cwd, target, request.run_id, request.job_id),
+    )
+}
+
 fn auto_merge(
     forge: &Forge,
     request: protocol::PullRequestAutoMergeRequest,
@@ -272,6 +414,7 @@ fn timeline(
     {
         return encode(
             protocol::PullRequestTimelineResult {
+                summary: None,
                 cwd: request.cwd,
                 pr_number: Some(request.pr_number),
                 items: Vec::new(),
@@ -294,6 +437,7 @@ fn timeline(
     ) {
         Ok(timeline) => encode(
             protocol::PullRequestTimelineResult {
+                summary: timeline.summary,
                 cwd: request.cwd,
                 pr_number: Some(timeline.pr_number),
                 items: timeline
@@ -319,6 +463,7 @@ fn timeline(
             );
             encode(
                 protocol::PullRequestTimelineResult {
+                    summary: None,
                     cwd: request.cwd,
                     pr_number: Some(request.pr_number),
                     items: Vec::new(),
@@ -333,6 +478,18 @@ fn timeline(
                 ErrorCode::ProjectIo,
             )
         }
+    }
+}
+
+// Older hosts stored empty steps when the selected job was beyond the first page.
+// Ignore those incomplete overviews without invalidating unrelated jobs or logs.
+fn reusable_check_part(part: Option<&str>, details: &Value) -> bool {
+    match part {
+        Some("log") => details["logTail"].is_string(),
+        Some("overview") if details["truncated"] == true => details["steps"]
+            .as_array()
+            .is_some_and(|steps| !steps.is_empty()),
+        _ => true,
     }
 }
 
@@ -354,9 +511,46 @@ fn check_details(
     {
         return Err(ErrorCode::InvalidMessage);
     }
-    let result = forge.check_details(
+    let part = request.part.as_deref();
+    if part.is_some()
+        && (!matches!(part, Some("overview" | "log"))
+            || request.workflow_run_id.is_none()
+            || request.check_run_id.is_none()
+            || request.repo_owner.is_none()
+            || request.repo_name.is_none())
+    {
+        return Err(ErrorCode::InvalidMessage);
+    }
+    let account = part
+        .and(forge.cache.as_ref())
+        .and_then(|_| forge.github_account(&request.cwd));
+    let scope = account.as_ref().map(|a| a.scope.clone());
+    let entry = scope.as_ref().and_then(|id| {
+        let key = serde_json::json!([
+            id,
+            "actions",
+            part,
+            request.repo_owner,
+            request.repo_name,
+            request.workflow_run_id,
+            request.check_run_id
+        ])
+        .to_string();
+        Some((forge.cache.as_ref()?, key))
+    });
+    if let Some((cache, key)) = &entry
+        && let Some(mut cached) = cache.read(key)
+        && reusable_check_part(part, &cached["details"])
+    {
+        cached["cwd"] = Value::String(request.cwd);
+        return Ok(cached);
+    }
+    let reader = account.as_ref().and_then(|a| forge.scoped_reader(Some(a)));
+    let result = reader.as_ref().unwrap_or(forge).check_details(
         &request.cwd,
         crate::forge::ports::CheckDetailsQuery {
+            part,
+            scope: scope.as_deref(),
             repo_owner: request.repo_owner.as_deref(),
             repo_name: request.repo_name.as_deref(),
             check_run_id: request.check_run_id,
@@ -364,7 +558,8 @@ fn check_details(
             change_request_number: request.change_request_number,
         },
     );
-    match result {
+    let cwd = request.cwd.clone();
+    let response = match result {
         Ok(details) => encode(
             protocol::CheckDetailsResult {
                 cwd: request.cwd,
@@ -383,7 +578,19 @@ fn check_details(
             },
             ErrorCode::ProjectIo,
         ),
+    }?;
+    if scope.is_some() && forge.github_scope(&cwd) != scope {
+        return Err(ErrorCode::ProjectIo);
     }
+    let detail = &response["details"];
+    if let Some((cache, key)) = entry
+        && detail["checkRunId"].as_u64() == request.check_run_id
+        && detail["status"] == "completed"
+        && reusable_check_part(part, detail)
+    {
+        let _ = cache.store(&key, &response);
+    }
+    Ok(response)
 }
 
 fn mutation(cwd: &str, result: Result<(), port::ForgeRuntimeError>) -> Result<Value, ErrorCode> {
@@ -570,6 +777,17 @@ fn protocol_timeline_error(error: port::TimelineError) -> protocol::TimelineErro
 
 fn protocol_check_details(details: port::CheckDetails) -> protocol::CheckDetails {
     protocol::CheckDetails {
+        log_tail: details.log_tail,
+        log_truncated: details.log_truncated,
+        steps: details
+            .steps
+            .into_iter()
+            .map(|step| protocol::CheckStep {
+                name: step.name,
+                status: step.status,
+                duration: step.duration,
+            })
+            .collect(),
         check_run_id: details.check_run_id,
         workflow_run_id: details.workflow_run_id,
         name: details.name,

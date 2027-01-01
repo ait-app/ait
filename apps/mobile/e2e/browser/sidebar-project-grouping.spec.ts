@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { test as base } from "../support/fixtures";
+import { expect, test as base } from "../support/fixtures";
 import {
   type IsolatedHostDaemon,
   startIsolatedHostDaemon,
@@ -78,6 +78,24 @@ async function removePersistedProjectKeys(host: IsolatedHostDaemon): Promise<voi
   await writeFile(projectsPath, JSON.stringify(projects));
 }
 
+// Registry reads don't inspect a checkout. Registering its root again refreshes
+// the missing key while preserving the project's identity (ADR-025).
+async function refreshLegacyProject(host: IsolatedHostDaemon, root: string, id: string) {
+  const client = await connectSeedClient({ port: host.port, projectOwnership: "host" });
+  try {
+    const { projects } = await client.listProjects();
+    const original = projects.find((project) => project.projectId === id);
+    expect(original).toBeDefined();
+    expect(original?.projectKey).toBeFalsy();
+    const { project, error } = await client.addProject(root);
+    expect(error).toBeFalsy();
+    expect(project?.projectId).toBe(id);
+    expect(project?.projectKey).toBe("remote:github.com/paseo-e2e/grouped-project");
+  } finally {
+    await client.close();
+  }
+}
+
 const test = base.extend<{
   crossHostProject: ProjectDirectoryScenario;
   reconciledCrossHostProject: ProjectDirectoryScenario;
@@ -152,13 +170,13 @@ const test = base.extend<{
     });
 
     try {
-      await createProject(primaryClient, {
+      const primary = await createProject(primaryClient, {
         projectPath: primaryRepo.path,
         serverId: primaryHost.serverId,
         workspaceName: "Recovered primary workspace",
         projectName: GROUPED_PROJECT_NAME,
       });
-      await createProject(secondaryClient, {
+      const secondary = await createProject(secondaryClient, {
         projectPath: secondaryRepo.path,
         serverId: secondaryHost.serverId,
         workspaceName: "Recovered secondary workspace",
@@ -169,6 +187,10 @@ const test = base.extend<{
       await removePersistedProjectKeys(primaryHost);
       await removePersistedProjectKeys(secondaryHost);
       await Promise.all([primaryHost.restart(), secondaryHost.restart()]);
+      await Promise.all([
+        refreshLegacyProject(primaryHost, primaryRepo.path, primary.projectId),
+        refreshLegacyProject(secondaryHost, secondaryRepo.path, secondary.projectId),
+      ]);
 
       await provide({
         hosts: [
@@ -343,7 +365,7 @@ test.describe("Sidebar project grouping", () => {
     });
   });
 
-  test("groups persisted projects missing project keys after boot", async ({
+  test("groups legacy projects after reopening their roots restores missing keys", async ({
     page,
     reconciledCrossHostProject,
   }) => {

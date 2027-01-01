@@ -265,12 +265,16 @@ test.describe("Mobile sidebar panelState transition", () => {
       const row = page.getByTestId(getWorkspaceRowTestId(workspace.workspaceId));
       await expect(row).toBeVisible({ timeout: 30_000 });
       await pinWorkspaceFromSidebar(page, workspace.workspaceId);
-      await expect(page.getByTestId("sidebar-pinned-section")).toBeVisible();
+      const indicator = page.getByTestId(
+        `sidebar-workspace-pin-indicator-${getServerId()}:${workspace.workspaceId}`,
+      );
+      await expect(indicator).toBeVisible();
 
       await closeMobileAgentSidebar(page);
       await expectMobileAgentSidebarHidden(page);
 
       await expect(row).toHaveCount(1);
+      await expect(indicator).toHaveCount(1);
     } finally {
       await workspace.cleanup();
     }
@@ -285,7 +289,7 @@ test.describe("Half-screen desktop layout", () => {
 
     try {
       let lastWorkspaceId = workspace.workspaceId;
-      for (let index = 0; index < 24; index += 1) {
+      for (let index = 0; index < 20; index += 1) {
         const created = await workspace.client.createWorkspace({
           source: {
             kind: "directory",
@@ -301,9 +305,12 @@ test.describe("Half-screen desktop layout", () => {
       }
 
       await gotoAppShell(page);
-      await page
-        .getByTestId(`sidebar-project-show-more-${projectEquivalenceViewKey(workspace.projectKey)}`)
-        .click();
+      const showMore = page.getByTestId(
+        `sidebar-project-show-more-${projectEquivalenceViewKey(workspace.projectKey)}`,
+      );
+      // The first expansion reveals just one more page of ten rows.
+      await showMore.click();
+      await showMore.click();
       await waitForSidebarWorkspace(page, lastWorkspaceId);
 
       const sidebarScroll = page.getByTestId("sidebar-project-workspace-list-scroll");
@@ -375,18 +382,20 @@ test.describe("Half-screen desktop layout", () => {
 
       await openFilesPanel(page);
       const explorerToggle = page.getByTestId("workspace-explorer-toggle").first();
-      await expect(
-        page.getByTestId("explorer-sidebar-tab-files").filter({ visible: true }),
-      ).toBeVisible();
+      const explorer = page.getByTestId("workspace-explorer-sidebar").filter({ visible: true });
+      await expect(explorer.getByTestId("workspace-tab-files")).toBeVisible();
       await expect(explorerToggle).toHaveAccessibleName("Close Explorer sidebar");
       await expect(page.getByTestId("sidebar-global-new-workspace")).toBeVisible();
-      await expect(page.getByTestId("explorer-sidebar-tab-rail")).toBeVisible();
-      await expect(page.getByTestId("workspace-tabs-row").filter({ visible: true })).toHaveCount(1);
+      await expect(explorer.getByTestId("workspace-tabs-row")).toBeVisible();
+      await expect(
+        page
+          .getByTestId("workspace-pane-main")
+          .getByTestId("workspace-tabs-row")
+          .filter({ visible: true }),
+      ).toHaveCount(1);
 
       await explorerToggle.click();
-      await expect(
-        page.getByTestId("explorer-sidebar-tab-files").filter({ visible: true }),
-      ).toHaveCount(0);
+      await expect(explorer).toHaveCount(0);
       await expect(explorerToggle).toHaveAccessibleName("Open Explorer sidebar");
       await expect(page.getByTestId("sidebar-global-new-workspace")).toBeVisible();
     } finally {

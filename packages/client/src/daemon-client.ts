@@ -99,6 +99,18 @@ import type {
   CheckoutForgeGetCheckDetailsResponse,
   CheckoutGithubGetCheckDetailsResponse,
   CheckoutPrStatusResponse,
+  CheckoutGithubBrowseRequest,
+  CheckoutGithubBrowseResponse,
+  CheckoutGithubChangeRequest,
+  CheckoutGithubChangeResponse,
+  GithubAccountRequest,
+  GithubAccountResponse,
+  WorkspacePrFollowSetRequest,
+  WorkspacePrFollowSetResponse,
+  CheckoutPrDiffRequest,
+  CheckoutPrDiffResponse,
+  CheckoutPrRerunRequest,
+  CheckoutPrRerunResponse,
   PullRequestTimelineResponse,
   CheckoutSwitchBranchResponse,
   StashSaveResponse,
@@ -2963,6 +2975,24 @@ export class DaemonClient {
     });
   }
 
+  async stopWorkspaceScript(
+    workspaceId: string,
+    scriptName: string,
+    requestId?: string,
+  ): Promise<
+    Extract<SessionOutboundMessage, { type: "workspace.script.stop.response" }>["payload"]
+  > {
+    return this.sendCorrelatedSessionRequest({
+      requestId,
+      message: {
+        type: "workspace.script.stop.request",
+        workspaceId,
+        scriptName,
+      },
+      responseType: "workspace.script.stop.response",
+    });
+  }
+
   async listWorkspaceScripts(
     workspaceId: string,
     requestId?: string,
@@ -4994,6 +5024,7 @@ export class DaemonClient {
 
   async checkoutForgeGetCheckDetails(
     input: {
+      part?: "overview" | "log";
       cwd: string;
       repoOwner?: string;
       repoName?: string;
@@ -5008,6 +5039,7 @@ export class DaemonClient {
         requestId,
         message: {
           type: "checkout.forge.get_check_details.request",
+          ...(input.part ? { part: input.part } : {}),
           cwd: input.cwd,
           repoOwner: input.repoOwner,
           repoName: input.repoName,
@@ -5061,14 +5093,87 @@ export class DaemonClient {
     });
   }
 
+  async checkoutGithubBrowse(
+    input: Omit<CheckoutGithubBrowseRequest, "type" | "requestId">,
+    requestId?: string,
+  ): Promise<CheckoutGithubBrowseResponse["payload"]> {
+    return this.sendCorrelatedSessionRequest({
+      requestId,
+      message: { ...input, type: "checkout.github.browse.request" },
+      responseType: "checkout.github.browse.response",
+    });
+  }
+
+  async checkoutGithubChange(
+    input: Omit<CheckoutGithubChangeRequest, "type" | "requestId">,
+    requestId?: string,
+  ): Promise<CheckoutGithubChangeResponse["payload"]> {
+    return this.sendCorrelatedSessionRequest({
+      requestId,
+      message: { ...input, type: "checkout.github.change.request" },
+      responseType: "checkout.github.change.response",
+    });
+  }
+
+  async githubAccount(
+    input: Omit<GithubAccountRequest, "type" | "requestId">,
+    requestId?: string,
+  ): Promise<GithubAccountResponse["payload"]> {
+    return this.sendCorrelatedSessionRequest({
+      requestId,
+      message: { ...input, type: "github.account.request" },
+      responseType: "github.account.response",
+    });
+  }
+
+  async workspacePrFollowSet(
+    input: Omit<WorkspacePrFollowSetRequest, "type" | "requestId">,
+    requestId?: string,
+  ): Promise<WorkspacePrFollowSetResponse["payload"]> {
+    return this.sendCorrelatedSessionRequest({
+      requestId,
+      message: { ...input, type: "workspace.pr_follow.set.request" },
+      responseType: "workspace.pr_follow.set.response",
+    });
+  }
+
+  async checkoutPrDiff(
+    input: Omit<CheckoutPrDiffRequest, "type" | "requestId">,
+    requestId?: string,
+  ): Promise<CheckoutPrDiffResponse["payload"]> {
+    return this.sendCorrelatedSessionRequest({
+      requestId,
+      message: { ...input, type: "checkout.pr.diff.request" },
+      responseType: "checkout.pr.diff.response",
+    });
+  }
+
+  async checkoutPrRerun(
+    input: Omit<CheckoutPrRerunRequest, "type" | "requestId">,
+    requestId?: string,
+  ): Promise<CheckoutPrRerunResponse["payload"]> {
+    return this.sendCorrelatedSessionRequest({
+      requestId,
+      message: { ...input, type: "checkout.pr.rerun.request" },
+      responseType: "checkout.pr.rerun.response",
+    });
+  }
+
   async pullRequestTimeline(
-    input: { cwd: string; prNumber: number; repoOwner: string; repoName: string },
+    input: {
+      cwd: string;
+      prNumber: number;
+      repoOwner: string;
+      repoName: string;
+      cacheOnly?: boolean;
+    },
     requestId?: string,
   ): Promise<PullRequestTimelinePayload> {
     return this.sendCorrelatedSessionRequest({
       requestId,
       message: {
         type: "checkout.pr.timeline.request",
+        ...(input.cacheOnly ? { cacheOnly: true } : {}),
         cwd: input.cwd,
         prNumber: input.prNumber,
         repoOwner: input.repoOwner,

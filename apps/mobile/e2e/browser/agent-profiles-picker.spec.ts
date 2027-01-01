@@ -22,13 +22,13 @@ const PROFILE = {
   id: "agent_profile_e2e_ui_work",
   name: "UI work",
   icon: "🎨",
-  provider: "mock",
+  provider: "codex",
   model: "one-minute-stream",
-  modeId: "approval-test",
+  modeId: "full-access",
   notes: "Use for UI work.",
 };
 
-const PROFILE_SUMMARY = "Mock Load Test · One minute stream · Approval test";
+const PROFILE_SUMMARY = "Codex · One minute stream · Full access";
 
 test.describe("Agent profiles in the model picker", () => {
   test("an empty host still exposes agent profile settings from the picker", async ({ page }) => {
@@ -60,7 +60,7 @@ test.describe("Agent profiles in the model picker", () => {
       repoPrefix: "agent-profiles-picker-",
       title: "Agent profiles picker",
       model: "ten-second-stream",
-      modeId: "load-test",
+      modeId: "auto",
     });
 
     try {
@@ -68,7 +68,7 @@ test.describe("Agent profiles in the model picker", () => {
         await openAgentRoute(page, workspace);
         await expectComposerVisible(page);
         await expectComposerModel(page, "Ten second stream");
-        await expectComposerMode(page, "Load test");
+        await expectComposerMode(page, "Default permissions");
       });
 
       await test.step("the sole provider opens directly", async () => {
@@ -87,12 +87,12 @@ test.describe("Agent profiles in the model picker", () => {
       await test.step("applying it writes its model and mode into the composer", async () => {
         await applyProfileFromPicker(page, PROFILE.name);
         await expectComposerModel(page, "One minute stream");
-        await expectComposerMode(page, "Approval test");
+        await expectComposerMode(page, "Full access");
         await expectWorkspaceAgentConfiguration(workspace, {
           id: workspace.agentId,
-          provider: "mock",
+          provider: "codex",
           model: "one-minute-stream",
-          modeId: "approval-test",
+          modeId: "full-access",
         });
       });
 
@@ -107,7 +107,7 @@ test.describe("Agent profiles in the model picker", () => {
           name: PROFILE.name,
           summary: PROFILE_SUMMARY,
         });
-        await expectModelRowSelected(page, { provider: "mock", modelId: "one-minute-stream" });
+        await expectModelRowSelected(page, { provider: "codex", modelId: "one-minute-stream" });
         await closeModelPicker(page);
       });
     } finally {

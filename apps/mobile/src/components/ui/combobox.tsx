@@ -67,7 +67,7 @@ import {
 import { buildDesktopFrameStyle, COMBOBOX_DESKTOP_MAX_HEIGHT } from "./combobox-frame-style";
 
 export type ComboboxOption = ComboboxOptionModel;
-type ComboboxDesktopPlacement = "top-start" | "bottom-start";
+type ComboboxDesktopPlacement = "top-start" | "bottom-start" | "auto";
 const WEB_ANCHOR_GAP = 5;
 
 export interface ComboboxProps {
@@ -102,6 +102,7 @@ export interface ComboboxProps {
   presentation?: "push" | "replace";
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** On desktop web, auto picks the side with more room for the search field and options. */
   desktopPlacement?: ComboboxDesktopPlacement;
   /** Minimum width for the desktop popover (overrides trigger-based width). */
   desktopMinWidth?: number;
@@ -378,7 +379,7 @@ interface DesktopPositionResult {
     | { left: number; bottom: number }
     | ReturnType<typeof useFloating>["floatingStyles"];
   hasResolvedDesktopPosition: boolean;
-  useMeasuredTopStartPosition: boolean;
+  useMeasuredPosition: boolean;
   measuredAvailableHeight?: number;
 }
 
@@ -398,9 +399,9 @@ function computeDesktopPosition(input: DesktopPositionInput): DesktopPositionRes
     referenceWidth,
   } = input;
 
-  const shouldMeasureTopStart = isWeb && !input.isMobile && input.desktopPlacement === "top-start";
+  const shouldMeasureAnchor = isWeb && !input.isMobile && input.desktopPlacement !== "bottom-start";
   if (
-    shouldMeasureTopStart &&
+    shouldMeasureAnchor &&
     referenceVerticalBounds !== null &&
     referenceLeft !== null &&
     desktopContentWidth !== null
@@ -414,7 +415,9 @@ function computeDesktopPosition(input: DesktopPositionInput): DesktopPositionRes
     const spaceBelow = Math.max(0, windowHeight - top - collisionPadding);
     // Compare against the requested height, not the frame already constrained by its side.
     const openBelow =
-      preferredHeight !== undefined && spaceAbove < preferredHeight && spaceBelow > spaceAbove;
+      spaceBelow > spaceAbove &&
+      (input.desktopPlacement === "auto" ||
+        (preferredHeight !== undefined && spaceAbove < preferredHeight));
     const left = Math.max(
       collisionPadding,
       Math.min(windowWidth - desktopContentWidth - collisionPadding, referenceLeft),
@@ -422,7 +425,7 @@ function computeDesktopPosition(input: DesktopPositionInput): DesktopPositionRes
     return {
       desktopPositionStyle: openBelow ? { left, top } : { left, bottom },
       hasResolvedDesktopPosition: referenceWidth !== null && referenceWidth > 0,
-      useMeasuredTopStartPosition: true,
+      useMeasuredPosition: true,
       // Position and height must use the same anchor measurement, including during reflow.
       measuredAvailableHeight: openBelow ? spaceBelow : spaceAbove,
     };
@@ -434,8 +437,8 @@ function computeDesktopPosition(input: DesktopPositionInput): DesktopPositionRes
   return {
     desktopPositionStyle: floatingStyles,
     hasResolvedDesktopPosition:
-      !shouldMeasureTopStart && referenceWidth !== null && referenceWidth > 0 && floatingReady,
-    useMeasuredTopStartPosition: false,
+      !shouldMeasureAnchor && referenceWidth !== null && referenceWidth > 0 && floatingReady,
+    useMeasuredPosition: false,
   };
 }
 
@@ -1101,7 +1104,7 @@ export function Combobox({
   );
 
   const { refs, floatingStyles, update } = useFloating({
-    placement: isWeb ? desktopPlacement : "bottom-start",
+    placement: isWeb && desktopPlacement === "top-start" ? "top-start" : "bottom-start",
     middleware,
     sameScrollView: false,
     elements: {
@@ -1137,7 +1140,7 @@ export function Combobox({
   const {
     desktopPositionStyle,
     hasResolvedDesktopPosition,
-    useMeasuredTopStartPosition,
+    useMeasuredPosition,
     measuredAvailableHeight,
   } = computeDesktopPosition({
     isMobile,
@@ -1180,11 +1183,11 @@ export function Combobox({
     (event: LayoutChangeEvent) => {
       const { width } = event.nativeEvent.layout;
       setDesktopContentWidth((prev) => (prev === width ? prev : width));
-      if (!useMeasuredTopStartPosition || !hasResolvedDesktopPosition) {
+      if (!useMeasuredPosition || !hasResolvedDesktopPosition) {
         void update();
       }
     },
-    [useMeasuredTopStartPosition, hasResolvedDesktopPosition, update],
+    [useMeasuredPosition, hasResolvedDesktopPosition, update],
   );
 
   useDesktopFloatingUpdate(

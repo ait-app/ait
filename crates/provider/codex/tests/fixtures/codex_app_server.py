@@ -14,6 +14,9 @@ from urllib.parse import urlsplit
 # Diagnostic calls use the host cwd; their test-specific override is data beside the launcher link.
 cwd_override = Path(sys.argv[0]).with_suffix(".cwd")
 root = Path(cwd_override.read_text()) if cwd_override.exists() else Path.cwd()
+# A launcher may supply scripted turns and store the peer's native state outside the checkout.
+fixture = globals().get("fixture")
+store = fixture.store if fixture else root
 if (root / "capture-environment").exists():
     with (root / "native-environment.jsonl").open("a") as output:
         output.write(json.dumps({"value": os.environ.get("AIT_TEST_AGENT_ENV")}) + "\n")
@@ -144,10 +147,10 @@ def emit(value):
         sys.stdout.flush()
 
 def history_path():
-    return root / ("native-history-" + thread_id + ".json")
+    return store / ("native-history-" + thread_id + ".json")
 
 def usage_path():
-    return root / ("native-usage-" + thread_id + ".json")
+    return store / ("native-usage-" + thread_id + ".json")
 
 def token_usage(params):
     emit({"method":"thread/tokenUsage/updated", "params":params})
@@ -174,7 +177,7 @@ def write_history(turns):
     staging.replace(path)
 
 def thread_metadata(identifier):
-    path = root / ("native-session-" + identifier + ".json")
+    path = store / ("native-session-" + identifier + ".json")
     defaults = {"id": identifier, "cwd": str(root), "createdAt": 1700000000,
                 "updatedAt": 1700000000, "status": {"type": "idle"},
                 "model": "offline-model", "reasoningEffort": "high", "preview": "Offline prompt"}
@@ -182,34 +185,34 @@ def thread_metadata(identifier):
         defaults.update(json.loads(path.read_text()))
     return defaults
 
-def save_turn(turn_id, text, status):
+def save_turn(turn_id, text, status, prefix="Echo: "):
     if ephemeral:
         return
     with history_lock:
         turns = [turn for turn in load_history() if turn["id"] != turn_id]
-        items = [{"type": "userMessage", "id": turn_id + "-user", "clientId": turn_client_id, "content": turn_content if mode == "rich-user-images" else [{"type": "text", "text": turn_text}]}]
+        items = [{"type": "userMessage", "id": turn_id + "-user", "clientId": turn_client_id, "content": turn_content if fixture or mode == "rich-user-images" else [{"type": "text", "text": turn_text}]}]
         items.extend(stream_items)
         items.extend(steered_inputs)
         if text is not None:
-            items.append({"type": "agentMessage", "id": turn_id + "-assistant", "text": "Echo: " + text})
+            items.append({"type": "agentMessage", "id": turn_id + "-assistant", "text": prefix + text})
         turns.append({"id": turn_id, "status": status, "startedAt": 1700000000, "items": items})
         write_history(turns)
 
-def complete(turn_id, text):
+def complete(turn_id, text, prefix="Echo: "):
     global pending
     if pending != turn_id:
         return
-    save_turn(turn_id, text, "failed" if text == "fail" else "completed")
+    save_turn(turn_id, text, "failed" if text == "fail" else "completed", prefix)
     emit({"method": "item/completed", "params": {
         "threadId": thread_id, "turnId": turn_id,
-        "item": {"type": "agentMessage", "id": turn_id + "-assistant", "text": "Echo: " + text}}})
+        "item": {"type": "agentMessage", "id": turn_id + "-assistant", "text": prefix + text}}})
     emit({"method": "turn/completed", "params": {
         "threadId": thread_id, "turn": {"id": turn_id, "status": "failed" if text == "fail" else "completed"}}})
     pending = None
 
 for line in sys.stdin:
     request = json.loads(line)
-    with (root / "native-requests.jsonl").open("a") as log:
+    with (store / "native-requests.jsonl").open("a") as log:
         log.write(json.dumps({"pid": os.getpid(), "argv":sys.argv[1:], **request}) + "\n")
     method = request.get("method")
     if method is None and "result" in request:
@@ -222,7 +225,7 @@ for line in sys.stdin:
     if method == "initialized" or method is None:
         continue
     params = request.get("params", {})
-    archived_path = root / ("native-archived-" + params.get("threadId", "none"))
+    archived_path = store / ("native-archived-" + params.get("threadId", "none"))
     if method == "thread/resume" and archived_path.exists():
         identifier = params["threadId"]
         emit({"id": request["id"], "error": {"code": -32600,
@@ -248,7 +251,7 @@ for line in sys.stdin:
     if mode == "interrupt-exit" and method == "turn/interrupt":
         sys.exit(0)
     if (mode == "unsaved-threads" and method in ("thread/read", "thread/resume")
-            and not (root / ("native-history-" + params["threadId"] + ".json")).exists()):
+            and not (store / ("native-history-" + params["threadId"] + ".json")).exists()):
         # Like Codex 0.177, a later app-server does not know a thread that has had no turn.
         missing = "thread not loaded: " if method == "thread/read" else "no rollout found for thread id "
         emit({"id": request["id"], "error": {"code": -32600, "message": missing + params["threadId"]}})
@@ -333,7 +336,7 @@ for line in sys.stdin:
             emit({"id": request["id"], "result": page})
         continue
     if method == "initialize":
-        result = {"userAgent":"codex_cli_rs/0.153.4"} if mode == "workflows" else {}
+        result = {"userAgent":"codex_cli_rs/0.153.4"} if fixture or mode == "workflows" else {}
     elif method == "thread/items/read" and mode == "realtime-canonical":
         result = {"data":[{"turnId":"delegated","item":{"type":"agentMessage","id":"rich","text":"**Structured response**"},"startedAtMs":None,"completedAtMs":None}]}
     elif method == "config/read":
@@ -341,9 +344,9 @@ for line in sys.stdin:
         result = {"config": json.loads(config_path.read_text()) if config_path.exists() else {}}
     elif method == "collaborationMode/list":
         result = {"data":[{"name":"Plan","mode":"plan","model":"offline-model","reasoning_effort":"high"},
-            {"name":"Default","mode":"default","model":"offline-model"}]} if mode == "workflows" else {"data":[]}
+            {"name":"Default","mode":"default","model":"offline-model"}]} if fixture or mode == "workflows" else {"data":[]}
     elif method in ("thread/goal/get", "thread/goal/set", "thread/goal/clear"):
-        goal_path = root / ("native-goal-" + params["threadId"] + ".json")
+        goal_path = store / ("native-goal-" + params["threadId"] + ".json")
         goal = json.loads(goal_path.read_text()) if goal_path.exists() else None
         if method == "thread/goal/clear":
             goal = None
@@ -374,11 +377,13 @@ for line in sys.stdin:
             emit({"id": request["id"], "error": {"message": "sensitive missing session path"}})
             continue
         metadata = thread_metadata(thread_id)
+        if fixture:
+            metadata["model"] = fixture.select_model(params, metadata["model"])
         if method == "thread/start":
             ephemeral = params.get("ephemeral", False)
         if method == "thread/start" and not ephemeral:
-            (root / ("native-session-" + thread_id + ".json")).write_text(json.dumps(metadata))
-        result = {"thread": {**metadata, "turns": load_history() if params.get("includeTurns") else []}, "model": "offline-model"}
+            (store / ("native-session-" + thread_id + ".json")).write_text(json.dumps(metadata))
+        result = {"thread": {**metadata, "turns": load_history() if params.get("includeTurns") else []}, "model": metadata["model"]}
         if mode == "native-effort":
             result["reasoningEffort"] = "persistent"
         sandbox_path = root / "native-sandbox.json"
@@ -388,7 +393,7 @@ for line in sys.stdin:
             result = {}
     elif method == "thread/fork":
         source = params["threadId"]
-        turns_path = root / ("native-history-" + source + ".json")
+        turns_path = store / ("native-history-" + source + ".json")
         turns = json.loads(turns_path.read_text()) if turns_path.exists() else []
         if "lastTurnId" in params and mode != "rollback-removed":
             turns = turns[:next(index + 1 for index, turn in enumerate(turns) if turn["id"] == params["lastTurnId"])]
@@ -396,7 +401,7 @@ for line in sys.stdin:
             turns = turns[:next(index for index, turn in enumerate(turns) if turn["id"] == params["beforeTurnId"])]
         thread_id = source if mode == "fork-same-id" else str(uuid.uuid4())
         metadata = {**thread_metadata(source), "id": thread_id}
-        (root / ("native-session-" + thread_id + ".json")).write_text(json.dumps(metadata))
+        (store / ("native-session-" + thread_id + ".json")).write_text(json.dumps(metadata))
         write_history(turns)
         result = {"thread": {**metadata, "turns": turns}}
     elif method == "thread/rollback":
@@ -441,7 +446,7 @@ for line in sys.stdin:
             result = json.loads(pages.read_text())[params.get("cursor") or "first"]
         else:
             sessions = [thread_metadata(path.name[len("native-session-"):-5])
-                        for path in root.glob("native-session-*.json")]
+                        for path in store.glob("native-session-*.json")]
             if params.get("sourceKinds") == ["subAgentThreadSpawn"]:
                 sessions = [entry for entry in sessions if entry.get("parentThreadId") or isinstance(entry.get("source"), dict)]
             sessions.sort(key=lambda entry: entry["updatedAt"], reverse=True)
@@ -453,6 +458,8 @@ for line in sys.stdin:
             while not (root / "release-discovery").exists() and time.monotonic() < deadline:
                 time.sleep(0.01)
         result = {"data": [{"id": "offline-model", "model": "offline-model", "displayName": "Offline model", "isDefault": True, "hidden": False, "description": "Offline fixture", "supportedReasoningEfforts": [{"reasoningEffort": "high", "description": "High effort"}], "defaultReasoningEffort": "high", "serviceTiers": [] if mode == "no-fast" else [{"id": "fast"}]}], "nextCursor": None}
+        if fixture:
+            result["data"].extend(fixture.models())
         if (root / "speed-models.json").exists():
             result = json.loads((root / "speed-models.json").read_text())
         elif mode == "workflows" or (
@@ -471,6 +478,12 @@ for line in sys.stdin:
         stream_items = []
         steered_inputs = []
         result = {"turn": {"id": pending}}
+        if fixture and not ephemeral:
+            early = fixture.echo_before_response(params["input"])
+            if early:
+                emit({"method":"item/completed","params":{"threadId":thread_id,"turnId":pending,
+                      "item":{"type":"userMessage","id":pending + "-user",
+                              "clientId":turn_client_id,"content":params["input"]}}})
     elif method == "turn/steer":
         if mode == "steer-completed":
             complete(pending, "raced")
@@ -483,6 +496,12 @@ for line in sys.stdin:
         if mode == "steer-exit":
             sys.exit(0)
         result = {"turnId": "wrong-turn" if mode == "steer-wrong-id" else pending}
+    if fixture and method == "turn/interrupt" and pending == params["turnId"] and (
+        turn_text == "Withhold synthetic user message until interrupted."
+    ):
+        emit({"method": "item/completed", "params": {"threadId": thread_id, "turnId": pending,
+            "item": {"type": "userMessage", "id": pending + "-user",
+                     "clientId": turn_client_id, "content": turn_content}}})
     emit({"id": request["id"], "result": result})
     if method == "turn/start" and held_sample is not None:
         # A sample that answers only once the next session turn has started.
@@ -601,9 +620,28 @@ for line in sys.stdin:
                     "turn": {"id": pending, "items": [], "status": "completed", "error": None}}})
                 pending = None
                 continue
+        echo = not fixture or ephemeral or (
+            not early and fixture.acknowledge(text, thread_id, pending, stream_items, emit)
+        )
         save_turn(pending, None, "inProgress")
-        emit({"method": "item/completed", "params": {"threadId": thread_id, "turnId": pending,
-            "item": {"type": "userMessage", "id": pending + "-user", "clientId": turn_client_id, "content": turn_content if mode == "rich-user-images" else [{"type": "text", "text": turn_text}]}}})
+        if echo:
+            emit({"method": "item/completed", "params": {"threadId": thread_id, "turnId": pending,
+                "item": {"type": "userMessage", "id": pending + "-user", "clientId": turn_client_id,
+                         "content": turn_content if fixture or mode == "rich-user-images" else [{"type": "text", "text": turn_text}]}}})
+        if fixture and text == "Emit a synthetic turn failure.":
+            # A failed stream has a partial answer but no completed assistant item.
+            emit({"method": "item/agentMessage/delta", "params": {"threadId": thread_id,
+                "turnId": pending, "itemId": pending + "-partial", "delta": "Partial answer"}})
+            error = {"message": "Requested mock provider failure"}
+            save_turn(pending, None, "failed")
+            emit({"method":"turn/completed","params":{"threadId":thread_id,
+                "turn":{"id":pending,"status":"failed","error":error}}})
+            pending = None
+            continue
+        if fixture and not ephemeral and fixture.turn(
+            text, thread_id, pending, stream_items, emit, complete, lambda: pending
+        ):
+            continue
         if text in ("upstream-error", "upstream-error-result"):
             error = json.loads((root / "native-error.json").read_text())
             if text == "upstream-error":
@@ -738,7 +776,7 @@ for line in sys.stdin:
                 emit({"method":"item/started", "params":{"threadId":thread_id,"turnId":pending,"item":spawn}})
             stream_items.append(spawn)
             emit({"method":"item/completed", "params":{"threadId":thread_id,"turnId":pending,"item":spawn}})
-            (root / ("native-session-" + child + ".json")).write_text(json.dumps({"parentThreadId":thread_id}))
+            (store / ("native-session-" + child + ".json")).write_text(json.dumps({"parentThreadId":thread_id}))
             if text == "modern-subagent-return":
                 reply = {"type":"subAgentActivity", "id":"child-return", "kind":"interacted",
                     "agentThreadId":thread_id, "agentPath":"/root"}
@@ -753,7 +791,7 @@ for line in sys.stdin:
                     child_usage(total, turn)
             def finish_child(child=child):
                 child_item = {"type":"agentMessage", "id":"child-answer", "text":"Independent child answer"}
-                (root / ("native-history-" + child + ".json")).write_text(json.dumps([{"id":"child-turn","status":"completed","startedAt":1700000000,"items":[child_item]}]))
+                (store / ("native-history-" + child + ".json")).write_text(json.dumps([{"id":"child-turn","status":"completed","startedAt":1700000000,"items":[child_item]}]))
                 emit({"method":"item/completed", "params":{"threadId":child,"turnId":"child-turn","item":child_item}})
                 emit({"method":"turn/completed", "params":{"threadId":child,"turn":{"id":"child-turn","status":"completed"}}})
             if text == "background-subagent":
@@ -874,7 +912,7 @@ for line in sys.stdin:
                 "turnId":pending, "tokenUsage":{"total":{"totalTokens":200},
                 "last":{"inputTokens":40,"cachedInputTokens":10,"outputTokens":5,"totalTokens":45},
                 "modelContextWindow":200000}})
-        if mode != "steer-wrong-id":
+        if mode != "steer-wrong-id" and not (fixture and fixture.streaming()):
             complete(pending, "stream + " + text if turn_text == "stream" else text)
     elif method == "turn/interrupt":
         save_turn(params["turnId"], None, "interrupted")

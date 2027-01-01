@@ -75,8 +75,10 @@ test("shows and withdraws a submission in the stream on hosts without tracking",
 
   writer.begin("agent-1", submittedMessage("untracked"));
   expect(streamIds()).toContain("untracked");
+  expect(submissionIds(CANONICAL_ONLY_SERVER_ID)).toEqual([]);
   writer.accept("agent-1", "untracked");
   expect(streamIds()).toContain("untracked");
+  expect(submissionIds(CANONICAL_ONLY_SERVER_ID)).toEqual([]);
 
   expect(writer.reject("agent-1", "untracked")).toBe("rejected");
   expect(streamIds()).not.toContain("untracked");

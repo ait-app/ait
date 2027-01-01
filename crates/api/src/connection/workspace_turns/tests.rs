@@ -51,6 +51,7 @@ impl Fixture {
             ref_name: Some("main".to_owned()),
             action: CreateAction::BranchOff,
             checkout_source: None,
+            linked_work: None,
             first_agent_prompt: None,
             expects_initial_agent: false,
             sandbox: None,

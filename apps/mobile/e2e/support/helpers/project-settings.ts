@@ -1,3 +1,4 @@
+import { readClientRequest } from "./ait-frames";
 import { buildProjectsSettingsRoute } from "@/utils/host-routes";
 import type { WebSocketRoute } from "@playwright/test";
 import { expect, type Page } from "@playwright/test";
@@ -7,29 +8,6 @@ import path from "node:path";
 import { gotoAppShell, openSettings } from "./app";
 import { daemonWsRoutePattern } from "./daemon-port";
 import { getServerId } from "./server-id";
-
-type WebSocketMessage = string | Buffer;
-
-function parseWebSocketJson(message: WebSocketMessage): unknown {
-  const raw = typeof message === "string" ? message : message.toString("utf8");
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
-
-function getSessionMessage(message: WebSocketMessage): Record<string, unknown> | null {
-  const envelope = parseWebSocketJson(message);
-  if (!envelope || typeof envelope !== "object") {
-    return null;
-  }
-  const maybeEnvelope = envelope as { type?: unknown; message?: unknown };
-  if (maybeEnvelope.type !== "session" || typeof maybeEnvelope.message !== "object") {
-    return null;
-  }
-  return maybeEnvelope.message as Record<string, unknown>;
-}
 
 // --- Navigation ---
 
@@ -283,7 +261,7 @@ export async function unblockPaseoConfigWrites(repoPath: string): Promise<void> 
 // Proxies all daemon WS traffic transparently, but rejects ait.json reads
 // until the test explicitly allows recovery. Closing the transport leaves the
 // client-side RPC pending across reconnects, so this injects the same correlated
-// rpc_error shape the daemon emits for failed async session requests.
+// error frame the daemon emits for failed requests.
 export async function installReadTransportFailure(
   page: Page,
 ): Promise<{ allowRecovery: () => void }> {
@@ -293,22 +271,16 @@ export async function installReadTransportFailure(
     const server = ws.connectToServer();
 
     ws.onMessage((message) => {
-      const sessionMessage = getSessionMessage(message);
+      const sessionMessage = readClientRequest(message);
       if (shouldFailReads && sessionMessage?.type === "project.config.read.request") {
         const requestId = sessionMessage.requestId;
         if (typeof requestId === "string") {
           ws.send(
             JSON.stringify({
-              type: "session",
-              message: {
-                type: "rpc_error",
-                payload: {
-                  requestId,
-                  requestType: "project.config.read.request",
-                  error: "Test read transport failure.",
-                  code: "transport",
-                },
-              },
+              type: "error",
+              request_id: requestId,
+              code: "transport",
+              message: "Test read transport failure.",
             }),
           );
         }

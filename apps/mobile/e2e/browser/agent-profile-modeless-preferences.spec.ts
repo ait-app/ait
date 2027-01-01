@@ -1,12 +1,10 @@
 import { expect, test, type Page } from "../support/fixtures";
-import path from "node:path";
 import type { FormPreferences } from "@/create-agent-preferences/preferences";
 import {
   applyProfileFromPicker,
   drillIntoProvider,
   openModelPicker,
   seedAgentProfiles,
-  seedModelProvider,
 } from "../support/helpers/agent-profiles";
 import { gotoAppShell } from "../support/helpers/app";
 import { captureWorkspaceAgentRequest } from "../support/helpers/creation";
@@ -18,9 +16,11 @@ import {
 import { seedWorkspace } from "../support/helpers/seed-client";
 import { waitForSidebarHydration } from "../support/helpers/workspace-ui";
 
+test.use({ e2eDaemonEnvironment: { AIT_E2E_PI: "1" } });
+
 const CREATE_AGENT_PREFERENCES_KEY = "@paseo:create-agent-preferences";
-const MODELESS_PROVIDER = "modeless-profile-e2e";
-const MODELESS_MODEL = "pi-profile-model";
+const MODELESS_PROVIDER = "pi";
+const MODELESS_MODEL = "e2e/pi-profile-model";
 
 async function seedPoisonedModelessPreference(page: Page): Promise<void> {
   await page.addInitScript(
@@ -31,7 +31,7 @@ async function seedPoisonedModelessPreference(page: Page): Promise<void> {
           provider,
           providerPreferences: {
             [provider]: { model, mode: "full-access" },
-            mock: { model: "ten-second-stream", mode: "load-test" },
+            codex: { model: "ten-second-stream", mode: "auto" },
           },
         } satisfies FormPreferences),
       );
@@ -69,7 +69,7 @@ async function readProviderFeaturePreferences(page: Page, provider: string): Pro
 }
 
 test.describe("Agent profiles repair modeless provider preferences", () => {
-  test.describe.configure({ timeout: 240_000 });
+  test.describe.configure({ timeout: 90_000 });
 
   test("applying a profile heals a stale mode before returning to Pi", async ({ page }) => {
     const workspace = await seedWorkspace({ repoPrefix: "profile-modeless-preferences-" });
@@ -77,24 +77,11 @@ test.describe("Agent profiles repair modeless provider preferences", () => {
       {
         id: "agent_profile_modeless_repair",
         name: "Approval work",
-        provider: "mock",
+        provider: "codex",
         model: "one-minute-stream",
-        modeId: "approval-test",
+        modeId: "full-access",
       },
     ]);
-    const provider = await seedModelProvider({
-      id: MODELESS_PROVIDER,
-      label: "Pi profile test",
-      extends: "pi",
-      command: [process.execPath, path.resolve("e2e/fixtures/fake-pi-rpc.mjs")],
-      models: [
-        {
-          id: MODELESS_MODEL,
-          label: "Pi profile model",
-          description: "Modeless profile regression model",
-        },
-      ],
-    });
     await seedPoisonedModelessPreference(page);
     const createAgentRecorder = await captureWorkspaceAgentRequest(page, { block: true });
 
@@ -114,8 +101,8 @@ test.describe("Agent profiles repair modeless provider preferences", () => {
         .poll(() => readProviderModePreference(page, MODELESS_PROVIDER), { timeout: 10_000 })
         .toBeNull();
       await expect
-        .poll(() => readProviderModePreference(page, "mock"), { timeout: 10_000 })
-        .toBe("approval-test");
+        .poll(() => readProviderModePreference(page, "codex"), { timeout: 10_000 })
+        .toBe("full-access");
 
       await openModelPicker(page);
       await drillIntoProvider(page, MODELESS_PROVIDER);
@@ -129,36 +116,25 @@ test.describe("Agent profiles repair modeless provider preferences", () => {
       expect(createAgentRequest.config).not.toHaveProperty("modeId");
     } finally {
       await workspace.cleanup();
-      await provider.restore();
       await profiles.restore();
     }
   });
 
   test("cross-provider profile features survive immediate workspace creation", async ({ page }) => {
     const workspace = await seedWorkspace({ repoPrefix: "profile-feature-transition-" });
-    const featureProviderId = "profile-feature-e2e";
-    const featureModelId = "claude-opus-5";
+    const featureProviderId = "codex";
+    await seedPoisonedModelessPreference(page);
+    const featureModelId = "offline-model";
     const profiles = await seedAgentProfiles([
       {
         id: "agent_profile_feature_transition",
-        name: "Fast profile",
+        name: "Plan profile",
         provider: featureProviderId,
         model: featureModelId,
-        modeId: "bypassPermissions",
-        featureValues: { fast_mode: true },
+        modeId: "auto",
+        featureValues: { plan_mode: true },
       },
     ]);
-    const provider = await seedModelProvider({
-      id: featureProviderId,
-      label: "Profile feature test",
-      models: [
-        {
-          id: featureModelId,
-          label: "Profile feature model",
-          description: "Cross-provider feature regression model",
-        },
-      ],
-    });
     const createAgentRecorder = await captureWorkspaceAgentRequest(page, { block: true });
 
     try {
@@ -171,22 +147,21 @@ test.describe("Agent profiles repair modeless provider preferences", () => {
       });
 
       await openModelPicker(page);
-      await applyProfileFromPicker(page, "Fast profile");
+      await applyProfileFromPicker(page, "Plan profile");
       await expect
         .poll(() => readProviderFeaturePreferences(page, featureProviderId), { timeout: 10_000 })
-        .toEqual({ fast_mode: true });
+        .toEqual({ plan_mode: true });
       await submitNewWorkspacePrompt(page, "Create an agent with profile features.");
 
       const createAgentRequest = await createAgentRecorder.waitForRequest();
       expect(createAgentRequest).toMatchObject({
         config: {
           provider: featureProviderId,
-          featureValues: { fast_mode: true },
+          featureValues: { plan_mode: true },
         },
       });
     } finally {
       await workspace.cleanup();
-      await provider.restore();
       await profiles.restore();
     }
   });

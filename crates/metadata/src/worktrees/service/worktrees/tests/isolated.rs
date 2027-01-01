@@ -135,6 +135,16 @@ fn a_directory_outside_git_refuses_branches_and_hosts_that_cannot_copy_it() {
             ..plain()
         },
         CreateWorktree {
+            linked_work: Some(domain::workspace::records::LinkedWork {
+                kind: domain::workspace::records::WorkKind::Issue,
+                number: 7_u64.try_into().expect("nonzero issue number"),
+                title: "Fix".to_owned(),
+                url: "https://github.com/acme/app/issues/7".to_owned(),
+                fixes: true,
+            }),
+            ..plain()
+        },
+        CreateWorktree {
             action: CreateAction::Checkout,
             ..plain()
         },

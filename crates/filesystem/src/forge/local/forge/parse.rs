@@ -10,6 +10,7 @@ use domain::workspace::protocol::workspace::{
 use serde_json::{Value, json};
 
 use super::command::git_optional;
+use super::review;
 use super::{
     CHECK_JOB_LIMIT, FAILED_JOB_LIMIT, ForgeContext, READ_TIMEOUT, current_time_millis, integer,
     malformed, optional_string, parse_json, parse_repo_from_pull_url, parse_time, string,
@@ -235,10 +236,14 @@ pub(super) fn parse_checks(value: Option<&Value>) -> Vec<PullRequestCheck> {
                     url: optional_string(&value, "detailsUrl"),
                     workflow: optional_string(&value, "workflowName"),
                     duration: check_duration(&value),
-                    check_run_id: value.get("databaseId").and_then(Value::as_u64),
+                    check_run_id: value
+                        .get("databaseId")
+                        .and_then(Value::as_u64)
+                        .or_else(|| review::action_ids(&value).map(|(_, job)| job)),
                     workflow_run_id: value
                         .pointer("/checkSuite/workflowRun/databaseId")
-                        .and_then(Value::as_u64),
+                        .and_then(Value::as_u64)
+                        .or_else(|| review::action_ids(&value).map(|(run, _)| run)),
                     traits: None,
                 }
             }
@@ -259,7 +264,7 @@ pub(super) fn parse_checks(value: Option<&Value>) -> Vec<PullRequestCheck> {
             }
             _ => continue,
         };
-        checks.insert(check.name.clone(), check);
+        checks.insert((check.name.clone(), check.workflow.clone()), check);
     }
     checks.into_values().collect()
 }
@@ -322,6 +327,7 @@ pub(super) fn parse_timeline(
     let value = parse_json(output)?;
     let Some(pr) = value.pointer("/data/repository/pullRequest") else {
         return Ok(PullRequestTimeline {
+            summary: None,
             pr_number: requested_number,
             items: Vec::new(),
             truncated: false,
@@ -334,6 +340,7 @@ pub(super) fn parse_timeline(
     };
     if pr.is_null() {
         return Ok(PullRequestTimeline {
+            summary: None,
             pr_number: requested_number,
             items: Vec::new(),
             truncated: false,
@@ -394,6 +401,12 @@ pub(super) fn parse_timeline(
             .iter()
             .any(|thread| page_has_next(thread, "comments"));
     Ok(PullRequestTimeline {
+        summary: review::summary(pr).map(|mut summary| {
+            if let Some(rate) = value.pointer("/data/rateLimit") {
+                summary["quota"] = rate.clone();
+            }
+            summary
+        }),
         pr_number: pr
             .get("number")
             .and_then(Value::as_u64)
@@ -492,12 +505,13 @@ pub(super) fn parse_annotations(value: &Value) -> Result<Vec<CheckAnnotation>, F
 
 pub(super) fn parse_failed_jobs(
     value: &Value,
+    selected: u64,
 ) -> Result<(Vec<CheckFailedJob>, bool), ForgeRuntimeError> {
     let values = value
         .get("jobs")
         .and_then(Value::as_array)
         .ok_or_else(|| malformed("Workflow jobs response is missing jobs"))?;
-    let failed = values
+    let mut failed = values
         .iter()
         .filter(|job| {
             matches!(
@@ -507,6 +521,12 @@ pub(super) fn parse_failed_jobs(
         })
         .collect::<Vec<_>>();
     let truncated = values.len() >= CHECK_JOB_LIMIT || failed.len() > FAILED_JOB_LIMIT;
+    // Keep the chosen job in the bounded response even for a large failing matrix.
+    if let Some(index) = failed.iter().position(|job| job["id"] == selected)
+        && index >= FAILED_JOB_LIMIT
+    {
+        failed.swap(index, FAILED_JOB_LIMIT - 1);
+    }
     let jobs = failed
         .into_iter()
         .take(FAILED_JOB_LIMIT)

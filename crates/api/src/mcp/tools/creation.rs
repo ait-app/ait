@@ -185,6 +185,7 @@ pub(super) fn workspace(mut arguments: Value, caller: Option<&Value>) -> Result<
             "branchName",
             "baseBranch",
             "branch",
+            "issue",
             "prNumber",
             "forge",
         ]
@@ -218,6 +219,17 @@ fn worktree(arguments: &mut Value, path: Option<Value>) -> Result<Value, ErrorCo
     for field in ["worktreeSlug", "branchName", "baseBranch"] {
         if let Some(value) = take(arguments, field)? {
             source[field] = value;
+        }
+    }
+    if let Some(issue) = take(arguments, "issue")? {
+        let n = issue
+            .as_u64()
+            .filter(|n| *n > 0 && mode == "branch-off")
+            .ok_or(ErrorCode::InvalidMessage)?;
+        source["linkedWork"] =
+            json!({"kind":"issue","number":n,"title":format!("Issue #{n}"),"fixes":true});
+        if source.get("branchName").is_none() {
+            source["branchName"] = json!(format!("issue-{n}"));
         }
     }
     let branch = take(arguments, "branch")?;

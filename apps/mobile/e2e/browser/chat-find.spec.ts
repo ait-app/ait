@@ -107,14 +107,14 @@ test("loads older history through prompt navigation and finds repeated rendered 
     await expect(page.getByText("Prompt number 0", { exact: true })).toHaveCount(0);
     await searchChat(page, "hello world");
     await expectHighlight(page, "hello world");
-    await expect(status(page)).toHaveText("1 of 2 in message");
+    await expect(status(page)).toHaveText("1 of 90");
     await page.screenshot({ path: testInfo.outputPath("chat-find-highlight.png") });
     expect(jumps.requests()[0]).toMatchObject({ limit: 40, mergeWindow: true });
     await nextMatch(page);
-    await expect(status(page)).toHaveText("2 of 2 in message");
+    await expect(status(page)).toHaveText("2 of 90");
     await expectHighlight(page, "hello world");
     await previousMatch(page);
-    await expect(status(page)).toHaveText("1 of 2 in message");
+    await expect(status(page)).toHaveText("1 of 90");
     await query(page).fill("hello & world");
     await expectHighlight(page, "hello & world");
     await query(page).fill("a.b");
@@ -140,7 +140,9 @@ test("rejects invisible source matches and ignores a late reply after closing", 
     await agent.client.waitForFinish(agent.agentId, 15_000);
     const gate = await installDaemonWebSocketGate(page);
     await openAgentRoute(page, agent);
-    await expect(page.getByTestId("assistant-message")).toBeVisible();
+    await expect(
+      page.getByTestId("assistant-message").filter({ hasText: "hello world" }),
+    ).toBeVisible();
     await searchChat(page, "hidden-destination");
     await expect(status(page)).toHaveText("No matches");
     await query(page).fill("first cell second cell");
@@ -170,7 +172,9 @@ test("shows a disconnected search failure and recovers with Retry", async ({ pag
     await agent.client.waitForFinish(agent.agentId, 15_000);
     const gate = await installDaemonWebSocketGate(page);
     await openAgentRoute(page, agent);
-    await expect(page.getByTestId("assistant-message")).toBeVisible();
+    await expect(
+      page.getByTestId("assistant-message").filter({ hasText: "hello world" }),
+    ).toBeVisible();
     await gate.drop();
     await expectReconnectingToastVisible(page);
     await searchChat(page, "hello world");
@@ -198,18 +202,18 @@ test("finds text beyond the normal render cap and restores the cap when Find clo
     repoPrefix: "chat-find-cap-",
     title: "Chat Find long message",
     initialPrompt: "Render a long response",
-    featureValues: { mockAssistantResponse: `${"background ".repeat(3100)}\n\n${tail}` },
+    featureValues: { mockAssistantResponse: `${"background ".repeat(3100)}${tail}` },
   });
   try {
     await agent.client.waitForFinish(agent.agentId, 15_000);
     await openAgentRoute(page, agent);
     const message = page.getByTestId("assistant-message");
-    await expect(message).toBeVisible();
-    await expect(message).not.toContainText(tail);
+    await expect(message.first()).toBeVisible();
+    await expect(message.filter({ hasText: tail })).toHaveCount(0);
     await searchChat(page, tail);
     await expectHighlight(page, tail);
     await closeFind(page);
-    await expect(message).not.toContainText(tail);
+    await expect(message.filter({ hasText: tail })).toHaveCount(0);
     await expect(message.getByTestId("assistant-message-capped-notice")).toBeVisible();
   } finally {
     await agent.cleanup();

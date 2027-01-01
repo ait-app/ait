@@ -907,6 +907,23 @@ describe("web diff surface canvas window", () => {
     expect(contexts.get(canvas)?.drawImages).toHaveLength(2);
   });
 
+  it("paints newly materialized rows inside a file without committing a React render", async () => {
+    await mountSurface({ files: [tallFile()] });
+    const stats = { commits: 0 };
+    Object.assign(window, { __PASEO_DIFF_REACT_STATS__: stats });
+    try {
+      for (const top of [800, 1600, 2400]) {
+        scroller().scrollTop = top;
+        fireEvent.scroll(scroller());
+        flushFrames();
+      }
+      expect(paintedText()).toContain("line 150");
+      expect(stats.commits).toBe(0);
+    } finally {
+      Reflect.deleteProperty(window, "__PASEO_DIFF_REACT_STATS__");
+    }
+  });
+
   it("waits for a pointer-driven resize to end before relaying out", async () => {
     await mountSurface();
     const canvas = mainCanvas();

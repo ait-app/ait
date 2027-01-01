@@ -149,6 +149,12 @@ async fn methods_are_classified_by_default_deny() {
         ("terminal.subscribe.request", Rule::Terminal),
         ("checkout.push.request", Rule::GitPush),
         ("checkout.pr.update.request", Rule::GitRemote),
+        ("checkout.pr.diff.request", Rule::Git),
+        ("github.account.request", Rule::Owner),
+        ("workspace.pr_follow.set.request", Rule::Owner),
+        ("checkout.github.browse.request", Rule::Git),
+        ("checkout.github.change.request", Rule::GitRemote),
+        ("checkout.pr.rerun.request", Rule::GitRemote),
         ("fs.file.download_token.request", Rule::Download),
     ] {
         assert_eq!(classify(method), rule, "{method}");
