@@ -505,3 +505,70 @@ async fn malformed_permission_projection_is_not_replaced_with_defaults() {
         );
     }
 }
+
+/// Agent Mode runs tools inside one `run_code` program. Their approvals name the program's
+/// sub-call, which the journal never records as a `tool/call`.
+#[tokio::test]
+async fn approvals_of_calls_inside_a_program_reach_the_user_in_either_order() {
+    let fixture = Fixture::new().await;
+    let mut session = fixture.client.create_session(&fixture.spec).await.unwrap();
+    session
+        .start_turn("run a program", &fixture.spec.config)
+        .await
+        .unwrap();
+    let _ = next(session.as_mut()).await;
+    fixture.history(1, "turn/start", json!({"turn":1}));
+    fixture.history(
+        2,
+        "tool/call",
+        json!({"turn":1,"callId":"call","name":"run_code","arguments":"{\"code\":\"…\"}"}),
+    );
+    assert!(matches!(
+        next(session.as_mut()).await,
+        AgentTurnEvent::Progress { .. }
+    ));
+    let approval = |id: &str| {
+        fixture.interaction(json!({"type":"waterfall","agentId":"session","eventId":id,
+            "event":"approval/request","request":{"toolName":"bash","callId":id}}));
+    };
+    let dispatch = |seq: u64, event: &str, id: &str, command: &str| {
+        fixture.history(
+            seq,
+            event,
+            json!({"rootCallId":"call","parentCallId":"call","subCallId":id,"name":"bash",
+                "arguments":{"command":command},"isError":false,"content":[]}),
+        );
+    };
+    // The approval and the journal travel on separate streams, so either may come first.
+    approval("call:ptc:1");
+    dispatch(3, "tool/ptc-dispatch-start", "call:ptc:1", "pwd");
+    let AgentTurnEvent::PermissionRequested(first) = next(session.as_mut()).await else {
+        panic!("approval before its call");
+    };
+    assert_eq!(first["name"], "bash");
+    assert_eq!(first["input"], json!({"command":"pwd"}));
+    session
+        .respond_permission(first["id"].as_str().unwrap(), &json!({"behavior":"allow"}))
+        .await
+        .unwrap();
+    assert!(matches!(
+        next(session.as_mut()).await,
+        AgentTurnEvent::PermissionResolved(_)
+    ));
+    dispatch(4, "tool/ptc-dispatch", "call:ptc:1", "pwd");
+
+    dispatch(5, "tool/ptc-dispatch-start", "call:ptc:2", "ls");
+    // Two calls of one program can wait together; each approval shows its own input.
+    dispatch(6, "tool/ptc-dispatch-start", "call:ptc:3", "id");
+    approval("call:ptc:3");
+    let AgentTurnEvent::PermissionRequested(third) = next(session.as_mut()).await else {
+        panic!("approval after its call");
+    };
+    assert_eq!(third["input"], json!({"command":"id"}));
+    approval("call:ptc:2");
+    let AgentTurnEvent::PermissionRequested(second) = next(session.as_mut()).await else {
+        panic!("approval after its call");
+    };
+    assert_eq!(second["input"], json!({"command":"ls"}));
+    session.close().await.unwrap();
+}
