@@ -146,12 +146,19 @@ export function MergeBox({
                     {failed.length
                       ? status(
                           "bad",
-                          tr(failed.length + " checks failed", failed.length + " 项检查失败"),
+                          tr(
+                            failed.length +
+                              (failed.length === 1 ? " check failed" : " checks failed"),
+                            failed.length + " 项检查失败",
+                          ),
                         )
                       : pending
                         ? status(
                             "pending",
-                            tr(pending + " checks running", pending + " 项检查运行中"),
+                            tr(
+                              pending + (pending === 1 ? " check running" : " checks running"),
+                              pending + " 项检查运行中",
+                            ),
                           )
                         : success
                           ? status(

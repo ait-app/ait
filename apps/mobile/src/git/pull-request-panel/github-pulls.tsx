@@ -191,7 +191,7 @@ function Title({
         <View style={styles.inline} pointerEvents="box-none">
           <View style={[styles.inline, { flexShrink: 1 }]} pointerEvents="none">
             {!table ? (
-              <Text numberOfLines={1} style={styles.meta}>
+              <Text numberOfLines={1} style={[styles.meta, { flexShrink: 0 }]}>
                 #{row.number}
               </Text>
             ) : null}

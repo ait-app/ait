@@ -11,7 +11,7 @@ export const work = StyleSheet.create((theme) => ({
     borderColor: theme.colors.border,
     gap: 12,
   },
-  tools: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" },
+  tools: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap", maxWidth: "100%" },
   select: {
     flexDirection: "row",
     alignItems: "center",

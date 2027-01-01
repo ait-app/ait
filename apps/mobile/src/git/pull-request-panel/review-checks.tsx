@@ -439,12 +439,15 @@ export function CheckDetails({
 }
 const styles = StyleSheet.create((theme) => ({
   heading: {
-    height: 42,
+    minHeight: 42,
+    flexWrap: "wrap",
+    paddingVertical: 5,
     paddingHorizontal: 10,
     borderBottomWidth: 1,
     borderColor: theme.colors.border,
   },
   selector: {
+    minWidth: 174,
     paddingHorizontal: 6,
     paddingVertical: 5,
     borderRadius: 6,

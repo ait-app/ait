@@ -140,6 +140,7 @@ export function ReviewPage(props: PageProps) {
   const [width, setWidth] = useState(0);
   const [loadedFiles, setLoadedFiles] = useState(false);
   const wide = width >= 760;
+  const compact = width > 0 && width < 540;
   const showActions = wide || (width >= 540 && !!props.navigation);
   const [short, setShort] = useState(false);
   const tr = useGithubText();
@@ -206,11 +207,33 @@ export function ReviewPage(props: PageProps) {
   const count = summary.commitCount;
   const base = data.baseRefName;
   const head = data.headRefName;
+  const details =
+    !wide && tab === "conversation" ? (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: info }}
+        onPress={() => setInfo(!info)}
+      >
+        <Text style={ui.muted}>{tr("Details", "详情")}</Text>
+      </Pressable>
+    ) : null;
   const tabIcons = {
     commits: GitCommitHorizontal,
     conversation: MessageSquare,
     checks: CircleCheck,
     files: FileDiff,
+  };
+  const tabLabels = {
+    commits: tr("Commits", "提交"),
+    conversation: t(`${labels}.conversation`),
+    checks: t("workspace.git.pr.sections.checks"),
+    files: tr("Files changed", "文件变更"),
+  };
+  const tabCounts = {
+    conversation: pending || !items.length ? null : items.length,
+    commits: pending ? null : count,
+    checks: pending && !pending.checks ? null : model.checks.length,
+    files: pending ? null : summary.changedFiles,
   };
   const refresh = onRefresh ? (
     <Button
@@ -299,52 +322,82 @@ export function ReviewPage(props: PageProps) {
             {!short || more ? (
               <View style={[ui.wrap, styles.meta]}>
                 <StateBadge state={data.state} label={t(`workspace.git.pr.states.${data.state}`)} />
-                <Text style={[ui.muted, ui.prose]}>
-                  <Text style={[ui.strong, ui.prose]}>{summary.author}</Text>{" "}
-                  {!base
-                    ? null
-                    : data.state === "merged"
-                      ? tr("merged into", "已合并到")
-                      : data.state === "closed"
-                        ? tr("proposed merging into", "曾提议合并到")
-                        : count == null
-                          ? tr("wants to merge into", "想合并到")
-                          : tr(
-                              "wants to merge " +
-                                count +
-                                (count === 1 ? " commit" : " commits") +
-                                " into",
-                              "想将 " + count + " 个提交合并到",
-                            )}
-                </Text>
-                {base ? (
-                  <CopyValue
-                    label={tr("Copy base branch", "复制目标分支")}
-                    branch={owners ? summary.baseOwner + ":" + base : base}
-                    value={base}
-                  />
-                ) : null}
-                {head ? (
+                {compact ? (
                   <>
-                    <Text style={[ui.muted, ui.prose]}>{tr("from", "来自")}</Text>
-                    <CopyValue
-                      label={tr("Copy head branch", "复制源分支")}
-                      value={head}
-                      branch={owners ? summary.headOwner + ":" + head : head}
-                    />
+                    <Text style={[ui.strong, ui.fill]} numberOfLines={1}>
+                      {summary.author}
+                    </Text>
+                    {details}
                   </>
-                ) : null}
+                ) : (
+                  <Text style={[ui.muted, ui.prose]}>
+                    <Text style={[ui.strong, ui.prose]}>{summary.author}</Text>{" "}
+                    {!base
+                      ? null
+                      : data.state === "merged"
+                        ? tr("merged into", "已合并到")
+                        : data.state === "closed"
+                          ? tr("proposed merging into", "曾提议合并到")
+                          : count == null
+                            ? tr("wants to merge into", "想合并到")
+                            : tr(
+                                "wants to merge " +
+                                  count +
+                                  (count === 1 ? " commit" : " commits") +
+                                  " into",
+                                "想将 " + count + " 个提交合并到",
+                              )}
+                  </Text>
+                )}
+                <View style={[ui.row, styles.branches, compact && styles.compactBranches]}>
+                  {base ? (
+                    <View style={head ? styles.baseBranch : undefined}>
+                      <CopyValue
+                        label={tr("Copy base branch", "复制目标分支")}
+                        branch={owners ? summary.baseOwner + ":" + base : base}
+                        value={base}
+                      />
+                    </View>
+                  ) : null}
+                  {head ? (
+                    <>
+                      <Text style={[ui.muted, ui.prose]}>{compact ? "←" : tr("from", "来自")}</Text>
+                      <CopyValue
+                        label={tr("Copy head branch", "复制源分支")}
+                        value={head}
+                        branch={owners ? summary.headOwner + ":" + head : head}
+                      />
+                    </>
+                  ) : null}
+                </View>
               </View>
             ) : null}
-            <View style={ui.row}>
+            <View style={[ui.wrap, compact && styles.compactTabs]}>
               {(["conversation", "commits", "checks", "files"] as const)
                 .filter((name) => name !== "commits" || commits)
                 .map((name) => {
                   const Icon = tabIcons[name];
+                  const label = tabLabels[name];
+                  const total = tabCounts[name];
+                  const badge =
+                    total != null ? <Text style={[ui.text, styles.counter]}>{total}</Text> : null;
+                  const icon = (
+                    <Icon
+                      size={15}
+                      color={tab === name ? theme.colors.foreground : theme.colors.foregroundMuted}
+                    />
+                  );
+                  const caption =
+                    compact && name === "conversation"
+                      ? tr("Discuss", "会话")
+                      : compact && name === "files"
+                        ? tr("Files", "文件")
+                        : label;
                   return (
                     <Pressable
                       key={name}
                       accessibilityRole="tab"
+                      accessibilityLabel={total == null ? label : label + " " + total}
                       accessibilityState={{ selected: tab === name }}
                       aria-selected={tab === name}
                       testID={"pr-tab-" + name}
@@ -356,52 +409,29 @@ export function ReviewPage(props: PageProps) {
                         setTab(name);
                         if (name === "files") setLoadedFiles(true);
                       }}
-                      style={[styles.tab, !wide && styles.smallTab, tab === name && styles.current]}
+                      style={[
+                        styles.tab,
+                        !wide && styles.smallTab,
+                        compact && styles.compactTab,
+                        tab === name && styles.current,
+                      ]}
                     >
-                      <Icon
-                        size={15}
-                        color={
-                          tab === name ? theme.colors.foreground : theme.colors.foregroundMuted
-                        }
-                      />
-                      <Text style={tab === name ? ui.strong : ui.muted}>
-                        {name === "commits"
-                          ? tr("Commits", "提交")
-                          : name === "files"
-                            ? tr("Files changed", "文件变更")
-                            : name === "checks"
-                              ? t("workspace.git.pr.sections.checks")
-                              : t(`${labels}.${name}`)}
+                      {compact ? (
+                        <View style={styles.tabSummary}>
+                          {icon}
+                          {badge}
+                        </View>
+                      ) : (
+                        icon
+                      )}
+                      <Text numberOfLines={1} style={tab === name ? ui.strong : ui.muted}>
+                        {caption}
                       </Text>
-                      {(
-                        pending
-                          ? name === "checks" && pending.checks
-                          : name === "commits"
-                            ? count != null
-                            : name !== "conversation" || items.length > 0
-                      ) ? (
-                        <Text style={[ui.text, styles.counter]}>
-                          {name === "commits"
-                            ? count
-                            : name === "files"
-                              ? summary.changedFiles
-                              : name === "checks"
-                                ? model.checks.length
-                                : items.length}
-                        </Text>
-                      ) : null}
+                      {!compact ? badge : null}
                     </Pressable>
                   );
                 })}
-              {!wide && tab === "conversation" ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: info }}
-                  onPress={() => setInfo(!info)}
-                >
-                  <Text style={ui.muted}>{tr("Details", "详情")}</Text>
-                </Pressable>
-              ) : null}
+              {!compact || (short && !more) ? details : null}
               {!pending && width >= (commits ? 690 : 520) ? (
                 <>
                   <View style={ui.fill} />
@@ -827,6 +857,9 @@ const styles = StyleSheet.create((theme) => ({
     overflow: "hidden",
   },
   meta: { gap: 6, paddingBottom: 6 },
+  branches: { maxWidth: "100%", gap: 6 },
+  compactBranches: { width: "100%" },
+  baseBranch: { maxWidth: "45%", flexShrink: 0 },
   title: { fontSize: 27, fontWeight: "400", color: theme.colors.foreground },
   tab: {
     flexDirection: "row",
@@ -839,7 +872,7 @@ const styles = StyleSheet.create((theme) => ({
     borderTopRightRadius: 7,
     marginBottom: -1,
     borderColor: "transparent",
-    flexShrink: 1,
+    flexShrink: 0,
   },
   current: {
     borderColor: theme.colors.border,
@@ -849,7 +882,10 @@ const styles = StyleSheet.create((theme) => ({
   },
   aside: { width: "26%", minWidth: 194, maxWidth: 360 },
   tight: { paddingHorizontal: 10, paddingTop: 5, gap: 3 },
-  smallTitle: { fontSize: 21 },
+  smallTitle: { fontSize: 18, lineHeight: 24 },
+  compactTabs: { gap: 2 },
+  compactTab: { flexDirection: "column", flex: 1, minWidth: 58, gap: 2 },
+  tabSummary: { height: 19, flexDirection: "row", alignItems: "center", gap: 4 },
   smallTab: { paddingVertical: 6, paddingHorizontal: 2, gap: 3 },
   columns: { flexDirection: "row", gap: 18 },
   hidden: { display: "none" },

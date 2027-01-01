@@ -120,9 +120,13 @@ export function CommentCard({
       <View style={[ui.fill, s.bubble]}>
         {!review ? <View style={s.pointer} /> : null}
         <View style={s.head}>
-          <Text style={[ui.muted, ui.prose, ui.fill]} numberOfLines={1}>
-            <Text style={[ui.strong, ui.prose]}>{name}</Text>{" "}
-            {review ? tr("left a comment", "留下了评论") : age ? tr("commented", "评论于") : null}{" "}
+          <Text style={[ui.muted, ui.prose, ui.fill]} numberOfLines={2}>
+            <Text style={[ui.strong, ui.prose]}>{name}</Text>
+            {review
+              ? tr(" left a comment", " 留下了评论")
+              : age && !description
+                ? tr(" commented", " 评论于")
+                : null}{" "}
             {age}
           </Text>
           <Role association={association} />
@@ -383,6 +387,7 @@ export const s = StyleSheet.create((theme) => ({
   },
   head: {
     minHeight: 41,
+    paddingVertical: 4,
     borderTopLeftRadius: 8,
     borderTopRightRadius: 8,
     backgroundColor: theme.colors.surface1,

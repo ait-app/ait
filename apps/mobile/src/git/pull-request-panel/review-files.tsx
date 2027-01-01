@@ -284,12 +284,13 @@ export function ReviewFiles(props: FilesProps) {
               ) : (
                 <ChevronDown size={14} color={theme.colors.foregroundMuted} />
               )}
-              <DiffStat added={file.additions} removed={file.deletions} />
+              <DiffStat added={file.additions} removed={file.deletions} small={!wide} />
               <FilePath path={file.oldPath ? file.oldPath + " → " + path : path} />
             </Pressable>
             <CopyValue value={path} label={tr("Copy path", "复制路径")} />
             <Pressable
               accessibilityRole="checkbox"
+              accessibilityLabel={t(`${labels}.viewed`)}
               accessibilityState={{ checked: isViewed(path) }}
               disabled={writer?.busy}
               onPress={() => void toggleViewed(path)}
@@ -300,7 +301,7 @@ export function ReviewFiles(props: FilesProps) {
                 ) : (
                   <Square size={14} color={theme.colors.foregroundMuted} />
                 )}
-                <Text style={ui.muted}>{t(`${labels}.viewed`)}</Text>
+                {wide ? <Text style={ui.muted}>{t(`${labels}.viewed`)}</Text> : null}
               </View>
             </Pressable>
             <Button

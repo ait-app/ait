@@ -1007,7 +1007,7 @@ function WorkActions({
   };
   return (
     <>
-      <View style={ui.wrap}>
+      <View style={work.tools}>
         <Button variant="default" size={embedded ? "xs" : "sm"} onPress={open}>
           {linked ? tr("Open workspace", "打开工作区") : tr("New workspace", "新建工作区")}
         </Button>
