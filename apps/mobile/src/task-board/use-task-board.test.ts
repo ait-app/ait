@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { useTaskBoard } from "./use-task-board";
+import { useSessionStore } from "@/stores/session-store";
+import { useTaskBoard, useTaskBoardModel } from "./use-task-board";
 
 const state = vi.hoisted(() => ({
   hosts: [{ serverId: "local", label: "Local" }],
@@ -39,6 +40,17 @@ vi.mock("@/runtime/host-runtime", () => ({
 }));
 
 afterEach(cleanup);
+
+it("shares one task tree across the sidebar and status bar until a directory changes", () => {
+  const sidebar = renderHook(useTaskBoardModel);
+  const status = renderHook(useTaskBoardModel);
+  const first = sidebar.result.current.roots;
+  expect(status.result.current.roots).toBe(first);
+  act(() => useSessionStore.getState().initializeSession("local", null));
+  expect(sidebar.result.current.roots).not.toBe(first);
+  expect(status.result.current.roots).toBe(sidebar.result.current.roots);
+  act(() => useSessionStore.getState().clearSession("local"));
+});
 
 it("reports and retries workspace-directory failures while the agent directory stays online", () => {
   const { result } = renderHook(useTaskBoard);

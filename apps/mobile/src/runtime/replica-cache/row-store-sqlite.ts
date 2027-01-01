@@ -13,6 +13,10 @@ export interface ReplicaSqliteDriver {
   open(): Promise<ReplicaSqliteConnection>;
 }
 
+// Timeline reads wait for pending writes. Bound each native call to 400
+// parameters (below SQLite's legacy 999 limit) and keep one atomic transaction.
+const ROWS_PER_STATEMENT = 100;
+
 const CREATE_ROWS_SQL = `
   CREATE TABLE IF NOT EXISTS rows (
     server_id TEXT NOT NULL,
@@ -131,18 +135,21 @@ export function createSqliteReplicaRowStore(
 
   async function apply(changes: ReplicaRowChanges): Promise<void> {
     await getConnection().transaction(async (transaction) => {
-      for (const key of changes.deletes) {
-        await transaction.run("DELETE FROM rows WHERE server_id = ? AND kind = ? AND id = ?", [
-          key.serverId,
-          key.kind,
-          key.id,
-        ]);
-      }
-      for (const row of changes.upserts) {
+      for (let i = 0; i < changes.deletes.length; i += ROWS_PER_STATEMENT) {
+        const batch = changes.deletes.slice(i, i + ROWS_PER_STATEMENT);
+        const where = batch.map(() => "(server_id = ? AND kind = ? AND id = ?)").join(" OR ");
         await transaction.run(
-          `INSERT INTO rows (server_id, kind, id, payload) VALUES (?, ?, ?, ?)
+          `DELETE FROM rows WHERE ${where}`,
+          batch.flatMap((key) => [key.serverId, key.kind, key.id]),
+        );
+      }
+      for (let i = 0; i < changes.upserts.length; i += ROWS_PER_STATEMENT) {
+        const batch = changes.upserts.slice(i, i + ROWS_PER_STATEMENT);
+        const values = batch.map(() => "(?, ?, ?, ?)").join(", ");
+        await transaction.run(
+          `INSERT INTO rows (server_id, kind, id, payload) VALUES ${values}
            ON CONFLICT (server_id, kind, id) DO UPDATE SET payload = excluded.payload`,
-          [row.serverId, row.kind, row.id, row.payload],
+          batch.flatMap((row) => [row.serverId, row.kind, row.id, row.payload]),
         );
       }
     });

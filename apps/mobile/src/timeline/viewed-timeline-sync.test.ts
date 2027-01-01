@@ -546,6 +546,27 @@ test("all acknowledged agents begin catch-up independently", async () => {
   expect(membership.agentIds).toEqual(["agent-a", "agent-b"]);
 });
 
+test("a burst of tab switches bounds background work and promotes queued chats", async () => {
+  const world = new TimelineWorld();
+  world.openedEarlier(["a", "b", "c", "d"]);
+  world.show("pane", ["visible"]);
+  world.sync.setConnected(true);
+  (await world.nextMembership()).succeed();
+  (await world.nextFetch("visible")).respond({ hasNewer: false });
+  const a = await world.nextFetch("a");
+  const b = await world.nextFetch("b");
+  world.expectNoPendingFetch();
+
+  world.show("pane", ["d"]);
+  const d = await world.nextFetch("d");
+  world.expectNoPendingFetch();
+  d.respond({ hasNewer: false });
+  a.respond({ hasNewer: false });
+  (await world.nextFetch("c")).respond({ hasNewer: false });
+  b.respond({ hasNewer: false });
+  world.sync.dispose();
+});
+
 test("a subscription swap catches a retained chat up across the resubscribe gap", async () => {
   const world = new TimelineWorld();
   world.cursors.set("agent-a", { epoch: "epoch-a", endSeq: 5 });
@@ -559,6 +580,9 @@ test("a subscription swap catches a retained chat up across the resubscribe gap"
   world.sync.replaceVisibleAgentIds("pane", ["agent-b"]);
   (await world.nextMembership()).succeed();
 
+  const visible = await world.nextFetch("agent-b");
+  world.expectNoPendingFetch();
+  visible.respond({ hasNewer: false });
   const catchUp = await world.nextFetch("agent-a");
   expect(catchUp.request).toEqual({
     direction: "after",
@@ -567,7 +591,6 @@ test("a subscription swap catches a retained chat up across the resubscribe gap"
     projection: "projected",
   });
   catchUp.respond({ hasNewer: false });
-  (await world.nextFetch("agent-b")).respond({ hasNewer: false });
   world.sync.dispose();
 });
 
@@ -586,8 +609,8 @@ test("a retained chat recovers from a membership error once the retry succeeds",
 
   (await world.nextRetry())();
   (await world.nextMembership()).succeed();
-  (await world.nextFetch("agent-a")).respond({ hasNewer: false });
   (await world.nextFetch("agent-b")).respond({ hasNewer: false });
+  (await world.nextFetch("agent-a")).respond({ hasNewer: false });
   await vi.waitFor(() => expect(world.sync.getAgentTimelineStatus("agent-a")).toBe("ready"));
   world.sync.dispose();
 });

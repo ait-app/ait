@@ -513,6 +513,10 @@ export function createViewedTimelineOwner(input: {
 const RETRY_DELAY_MS = 1_000;
 const MAX_RETRY_DELAY_MS = 30_000;
 
+// Limit bursts of decoding, timeline projection and cache writes on the JS thread.
+// Visible panes, retries and explicit gap repairs keep their independent progress.
+const MAX_HIDDEN_CATCH_UPS = 2;
+
 type CatchUpStatus = "running" | "complete" | "error";
 
 interface CatchUpState {
@@ -732,17 +736,23 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
     cacheLoads.set(agentId, load);
   };
 
-  // Existing streams and retries continue; only initial hidden catch-ups wait.
   const shouldWaitForVisibleCatchUp = (agentId: string) => {
     if (!active || catchUps.has(agentId)) return false;
     const visible = visibleAgentIds();
-    return (
-      !visible.includes(agentId) &&
+    if (visible.includes(agentId)) return false;
+    if (
       visible.some((id) => {
         const status = catchUps.get(id)?.status;
         return isDesired(id) && (status === undefined || status === "running");
       })
-    );
+    )
+      return true;
+
+    let running = 0;
+    for (const state of catchUps.values()) {
+      if (state.status === "running" && ++running >= MAX_HIDDEN_CATCH_UPS) return true;
+    }
+    return false;
   };
 
   const startCatchUp = (
@@ -875,13 +885,16 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
     membershipRetryDelayMs = undefined;
     const retained = requested.filter(isAcknowledged);
     acknowledged = requested;
-    startAcknowledgedCatchUps();
+    // The daemon doesn't replay across a subscription swap. Queue a fresh
+    // cursor check for completed chats through the same visible-first path as
+    // cold loads. Repeated swaps coalesce while the check is still queued.
     for (const agentId of retained) {
-      // The daemon does not replay across a resubscribe, so retained chats verify the gap.
-      // A failed chat keeps its backoff; its retry reads the current cursor when it fires.
-      if (catchUps.get(agentId)?.status === "error") continue;
-      startCatchUp(agentId, { supersede: true });
+      const current = catchUps.get(agentId);
+      if (current?.status === "complete") catchUps.delete(agentId);
+      else if (current?.status === "running") startCatchUp(agentId, { supersede: true });
+      // Failed chats keep their backoff. Their retries read the current cursor.
     }
+    startAcknowledgedCatchUps();
   };
 
   const retryVisibleAgentTimeline = (agentId: string) => {
