@@ -1,5 +1,10 @@
 # Ait changelog
 
+## 0.4.5 - 2027-01-02
+
+- No user-visible changes since 0.4.4. This release only updates version numbers, lockfiles and
+  the committed iOS native metadata; the source is identical to 0.4.4.
+
 ## 0.4.4 - 2027-01-01
 
 - **ACP providers (Antigravity, MiniMax Code, DeepSeek Harness ACP mode, and OpenCode)** now
