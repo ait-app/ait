@@ -1,5 +1,54 @@
 use super::*;
 
+#[tokio::test(start_paused = true)]
+async fn one_event_wakes_only_workspaces_sharing_the_pull_and_preserves_updates_during_reads() {
+    let mut subscriptions = Subscriptions::default();
+    let mut ticks = tokio::time::interval(Duration::from_secs(30));
+    assert!(subscriptions.next(&mut ticks).await.is_none()); // virtual time
+    let (first, other) = (
+        watch::Sender::new(Instant::now()),
+        watch::Sender::new(Instant::now()),
+    );
+    subscriptions.track("one".into(), first.subscribe());
+    subscriptions.track("two".into(), first.subscribe());
+    subscriptions.track("three".into(), other.subscribe());
+    assert_eq!(subscriptions.0.len(), 2);
+    let start = tokio::time::Instant::now();
+    let at = Instant::now();
+    first.send(at).unwrap();
+    let wake = subscriptions.next(&mut ticks).await; // virtual time
+    assert_eq!(wake, Some((at, vec!["one".into(), "two".into()])));
+
+    // The second workspace opted out and another event arrived before the first read finished.
+    let newer = Instant::now();
+    first.send(newer).unwrap();
+    subscriptions.track("one".into(), first.subscribe());
+    let wake = subscriptions.next(&mut ticks).await; // virtual time
+    assert_eq!(wake, Some((newer, vec!["one".into()])));
+    assert_eq!(start.elapsed(), Duration::ZERO);
+    other.send(at).unwrap();
+    let wake = subscriptions.next(&mut ticks).await; // virtual time
+    assert_eq!(wake, Some((at, vec!["three".into()])));
+    assert!(first.is_closed());
+}
+
+#[tokio::test(start_paused = true)]
+async fn polling_discovers_workspaces_and_survives_silent_and_evicted_streams() {
+    let mut subscriptions = Subscriptions::default();
+    let mut ticks = tokio::time::interval(Duration::from_secs(30));
+    assert!(subscriptions.next(&mut ticks).await.is_none()); // virtual time
+    let start = tokio::time::Instant::now();
+    let (tx, rx) = watch::channel(Instant::now());
+    subscriptions.track("one".into(), rx);
+    assert!(subscriptions.next(&mut ticks).await.is_none()); // virtual time
+    assert_eq!(start.elapsed(), Duration::from_secs(30));
+    subscriptions.track("one".into(), tx.subscribe());
+    drop(tx);
+    assert!(subscriptions.next(&mut ticks).await.is_none()); // virtual time
+    assert_eq!(start.elapsed(), Duration::from_secs(60));
+    assert!(subscriptions.0.is_empty());
+}
+
 #[test]
 fn wait_for_terminal_checks_and_skip_cancelled_runs() {
     let mut status = json!({"state":"open","checks":[{"status":"pending"},{"status":"failure"}]});

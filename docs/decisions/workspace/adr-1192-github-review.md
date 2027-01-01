@@ -10,6 +10,8 @@ paths:
   - apps/mobile/src/screens/tasks-screen.tsx
   - crates/filesystem/src/forge
   - crates/filesystem/src/git
+  - crates/filesystem/src/workspace_runtime
+  - crates/filesystem/src/workspace_runtime.rs
   - crates/domain/src/workspace
   - crates/metadata
   - crates/persistence
@@ -22,6 +24,11 @@ paths:
 ---
 
 # ADR-1192：任务总览与工作区共用 GitHub 评审，并按提交跟进 PR
+
+修订说明（2027-01-01）见[工作区规格](../../architecture/workspace.md)。第 4、9 条扩展到后台跟进。
+即使未打开评审面板，启用跟进或合并后自动归档的工作区也需要及时获知检查和合并结果。
+宿主按已核实的 PR 地址复用同一个 gh 监听进程，三个名额优先留给可见页面。
+事件仅触发重新读取，不能直接授权通知、修复或归档。缺少事件或名额时沿用定期检查。
 
 修订说明（2026-12-23）见[工作区规格](../../architecture/workspace.md)。第 7、8 条的 github.com 读取改用宿主共享连接。
 逐次启动 gh 会重复建立连接，列表、详情和讨论的开销还会叠加。`filesystem` 用 `octocrab`（MIT OR Apache-2.0）

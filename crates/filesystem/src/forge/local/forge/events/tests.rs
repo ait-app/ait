@@ -7,7 +7,8 @@ async fn duplicate_and_adjacent_events_fold_and_each_reattach_catches_up() {
     let mut batch = Batch::default();
     let clients = Clients::default();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    clients.lock().unwrap().insert(
+    let mut changes = clients.changes.subscribe();
+    clients.viewers.lock().unwrap().insert(
         "c".into(),
         (
             Instant::now() + HOLD,
@@ -22,6 +23,7 @@ async fn duplicate_and_adjacent_events_fold_and_each_reattach_catches_up() {
     assert_eq!(due, Instant::now());
     batch.emit(&clients);
     assert_eq!(rx.try_recv(), Ok(2));
+    assert!(!changes.has_changed().unwrap());
     batch.event(event);
     batch.event("{}");
     assert!(batch.deliver.is_none());
@@ -30,6 +32,8 @@ async fn duplicate_and_adjacent_events_fold_and_each_reattach_catches_up() {
         batch.event(r#"{"type":"com.github.pull_request.head.changed.v1"}"#);
         batch.emit(&clients);
         assert_eq!(rx.try_recv(), Ok(3));
+        assert!(changes.has_changed().unwrap());
+        changes.borrow_and_update();
     }
 }
 
@@ -58,6 +62,7 @@ exec cat "$0.fifo"
         let streams = Streams::default();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let url = "https://github.com/acme/app/pull/1";
+        let mut follow = streams.follow(&gh, url, 1).unwrap();
         for key in ["1", "2"] {
             let tx = tx.clone();
             assert!(streams.watch(
@@ -76,8 +81,13 @@ exec cat "$0.fifo"
             assert!(lease(&streams.0.lock().unwrap()[url].clients).is_some());
         }
         assert_eq!(rx.try_recv(), Ok(3));
+        follow.changed().await.unwrap();
         let pid = std::fs::read_to_string(gh.with_extension("pid")).unwrap();
         if !shutdown {
+            advance(HOLD).await; // virtual time
+            tokio::task::yield_now().await;
+            assert!(!streams.0.lock().unwrap()[url].worker.is_finished());
+            drop(follow);
             advance(HOLD).await; // virtual time
             tokio::task::yield_now().await;
             assert!(streams.0.lock().unwrap()[url].worker.is_finished());
@@ -104,6 +114,40 @@ exec cat "$0.fifo"
                 .success()
         );
     }
+}
+
+#[tokio::test]
+async fn background_leases_only_use_verified_github_pulls_and_yield_to_viewers() {
+    let gh = Path::new("unused-gh");
+    let streams = Streams::default();
+    for url in [
+        "https://github.example/acme/repo/pull/1",
+        "https://github.com/acme/repo/pull/2",
+        "https://github.com/acme/repo/issues/1",
+        "https://github.com/acme/../pull/1",
+        "https://github.com/acme/repo/extra/pull/1",
+    ] {
+        assert!(streams.follow(gh, url, 1).is_none());
+    }
+    let url = |n| format!("https://github.com/acme/repo/pull/{n}");
+    let first = streams.follow(gh, &url(1), 1).unwrap();
+    let second = streams.follow(gh, &url(2), 2).unwrap();
+    let third = streams.follow(gh, &url(3), 3).unwrap();
+    assert!(first.same_channel(&streams.follow(gh, &url(1), 1).unwrap()));
+    assert!(streams.follow(gh, &url(4), 4).is_none());
+    let view = |n| streams.watch(gh, &url(n), "one", Box::new(|_| {}));
+    assert!(view(1));
+    drop(third);
+    assert!(view(4));
+    assert!(second.same_channel(&streams.follow(gh, &url(2), 2).unwrap()));
+    assert!(view(5));
+    assert!(!view(6));
+    let entries = streams.0.lock().unwrap();
+    assert_eq!(entries.len(), 3);
+    assert!(entries.contains_key(&url(1)));
+    assert!(entries.contains_key(&url(4)));
+    assert!(entries.contains_key(&url(5)));
+    drop(entries);
 }
 
 #[tokio::test(start_paused = true)]
@@ -167,6 +211,11 @@ exit 1
         advance(Duration::from_millis(1)).await; // virtual time
         assert!(start.elapsed() < HOLD);
     }
+    assert!(
+        streams
+            .follow(&gh, "https://github.com/a/b/pull/3", 3)
+            .is_none()
+    );
 }
 
 #[tokio::test(start_paused = true)]

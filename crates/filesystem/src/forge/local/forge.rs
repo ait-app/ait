@@ -369,6 +369,14 @@ fn encode_segment(value: &str) -> String {
 }
 
 impl ForgeRuntime for LocalForge {
+    fn follow_github(
+        &self,
+        url: &str,
+        number: u64,
+    ) -> Option<tokio::sync::watch::Receiver<std::time::Instant>> {
+        self.streams.follow(&self.executable, url, number)
+    }
+
     fn watch_github(
         &self,
         url: &str,

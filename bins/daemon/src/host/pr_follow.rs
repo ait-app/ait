@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::{SecondsFormat, Utc};
 use domain::agent_runtime::{PersistedAgentRuntimeRecord, registry::AgentRuntimeRegistry};
@@ -15,6 +15,7 @@ use model::workspace::registry::WorkspaceRegistry;
 use provider::service::agent_execution::Operation;
 use provider::storage::timeline::Timeline;
 use serde_json::{Value, json};
+use tokio::sync::watch;
 
 use super::{
     AgentExecution, Api, FileBackedAgentRuntimeRegistry, FileBackedWorkspaceRegistry,
@@ -38,6 +39,62 @@ pub(super) struct Follower {
 enum Action {
     Archive { workspace: String, url: String },
     Repair(Repair),
+}
+
+/// The Forge shares one channel per PR, including across unrelated checkout paths.
+struct Subscription {
+    changes: watch::Receiver<Instant>,
+    workspaces: Vec<String>,
+}
+
+#[derive(Default)]
+struct Subscriptions(Vec<Subscription>);
+
+impl Subscriptions {
+    fn track(&mut self, id: String, changes: watch::Receiver<Instant>) {
+        // Keep the old receiver so an event arriving during a read remains pending.
+        if let Some(pull) = self.0.iter_mut().find(|s| s.changes.same_channel(&changes)) {
+            pull.workspaces.push(id);
+        } else {
+            self.0.push(Subscription {
+                changes,
+                workspaces: vec![id],
+            });
+        }
+    }
+
+    /// Rebuild just the affected PR's membership on an event, or all of it on a poll.
+    async fn next(&mut self, ticks: &mut tokio::time::Interval) -> Option<(Instant, Vec<String>)> {
+        self.0.retain(|s| !s.workspaces.is_empty());
+        loop {
+            let listening = !self.0.is_empty();
+            let waits = self.0.iter_mut().map(|s| Box::pin(s.changes.changed()));
+            tokio::select! {
+                _ = ticks.tick() => {
+                    for pull in &mut self.0 {
+                        pull.workspaces.clear();
+                    }
+                    return None;
+                }
+                (result, index) = async {
+                    let (result, index, _) = futures_util::future::select_all(waits).await;
+                    (result, index)
+                }, if listening => {
+                    // A foreground viewer can reclaim a background slot.
+                    if result.is_err() {
+                        self.0.swap_remove(index);
+                        continue;
+                    }
+                    // Put the selected PR last so a busy stream cannot starve another.
+                    let mut pull = self.0.remove(index);
+                    let at = *pull.changes.borrow_and_update();
+                    let targets = std::mem::take(&mut pull.workspaces);
+                    self.0.push(pull);
+                    return Some((at, targets));
+                }
+            }
+        }
+    }
 }
 
 struct Repair {
@@ -176,45 +233,61 @@ fn escape_data(fields: &Value) -> String {
 impl Follower {
     /// Start observing after the API has installed its workspace cleanup services.
     pub(super) fn start(self, api: Api) {
-        let worker = Arc::new(self);
-        tokio::spawn(async move {
-            let mut ticks = tokio::time::interval(Duration::from_secs(30));
-            ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            loop {
-                tokio::select! {
+        tokio::spawn(Arc::new(self).run(api));
+    }
+
+    async fn run(self: Arc<Self>, api: Api) {
+        let mut events = Subscriptions::default();
+        let mut ticks = tokio::time::interval(Duration::from_secs(30));
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            let wake = tokio::select! {
+                () = api.wait_draining() => return,
+                wake = events.next(&mut ticks) => wake,
+            };
+            let (changed_at, targets) = wake.unzip();
+            let reader = self.clone();
+            let loaded = tokio::task::spawn_blocking(move || match targets {
+                Some(ids) => ids
+                    .into_iter()
+                    .filter_map(|id| reader.workspaces.get(&id).transpose())
+                    .collect(),
+                None => reader.workspaces.list(),
+            });
+            let Ok(Ok(records)) = loaded.await else {
+                continue;
+            };
+            for record in records
+                .into_iter()
+                .filter(|r| r.archived_at.is_none() && r.kind != PersistedWorkspaceKind::Directory)
+            {
+                let follower = self.clone();
+                let inspected = tokio::task::spawn_blocking(move || {
+                    let mut changes = None;
+                    let action = follower.inspect(&record, changed_at, &mut changes);
+                    (record.workspace_id, changes, action)
+                });
+                let result = tokio::select! {
                     () = api.wait_draining() => return,
-                    _ = ticks.tick() => {}
-                }
-                let reader = worker.clone();
-                let Ok(Ok(records)) =
-                    tokio::task::spawn_blocking(move || reader.workspaces.list()).await
-                else {
+                    result = inspected => result,
+                };
+                let Ok((id, changes, action)) = result else {
                     continue;
                 };
-                for record in records.into_iter().filter(|r| {
-                    r.archived_at.is_none() && r.kind != PersistedWorkspaceKind::Directory
-                }) {
-                    let follower = worker.clone();
-                    let inspected = tokio::task::spawn_blocking(move || follower.inspect(&record));
-                    let result = tokio::select! {
-                        () = api.wait_draining() => return,
-                        result = inspected => result,
-                    };
-                    if let Ok(Some(action)) = result {
-                        match action {
-                            Action::Repair(job) => worker.dispatch(job).await,
-                            Action::Archive { workspace, url } => {
-                                if let Err(error) =
-                                    api.archive_merged_workspace(workspace, url).await
-                                {
-                                    tracing::warn!(?error, "Could not archive merged workspace");
-                                }
-                            }
+                if let Some(changes) = changes {
+                    events.track(id, changes);
+                }
+                match action {
+                    Some(Action::Repair(job)) => self.dispatch(job).await,
+                    Some(Action::Archive { workspace, url }) => {
+                        if let Err(error) = api.archive_merged_workspace(workspace, url).await {
+                            tracing::warn!(?error, "Could not archive merged workspace");
                         }
                     }
+                    None => {}
                 }
             }
-        });
+        }
     }
 
     fn schedule(
@@ -248,7 +321,12 @@ impl Follower {
         Some(due)
     }
 
-    fn inspect(&self, record: &PersistedWorkspaceRecord) -> Option<Action> {
+    fn inspect(
+        &self,
+        record: &PersistedWorkspaceRecord,
+        changed_at: Option<Instant>,
+        changes: &mut Option<watch::Receiver<Instant>>,
+    ) -> Option<Action> {
         let config = self.config.get().ok()?;
         let mut work = record.github.clone().unwrap_or_default();
         let follow = mode(&work, &config);
@@ -259,7 +337,9 @@ impl Follower {
         if follow == PrFollow::Off && !auto {
             return None;
         }
-        let status = self.runtime.follow_status(&record.cwd)?;
+        let observed = self.runtime.follow_status(&record.cwd, changed_at)?;
+        *changes = observed.changes;
+        let status = observed.status;
         let url = status["url"].as_str()?;
         let head = status["headSha"].as_str().filter(|sha| sha.len() >= 7)?;
         let id = &record.workspace_id;

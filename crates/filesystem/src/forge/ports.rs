@@ -542,6 +542,16 @@ pub struct GithubAccount {
 
 /// Blocking forge runtime.
 pub trait ForgeRuntime: std::fmt::Debug + Send {
+    /// Subscribe to status invalidations for a verified open pull at `url` with `number`.
+    /// A missing receiver leaves the checkout on its usual polling schedule.
+    fn follow_github(
+        &self,
+        _url: &str,
+        _number: u64,
+    ) -> Option<tokio::sync::watch::Receiver<std::time::Instant>> {
+        None
+    }
+
     /// Refresh the lease of a connection viewing an authorized pull.
     fn watch_github(&self, _url: &str, _key: &str, _notify: GithubNotify) -> GithubWatch {
         GithubWatch::Unsupported

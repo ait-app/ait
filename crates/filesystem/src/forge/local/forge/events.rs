@@ -1,4 +1,4 @@
-//! Share one short-lived event stream per open GitHub pull. Notifications carry
+//! Share one event stream per open GitHub pull. Notifications carry
 //! invalidations only. The gh CLI owns credentials, subscriptions and reconnects.
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -10,6 +10,7 @@ use std::time::Duration;
 use crate::forge::ports::GithubNotify;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
+use tokio::sync::watch;
 use tokio::time::{Instant, sleep_until};
 
 const EVENTS: &str = concat!(
@@ -20,6 +21,7 @@ const EVENTS: &str = concat!(
 );
 const HOLD: Duration = Duration::from_secs(30);
 const RENEW: Duration = Duration::from_hours(24);
+const MAX_STREAMS: usize = 3;
 
 #[derive(Clone, Default)]
 pub(super) struct Streams(Arc<Mutex<BTreeMap<String, Stream>>>, Arc<AtomicBool>);
@@ -28,7 +30,29 @@ impl std::fmt::Debug for Streams {
         f.write_str("Streams")
     }
 }
-type Clients = Arc<Mutex<BTreeMap<String, (Instant, GithubNotify)>>>;
+type Clients = Arc<Subscribers>;
+struct Subscribers {
+    viewers: Mutex<BTreeMap<String, (Instant, GithubNotify)>>,
+    changes: watch::Sender<std::time::Instant>,
+}
+
+impl Default for Subscribers {
+    fn default() -> Self {
+        Self {
+            viewers: Mutex::default(),
+            changes: watch::Sender::new(std::time::Instant::now()),
+        }
+    }
+}
+
+impl Subscribers {
+    fn viewer_expiry(&self) -> Option<Instant> {
+        let mut viewers = self.viewers.lock().ok()?;
+        viewers.retain(|_, (expires, _)| *expires > Instant::now());
+        viewers.values().map(|(expires, _)| *expires).min()
+    }
+}
+
 struct Stream {
     clients: Clients,
     worker: tokio::task::JoinHandle<()>,
@@ -50,41 +74,83 @@ impl Streams {
         key: &str,
         notify: GithubNotify,
     ) -> bool {
-        let Ok(mut entries) = self.0.lock() else {
-            return false;
-        };
-        entries.retain(|_, stream| !stream.worker.is_finished());
+        self.subscribe(executable, url, true, |clients| {
+            let mut viewers = clients.viewers.lock().ok()?;
+            if viewers.len() >= 64 && !viewers.contains_key(key) {
+                return None;
+            }
+            viewers.insert(key.to_owned(), (Instant::now() + HOLD, notify));
+            Some(())
+        })
+        .is_some()
+    }
 
-        if !entries.contains_key(url) && entries.len() >= 3 {
-            return false;
+    /// Keep the shared listener alive while at least one checkout holds a receiver.
+    pub(super) fn follow(
+        &self,
+        executable: &Path,
+        url: &str,
+        number: u64,
+    ) -> Option<watch::Receiver<std::time::Instant>> {
+        let path = url.strip_prefix("https://github.com/")?;
+        let repo = path.strip_suffix(&format!("/pull/{number}"))?;
+        let (owner, name) = repo.split_once('/')?;
+        if number == 0
+            || ![owner, name].into_iter().all(|part| {
+                !matches!(part, "" | "." | "..")
+                    && part
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+            })
+        {
+            return None;
         }
-        if !entries.contains_key(url) {
-            let clients = Clients::default();
-            let Ok(mut subscribers) = clients.lock() else {
-                return false;
-            };
-            subscribers.insert(key.to_owned(), (Instant::now() + HOLD, notify));
-            drop(subscribers);
-            let worker = tokio::spawn(listen(
-                executable.to_owned(),
-                url.to_owned(),
-                clients.clone(),
-                self.1.clone(),
-            ));
-            entries.insert(url.to_owned(), Stream { clients, worker });
-            return true;
+        self.subscribe(executable, url, false, |clients| {
+            Some(clients.changes.subscribe())
+        })
+    }
+
+    fn subscribe<T>(
+        &self,
+        executable: &Path,
+        url: &str,
+        foreground: bool,
+        attach: impl FnOnce(&Subscribers) -> Option<T>,
+    ) -> Option<T> {
+        if self.unsupported() {
+            return None;
         }
-        let Some(stream) = entries.get(url) else {
-            return false;
-        };
-        let Ok(mut clients) = stream.clients.lock() else {
-            return false;
-        };
-        if clients.len() >= 64 && !clients.contains_key(key) {
-            return false;
+        let mut entries = self.0.lock().ok()?;
+        entries.retain(|_, stream| !stream.worker.is_finished());
+        if let Some(stream) = entries.get(url) {
+            return attach(&stream.clients);
         }
-        clients.insert(key.to_owned(), (Instant::now() + HOLD, notify));
-        true
+        let runtime = tokio::runtime::Handle::try_current().ok()?;
+        // Reuse dormant slots before displacing anyone still following a PR.
+        if entries.len() >= MAX_STREAMS {
+            entries.retain(|_, stream| lease(&stream.clients).is_some());
+        }
+        if entries.len() >= MAX_STREAMS {
+            if !foreground {
+                return None;
+            }
+            let replace = entries
+                .iter()
+                .find(|(_, stream)| stream.clients.viewer_expiry().is_none())?
+                .0
+                .clone();
+            entries.remove(&replace);
+        }
+        let clients = Clients::default();
+        let subscription = attach(&clients)?;
+        let worker = runtime.spawn(listen(
+            executable.to_owned(),
+            url.to_owned(),
+            clients.clone(),
+            self.1.clone(),
+        ));
+        entries.insert(url.to_owned(), Stream { clients, worker });
+        Some(subscription)
     }
 }
 
@@ -142,8 +208,11 @@ impl Batch {
         }
     }
     fn emit(&mut self, clients: &Clients) {
-        if let Ok(clients) = clients.lock() {
-            for (expires, notify) in clients.values() {
+        if self.dirty & 1 != 0 {
+            clients.changes.send_replace(std::time::Instant::now());
+        }
+        if let Ok(viewers) = clients.viewers.lock() {
+            for (expires, notify) in viewers.values() {
                 if *expires > Instant::now() {
                     notify(self.dirty);
                 }
@@ -155,9 +224,9 @@ impl Batch {
 }
 
 fn lease(clients: &Clients) -> Option<Instant> {
-    let mut clients = clients.lock().ok()?;
-    clients.retain(|_, (expires, _)| *expires > Instant::now());
-    clients.values().map(|(expires, _)| *expires).min()
+    clients
+        .viewer_expiry()
+        .or_else(|| (!clients.changes.is_closed()).then(|| Instant::now() + HOLD))
 }
 
 #[derive(Default)]
@@ -244,18 +313,28 @@ async fn session(
             return;
         };
         tokio::select! {
-        biased;
-        ()=sleep_until(expiry)=>{},
-        ()=sleep_until(renew)=>break,
-        ()=sleep_until(batch.deliver.unwrap_or(renew)),if batch.deliver.is_some()=>batch.emit(clients),
-        line=status.next_line()=>match line { Ok(Some(text))=>{
-            if text.contains(r#"unknown command "event""#) || text.contains(r#"unknown command "listen""#) || text.contains("unknown flag: --follow") {
-                unsupported.store(true,Ordering::Relaxed);
-                return;
-            }
-            batch.status(&text);
-        },_=>break },
-        line=events.next_line()=>match line {Ok(Some(text))=>batch.event(&text),_=>break }
+            biased;
+            () = clients.changes.closed(), if !clients.changes.is_closed() => {},
+            () = sleep_until(expiry) => {},
+            () = sleep_until(renew) => break,
+            () = sleep_until(batch.deliver.unwrap_or(renew)), if batch.deliver.is_some() => {
+                batch.emit(clients);
+            },
+            line = status.next_line() => {
+                let Ok(Some(text)) = line else { break };
+                if text.contains(r#"unknown command "event""#)
+                    || text.contains(r#"unknown command "listen""#)
+                    || text.contains("unknown flag: --follow")
+                {
+                    unsupported.store(true, Ordering::Relaxed);
+                    return;
+                }
+                batch.status(&text);
+            },
+            line = events.next_line() => {
+                let Ok(Some(text)) = line else { break };
+                batch.event(&text);
+            },
         }
     }
     let _ = child.kill().await;

@@ -5,7 +5,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use super::{
-    CheckoutIdentity, Entry, Inner, PullRequestStatusRead, WorkspaceRuntime, forge, reads,
+    CheckoutIdentity, Entry, FollowStatus, Inner, PullRequestStatusRead, WorkspaceRuntime, forge,
+    reads,
 };
 use crate::forge::ports::{ForgeRuntime, ForgeRuntimeError, PullRequestObservations};
 use crate::forge::service::Forge;
@@ -130,15 +131,25 @@ impl Entry {
 }
 
 impl WorkspaceRuntime {
-    /// Follow a checkout with the directory refresh schedule, including its backoff.
-    /// Join an existing read, and never act on a cached result after a read failure.
+    /// Observe the current PR of `requested`, sharing the directory's refresh schedule.
+    /// A `changed_at` signal only bypasses reads older than the event. Returns no status
+    /// on failure or when the checkout no longer has a GitHub pull request.
     #[must_use]
-    pub fn follow_status(&self, requested: &str) -> Option<serde_json::Value> {
+    pub fn follow_status(
+        &self,
+        requested: &str,
+        changed_at: Option<Instant>,
+    ) -> Option<FollowStatus> {
         let cwd = existing_directory(requested).ok()?;
         let identity = self.inner.git.identity(&cwd).ok()?;
         identity.remote.as_ref()?;
         let observation = self.with_entry(&cwd, requested, |entry| {
             entry.set_forge_identity(identity);
+            if changed_at
+                .is_some_and(|at| entry.forge_read.started_at.is_none_or(|start| start < at))
+            {
+                return Some(Observation::Pending(entry.start_forge()));
+            }
             if let Some(flight) = &entry.flight {
                 return Some(Observation::Pending(flight.clone()));
             }
@@ -157,12 +168,20 @@ impl WorkspaceRuntime {
             Observation::Cached(read) => read,
             Observation::Pending(flight) => flight.run(&self.inner, &cwd)?.as_ref().ok()?.clone(),
         };
-        if read.status.as_ref()?.forge != "github" {
+        let pr = read.status.as_ref()?;
+        if pr.forge != "github" {
             return None;
         }
+        let changes = pr
+            .number
+            .filter(|_| pr.state == "open" && !pr.is_merged)
+            .and_then(|number| self.inner.forge.follow_github(&pr.url, number));
         let mut payload =
             crate::forge::rpc::pull_request_status_event(requested, Arc::unwrap_or_clone(read))?;
-        Some(payload["status"].take())
+        Some(FollowStatus {
+            status: payload["status"].take(),
+            changes,
+        })
     }
 
     /// Build the Host Forge service using this runtime for current PR observations and
