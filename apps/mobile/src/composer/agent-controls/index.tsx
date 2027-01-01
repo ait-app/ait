@@ -11,9 +11,11 @@ import {
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { router } from "expo-router";
+import { Lock } from "lucide-react-native";
 import { View, Text, Keyboard, useWindowDimensions, type LayoutChangeEvent } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useShallow } from "zustand/shallow";
+import { AdaptiveRenameModal } from "@/components/rename-modal";
 import { AgentFeaturesControl } from "./features-menu";
 import {
   getAgentFeatureIcon,
@@ -110,6 +112,7 @@ const EMPTY_AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [];
 interface ControlledAgentControlsProps {
   provider: string;
   selectedModelId?: string;
+  fixedModel?: ReactElement;
   onSelectModel?: (modelId: string) => void;
   onSelectProviderAndModel?: (provider: string, modelId: string) => void;
   thinkingOptions?: AgentControlOption[];
@@ -135,6 +138,7 @@ interface ControlledAgentControlsProps {
 }
 
 export interface DraftAgentControlsProps {
+  cloudEnvironmentEditor?: { initialValue: string; close: () => void };
   providerDefinitions: AgentProviderDefinition[];
   selectedProvider: AgentProvider | null;
   modeOptions: AgentMode[];
@@ -219,17 +223,17 @@ function getModeProviderDefinitions(modeControl: AgentModeControlValue | null) {
 type ActiveSheet = "thinking" | null;
 
 function resolveHasAnyControl({
-  canSelectModel,
+  hasModel,
   thinkingOptions,
   features,
   hasMode,
 }: {
-  canSelectModel: boolean;
+  hasModel: boolean;
   thinkingOptions: AgentControlOption[] | undefined;
   features: AgentFeature[] | undefined;
   hasMode: boolean;
 }) {
-  return canSelectModel || Boolean(thinkingOptions?.length) || Boolean(features?.length) || hasMode;
+  return hasModel || Boolean(thinkingOptions?.length) || Boolean(features?.length) || hasMode;
 }
 
 function toComboboxOptions(options: AgentControlOption[] | undefined): ComboboxOption[] {
@@ -303,6 +307,7 @@ function pickDesktopModel({
 
 type AgentControlsSlice = {
   provider: string;
+  cloudModelLocked: boolean;
   cwd: string | null;
   runtimeModelId: string | null;
   runtimeThinkingOptionId: string | null;
@@ -323,8 +328,13 @@ function selectAgentControlsSlice(
   if (!currentAgent) {
     return null;
   }
+  const sessionId = currentAgent.runtimeInfo?.sessionId ?? currentAgent.persistence?.sessionId;
   return {
     provider: currentAgent.provider,
+    // Cloud exec accepts a model only when creating the thread. Empty drafts can still change it.
+    cloudModelLocked:
+      currentAgent.provider === "codex-cloud" &&
+      (currentAgent.status === "running" || Boolean(sessionId && !sessionId.startsWith("draft:"))),
     cwd: currentAgent.cwd,
     runtimeModelId: currentAgent.runtimeInfo?.model ?? null,
     runtimeThinkingOptionId: currentAgent.runtimeInfo?.thinkingOptionId ?? null,
@@ -393,6 +403,7 @@ function buildOpenChangeHandler(
 function ControlledAgentControls({
   provider,
   selectedModelId,
+  fixedModel,
   onSelectModel,
   onSelectProviderAndModel,
   thinkingOptions,
@@ -441,6 +452,7 @@ function ControlledAgentControls({
   const thinkingAnchorRef = useRef<View>(null);
 
   const canSelectModel = Boolean(onSelectModel);
+  const hasModel = canSelectModel || Boolean(fixedModel);
   const canSelectThinking = Boolean(
     (onSelectThinkingOption && thinkingOptions && thinkingOptions.length > 0) ||
     selectedThinkingOptionId,
@@ -459,7 +471,7 @@ function ControlledAgentControls({
   );
 
   const hasAnyControl = resolveHasAnyControl({
-    canSelectModel,
+    hasModel,
     thinkingOptions,
     features,
     hasMode: modeControl !== null && modeControl !== undefined,
@@ -480,13 +492,13 @@ function ControlledAgentControls({
   );
   const controlPresence = useMemo(
     () => ({
-      hasModel: canSelectModel,
+      hasModel,
       hasThinking: canSelectThinking,
       hasMode: modeControl !== null && modeControl !== undefined,
       features: featureControls,
       fontScale,
     }),
-    [canSelectModel, canSelectThinking, featureControls, fontScale, modeControl],
+    [hasModel, canSelectThinking, featureControls, fontScale, modeControl],
   );
   const presentation = useMemo(() => resolveComposerControlPresentation(density), [density]);
   const layoutContextValue = useMemo(
@@ -639,7 +651,8 @@ function ControlledAgentControls({
   return (
     <ComposerControlLayoutProvider value={layoutContextValue}>
       <View style={styles.container} onLayout={handleLayout}>
-        {!isCompact ? (
+        {fixedModel}
+        {!isCompact || fixedModel ? (
           <DesktopAgentControlsContent
             provider={provider}
             selectedModelId={selectedModelId}
@@ -1413,7 +1426,7 @@ export const AgentControls = memo(function AgentControls({
 
   const handleSelectModel = useCallback(
     async (modelId: string) => {
-      if (!client || !agentProvider) {
+      if (!client || !agentProvider || agent?.cloudModelLocked) {
         return;
       }
       await gate.run(async () => {
@@ -1456,6 +1469,7 @@ export const AgentControls = memo(function AgentControls({
     [
       agentId,
       agentProvider,
+      agent?.cloudModelLocked,
       agent?.thinkingOptionId,
       models,
       supportsConfigApply,
@@ -1615,7 +1629,7 @@ export const AgentControls = memo(function AgentControls({
       provider: agentProvider,
       providerDefinitions: modeProviderDefinitions,
       models: {
-        providers: agentModelSelectorProviders,
+        providers: agent?.cloudModelLocked ? [] : agentModelSelectorProviders,
         selectedProvider: agentProvider,
         selectedModelId: presetRestricted ? null : activeModelId,
         select: handleSelectCommandCenterModel,
@@ -1635,6 +1649,7 @@ export const AgentControls = memo(function AgentControls({
     }),
     [
       activeModelId,
+      agent?.cloudModelLocked,
       agent?.features,
       agentId,
       agentModelSelectorProviders,
@@ -1679,6 +1694,7 @@ export const AgentControls = memo(function AgentControls({
     return null;
   }
 
+  const modelHint = agent.cloudModelLocked ? t("agentControls.cloud.modelLocked") : null;
   return (
     <>
       {commandCenterRegistration}
@@ -1688,7 +1704,18 @@ export const AgentControls = memo(function AgentControls({
         selectedModelId={modelSelection.activeModelId ?? undefined}
         modelPresets={modelPresets}
         orchestrationConfig={orchestrationConfig}
-        onSelectModel={handleSelectModel}
+        fixedModel={
+          modelHint ? (
+            <AgentControlTrigger
+              icon={Lock}
+              surface="toolbar"
+              label={modelSelection.displayModel}
+              accessibilityLabel={`${modelSelection.displayModel}. ${modelHint}`}
+              onPress={() => toast.show(modelHint, { variant: "info" })}
+            />
+          ) : undefined
+        }
+        onSelectModel={agent.cloudModelLocked ? undefined : handleSelectModel}
         agentProfiles={agentProfiles}
         onApplyAgentProfile={agentProfiles?.applyProfile}
         onEditAgentProfiles={handleEditAgentProfiles}
@@ -1712,6 +1739,7 @@ export const AgentControls = memo(function AgentControls({
 });
 
 export function DraftAgentControls({
+  cloudEnvironmentEditor,
   providerDefinitions,
   selectedProvider,
   modeOptions,
@@ -1814,6 +1842,28 @@ export function DraftAgentControls({
 
   return (
     <>
+      {cloudEnvironmentEditor && selectedProvider === "codex-cloud" && (
+        <AdaptiveRenameModal
+          visible
+          title={t("agentControls.cloud.title")}
+          submitLabel={t("common.actions.save")}
+          initialValue={cloudEnvironmentEditor.initialValue}
+          testID="cloud-environment"
+          maxLength={256}
+          onClose={cloudEnvironmentEditor.close}
+          onSubmit={(input) => {
+            const id = input.trim();
+            if (
+              !/^[a-z0-9_.][a-z0-9_.-]{0,255}$/i.test(id) ||
+              id === "auto" ||
+              id === "__enter__"
+            ) {
+              throw new Error(t("agentControls.cloud.invalid"));
+            }
+            onSetFeature?.("environmentId", id);
+          }}
+        />
+      )}
       <ControlledAgentControls
         provider={selectedProvider ?? ""}
         modelSelectorProviders={modelSelectorProviders}

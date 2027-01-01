@@ -203,7 +203,7 @@ fn seed(state: &std::path::Path) {
     archived.archived_at = Some("2026-09-19T00:00:00.000Z".to_owned());
     std::fs::write(
         agents.join("agents.json"),
-        serde_json::to_vec_pretty(&[parent, child, handoff, detached, archived])
+        serde_json::to_vec_pretty(&json!({"agents":[parent, child, handoff, detached, archived]}))
             .expect("Agents should encode"),
     )
     .expect("Agent registry should be writable");
@@ -269,7 +269,7 @@ fn workspace(id: &str) -> PersistedWorkspaceRecord {
         branch: Some("main".to_owned()),
         worktree_root: Some("/repo".to_owned()),
         base_branch: None,
-        is_paseo_owned_worktree: false,
+        is_managed_worktree: false,
         main_repo_root: None,
         created_at: "2026-09-20T00:00:00.000Z".to_owned(),
         updated_at: "2026-09-20T00:00:00.000Z".to_owned(),

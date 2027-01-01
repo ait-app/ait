@@ -13,7 +13,7 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{MAX_BACKOFF, RETRY};
+use super::backoff::{self, Backoff};
 
 /// What the center last confirmed, and on which logical link.
 pub(super) type Sent = Option<(Option<Uuid>, Value)>;
@@ -59,22 +59,13 @@ pub(super) async fn run<T: Send + Sync>(
 ) {
     let mut state = center.state();
     let mut sent: Sent = None;
-    let mut backoff = RETRY;
+    let mut backoff = Backoff::new();
     loop {
         // Release the watch borrows before awaiting the call.
         let link = state.borrow_and_update().clone();
         let current = body(&source.borrow_and_update());
-        let pause = match publish(publication, center.as_ref(), &link, current, &mut sent).await {
-            Attempt::Retry => {
-                let pause = backoff;
-                backoff = (backoff * 2).min(MAX_BACKOFF);
-                pause
-            }
-            Attempt::Settled => {
-                backoff = RETRY;
-                Duration::MAX
-            }
-        };
+        let attempt = publish(publication, center.as_ref(), &link, current, &mut sent).await;
+        let pause = backoff.after(attempt == Attempt::Retry);
         tokio::select! {
             () = cancel.cancelled() => return,
             link = state.changed() => if link.is_err() { return },
@@ -86,7 +77,7 @@ pub(super) async fn run<T: Send + Sync>(
                     tokio::time::sleep(coalesce).await;
                 }
             }
-            () = tokio::time::sleep(pause), if pause != Duration::MAX => {}
+            () = backoff::pause(pause) => {}
         }
     }
 }

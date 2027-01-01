@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   onOpenChat: vi.fn(),
   status: "online",
   grant: "operate" as ShareSetting["permission"] | undefined,
+  scope: undefined as ShareSetting["resourceKind"] | undefined,
   workspaces: new Map<string, Partial<WorkspaceDescriptor>>(),
 }));
 
@@ -39,6 +40,11 @@ vi.mock("@/bots/workspace-bot-tab", () => ({
     </div>
   ),
 }));
+vi.mock("./super-workspace-projects-section", () => ({
+  SuperWorkspaceProjectsSection: (props: Record<string, unknown>) => (
+    <div data-testid="projects-section">{JSON.stringify(props)}</div>
+  ),
+}));
 vi.mock("@/components/sharing/share-manager-sheet", () => ({
   ShareManagerSheet: ({ target }: { target: ShareResourceTarget | null }) =>
     target ? <div data-testid="manager">{JSON.stringify(target)}</div> : null,
@@ -52,7 +58,14 @@ vi.mock("@/runtime/host-runtime", () => ({
     {
       serverId: "shared:grant",
       label: "Lee · Studio",
-      connections: [{ type: "accountRelay", shareId: "grant", sharePermission: state.grant }],
+      connections: [
+        {
+          type: "accountRelay",
+          shareId: "grant",
+          sharePermission: state.grant,
+          shareResourceKind: state.scope,
+        },
+      ],
     },
   ],
   isSharedResourceHost: (host: { serverId: string }) => host.serverId.startsWith("shared:"),
@@ -100,6 +113,7 @@ beforeEach(async () => {
   state.onOpenChat.mockClear();
   state.status = "online";
   state.grant = "operate";
+  state.scope = undefined;
   state.workspaces.clear();
   const workspace = {
     id: "ws",
@@ -116,6 +130,7 @@ beforeEach(async () => {
 afterEach(cleanup);
 
 const SUPER_WORKSPACE: WorkspaceDescriptor["superWorkspace"] = { members: [] };
+const ISOLATED_DIRECTORY = { sourceDirectory: "/work/notes" };
 
 describe("workspace settings", () => {
   it.each([
@@ -127,6 +142,20 @@ describe("workspace settings", () => {
       "sandboxedWorktree",
     ],
     [{ workspaceKind: "directory", superWorkspace: SUPER_WORKSPACE }, "Super workspace", "local"],
+    [
+      { workspaceKind: "directory", isolatedDirectory: ISOLATED_DIRECTORY },
+      "Isolated copy",
+      "isolatedDirectory",
+    ],
+    [
+      {
+        workspaceKind: "directory",
+        isolatedDirectory: ISOLATED_DIRECTORY,
+        sandbox: "worktree_writes",
+      },
+      "Sandboxed copy",
+      "sandboxedDirectory",
+    ],
     [{ readOnly: true }, "Read-only", "readOnly"],
     [{ readOnly: true, sandbox: "worktree_writes" }, "Read-only", "readOnly"],
   ] as const)(
@@ -142,11 +171,73 @@ describe("workspace settings", () => {
       expect(screen.getByText(label)).toBeTruthy();
       expect(screen.getByText(i18n.t(`workspace.settings.policy.${policy}`))).toBeTruthy();
       expect(Boolean(screen.queryByText("MCP tools"))).toBe(
-        policy === "sandboxedWorktree" || policy === "readOnly",
+        policy === "sandboxedWorktree" || policy === "sandboxedDirectory" || policy === "readOnly",
       );
       expect(await screen.findByText("Not shared")).toBeTruthy();
     },
   );
+
+  describe("projects of a super workspace", () => {
+    const members = [
+      {
+        projectId: "p1",
+        name: "ait",
+        worktreeRoot: "/data/worktrees/holy-gorilla/ait",
+        branch: "holy-gorilla",
+      },
+    ];
+    const section = () => JSON.parse(screen.getByTestId("projects-section").textContent!);
+    beforeEach(() => {
+      for (const [key, workspace] of state.workspaces) {
+        state.workspaces.set(key, { ...workspace, superWorkspace: { members } });
+      }
+    });
+
+    it("follow the isolation level, for a super workspace only", async () => {
+      const view = show();
+      expect(section()).toEqual({
+        serverId: "host",
+        workspaceId: "ws",
+        members,
+        online: true,
+        canManage: true,
+      });
+      const isolation = screen.getByText("Isolation level");
+      const sharing = await screen.findByText("Sharing status");
+      const projects = screen.getByTestId("projects-section");
+      const follows = Node.DOCUMENT_POSITION_FOLLOWING;
+      expect(isolation.compareDocumentPosition(projects) & follows).toBeTruthy();
+      expect(projects.compareDocumentPosition(sharing) & follows).toBeTruthy();
+      view.unmount();
+
+      state.workspaces.set("host/ws", {
+        ...state.workspaces.get("host/ws"),
+        superWorkspace: undefined,
+      });
+      show();
+      expect(screen.queryByTestId("projects-section")).toBeNull();
+      expect(await screen.findByText("Not shared")).toBeTruthy();
+    });
+
+    it.each([
+      ["node", "operate", true],
+      ["node", "viewer", false],
+      ["project", "operate", false],
+      ["workspace", "operate", false],
+      ["agent", "operate", false],
+    ] as const)("for a guest of a %s share who can %s: manage %s", (scope, grant, canManage) => {
+      state.scope = scope;
+      state.grant = grant;
+      show("shared:grant");
+      expect(section()).toMatchObject({ serverId: "shared:grant", canManage });
+    });
+
+    it("stay listed while the host is offline", () => {
+      state.status = "offline";
+      show();
+      expect(section()).toMatchObject({ members, online: false });
+    });
+  });
 
   it("shows only applicable shares, with scope, state and effective guest permissions", async () => {
     state.listShares.mockResolvedValue({

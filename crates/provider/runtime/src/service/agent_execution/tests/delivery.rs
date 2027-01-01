@@ -23,16 +23,13 @@ async fn queued_admission_is_independent_of_history_and_live_rows_survive_backfi
     let (restarted, registry) = worker(&fixture);
     let sent = restarted
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"after history","messageId":"after-history"}),
         )
         .await
         .unwrap();
     let finished = restarted
-        .execute(
-            "agent.finish.wait.request",
-            json!({"agentId":id,"timeoutMs":5000}),
-        )
+        .execute(Operation::Wait, json!({"agentId":id,"timeoutMs":5000}))
         .await
         .unwrap();
     let error = registry.get(id).unwrap().unwrap().last_error;
@@ -43,14 +40,14 @@ async fn queued_admission_is_independent_of_history_and_live_rows_survive_backfi
             .any(|request| request["method"] == "thread/timeline/list")
     );
     let tail = restarted
-        .execute("agent.timeline.get.request", json!({"agentId":id}))
+        .execute(Operation::Timeline, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(tail["entries"][0]["item"]["text"], "Newer reply");
     assert_eq!(tail["entries"][2]["item"]["text"], "Echo: after history");
     let older = restarted
         .execute(
-            "agent.timeline.get.request",
+            Operation::Timeline,
             json!({"agentId":id, "direction":"before",
         "cursor":tail["startCursor"]}),
         )
@@ -82,21 +79,21 @@ async fn completion_racing_interrupt_accepts_replacement_without_a_false_failure
     let id = created["agentId"].as_str().unwrap();
     execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"hang","messageId":"first"}),
         )
         .await
         .unwrap();
     let replacement = execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"replacement","messageId":"second"}),
         )
         .await
         .unwrap();
     assert_eq!(replacement["accepted"], true);
     let finished = execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(finished["lastMessage"], "Echo: replacement");
@@ -119,28 +116,25 @@ async fn interrupt_delivery_drains_new_work_and_retries_are_durable_and_payload_
     let send = json!({"agentId":id,"text":"hang","messageId":"first"});
     assert_eq!(
         execution
-            .execute("agent.message.send.request", send.clone())
+            .execute(Operation::Send, send.clone())
             .await
             .unwrap()["accepted"],
         true
     );
     assert_eq!(
-        execution
-            .execute("agent.message.send.request", send)
-            .await
-            .unwrap()["accepted"],
+        execution.execute(Operation::Send, send).await.unwrap()["accepted"],
         true
     );
     let replacement = json!({"agentId":id,"text":"replacement","messageId":"second"});
     assert_eq!(
         execution
-            .execute("agent.message.send.request", replacement.clone())
+            .execute(Operation::Send, replacement.clone())
             .await
             .unwrap()["accepted"],
         true
     );
     let finished = execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(finished["lastMessage"], "Echo: replacement");
@@ -164,7 +158,7 @@ async fn interrupt_delivery_drains_new_work_and_retries_are_durable_and_payload_
     let (restarted, _) = worker(&fixture);
     assert_eq!(
         restarted
-            .execute("agent.message.send.request", replacement)
+            .execute(Operation::Send, replacement)
             .await
             .unwrap()["accepted"],
         true
@@ -172,7 +166,7 @@ async fn interrupt_delivery_drains_new_work_and_retries_are_durable_and_payload_
     assert_eq!(
         restarted
             .execute(
-                "agent.message.send.request",
+                Operation::Send,
                 json!({"agentId":id,"text":"changed","messageId":"second"})
             )
             .await
@@ -198,32 +192,29 @@ async fn voice_exclusivity_blocks_interrupt_and_steer_without_reserving_or_deliv
     let id = created["agentId"].as_str().unwrap();
     let accepted = json!({"agentId":id,"text":"completed before voice","messageId":"before-voice"});
     execution
-        .execute("agent.message.send.request", accepted.clone())
+        .execute(Operation::Send, accepted.clone())
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(
         execution
-            .execute("internal.voice.send", json!({"agentId":id,"text":"hang"}))
+            .execute(Operation::VoiceSend, json!({"agentId":id,"text":"hang"}))
             .await
             .unwrap()["accepted"],
         true
     );
     assert_eq!(
-        execution
-            .execute("agent.message.send.request", accepted)
-            .await
-            .unwrap()["accepted"],
+        execution.execute(Operation::Send, accepted).await.unwrap()["accepted"],
         true
     );
     for behavior in ["interrupt", "steer"] {
         assert_eq!(
             execution
                 .execute(
-                    "agent.message.send.request",
+                    Operation::Send,
                     json!({"agentId":id,"text":"blocked","activeTurnBehavior":behavior})
                 )
                 .await
@@ -263,14 +254,14 @@ async fn startup_dispatches_only_unclaimed_fifo_inputs_and_keeps_uncertain_recei
         .unwrap();
     let (restarted, _) = worker(&fixture);
     let finished = restarted
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(finished["lastMessage"], "Echo: safe recovery");
     assert_eq!(
         restarted
             .execute(
-                "agent.message.send.request",
+                Operation::Send,
                 json!({"agentId":id,"text":"do not replay","messageId":"uncertain"})
             )
             .await
@@ -296,26 +287,20 @@ async fn native_commands_are_idempotent_and_do_not_interrupt_a_busy_foreground_t
     let created = create(&execution, &fixture).await;
     let id = created["agentId"].as_str().unwrap();
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"hang"}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":"hang"}))
         .await
         .unwrap();
     for (message, text) in [("goal-pause", "/goal pause"), ("compact-one", "/compact")] {
         let request = json!({"agentId":id,"text":text,"messageId":message});
         assert_eq!(
             execution
-                .execute("agent.message.send.request", request.clone())
+                .execute(Operation::Send, request.clone())
                 .await
                 .unwrap()["accepted"],
             true
         );
         assert_eq!(
-            execution
-                .execute("agent.message.send.request", request)
-                .await
-                .unwrap()["accepted"],
+            execution.execute(Operation::Send, request).await.unwrap()["accepted"],
             true
         );
     }
@@ -354,17 +339,17 @@ async fn native_commands_are_idempotent_and_do_not_interrupt_a_busy_foreground_t
                 .contains(&json!("goals"))
     }));
     execution
-        .execute("agent.cancel.request", json!({"agentId":id}))
+        .execute(Operation::Cancel, json!({"agentId":id}))
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     execution.shutdown().await.unwrap();
     let (execution, _) = worker(&fixture);
     let history = execution
-        .execute("agent.timeline.get.request", json!({"agentId":id}))
+        .execute(Operation::Timeline, json!({"agentId":id}))
         .await
         .unwrap();
     assert!(
@@ -387,7 +372,7 @@ async fn native_goal_continuations_acquire_and_release_the_host_foreground_turn(
     assert_eq!(
         execution
             .execute(
-                "agent.message.send.request",
+                Operation::Send,
                 json!({"agentId":id,"text":"/goal autonomous fixture"})
             )
             .await
@@ -395,7 +380,7 @@ async fn native_goal_continuations_acquire_and_release_the_host_foreground_turn(
         true
     );
     let finished = execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(finished["lastMessage"], "Echo: Goal completed");
@@ -419,7 +404,7 @@ async fn initial_native_goal_is_routed_before_creation_completes() {
     let (execution, _) = worker(&fixture);
     let created = execution
         .execute(
-            "agent.create.request",
+            Operation::Create,
             json!({
                 "config":{"provider":"codex","cwd":fixture.cwd},
                 "initialPrompt":"/goal autonomous fixture", "clientMessageId":"initial-goal"
@@ -428,10 +413,7 @@ async fn initial_native_goal_is_routed_before_creation_completes() {
         .await
         .unwrap();
     let finished = execution
-        .execute(
-            "agent.finish.wait.request",
-            json!({"agentId":created["agentId"]}),
-        )
+        .execute(Operation::Wait, json!({"agentId":created["agentId"]}))
         .await
         .unwrap();
     assert_eq!(finished["lastMessage"], "Echo: Goal completed");
@@ -480,19 +462,13 @@ async fn failed_queued_admission_does_not_block_an_independent_agent() {
         .unwrap();
     let (restarted, registry) = worker(&fixture);
     let finished = restarted
-        .execute(
-            "agent.finish.wait.request",
-            json!({"agentId":second,"timeoutMs":5000}),
-        )
+        .execute(Operation::Wait, json!({"agentId":second,"timeoutMs":5000}))
         .await
         .unwrap();
     assert_eq!(finished["lastMessage"], "Echo: independent input");
     // Independent lanes can finish in either order; observe the failed admission separately.
     let rejected = restarted
-        .execute(
-            "agent.finish.wait.request",
-            json!({"agentId":first,"timeoutMs":5000}),
-        )
+        .execute(Operation::Wait, json!({"agentId":first,"timeoutMs":5000}))
         .await
         .unwrap();
     assert_eq!(rejected["status"], "error");
@@ -533,25 +509,19 @@ async fn restart_resumes_large_completed_and_interrupted_histories_without_turn_
         let prompt = json!({"agentId":id,"text":"Continue","messageId":"after-restart"});
         assert_eq!(
             restarted
-                .execute("agent.message.send.request", prompt.clone())
+                .execute(Operation::Send, prompt.clone())
                 .await
                 .unwrap()["accepted"],
             true
         );
         let finished = restarted
-            .execute(
-                "agent.finish.wait.request",
-                json!({"agentId":id,"timeoutMs":5000}),
-            )
+            .execute(Operation::Wait, json!({"agentId":id,"timeoutMs":5000}))
             .await
             .unwrap();
         assert_eq!(finished["lastMessage"], "Echo: Continue");
         assert_eq!(registry.get(id).unwrap().unwrap().last_error, None);
         assert_eq!(
-            restarted
-                .execute("agent.message.send.request", prompt)
-                .await
-                .unwrap()["accepted"],
+            restarted.execute(Operation::Send, prompt).await.unwrap()["accepted"],
             true
         );
         restarted.shutdown().await.unwrap();
@@ -599,22 +569,19 @@ async fn malformed_display_history_fails_the_read_without_blocking_or_duplicatin
     let prompt = json!({"agentId":id,"text":"Continue","messageId":"failed-history"});
     assert_eq!(
         restarted
-            .execute("agent.timeline.get.request", json!({"agentId":id}))
+            .execute(Operation::Timeline, json!({"agentId":id}))
             .await,
         Err(ErrorCode::AgentIo)
     );
     for _ in 0..2 {
         let sent = restarted
-            .execute("agent.message.send.request", prompt.clone())
+            .execute(Operation::Send, prompt.clone())
             .await
             .unwrap();
         assert_eq!(sent["accepted"], true);
     }
     let finished = restarted
-        .execute(
-            "agent.finish.wait.request",
-            json!({"agentId":id,"timeoutMs":5000}),
-        )
+        .execute(Operation::Wait, json!({"agentId":id,"timeoutMs":5000}))
         .await
         .unwrap();
     assert_eq!(finished["lastMessage"], "Echo: Continue");
@@ -639,38 +606,31 @@ async fn idle_input_to_a_running_agent_is_refused_as_busy_without_a_receipt() {
     let created = create(&execution, &fixture).await;
     let id = created["agentId"].as_str().unwrap();
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"hang"}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":"hang"}))
         .await
         .unwrap();
     let notice = json!({"agentId":id,"text":"notice","messageId":"notice-1",
         "activeTurnBehavior":"idle"});
 
-    let refused = execution
-        .execute("agent.message.send.request", notice.clone())
-        .await;
-    let repeated = execution
-        .execute("agent.message.send.request", notice)
-        .await;
+    let refused = execution.execute(Operation::Send, notice.clone()).await;
+    let repeated = execution.execute(Operation::Send, notice).await;
 
     assert_eq!(refused, Err(ErrorCode::CatalogBusy));
     assert_eq!(repeated, Err(ErrorCode::CatalogBusy));
     execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"final answer","activeTurnBehavior":"steer"}),
         )
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     let admitted = execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"notice","messageId":"notice-2",
                 "activeTurnBehavior":"idle"}),
         )

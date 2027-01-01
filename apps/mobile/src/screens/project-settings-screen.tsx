@@ -106,10 +106,11 @@ export default function ProjectSettingsScreen({
   showBackToProjects,
 }: ProjectSettingsScreenProps) {
   const { projects } = useProjects();
-  const project = useMemo(
-    () => getProjectSummaryForHostProject(projects, serverId, projectId),
-    [projectId, projects, serverId],
-  );
+  const project = useMemo(() => {
+    const found = getProjectSummaryForHostProject(projects, serverId, projectId);
+    // The group of super workspaces is not a project to manage, even through an old link.
+    return found && isSuperWorkspaceProject(found) ? undefined : found;
+  }, [projectId, projects, serverId]);
   const selectedHost = getProjectHostEntry(project, serverId, projectId);
   const selectedSnapshot = useHostRuntimeSnapshot(serverId);
   const isHostGone =
@@ -217,10 +218,7 @@ function ProjectSettingsBody({
     [selectedHost.serverId, selectedHost.repoRoot],
   );
 
-  // The super workspace project has no checkout, so an ait.json saved there would do nothing.
-  const hasConfig = !isSuperWorkspaceProject(project);
   const readQuery = useQuery({
-    enabled: hasConfig,
     queryKey,
     queryFn: () => client.readProjectConfig(selectedHost.repoRoot),
     retry: false,
@@ -228,8 +226,8 @@ function ProjectSettingsBody({
   const refetchProjectConfig = readQuery.refetch;
   useFocusEffect(
     useCallback(() => {
-      if (hasConfig) void refetchProjectConfig();
-    }, [hasConfig, refetchProjectConfig]),
+      void refetchProjectConfig();
+    }, [refetchProjectConfig]),
   );
 
   const data = readQuery.data;
@@ -308,22 +306,20 @@ function ProjectSettingsBody({
         snapshot={editSnapshot}
       />
 
-      {hasConfig
-        ? renderContent({
-            readQuery,
-            loadedConfig,
-            loadedRevision,
-            hasUncommittedWorktreeSetupChanges,
-            readError,
-            selectedHost,
-            queryKey,
-            client,
-            onReload: handleReload,
-            isHostGone,
-            onBackToProjects,
-            showBackToProjects,
-          })
-        : null}
+      {renderContent({
+        readQuery,
+        loadedConfig,
+        loadedRevision,
+        hasUncommittedWorktreeSetupChanges,
+        readError,
+        selectedHost,
+        queryKey,
+        client,
+        onReload: handleReload,
+        isHostGone,
+        onBackToProjects,
+        showBackToProjects,
+      })}
     </View>
   );
 }

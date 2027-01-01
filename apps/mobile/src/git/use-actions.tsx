@@ -463,12 +463,12 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
   const hasRemote = gitStatus?.hasRemote ?? false;
   const upstreamRef = gitStatus?.upstreamRef ?? null;
   const remoteRef = gitStatus?.branchStatus?.remoteRef ?? null;
-  const isPaseoOwnedWorktree = gitStatus?.isPaseoOwnedWorktree ?? false;
+  const isManagedWorktree = gitStatus?.isManagedWorktree ?? false;
   const isOnBaseBranch = gitStatus?.currentBranch === baseRefLabel;
   const prActionStatus = hasPullRequest ? "idle" : prCreateStatus;
   const isDelivered = isWorkspaceDelivered({
     shouldPromoteReset,
-    isPaseoOwnedWorktree,
+    isManagedWorktree,
     initialBranchAvailable: Boolean(initialBranch),
     hasRemote,
     hasActiveAgents,
@@ -558,7 +558,7 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
       rememberedMergeMethod,
       onSelectMergeMethod: handleSelectMergeMethod,
       hasRemote,
-      isPaseoOwnedWorktree,
+      isManagedWorktree,
       initialBranchAvailable: Boolean(initialBranch),
       isOnBaseBranch,
       branchLabel,
@@ -639,7 +639,7 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
     rememberedMergeMethod,
     handleSelectMergeMethod,
     aheadCount,
-    isPaseoOwnedWorktree,
+    isManagedWorktree,
     initialBranch,
     isOnBaseBranch,
     branchLabel,

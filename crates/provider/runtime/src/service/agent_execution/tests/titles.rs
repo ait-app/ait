@@ -6,7 +6,7 @@ async fn first_prompt_titles_reach_create_get_list_and_restart_without_overwriti
     let (execution, registry) = worker(&fixture);
     let created = execution
         .execute(
-            "agent.create.request",
+            Operation::Create,
             json!({
                 "config":{"provider":"codex","cwd":fixture.cwd},
                 "initialPrompt":"  修复\n session 标题  "
@@ -18,7 +18,7 @@ async fn first_prompt_titles_reach_create_get_list_and_restart_without_overwriti
     assert_eq!(created["agent"]["title"], "修复 session 标题");
     assert_eq!(created["creation"]["agent"]["title"], "修复 session 标题");
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     for method in [
@@ -31,7 +31,10 @@ async fn first_prompt_titles_reach_create_get_list_and_restart_without_overwriti
         } else {
             json!({})
         };
-        let result = execution.execute(method, params).await.unwrap();
+        let result = execution
+            .execute(Operation::parse(method).unwrap(), params)
+            .await
+            .unwrap();
         let agent = if method == "agent.get.request" {
             &result["agent"]
         } else {
@@ -40,14 +43,11 @@ async fn first_prompt_titles_reach_create_get_list_and_restart_without_overwriti
         assert_eq!(agent["title"], "修复 session 标题", "{method}");
     }
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"Follow up"}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":"Follow up"}))
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(
@@ -55,16 +55,13 @@ async fn first_prompt_titles_reach_create_get_list_and_restart_without_overwriti
         Some("修复 session 标题")
     );
     execution
-        .execute(
-            "agent.update.request",
-            json!({"agentId":id,"name":"My title"}),
-        )
+        .execute(Operation::Update, json!({"agentId":id,"name":"My title"}))
         .await
         .unwrap();
     execution.shutdown().await.unwrap();
     let (restarted, _) = worker(&fixture);
     let result = restarted
-        .execute("agent.get.request", json!({"agentId":id}))
+        .execute(Operation::Get, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(result["agent"]["title"], "My title");
@@ -77,7 +74,7 @@ async fn deferred_first_prompt_and_local_history_recovery_fill_missing_titles() 
     let (execution, registry) = worker(&fixture);
     let created = execution
         .execute(
-            "agent.create.request",
+            Operation::Create,
             json!({
                 "config":{"provider":"codex","cwd":fixture.cwd}
             }),
@@ -88,13 +85,13 @@ async fn deferred_first_prompt_and_local_history_recovery_fill_missing_titles() 
     assert!(created["agent"]["title"].is_null());
     execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"First question"}),
         )
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(
@@ -112,10 +109,7 @@ async fn deferred_first_prompt_and_local_history_recovery_fill_missing_titles() 
     let before = registry.get(id).unwrap().unwrap();
     let native_calls = fixture.requests().len();
     let (restarted, reopened) = worker(&fixture);
-    let result = restarted
-        .execute("agent.list.request", json!({}))
-        .await
-        .unwrap();
+    let result = restarted.execute(Operation::List, json!({})).await.unwrap();
     assert_eq!(result["entries"][0]["agent"]["title"], "First question");
     assert_eq!(fixture.requests().len(), native_calls);
     let recovered = reopened.get(id).unwrap().unwrap();
@@ -137,7 +131,7 @@ async fn deferred_first_prompt_and_local_history_recovery_fill_missing_titles() 
         .unwrap();
     let (restarted, reopened) = worker(&fixture);
     restarted
-        .execute("agent.timeline.get.request", json!({"agentId":id}))
+        .execute(Operation::Timeline, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(
@@ -182,7 +176,7 @@ async fn imports_and_refreshes_use_native_titles_then_preview_then_user_history(
         }
         let imported = execution
             .execute(
-                "agent.import.request",
+                Operation::Import,
                 json!({
                     "providerId":"codex","providerHandleId":native,"cwd":fixture.cwd
                 }),
@@ -199,19 +193,19 @@ async fn imports_and_refreshes_use_native_titles_then_preview_then_user_history(
             })
             .unwrap();
         let refreshed = execution
-            .execute("agent.refresh.request", json!({"agentId":id}))
+            .execute(Operation::Refresh, json!({"agentId":id}))
             .await
             .unwrap();
         assert_eq!(refreshed["agent"]["title"], expected);
         execution
             .execute(
-                "agent.update.request",
+                Operation::Update,
                 json!({"agentId":id,"name":"Keep my title"}),
             )
             .await
             .unwrap();
         let refreshed = execution
-            .execute("agent.refresh.request", json!({"agentId":id}))
+            .execute(Operation::Refresh, json!({"agentId":id}))
             .await
             .unwrap();
         assert_eq!(refreshed["agent"]["title"], "Keep my title");

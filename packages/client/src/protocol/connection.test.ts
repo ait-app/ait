@@ -1086,7 +1086,7 @@ describe("Rust v1 connection", () => {
       const connected = client.connect();
       h.ready();
       await connected;
-      const status = client.getOnlineServiceStatus();
+      const status = client.getPublicationStatus();
       const request = h.last(0);
       h.sockets[0].message({
         type: "response",
@@ -1096,7 +1096,7 @@ describe("Rust v1 connection", () => {
           serverId: "stable",
           instanceId: "instance",
           platform: "linux",
-          status: { online: true, connecting: false, epoch: null, error: null },
+          hub: { status: { online: true, connecting: false, rejected: null, error: null } },
           management: { mode: "managed", phase: "running", binding: null },
         },
       });
@@ -1154,7 +1154,6 @@ describe("Rust v1 connection", () => {
       hub: {
         status: { online: false, connecting: false, error: null, rejected: null },
       },
-      relay: { online: false, connecting: false, epoch: null, error: null },
     };
     try {
       const connected = client.connect();
@@ -1485,6 +1484,81 @@ describe("Rust v1 connection", () => {
       expect(h.received.at(-1)).toEqual({
         type: "workspace.storage.scan.response",
         payload: { ...storage, requestId: "storage-1" },
+      });
+
+      h.send({ type: "workspace.storage.compact.request", requestId: "storage-2", pool: "pool-1" });
+      expect(h.last(4)).toMatchObject({
+        method: "workspace.storage.compact.request",
+        request_id: "storage-2",
+        params: { pool: "pool-1" },
+      });
+      const compacted = { outcomes: [] };
+      h.sockets[4].message({ type: "response", request_id: "storage-2", result: compacted });
+      expect(h.received.at(-1)).toEqual({
+        type: "workspace.storage.compact.response",
+        payload: { ...compacted, requestId: "storage-2" },
+      });
+
+      h.send({ type: "workspace.storage.doctor.request", requestId: "storage-3" });
+      expect(h.last(4)).toMatchObject({
+        method: "workspace.storage.doctor.request",
+        request_id: "storage-3",
+        params: {},
+      });
+      const doctor = { outcomes: [{ pool: "pool-1", ok: true }] };
+      h.sockets[4].message({ type: "response", request_id: "storage-3", result: doctor });
+      expect(h.received.at(-1)).toEqual({
+        type: "workspace.storage.doctor.response",
+        payload: { ...doctor, requestId: "storage-3" },
+      });
+    } finally {
+      h.transport.close();
+    }
+  });
+  it("sends turn rewinds and forks on the fifth connection with flat parameters", () => {
+    const h = harness();
+    try {
+      h.ready();
+      const rewind = { workspaceId: "w1", commit: "c0ffee" };
+      h.send({ type: "workspace.turn.rewind.request", requestId: "turn-1", ...rewind });
+      expect(h.last(4)).toMatchObject({
+        method: "workspace.turn.rewind.request",
+        request_id: "turn-1",
+        params: rewind,
+      });
+      const rewound = { commit: "c0ffee", error: null };
+      h.sockets[4].message({ type: "response", request_id: "turn-1", result: rewound });
+      expect(h.received.at(-1)).toEqual({
+        type: "workspace.turn.rewind.response",
+        payload: { ...rewound, requestId: "turn-1" },
+      });
+      const fork = { sourceWorkspaceId: "w1", commit: "c0ffee", title: "Second try" };
+      h.send({ type: "workspace.turn.fork.request", requestId: "turn-2", ...fork });
+      expect(h.last(4)).toMatchObject({
+        method: "workspace.turn.fork.request",
+        request_id: "turn-2",
+        params: fork,
+      });
+    } finally {
+      h.transport.close();
+    }
+  });
+  it("sends super workspace member edits on the fifth connection with flat parameters", () => {
+    const h = harness();
+    try {
+      h.ready();
+      const edit = { workspaceId: "w1", projectId: "p1" };
+      h.send({ type: "workspace.member.remove.request", requestId: "member-1", ...edit });
+      expect(h.last(4)).toMatchObject({
+        method: "workspace.member.remove.request",
+        request_id: "member-1",
+        params: edit,
+      });
+      const result = { workspace: null, error: "Last member", errorCode: "invalid_request" };
+      h.sockets[4].message({ type: "response", request_id: "member-1", result });
+      expect(h.received.at(-1)).toEqual({
+        type: "workspace.member.remove.response",
+        payload: { ...result, requestId: "member-1" },
       });
     } finally {
       h.transport.close();
@@ -2231,7 +2305,6 @@ describe("Rust admission retries", () => {
       expect(h.received[0]).toMatchObject({
         payload: {
           features: {
-            "terminal-restore-modes": true,
             "terminal-input-mode-replay": true,
             "terminal-size-ownership": true,
           },

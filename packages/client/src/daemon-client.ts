@@ -794,9 +794,33 @@ export type WorkspaceNotepadWritePayload = Extract<
   SessionOutboundMessage,
   { type: "workspace.notepad.write.response" }
 >["payload"];
+export type SuperWorkspaceMemberPayload = Extract<
+  SessionOutboundMessage,
+  { type: "workspace.member.add.response" }
+>["payload"];
+export type WorkspaceDirectoryApplyPayload = Extract<
+  SessionOutboundMessage,
+  { type: "workspace.directory.apply.response" }
+>["payload"];
+export type WorkspaceTurnRewindPayload = Extract<
+  SessionOutboundMessage,
+  { type: "workspace.turn.rewind.response" }
+>["payload"];
+export type WorkspaceTurnForkPayload = Extract<
+  SessionOutboundMessage,
+  { type: "workspace.turn.fork.response" }
+>["payload"];
 export type WorkspaceStoragePayload = Extract<
   SessionOutboundMessage,
   { type: "workspace.storage.get.response" }
+>["payload"];
+export type WorkspaceStorageCompactPayload = Extract<
+  SessionOutboundMessage,
+  { type: "workspace.storage.compact.response" }
+>["payload"];
+export type WorkspaceStorageDoctorPayload = Extract<
+  SessionOutboundMessage,
+  { type: "workspace.storage.doctor.response" }
 >["payload"];
 export type WorkspaceLabelListPayload = Extract<
   SessionOutboundMessage,
@@ -2088,7 +2112,7 @@ export class DaemonClient {
   sendHeartbeat(params: {
     deviceType: "web" | "mobile";
     focusedAgentId: string | null;
-    focusedTerminalId?: string | null;
+    focusedTerminalId: string | null;
     lastActivityAt: string;
     appVisible: boolean;
     appVisibilityChangedAt?: string;
@@ -2097,7 +2121,7 @@ export class DaemonClient {
       type: "session.heartbeat",
       deviceType: params.deviceType,
       focusedAgentId: params.focusedAgentId,
-      focusedTerminalId: params.focusedTerminalId ?? null,
+      focusedTerminalId: params.focusedTerminalId,
       lastActivityAt: params.lastActivityAt,
       appVisible: params.appVisible,
       appVisibilityChangedAt: params.appVisibilityChangedAt,
@@ -2648,6 +2672,33 @@ export class DaemonClient {
   scanWorkspaceStorage(): Promise<WorkspaceStoragePayload> {
     return this.sendNamespacedCorrelatedSessionRequest<"workspace.storage.scan.response">({
       message: { type: "workspace.storage.scan.request" },
+    });
+  }
+
+  /**
+   * Save the workspaces of one shared storage pool (or of every pool when `pool` is omitted), take
+   * the idle ones offline, compact, and bring them back.
+   */
+  compactWorkspaceStorage(
+    options: { pool?: string } = {},
+  ): Promise<WorkspaceStorageCompactPayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"workspace.storage.compact.response">({
+      message: {
+        type: "workspace.storage.compact.request",
+        ...(options.pool ? { pool: options.pool } : {}),
+      },
+    });
+  }
+
+  /**
+   * Check the health of one shared storage pool, or of every pool when `pool` is omitted.
+   */
+  doctorWorkspaceStorage(options: { pool?: string } = {}): Promise<WorkspaceStorageDoctorPayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"workspace.storage.doctor.response">({
+      message: {
+        type: "workspace.storage.doctor.request",
+        ...(options.pool ? { pool: options.pool } : {}),
+      },
     });
   }
 
@@ -5231,6 +5282,108 @@ export class DaemonClient {
     });
   }
 
+  /**
+   * Check out one more project into a super workspace. Requires `workspaceSuperMembers`.
+   * Failures the host understands resolve with `workspace: null` and an `error`.
+   */
+  addSuperWorkspaceMember(input: {
+    workspaceId: string;
+    projectId: string;
+  }): Promise<SuperWorkspaceMemberPayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"workspace.member.add.response">({
+      message: {
+        type: "workspace.member.add.request",
+        workspaceId: input.workspaceId,
+        projectId: input.projectId,
+      },
+      // A checkout of a large repository has no useful upper bound.
+      timeout: 0,
+    });
+  }
+
+  /**
+   * Delete one member's worktree, with its uncommitted changes, and take it off a super
+   * workspace. The branch stays. Requires `workspaceSuperMembers`; failures resolve as for
+   * `addSuperWorkspaceMember`.
+   */
+  removeSuperWorkspaceMember(input: {
+    workspaceId: string;
+    projectId: string;
+  }): Promise<SuperWorkspaceMemberPayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"workspace.member.remove.response">({
+      message: {
+        type: "workspace.member.remove.request",
+        workspaceId: input.workspaceId,
+        projectId: input.projectId,
+      },
+      // The project's own teardown command runs first.
+      timeout: 0,
+    });
+  }
+
+  /**
+   * Write an isolated directory's changes to the directory it was copied from. Requires
+   * `workspaceDirectoryApply`. Without `force`, files that changed on both sides are returned
+   * as `conflicts` and nothing is written. Failures the host understands resolve with an
+   * `error`.
+   */
+  applyWorkspaceDirectory(input: {
+    workspaceId: string;
+    force?: boolean;
+  }): Promise<WorkspaceDirectoryApplyPayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"workspace.directory.apply.response">({
+      message: {
+        type: "workspace.directory.apply.request",
+        workspaceId: input.workspaceId,
+        ...(input.force ? { force: true } : {}),
+      },
+      // Comparing a large directory has no useful upper bound.
+      timeout: 0,
+    });
+  }
+
+  /**
+   * Replace the files of a workspace with those a turn left behind; `commit` comes from that
+   * turn's Timeline entry. Requires `workspaceTurnCheckpoints`. Failures the host understands
+   * resolve with `commit: null` and an `error`.
+   */
+  rewindWorkspaceTurn(input: {
+    workspaceId: string;
+    commit: string;
+  }): Promise<WorkspaceTurnRewindPayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"workspace.turn.rewind.response">({
+      message: {
+        type: "workspace.turn.rewind.request",
+        workspaceId: input.workspaceId,
+        commit: input.commit,
+      },
+      // Agents finish what they are doing first, and a large tree takes a while to save.
+      timeout: 0,
+    });
+  }
+
+  /**
+   * Create a workspace with the files a turn left behind. Requires `workspaceTurnCheckpoints`.
+   * Failures the host understands resolve with `workspace: null` and an `error`.
+   */
+  forkWorkspaceTurn(input: {
+    sourceWorkspaceId: string;
+    commit: string;
+    branchName?: string;
+    title?: string;
+  }): Promise<WorkspaceTurnForkPayload> {
+    return this.sendNamespacedCorrelatedSessionRequest<"workspace.turn.fork.response">({
+      message: {
+        type: "workspace.turn.fork.request",
+        sourceWorkspaceId: input.sourceWorkspaceId,
+        commit: input.commit,
+        ...(input.branchName !== undefined ? { branchName: input.branchName } : {}),
+        ...(input.title !== undefined ? { title: input.title } : {}),
+      },
+      timeout: 0,
+    });
+  }
+
   async createPaseoWorktree(
     input: CreatePaseoWorktreeInput,
     requestId?: string,
@@ -5884,9 +6037,6 @@ export class DaemonClient {
 
   async getDaemonStatus(options?: DaemonStatusOptions): Promise<DaemonStatusPayload> {
     if (!this.lastServerInfoMessage) throw new DaemonConnectionError("Transport not connected");
-    if (this.lastServerInfoMessage?.features?.daemonStatusRpc !== true) {
-      throw new Error("Update the host to read daemon status.");
-    }
     return this.sendCorrelatedSessionRequest({
       requestId: options?.requestId,
       message: {
@@ -5894,12 +6044,6 @@ export class DaemonClient {
       },
       responseType: "daemon.get_status.response",
       timeout: options?.timeout,
-    });
-  }
-
-  async getOnlineServiceStatus() {
-    return this.sendNamespacedCorrelatedSessionRequest<"relay.status.response">({
-      message: { type: "relay.status.request" },
     });
   }
 
@@ -6495,7 +6639,6 @@ export class DaemonClient {
     name?: string,
     requestId?: string,
     options?: {
-      agentId?: string;
       command?: string;
       args?: string[];
       workspaceId?: string;
@@ -6504,14 +6647,10 @@ export class DaemonClient {
   ): Promise<CreateTerminalPayload> {
     const resolvedRequestId = this.createRequestId(requestId);
     const message = SessionInboundMessageSchema.parse({
+      ...options,
       type: "terminal.create.request",
       cwd,
       name,
-      agentId: options?.agentId,
-      command: options?.command,
-      args: options?.args,
-      ...(options?.workspaceId !== undefined ? { workspaceId: options.workspaceId } : {}),
-      ...(options?.size !== undefined ? { size: options.size } : {}),
       requestId: resolvedRequestId,
     });
     return this.sendCorrelatedRequest({

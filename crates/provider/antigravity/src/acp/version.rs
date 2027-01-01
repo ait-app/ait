@@ -27,6 +27,18 @@ impl Status {
         matches!(self, Self::Supported(_))
     }
 
+    /// Whether the installed CLI is a stable release older than `release`.
+    ///
+    /// An unverified version is not older, so a release Ait cannot parse keeps its features.
+    pub(crate) fn predates(&self, release: (u64, u64, u64)) -> bool {
+        match self {
+            Self::Supported(version) | Self::Legacy(version) => {
+                parse(version).is_some_and(|installed| installed < release)
+            }
+            Self::Unverified => false,
+        }
+    }
+
     /// Advisory guidance that never disables otherwise supported session operations.
     pub(crate) fn upgrade_guidance(&self) -> Option<String> {
         let (major, minor, patch) = COMPLETION_FIX_VERSION;

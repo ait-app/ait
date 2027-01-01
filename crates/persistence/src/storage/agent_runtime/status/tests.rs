@@ -203,20 +203,20 @@ fn an_unclosed_file_reports_when_it_last_changed() {
 }
 
 #[test]
-fn legacy_array_counts_as_closed_and_is_rewritten_as_a_document() {
+fn array_input_is_rejected_without_overwriting_the_file() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("agents.json");
-    std::fs::write(&path, serde_json::to_vec(&vec![record("legacy")]).unwrap()).unwrap();
-    let status = idle_store(&path);
-
-    assert_eq!(status.interrupted_since().unwrap(), None);
-    status
-        .update("legacy", titled("upgraded"), Durability::Immediate)
-        .unwrap();
-
-    let document = stored(&path);
-    assert_eq!(document["agents"][0]["title"], "upgraded");
-    assert!(document["lastChangedAt"].is_string());
+    for bytes in [
+        serde_json::to_vec(&[record("old")]).unwrap(),
+        b" [null, true, []]".to_vec(),
+    ] {
+        std::fs::write(&path, &bytes).unwrap();
+        assert_eq!(
+            AgentsStatus::new(path.clone()).initialize(),
+            Err(AgentRuntimeRegistryError::InvalidFile)
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
 }
 
 #[test]

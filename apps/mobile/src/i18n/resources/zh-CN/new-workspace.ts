@@ -6,6 +6,8 @@ export const newWorkspace = {
     local: "本地",
     worktree: "新建工作树",
     sandboxedWorktree: "沙箱化工作树",
+    isolatedDirectory: "隔离工作区",
+    sandboxedDirectory: "沙箱化隔离工作区",
     superWorkspace: "超级工作区",
     readOnly: "只读",
     label: "隔离",

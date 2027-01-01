@@ -3,6 +3,7 @@ import React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SUPER_WORKSPACE_PROJECT_KEY } from "@ait/protocol/super-workspace";
 import { ToastApiProvider } from "@/contexts/toast-context";
 import type { SidebarProjectEntry } from "@/hooks/use-sidebar-workspaces-list";
 import { useSidebarProjectPinStore } from "@/stores/sidebar-project-pin-store";
@@ -32,10 +33,11 @@ vi.mock("@/components/ui/context-menu", () => {
     ContextMenuItem: () => null,
     ContextMenuTrigger: ({
       children,
+      enabled = true,
       onPress,
       testID,
-    }: React.PropsWithChildren<{ onPress?: () => void; testID?: string }>) => (
-      <div data-testid={testID} onClick={onPress}>
+    }: React.PropsWithChildren<{ enabled?: boolean; onPress?: () => void; testID?: string }>) => (
+      <div data-testid={testID} data-context-menu={enabled} onClick={onPress}>
         {children}
       </div>
     ),
@@ -123,15 +125,15 @@ const project: SidebarProjectEntry = {
 
 const toastApi = { show: vi.fn(), copied: vi.fn(), error: vi.fn() };
 
-function renderProject(onWorkspacePress = vi.fn()) {
+function renderProject(onWorkspacePress = vi.fn(), entry: SidebarProjectEntry = project) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <ToastApiProvider api={toastApi}>
         <SidebarWorkspaceList
           workspaceGroups={[]}
           projectIconTargets={[]}
-          pinnedGroups={{ pinnedChats: [], unpinnedProjects: [project] }}
-          projects={[project]}
+          pinnedGroups={{ pinnedChats: [], unpinnedProjects: [entry] }}
+          projects={[entry]}
           hasProjectsBeforeFilter
           hasActiveProjectFilter={false}
           workspaceEntriesByKey={new Map()}
@@ -237,6 +239,37 @@ describe("sidebar project row menu", () => {
     const route = String(h.navigate.mock.calls[0]?.[0]);
     expect(route).toContain("host");
     expect(decodeURIComponent(route)).toContain("/code/alpha");
+  });
+});
+
+describe("the group of super workspaces", () => {
+  it("offers a new workspace but none of a project's actions", () => {
+    // Pinned before the group stopped being a project; nothing could unpin it now.
+    useSidebarProjectPinStore.setState({ pinnedProjectKeys: [KEY] });
+    h.electron = true;
+    renderProject();
+    const row = () => screen.getByTestId(`sidebar-project-row-${KEY}`);
+    expect(row().dataset.contextMenu).toBe("true");
+    expect(menuItem("remove")).toBeTruthy();
+    cleanup();
+
+    const { onWorkspacePress } = renderProject(undefined, {
+      ...project,
+      projectKey: SUPER_WORKSPACE_PROJECT_KEY,
+    });
+    expect(row().dataset.contextMenu).toBe("false");
+    expect(screen.queryAllByTestId(/^sidebar-project-menu-/)).toEqual([]);
+    expect(screen.queryByTestId(`sidebar-project-pin-indicator-${KEY}`)).toBeNull();
+
+    const add = screen.getByTestId(`sidebar-project-new-worktree-${KEY}`);
+    const hover = new Event("pointerover", { bubbles: true });
+    Object.defineProperty(hover, "pointerType", { value: "mouse" });
+    act(() => {
+      fireEvent(add, hover);
+    });
+    fireEvent.click(add);
+    expect(onWorkspacePress).toHaveBeenCalledTimes(1);
+    expect(String(h.navigate.mock.calls[0]?.[0])).toContain("p-1");
   });
 });
 

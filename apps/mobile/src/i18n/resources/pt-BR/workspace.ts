@@ -14,6 +14,8 @@ export const workspace = {
       worktree: "Sem limites extras fora da árvore",
       sandboxedWorktree:
         "Árvore de trabalho, dados Git permitidos, arquivos temporários e estado do provedor",
+      isolatedDirectory: "Sem limites extras fora da cópia",
+      sandboxedDirectory: "A cópia, arquivos temporários e estado do provedor",
       readOnly: "Apenas arquivos temporários e estado do provedor",
     },
     tools: "Ferramentas MCP",
@@ -40,6 +42,16 @@ export const workspace = {
     nodeGuestHint: "Todos os espaços, agentes e terminais. Bots e agendamentos somente leitura.",
     terminal: "Terminais independentes",
     terminalHint: "Usuário do host, fora do isolamento do agente",
+    projects: {
+      title: "Projetos",
+      remove: "Remover {{project}}",
+      removeTitle: "Remover {{project}} deste espaço de trabalho?",
+      removeMessage:
+        "A pasta “{{directory}}” será removida do disco, junto com as alterações sem commit.\n\nA branch {{branch}} permanece no repositório do projeto.",
+      full: "Um superespaço de trabalho pode conter até {{limit}} projetos.",
+      updateHost: "Atualize o host para adicionar ou remover projetos.",
+      failed: "Não foi possível alterar os projetos deste espaço de trabalho",
+    },
   },
   computerUse: {
     label: "Controle da área de trabalho",
@@ -337,6 +349,18 @@ export const workspace = {
       },
     },
   },
+  applyDirectory: {
+    action: "Aplicar alterações à pasta original",
+    applying: "Aplicando alterações...",
+    applied:
+      "Alterações aplicadas à pasta original. Arquivos gravados: {{written}}, excluídos: {{deleted}}",
+    nothing: "Nenhuma alteração para aplicar",
+    conflictTitle: "Substituir arquivos da pasta original?",
+    conflictMessage:
+      "Estes arquivos também mudaram na pasta original. Nada foi aplicado ainda.\n\n{{files}}\n\nSubstituir troca-os pelas versões deste workspace.",
+    moreConflicts: "e mais {{count}}",
+    overwrite: "Substituir",
+  },
   header: {
     actions: {
       workspaceActions: "Ações do workspace",
@@ -565,6 +589,8 @@ export const workspace = {
         unpushedCommits: "{{count}} commits não enviados",
         superWorkspace:
           "As árvores de trabalho destes projetos serão removidas do disco, junto com as alterações sem commit: {{projects}}\n\nOs commits que já estão nas branches permanecem em cada repositório.",
+        isolatedDirectory:
+          "Esta cópia isolada será removida do disco. As alterações não aplicadas a {{directory}} serão perdidas.",
       },
     },
     diff: {

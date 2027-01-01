@@ -7,7 +7,7 @@ async fn child_configuration_receipts_separate_next_turn_selection_from_native_m
     let parent = create(&execution, &fixture).await;
     let child = execution
         .execute(
-            "agent.create.request",
+            Operation::Create,
             json!({
                 "callerAgentId":parent["agentId"],
                 "config":{"provider":"codex","cwd":fixture.cwd,"modeId":"auto"}
@@ -17,15 +17,12 @@ async fn child_configuration_receipts_separate_next_turn_selection_from_native_m
         .unwrap();
     let id = child["agentId"].as_str().unwrap();
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"hang"}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":"hang"}))
         .await
         .unwrap();
     let selected = execution
         .execute(
-            "agent.config.apply.request",
+            Operation::Configure,
             json!({
                 "agentId":id,"config":{"modeId":"full-access"}
             }),
@@ -38,7 +35,7 @@ async fn child_configuration_receipts_separate_next_turn_selection_from_native_m
     assert_eq!(selected["nativeModeId"], "auto");
     let rejected = execution
         .execute(
-            "agent.mode.set.request",
+            Operation::Mode,
             json!({
                 "agentId":id,"modeId":"invalid-native-mode"
             }),
@@ -60,31 +57,31 @@ async fn child_configuration_receipts_separate_next_turn_selection_from_native_m
         "workspaceWrite"
     );
     execution
-        .execute("agent.cancel.request", json!({"agentId":id}))
+        .execute(Operation::Cancel, json!({"agentId":id}))
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"apply queued selection"}),
         )
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     let applied = execution
-        .execute("agent.get.request", json!({"agentId":id}))
+        .execute(Operation::Get, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(applied["agent"]["runtimeInfo"]["modeId"], "full-access");
     let unchanged = execution
-        .execute("agent.get.request", json!({"agentId":parent["agentId"]}))
+        .execute(Operation::Get, json!({"agentId":parent["agentId"]}))
         .await
         .unwrap();
     assert_ne!(unchanged["agent"]["currentModeId"], "full-access");
@@ -101,7 +98,7 @@ async fn closed_agent_configuration_receipt_does_not_promote_historical_native_m
     let (restarted, _) = worker(&fixture);
     let pending = restarted
         .execute(
-            "agent.mode.set.request",
+            Operation::Mode,
             json!({"agentId":id,"modeId":"full-access"}),
         )
         .await
@@ -137,7 +134,7 @@ async fn controls_use_each_sessions_native_modes_and_preserve_static_fallback() 
             })
             .unwrap();
         let snapshot = execution
-            .execute("agent.get.request", json!({"agentId":id}))
+            .execute(Operation::Get, json!({"agentId":id}))
             .await
             .unwrap();
         assert_eq!(
@@ -150,7 +147,7 @@ async fn controls_use_each_sessions_native_modes_and_preserve_static_fallback() 
             .clone()
         );
         let snapshot = execution
-            .execute("agent.get.request", json!({"agentId":other["agentId"]}))
+            .execute(Operation::Get, json!({"agentId":other["agentId"]}))
             .await
             .unwrap();
         assert_eq!(
@@ -165,7 +162,7 @@ pub(super) async fn pending(execution: &AgentExecution, id: &str) -> Value {
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
             let snapshot = execution
-                .execute("agent.get.request", json!({"agentId":id}))
+                .execute(Operation::Get, json!({"agentId":id}))
                 .await
                 .unwrap();
             if !snapshot["agent"]["pendingPermissions"]
@@ -198,10 +195,7 @@ async fn native_permissions_are_agent_scoped_ephemeral_and_support_questions() {
         ),
     ] {
         execution
-            .execute(
-                "agent.message.send.request",
-                json!({"agentId":id,"text":text}),
-            )
+            .execute(Operation::Send, json!({"agentId":id,"text":text}))
             .await
             .unwrap();
         let request = pending(&execution, id).await;
@@ -213,16 +207,16 @@ async fn native_permissions_are_agent_scoped_ephemeral_and_support_questions() {
         assert!(
             execution
                 .execute(
-                    "agent.permission.resolve.request",
+                    Operation::Permission,
                     json!({"agentId":other["agentId"],"requestId":request_id,"response":response})
                 )
                 .await
                 .is_err()
         );
-        assert!(execution.execute("agent.permission.resolve.request",json!({"agentId":id,"requestId":request_id,"response":{"behavior":"allow","updatedPermissions":[]}})).await.is_err());
+        assert!(execution.execute(Operation::Permission,json!({"agentId":id,"requestId":request_id,"response":{"behavior":"allow","updatedPermissions":[]}})).await.is_err());
         execution
             .execute(
-                "agent.permission.resolve.request",
+                Operation::Permission,
                 json!({"agentId":id,"requestId":request_id,"response":response}),
             )
             .await
@@ -230,7 +224,7 @@ async fn native_permissions_are_agent_scoped_ephemeral_and_support_questions() {
         assert!(
             execution
                 .execute(
-                    "agent.permission.resolve.request",
+                    Operation::Permission,
                     json!({"agentId":id,"requestId":request_id,"response":response})
                 )
                 .await
@@ -238,7 +232,7 @@ async fn native_permissions_are_agent_scoped_ephemeral_and_support_questions() {
         );
         assert_eq!(
             execution
-                .execute("agent.finish.wait.request", json!({"agentId":id}))
+                .execute(Operation::Wait, json!({"agentId":id}))
                 .await
                 .unwrap()["status"],
             "idle"
@@ -246,24 +240,24 @@ async fn native_permissions_are_agent_scoped_ephemeral_and_support_questions() {
     }
     execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"permit-command"}),
         )
         .await
         .unwrap();
     let request = pending(&execution, id).await;
     execution
-        .execute("agent.cancel.request", json!({"agentId":id}))
+        .execute(Operation::Cancel, json!({"agentId":id}))
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     assert!(
         execution
             .execute(
-                "agent.permission.resolve.request",
+                Operation::Permission,
                 json!({"agentId":id,"requestId":request["id"],"response":{"behavior":"allow"}})
             )
             .await
@@ -271,7 +265,7 @@ async fn native_permissions_are_agent_scoped_ephemeral_and_support_questions() {
     );
     assert_eq!(
         execution
-            .execute("agent.get.request", json!({"agentId":id}))
+            .execute(Operation::Get, json!({"agentId":id}))
             .await
             .unwrap()["agent"]["pendingPermissions"],
         json!([])
@@ -302,20 +296,20 @@ async fn controls_validate_atomically_apply_next_turn_and_persist() {
     let id = created["agentId"].as_str().unwrap();
     assert_created_controls(&created);
     let commands = execution
-        .execute("agent.commands.list.request", json!({"agentId":id}))
+        .execute(Operation::Commands, json!({"agentId":id}))
         .await
         .unwrap();
     assert_has_review(&commands);
     let draft = execution
         .execute(
-            "agent.commands.list.request",
+            Operation::Commands,
             json!({"agentId":"draft","draftConfig":{"provider":"codex","cwd":fixture.cwd}}),
         )
         .await
         .unwrap();
     assert_eq!(draft["commands"], commands["commands"]);
     let v2 = execution
-        .execute("agent.commands.list.v2.request", json!({"agentId":id}))
+        .execute(Operation::CommandsV2, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(v2["commands"], commands["commands"]);
@@ -323,44 +317,38 @@ async fn controls_validate_atomically_apply_next_turn_and_persist() {
     assert_eq!(v2["ownershipComplete"], false);
     assert_eq!(
         execution
-            .execute(
-                "agent.mode.set.request",
-                json!({"agentId":id,"modeId":"auto"})
-            )
+            .execute(Operation::Mode, json!({"agentId":id,"modeId":"auto"}))
             .await
             .unwrap()["accepted"],
         true
     );
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"hang"}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":"hang"}))
         .await
         .unwrap();
-    let changed = execution.execute("agent.config.apply.request",json!({"agentId":id,"config":{"modeId":"full-access","featureValues":{"fast_mode":true}}})).await.unwrap();
+    let changed = execution.execute(Operation::Configure,json!({"agentId":id,"config":{"modeId":"full-access","featureValues":{"fast_mode":true}}})).await.unwrap();
     assert_eq!(changed["accepted"], true);
     assert_eq!(changed["notice"]["type"], "warning");
     assert_rejected_controls(&execution, &registry, id).await;
     execution
-        .execute("agent.cancel.request", json!({"agentId":id}))
+        .execute(Operation::Cancel, json!({"agentId":id}))
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     execution.shutdown().await.unwrap();
     let (execution, _) = worker(&fixture);
     execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"after restart"}),
         )
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     let last = fixture
@@ -374,7 +362,7 @@ async fn controls_validate_atomically_apply_next_turn_and_persist() {
     assert_eq!(
         execution
             .execute(
-                "agent.feature.set.request",
+                Operation::Feature,
                 json!({"agentId":id,"featureId":"fast_mode","value":false})
             )
             .await
@@ -385,7 +373,7 @@ async fn controls_validate_atomically_apply_next_turn_and_persist() {
     assert_eq!(
         execution
             .execute(
-                "agent.feature.set.request",
+                Operation::Feature,
                 json!({"agentId":id,"featureId":"fast_mode","value":true})
             )
             .await
@@ -417,10 +405,7 @@ async fn subagent_history_is_scoped_to_verified_descendants_and_registers_read_o
     seed(&fixture, "grandchild", Some("child"));
     seed(&fixture, "foreign", Some("other"));
     let listed = execution
-        .execute(
-            "agent.provider_subagents.list.request",
-            json!({"parentAgentId":id}),
-        )
+        .execute(Operation::Subagents, json!({"parentAgentId":id}))
         .await
         .unwrap();
     assert_eq!(listed["subagents"].as_array().unwrap().len(), 2);
@@ -428,7 +413,7 @@ async fn subagent_history_is_scoped_to_verified_descendants_and_registers_read_o
     assert_eq!(listed["subagents"][1]["parentSubagentId"], "child");
     let page = execution
         .execute(
-            "agent.provider_subagents.timeline.get.request",
+            Operation::ChildTimeline,
             json!({"parentAgentId":id,"subagentId":"grandchild","limit":1}),
         )
         .await
@@ -437,7 +422,7 @@ async fn subagent_history_is_scoped_to_verified_descendants_and_registers_read_o
     assert_eq!(page["rows"][0]["seq"], 1);
     let empty = execution
         .execute(
-            "agent.provider_subagents.timeline.get.request",
+            Operation::ChildTimeline,
             json!({"parentAgentId":id,"subagentId":"grandchild","cursor":page["endCursor"]}),
         )
         .await
@@ -446,7 +431,7 @@ async fn subagent_history_is_scoped_to_verified_descendants_and_registers_read_o
     assert!(
         execution
             .execute(
-                "agent.provider_subagents.timeline.get.request",
+                Operation::ChildTimeline,
                 json!({"parentAgentId":id,"subagentId":"foreign"})
             )
             .await
@@ -469,20 +454,17 @@ fn background_children_keep_running_after_the_parent_turn_and_share_normal_histo
             let root = created["agentId"].as_str().unwrap();
             execution
                 .execute(
-                    "agent.message.send.request",
+                    Operation::Send,
                     json!({"agentId":root,"text":"background-subagent"}),
                 )
                 .await
                 .unwrap();
             execution
-                .execute("agent.finish.wait.request", json!({"agentId":root}))
+                .execute(Operation::Wait, json!({"agentId":root}))
                 .await
                 .unwrap();
             let listed = execution
-                .execute(
-                    "agent.subagents.list.request",
-                    json!({"parentAgentId":root}),
-                )
+                .execute(Operation::UnifiedSubagents, json!({"parentAgentId":root}))
                 .await
                 .unwrap();
             let child = listed["agents"][0]["id"].as_str().unwrap();
@@ -495,7 +477,7 @@ fn background_children_keep_running_after_the_parent_turn_and_share_normal_histo
                 domain::agent_runtime::AgentRuntimeStatus::Idle
             );
             let initial = execution
-                .execute("agent.timeline.get.request", json!({"agentId":child}))
+                .execute(Operation::Timeline, json!({"agentId":child}))
                 .await
                 .unwrap();
             assert_eq!(initial["entries"][0]["item"]["text"], "Independent child");
@@ -514,7 +496,7 @@ fn background_children_keep_running_after_the_parent_turn_and_share_normal_histo
             .await
             .unwrap();
             let page = execution
-                .execute("agent.timeline.get.request", json!({"agentId":child}))
+                .execute(Operation::Timeline, json!({"agentId":child}))
                 .await
                 .unwrap();
             let answer = page["entries"]
@@ -527,7 +509,7 @@ fn background_children_keep_running_after_the_parent_turn_and_share_normal_histo
             assert_eq!(page["agent"]["observation"]["status"], "completed");
             assert_eq!(page["agent"]["capabilities"]["supportsArchive"], true);
             execution
-                .execute("agent.archive.request", json!({"agentId":child}))
+                .execute(Operation::Archive, json!({"agentId":child}))
                 .await
                 .unwrap();
             assert!(registry.get(root).unwrap().unwrap().archived_at.is_none());
@@ -560,7 +542,7 @@ fn unified_children_share_normal_reads_and_reject_independent_writers() {
             seed(&fixture, "foreign", Some("other"));
             let listed = execution
                 .execute(
-                    "agent.subagents.list.request",
+                    Operation::UnifiedSubagents,
                     json!({"parentAgentId":root}),
                 )
                 .await
@@ -577,7 +559,7 @@ fn unified_children_share_normal_reads_and_reject_independent_writers() {
             assert_eq!(listed["agents"][0]["observation"]["status"], "unknown");
             let nested = execution
                 .execute(
-                    "agent.subagents.list.request",
+                    Operation::UnifiedSubagents,
                     json!({"parentAgentId":child}),
                 )
                 .await
@@ -586,13 +568,13 @@ fn unified_children_share_normal_reads_and_reject_independent_writers() {
             assert_eq!(nested["agents"][0]["parentAgentId"], child);
             let legacy = execution
                 .execute(
-                    "agent.provider_subagents.timeline.get.request",
+                    Operation::ChildTimeline,
                     json!({"parentAgentId":root,"subagentId":"child"}),
                 )
                 .await
                 .unwrap();
             let page = execution
-                .execute("agent.timeline.get.request", json!({"agentId":child}))
+                .execute(Operation::Timeline, json!({"agentId":child}))
                 .await
                 .unwrap();
             assert_eq!(page["agentId"], child);
@@ -600,13 +582,13 @@ fn unified_children_share_normal_reads_and_reject_independent_writers() {
             assert_eq!(page["epoch"], legacy["epoch"]);
             assert_eq!(page["endCursor"], legacy["endCursor"]);
             let default = execution
-                .execute("agent.list.request", json!({"scope":"active","sync":{}}))
+                .execute(Operation::List, json!({"scope":"active","sync":{}}))
                 .await
                 .unwrap();
             assert_eq!(default["entries"].as_array().unwrap().len(), 1);
             let modern = execution
                 .execute(
-                    "agent.list.request",
+                    Operation::List,
                     json!({"scope":"active","includeObserved":true,"sync":{"generation":default["sync"]["generation"],"afterSeq":default["sync"]["headSeq"]}}),
                 )
                 .await
@@ -616,7 +598,7 @@ fn unified_children_share_normal_reads_and_reject_independent_writers() {
             assert_observed_read_only(&execution, &fixture, &registry, child).await;
             let alias = execution
                 .execute(
-                    "agent.subagents.list.request",
+                    Operation::UnifiedSubagents,
                     json!({"parentAgentId":root,"subagentId":"grandchild"}),
                 )
                 .await
@@ -625,7 +607,7 @@ fn unified_children_share_normal_reads_and_reject_independent_writers() {
             execution.shutdown().await.unwrap();
             let (execution, _) = worker(&fixture);
             let reopened = execution
-                .execute("agent.get.request", json!({"agentId":child}))
+                .execute(Operation::Get, json!({"agentId":child}))
                 .await
                 .unwrap();
             assert_eq!(reopened["agent"]["observation"]["health"], "stale");
@@ -651,7 +633,7 @@ async fn assert_observed_read_only(
     ] {
         assert!(
             execution
-                .execute(method, json!({"agentId":child}))
+                .execute(Operation::parse(method).unwrap(), json!({"agentId":child}))
                 .await
                 .is_err(),
             "{method}"
@@ -659,17 +641,14 @@ async fn assert_observed_read_only(
     }
     assert!(
         execution
-            .execute(
-                "agent.message.send.request",
-                json!({"agentId":child,"text":"write"})
-            )
+            .execute(Operation::Send, json!({"agentId":child,"text":"write"}))
             .await
             .is_err()
     );
     assert!(
         execution
             .execute(
-                "agent.config.apply.request",
+                Operation::Configure,
                 json!({"agentId":child,"config":{"modelId":"other"}})
             )
             .await
@@ -678,13 +657,13 @@ async fn assert_observed_read_only(
     assert!(
         execution
             .execute(
-                "agent.import.request",
+                Operation::Import,
                 json!({"provider":"codex","sessionId":"child","cwd":fixture.cwd})
             )
             .await
             .is_err()
     );
-    assert!(execution.execute("agent.resume.request", json!({"handle":{"provider":"codex","sessionId":"child"},"overrides":{"cwd":fixture.cwd}})).await.is_err());
+    assert!(execution.execute(Operation::Resume, json!({"handle":{"provider":"codex","sessionId":"child"},"overrides":{"cwd":fixture.cwd}})).await.is_err());
     assert_eq!(fixture.requests().len(), requests);
     assert_eq!(registry.get(child).unwrap().unwrap(), original);
 }
@@ -700,19 +679,16 @@ async fn rewind_switches_to_fork_rotates_timeline_and_survives_restart() {
         .unwrap();
     for text in ["one", "two"] {
         execution
-            .execute(
-                "agent.message.send.request",
-                json!({"agentId":id,"text":text}),
-            )
+            .execute(Operation::Send, json!({"agentId":id,"text":text}))
             .await
             .unwrap();
         execution
-            .execute("agent.finish.wait.request", json!({"agentId":id}))
+            .execute(Operation::Wait, json!({"agentId":id}))
             .await
             .unwrap();
     }
     let page = execution
-        .execute("agent.timeline.get.request", json!({"agentId":id}))
+        .execute(Operation::Timeline, json!({"agentId":id}))
         .await
         .unwrap();
     let original =
@@ -722,7 +698,7 @@ async fn rewind_switches_to_fork_rotates_timeline_and_survives_restart() {
     assert_eq!(
         execution
             .execute(
-                "agent.rewind.request",
+                Operation::Rewind,
                 json!({"agentId":id,"messageId":message,"mode":"files"})
             )
             .await
@@ -732,7 +708,7 @@ async fn rewind_switches_to_fork_rotates_timeline_and_survives_restart() {
     assert_eq!(
         execution
             .execute(
-                "agent.rewind.request",
+                Operation::Rewind,
                 json!({"agentId":id,"messageId":message,"mode":"conversation"})
             )
             .await
@@ -755,7 +731,7 @@ async fn rewind_switches_to_fork_rotates_timeline_and_survives_restart() {
     );
     let next = execution
         .execute(
-            "agent.timeline.get.request",
+            Operation::Timeline,
             json!({"agentId":id,"cursor":page["endCursor"]}),
         )
         .await
@@ -766,19 +742,16 @@ async fn rewind_switches_to_fork_rotates_timeline_and_survives_restart() {
     execution.shutdown().await.unwrap();
     let (execution, _) = worker(&fixture);
     let restored = execution
-        .execute("agent.timeline.get.request", json!({"agentId":id}))
+        .execute(Operation::Timeline, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(restored["epoch"], next["epoch"]);
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"branch"}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":"branch"}))
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     execution.shutdown().await.unwrap();
@@ -798,10 +771,7 @@ async fn assert_rejected_controls(
     ] {
         assert_eq!(
             execution
-                .execute(
-                    "agent.config.apply.request",
-                    json!({"agentId":id,"config":config})
-                )
+                .execute(Operation::Configure, json!({"agentId":id,"config":config}))
                 .await
                 .unwrap()["accepted"],
             false
@@ -811,7 +781,7 @@ async fn assert_rejected_controls(
     assert!(
         execution
             .execute(
-                "agent.config.apply.request",
+                Operation::Configure,
                 json!({"agentId":id,"config":{"featureValues":null}})
             )
             .await
@@ -826,23 +796,20 @@ async fn interrupted_rewind_projection_recovers_from_durable_replacement_marker(
     let created = create(&execution, &fixture).await;
     let id = created["agentId"].as_str().unwrap();
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"history"}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":"history"}))
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     let page = execution
-        .execute("agent.timeline.get.request", json!({"agentId":id}))
+        .execute(Operation::Timeline, json!({"agentId":id}))
         .await
         .unwrap();
     let database = rusqlite::Connection::open(fixture.root.path().join("timeline.sqlite")).unwrap();
     database.execute_batch("CREATE TRIGGER reject_rewind BEFORE INSERT ON retired_entries BEGIN SELECT RAISE(ABORT,'injected'); END;").unwrap();
-    let failed = execution.execute("agent.rewind.request",json!({"agentId":id,"messageId":page["entries"][0]["item"]["messageId"],"mode":"conversation"})).await.unwrap();
+    let failed = execution.execute(Operation::Rewind,json!({"agentId":id,"messageId":page["entries"][0]["item"]["messageId"],"mode":"conversation"})).await.unwrap();
     assert_eq!(failed["ok"], false);
     let record = registry.get(id).unwrap().unwrap();
     assert_ne!(
@@ -861,13 +828,13 @@ async fn interrupted_rewind_projection_recovers_from_durable_replacement_marker(
     );
     assert!(
         execution
-            .execute("agent.timeline.get.request", json!({"agentId":id}))
+            .execute(Operation::Timeline, json!({"agentId":id}))
             .await
             .is_err()
     );
     assert!(
         execution
-            .execute("agent.resume.request", json!({"agentId":id}))
+            .execute(Operation::Resume, json!({"agentId":id}))
             .await
             .is_err()
     );
@@ -877,7 +844,7 @@ async fn interrupted_rewind_projection_recovers_from_durable_replacement_marker(
         .unwrap();
     let (execution, registry) = worker(&fixture);
     let recovered = execution
-        .execute("agent.timeline.get.request", json!({"agentId":id}))
+        .execute(Operation::Timeline, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(recovered["entries"], json!([]));
@@ -904,7 +871,7 @@ async fn worker_restart_clears_permission_attention_without_reusing_request_ids(
     let id = created["agentId"].as_str().unwrap();
     execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"permit-command"}),
         )
         .await
@@ -924,7 +891,7 @@ async fn worker_restart_clears_permission_attention_without_reusing_request_ids(
     assert!(!registry.get(id).unwrap().unwrap().requires_attention);
     execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"permit-command"}),
         )
         .await
@@ -934,7 +901,7 @@ async fn worker_restart_clears_permission_attention_without_reusing_request_ids(
     assert!(
         execution
             .execute(
-                "agent.permission.resolve.request",
+                Operation::Permission,
                 json!({"agentId":id,"requestId":previous["id"],"response":{"behavior":"allow"}})
             )
             .await
@@ -952,23 +919,23 @@ async fn denied_permission_is_resolved_when_completion_races_optional_interrupt(
     let id = created["agentId"].as_str().unwrap();
     execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"permit-command"}),
         )
         .await
         .unwrap();
     let permission = pending(&execution, id).await;
-    execution.execute("agent.permission.resolve.request",json!({"agentId":id,"requestId":permission["id"],"response":{"behavior":"deny","interrupt":true}})).await.unwrap();
+    execution.execute(Operation::Permission,json!({"agentId":id,"requestId":permission["id"],"response":{"behavior":"deny","interrupt":true}})).await.unwrap();
     assert_eq!(
         execution
-            .execute("agent.finish.wait.request", json!({"agentId":id}))
+            .execute(Operation::Wait, json!({"agentId":id}))
             .await
             .unwrap()["status"],
         "idle"
     );
     assert_eq!(
         execution
-            .execute("agent.get.request", json!({"agentId":id}))
+            .execute(Operation::Get, json!({"agentId":id}))
             .await
             .unwrap()["agent"]["pendingPermissions"],
         json!([])

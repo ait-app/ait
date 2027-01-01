@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use domain::preset::validate_presets;
+use domain::preset::{PresetViolation, validate_presets};
 use model::storage::daemon_config::DaemonConfigStore;
 use serde_json::json;
 
@@ -23,9 +23,9 @@ pub(crate) enum AitPresetError {
     /// The stored list does not decode as presets.
     #[error("Stored presets are malformed")]
     Malformed,
-    /// A preset or list broke a domain rule; carries the domain's client-readable reason.
-    #[error("{0}")]
-    Invalid(String),
+    /// A preset or list broke a domain rule; its message is the domain's client-readable reason.
+    #[error(transparent)]
+    Invalid(#[from] PresetViolation),
     /// The validated list could not be encoded for storage.
     #[error("Presets could not be serialized")]
     Unserializable,

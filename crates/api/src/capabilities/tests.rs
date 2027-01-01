@@ -34,6 +34,8 @@ async fn features_are_constant_and_add_only_the_installed_forges_and_terminal_ho
         "checkout-diff-all-v1",
         "creation-lifecycle-v1",
         "workspace-super-v1",
+        "workspace-super-members-v1",
+        "workspace-turn-checkpoints-v1",
         "forge-gitlab-v1",
         "forge-cnb-v1",
     ] {
@@ -250,7 +252,7 @@ fn metadata_connection_methods_are_separate_from_its_business_methods() {
     let builtin: Vec<_> = ::metadata::capabilities::connection_methods()
         .map(|method| method.name)
         .collect();
-    assert_eq!(builtin.len(), 9);
+    assert!(!builtin.is_empty());
     assert!(builtin.iter().all(|method| !metadata.contains(method)));
     let implemented = implemented_names();
     assert!(

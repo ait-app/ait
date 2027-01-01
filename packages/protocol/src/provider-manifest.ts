@@ -267,6 +267,13 @@ export const AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [
     },
   },
   {
+    id: "codex-cloud",
+    label: "CodexCloud",
+    description: "Run tasks in Codex Cloud with GitHub or a saved environment",
+    defaultModeId: null,
+    modes: [],
+  },
+  {
     id: "copilot",
     label: "Copilot",
     description: "GitHub Copilot via Agent Client Protocol with dynamic modes and session support",

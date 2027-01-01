@@ -17,15 +17,20 @@ fn sign_in(home: &Path, email: &str, access_token: &str) {
     .unwrap();
 }
 
-/// Point the client's `HOME` at `home`, keeping its other launch variables.
-fn with_home(client: &mut AntigravityClient, home: &Path) {
+/// Set one launch variable of the client, keeping the others.
+fn with_variable(client: &mut AntigravityClient, name: &str, value: &str) {
     let mut variables = client
         .environment
         .entries()
         .map(|(key, value)| (key.to_owned(), value.to_owned()))
         .collect::<BTreeMap<_, _>>();
-    variables.insert("HOME".into(), home.to_str().unwrap().to_owned());
+    variables.insert(name.to_owned(), value.to_owned());
     client.environment = AgentEnvironment::try_from(variables).unwrap();
+}
+
+/// Point the client's `HOME` at `home`, keeping its other launch variables.
+fn with_home(client: &mut AntigravityClient, home: &Path) {
+    with_variable(client, "HOME", home.to_str().unwrap());
 }
 
 fn manager(directory: &TempDir, client: AntigravityClient) -> Manager {
@@ -45,10 +50,18 @@ fn count(calls: &[Value], args: &[&str]) -> usize {
         .count()
 }
 
-const USAGE: [&str; 4] = ["--print", "/usage", "--output-format", "json"];
+const USAGE: [&str; 3] = ["usage", "--output-format", "json"];
+
+/// Quota reads start only the usage subcommand (the fixture does not log its version probe):
+/// nothing that can sign in.
+fn assert_headless(calls: &[Value]) {
+    for call in calls {
+        assert_eq!(call["args"], json!(USAGE), "{call}");
+    }
+}
 
 #[tokio::test]
-async fn signed_in_host_quota_is_cached_and_checks_each_login_once() {
+async fn signed_in_host_quota_is_cached_and_read_by_the_usage_subcommand() {
     let (directory, mut client, _) = fixture();
     let home = directory.path().join("host-home");
     sign_in(&home, "host@example.invalid", "first-test");
@@ -57,30 +70,29 @@ async fn signed_in_host_quota_is_cached_and_checks_each_login_once() {
 
     let first = manager.usage(None, Some(PROVIDER), false).await.unwrap();
     assert_eq!(first["providers"][0]["status"], "available");
-    assert_eq!(count(&logs(&directory), &["models"]), 1);
     assert_eq!(count(&logs(&directory), &USAGE), 1);
 
+    let started = logs(&directory).len();
     let cached = manager.usage(None, Some(PROVIDER), false).await.unwrap();
     assert_eq!(cached["providers"][0], first["providers"][0]);
-    assert_eq!(logs(&directory).len(), 2, "a cached read starts no process");
+    assert_eq!(
+        logs(&directory).len(),
+        started,
+        "a cached read starts no process"
+    );
 
     manager.usage(None, Some(PROVIDER), true).await.unwrap();
-    assert_eq!(
-        count(&logs(&directory), &["models"]),
-        1,
-        "login already checked"
-    );
     assert_eq!(count(&logs(&directory), &USAGE), 2);
 
     sign_in(&home, "host@example.invalid", "refreshed-test");
     let refreshed = manager.usage(None, Some(PROVIDER), false).await.unwrap();
     assert_eq!(refreshed["providers"][0]["status"], "available");
-    assert_eq!(count(&logs(&directory), &["models"]), 2, "rewritten login");
-    assert_eq!(count(&logs(&directory), &USAGE), 3);
+    assert_eq!(count(&logs(&directory), &USAGE), 3, "rewritten login");
+    assert_headless(&logs(&directory));
 }
 
 #[tokio::test]
-async fn signed_out_host_quota_checks_the_login_on_every_read() {
+async fn host_quota_without_a_saved_login_is_read_again_on_every_read() {
     let (directory, mut client, _) = fixture();
     with_home(&mut client, &directory.path().join("signed-out-home"));
     let manager = manager(&directory, client);
@@ -88,8 +100,26 @@ async fn signed_out_host_quota_checks_the_login_on_every_read() {
         let report = manager.usage(None, Some(PROVIDER), false).await.unwrap();
         assert_eq!(report["providers"][0]["status"], "available");
     }
-    assert_eq!(count(&logs(&directory), &["models"]), 2);
     assert_eq!(count(&logs(&directory), &USAGE), 2);
+    assert_headless(&logs(&directory));
+}
+
+#[tokio::test]
+async fn cli_without_the_usage_subcommand_reports_no_quota_and_starts_no_query() {
+    let (directory, mut client, _) = fixture();
+    with_variable(&mut client, "AGY_ACP_VERSION", "1.5.21");
+
+    let report = client.usage().await.unwrap();
+
+    assert_eq!(report["status"], "unavailable");
+    assert_eq!(report["windows"], json!([]));
+    assert_eq!(report["problem"]["kind"], "no_quota");
+    let detail = report["problem"]["detail"].as_str().unwrap();
+    assert!(detail.contains("1.5.22"), "{detail}");
+    assert!(
+        !directory.path().join("requests.jsonl").exists(),
+        "no query starts"
+    );
 }
 
 #[tokio::test]
@@ -118,9 +148,9 @@ async fn logged_in_antigravity_host_and_session_quotas_use_native_command() {
     assert_eq!(current["windows"], host["windows"]);
     assert!(current["successfulAt"].is_string());
     assert!(current.get("lastSuccessful").is_none());
-    assert_eq!(logs(&directory).len(), query_count + 2);
+    assert_eq!(logs(&directory).len(), query_count + 1);
     manager.usage(None, Some(PROVIDER), true).await.unwrap();
-    assert_eq!(logs(&directory).len(), query_count + 4);
+    assert_eq!(logs(&directory).len(), query_count + 2);
 
     let session_home = directory.path().join("session-home");
     let native_state = session_home.join(".gemini/antigravity-cli");
@@ -170,15 +200,12 @@ async fn logged_in_antigravity_host_and_session_quotas_use_native_command() {
     assert!(calls.iter().all(|call| call.get("input").is_none()));
     let quota_calls: Vec<_> = calls
         .iter()
-        .filter(|call| call["args"][0] == "--print")
+        .filter(|call| call["args"][0] == "usage")
         .collect();
     assert_eq!(quota_calls.len(), 5);
     assert_eq!(quota_calls[3]["cwd"], spec.cwd);
     for call in quota_calls {
-        assert_eq!(
-            call["args"],
-            json!(["--print", "/usage", "--output-format", "json"])
-        );
+        assert_eq!(call["args"], json!(USAGE));
     }
 }
 

@@ -2,7 +2,7 @@
 //!
 //! Local `ait.json` setup and script process runtime.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -51,10 +51,46 @@ impl LocalWorkspaceAutomation {
         }
     }
 
+    /// Notify `changes` whenever managed Workspace setup or script activity starts or ends.
+    #[must_use]
+    pub fn with_activity_changes(self, changes: model::changes::Changes) -> Self {
+        *lock(&self.inner.activity_changes) = Some(changes);
+        self
+    }
+
+    /// Return the Workspace IDs that currently have an active setup run or running script.
+    ///
+    /// Refreshes tracked child processes before reporting so recently exited scripts do not
+    /// keep a Workspace marked busy.
+    #[must_use]
+    pub fn active_workspace_ids(&self) -> BTreeSet<String> {
+        let mut exited = false;
+        let active = {
+            let mut state = lock(&self.inner.state);
+            let mut active = state.setup_running.iter().cloned().collect::<BTreeSet<_>>();
+            for ((workspace_id, _), process) in &mut state.scripts {
+                let was_running = process.child.is_some();
+                if was_running && let Err(error) = refresh_process(process) {
+                    tracing::warn!(%error, "could not inspect Workspace script status");
+                }
+                if process.child.is_some() {
+                    active.insert(workspace_id.clone());
+                } else if was_running {
+                    exited = true;
+                }
+            }
+            active
+        };
+        if exited {
+            self.inner.notify_activity();
+        }
+        active
+    }
+
     fn read_config(
         &self,
         workspace: &WorkspacePlacement,
-    ) -> Result<PaseoConfig, WorkspaceAutomationError> {
+    ) -> Result<AutomationConfig, WorkspaceAutomationError> {
         read_config(self.inner.config_store.as_ref(), Path::new(&workspace.cwd))
     }
 
@@ -107,6 +143,7 @@ struct Inner {
     state: Mutex<State>,
     sequence: AtomicU64,
     event_sink: Mutex<Option<AutomationEventSink>>,
+    activity_changes: Mutex<Option<model::changes::Changes>>,
 }
 
 impl Inner {
@@ -116,6 +153,13 @@ impl Inner {
             state: Mutex::default(),
             sequence: AtomicU64::default(),
             event_sink: Mutex::default(),
+            activity_changes: Mutex::default(),
+        }
+    }
+
+    fn notify_activity(&self) {
+        if let Some(changes) = lock(&self.activity_changes).clone() {
+            changes.notify();
         }
     }
 }
@@ -167,7 +211,7 @@ struct ScriptConfig {
 }
 
 #[derive(Debug, Default)]
-struct PaseoConfig {
+struct AutomationConfig {
     setup: Vec<String>,
     teardown: Vec<String>,
     scripts: BTreeMap<String, ScriptConfig>,
@@ -229,11 +273,14 @@ impl WorkspaceAutomationRuntime for LocalWorkspaceAutomation {
                 .then_with(|| left.name.cmp(&right.name))
         });
         drop(state);
-        if exited && let Some(sink) = lock(&self.inner.event_sink).clone() {
-            sink(AutomationEvent::Scripts {
-                workspace_id: workspace.workspace_id.clone(),
-                scripts: snapshots.clone(),
-            });
+        if exited {
+            self.inner.notify_activity();
+            if let Some(sink) = lock(&self.inner.event_sink).clone() {
+                sink(AutomationEvent::Scripts {
+                    workspace_id: workspace.workspace_id.clone(),
+                    scripts: snapshots.clone(),
+                });
+            }
         }
         Ok(snapshots)
     }
@@ -302,6 +349,7 @@ impl WorkspaceAutomationRuntime for LocalWorkspaceAutomation {
             runs::retain(&mut state.runs, &workspace.workspace_id, previous.run);
         }
         drop(state);
+        self.inner.notify_activity();
         let inner = Arc::downgrade(&self.inner);
         let workspace = workspace.clone();
         let name = script_name.to_owned();
@@ -334,7 +382,10 @@ impl WorkspaceAutomationRuntime for LocalWorkspaceAutomation {
         })?;
         process.child = None;
         process.run.finish(status.code(), ScriptRunOutcome::Stopped);
-        Ok(process.snapshot(script_name))
+        let snapshot = process.snapshot(script_name);
+        drop(state);
+        self.inner.notify_activity();
+        Ok(snapshot)
     }
 
     fn script_run(
@@ -543,14 +594,14 @@ fn unknown_run(target: ScriptRunTarget<'_>) -> WorkspaceAutomationError {
 fn read_config(
     config_store: &dyn ProjectConfigStore,
     root: &Path,
-) -> Result<PaseoConfig, WorkspaceAutomationError> {
+) -> Result<AutomationConfig, WorkspaceAutomationError> {
     let path = config_store
         .config_path(root)
         .map_err(|error| config_error(root, &error))?;
     let metadata = match path.symlink_metadata() {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(PaseoConfig::default());
+            return Ok(AutomationConfig::default());
         }
         Err(error) => return Err(config_error(&path, &error)),
     };
@@ -578,7 +629,7 @@ fn read_config(
             path.display()
         ))
     })?;
-    Ok(PaseoConfig {
+    Ok(AutomationConfig {
         setup: parse_lifecycle(object.get("worktree"), "setup"),
         teardown: parse_lifecycle(object.get("worktree"), "teardown"),
         scripts: parse_scripts(object.get("scripts")),
@@ -714,6 +765,7 @@ fn monitor_script(
             continue;
         }
         drop(state);
+        inner.notify_activity();
         let Some(sink) = lock(&inner.event_sink).clone() else {
             return;
         };
@@ -809,6 +861,7 @@ fn shell_command(script: &str) -> Command {
 /// Workspace variables exported to setup, teardown and script commands.
 ///
 /// Each value is exported under its `AIT_` name and its legacy `PASEO_` name.
+// COMPAT(0.5.0): scripts moved to ait.json may still reference the old variables.
 const PLACEMENT_VARIABLES: [(&str, &str); 5] = [
     ("AIT_SOURCE_CHECKOUT_PATH", "PASEO_SOURCE_CHECKOUT_PATH"),
     ("AIT_ROOT_PATH", "PASEO_ROOT_PATH"),
@@ -962,11 +1015,6 @@ fn run_setup(
             error: failure,
         },
     );
-    if let Some(inner) = inner.upgrade() {
-        lock(&inner.state)
-            .setup_running
-            .remove(&workspace.workspace_id);
-    }
 }
 
 #[derive(Debug)]
@@ -982,23 +1030,31 @@ fn publish_setup(inner: &Weak<Inner>, workspace: &WorkspacePlacement, progress: 
     let Some(inner) = inner.upgrade() else {
         return;
     };
-    lock(&inner.state).store_setup(
-        workspace.workspace_id.clone(),
-        SetupSnapshot {
-            revision: 0,
-            lifecycle: progress.lifecycle,
-            worktree_path: workspace.worktree_path.clone(),
-            branch_name: workspace.branch_name.clone(),
-            log: progress.log.to_owned(),
-            commands: progress.commands.to_vec(),
-            truncated: progress.truncated,
-            error: progress.error,
-        },
-    );
+    {
+        let mut state = lock(&inner.state);
+        // Whoever reads the final snapshot can start the next setup.
+        if progress.lifecycle != SetupLifecycle::Running {
+            state.setup_running.remove(&workspace.workspace_id);
+        }
+        state.store_setup(
+            workspace.workspace_id.clone(),
+            SetupSnapshot {
+                revision: 0,
+                lifecycle: progress.lifecycle,
+                worktree_path: workspace.worktree_path.clone(),
+                branch_name: workspace.branch_name.clone(),
+                log: progress.log.to_owned(),
+                commands: progress.commands.to_vec(),
+                truncated: progress.truncated,
+                error: progress.error,
+            },
+        );
+    }
     publish_setup_snapshot(&inner, workspace);
 }
 
 fn publish_setup_snapshot(inner: &Inner, workspace: &WorkspacePlacement) {
+    inner.notify_activity();
     let snapshot = lock(&inner.state)
         .setups
         .get(&workspace.workspace_id)

@@ -802,3 +802,105 @@ fn escape_heavy_edits_with_a_patch_still_record() {
     );
     assert!(detail["unifiedDiff"].is_string());
 }
+
+#[test]
+fn absorbed_mid_turn_steers_replay_with_source_uuid_and_hide_synthetic_closures() {
+    let root = tempfile::tempdir().unwrap();
+    let images = provider_native::images::ImageStore::new(root.path().join("images"));
+    let mut stream = streaming::Stream::replay(images);
+    let steer_uuid = uuid::Uuid::new_v4().to_string();
+    let image_steer_uuid = uuid::Uuid::new_v4().to_string();
+    stream
+        .record(&json!({
+            "type": "attachment",
+            "uuid": "att-steer",
+            "isSidechain": false,
+            "attachment": {
+                "type": "queued_command",
+                "commandMode": "prompt",
+                "rowSource": "local",
+                "source_uuid": steer_uuid,
+                "prompt": "steer mid turn"
+            }
+        }))
+        .unwrap();
+    stream
+        .record(&json!({
+            "type": "attachment",
+            "uuid": "att-blocks",
+            "isSidechain": false,
+            "attachment": {
+                "type": "queued_command",
+                "commandMode": "prompt",
+                "rowSource": "local",
+                "source_uuid": image_steer_uuid,
+                "prompt": [
+                    {"type": "text", "text": "with picture"},
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "aGVsbG8="}}
+                ]
+            }
+        }))
+        .unwrap();
+    // Non-user queued_command attachments (task notifications and peer hand-backs) stay hidden.
+    stream
+        .record(&json!({
+            "type": "attachment",
+            "uuid": "att-peer",
+            "isSidechain": false,
+            "attachment": {
+                "type": "queued_command",
+                "commandMode": "prompt",
+                "origin": {"kind": "peer"},
+                "isMeta": true,
+                "source_uuid": uuid::Uuid::new_v4().to_string(),
+                "prompt": "<agent-message from=\"a1\">handback</agent-message>"
+            }
+        }))
+        .unwrap();
+    // Synthetic closing assistant placeholder stays hidden, while API errors remain visible.
+    stream
+        .record(&json!({
+            "type": "assistant",
+            "uuid": "closing-1",
+            "isApiErrorMessage": false,
+            "message": {
+                "id": "msg-closing",
+                "model": "<synthetic>",
+                "stop_reason": "stop_sequence",
+                "content": [{"type": "text", "text": "No response requested."}]
+            }
+        }))
+        .unwrap();
+    stream
+        .record(&json!({
+            "type": "assistant",
+            "uuid": "api-err-1",
+            "isApiErrorMessage": true,
+            "message": {
+                "id": "msg-err",
+                "model": "<synthetic>",
+                "stop_reason": "stop_sequence",
+                "content": [{"type": "text", "text": "API Error: Connection lost"}]
+            }
+        }))
+        .unwrap();
+
+    let items: Vec<_> = stream
+        .events
+        .into_iter()
+        .filter_map(|event| match event {
+            AgentTurnEvent::Timeline(entry) => Some((entry.key, entry.item)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[0].0, format!("native:claude:{steer_uuid}"));
+    assert_eq!(items[0].1["type"], "user_message");
+    assert_eq!(items[0].1["messageId"], steer_uuid);
+    assert_eq!(items[0].1["text"], "steer mid turn");
+    assert_eq!(items[1].0, format!("native:claude:{image_steer_uuid}"));
+    assert_eq!(items[1].1["text"], "with picture");
+    assert_eq!(items[1].1["imageSources"].as_array().unwrap().len(), 1);
+    assert_eq!(items[2].1["type"], "assistant_message");
+    assert_eq!(items[2].1["text"], "API Error: Connection lost");
+}

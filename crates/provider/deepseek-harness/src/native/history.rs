@@ -109,10 +109,7 @@ pub(super) async fn read_records(
     let (cut, values) = baseline(runtime, session_id).await?;
     let page = runtime
         .api
-        .call(
-            "session/page",
-            json!({"request":{"address":address,"throughSeq":cut,"maxMessages":50}}),
-        )
+        .history_page(json!({"address":address,"throughSeq":cut,"maxMessages":50}))
         .await?;
     let records = pages(runtime, &address, cut, page).await?;
     let active = records
@@ -274,7 +271,12 @@ async fn pages(
             }
             break;
         }
-        page=runtime.api.call("session/page",json!({"request":{"address":address,"throughSeq":cut,"beforeSeq":before,"maxMessages":50}})).await?;
+        page = runtime
+            .api
+            .history_page(
+                json!({"address":address,"throughSeq":cut,"beforeSeq":before,"maxMessages":50}),
+            )
+            .await?;
     }
     Ok(pages.into_iter().rev().flatten().collect())
 }

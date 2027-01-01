@@ -204,6 +204,24 @@ impl Transport {
         self.request(request).await
     }
 
+    /// Ask the CLI which effort it applies to each of `models` when none is requested. The model
+    /// list leaves that out, and it changes with model releases and the user's own settings.
+    /// A CLI that rejects the question leaves the models without a default. Releases that ignore
+    /// it list no effort levels, so models without any are not asked about.
+    pub(super) async fn default_efforts(&mut self, models: &mut [Value]) {
+        for model in models
+            .iter_mut()
+            .filter(|model| super::config::has_efforts(model))
+        {
+            let select = json!({"subtype":"set_model","model":model["id"]});
+            if self.request(select).await.is_ok()
+                && let Ok(settings) = self.request(json!({"subtype":"get_settings"})).await
+            {
+                super::config::set_default_effort(model, &settings);
+            }
+        }
+    }
+
     pub(super) async fn request(&mut self, request: Value) -> Result<Value, AgentSessionError> {
         if self.closed {
             return Err(AgentSessionError::Failed);

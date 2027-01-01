@@ -30,6 +30,14 @@ export const agentControls = {
     modelIdDetail: "模型 ID：{{id}}",
     roleModelDetail: "{{role}}：{{model}}",
   },
+  cloud: {
+    modelLocked: "如需更换模型，请新建 CodexCloud Agent。",
+    label: "云端环境",
+    auto: "自动识别 GitHub 仓库",
+    enter: "指定云端环境…",
+    title: "云端环境 ID",
+    invalid: "请输入有效的已保存环境 ID。",
+  },
   features: {
     withValue: "{{label}}：{{status}}",
     searchPlaceholder: "搜索功能...",
@@ -150,6 +158,22 @@ export const agentControls = {
     thinking: "推理模式",
     model: "切换模型",
     mode: "更改模式",
+  },
+  backgroundTasks: {
+    title: "后台任务",
+    waitingPill_one: "等待 {{count}} 个后台任务",
+    waitingPill_other: "等待 {{count}} 个后台任务",
+    activePill_one: "{{count}} 个后台任务",
+    activePill_other: "{{count}} 个后台任务",
+    waitingSingle: "等待后台任务 · {{summary}}",
+    waitingMultiple: "等待 {{count}} 个后台任务 · {{summary}}",
+    daemon: "常驻",
+    steerHint: "可直接发送消息插话，无需按 Esc 中断后台任务",
+    kind: {
+      schedule: "定时",
+      shell: "命令",
+      task: "任务",
+    },
   },
   configResultUnknown: "配置结果未知，后续仍可能生效。再次更改前请检查会话。",
 };

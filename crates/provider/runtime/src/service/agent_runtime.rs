@@ -118,7 +118,7 @@ pub(crate) struct AgentPlacement {
     /// Stored checkout root.
     pub(crate) worktree_root: Option<String>,
     /// Whether Paseo owns the linked worktree.
-    pub(crate) is_paseo_owned_worktree: bool,
+    pub(crate) is_managed_worktree: bool,
     /// Main repository root for a managed worktree.
     pub(crate) main_repo_root: Option<String>,
 }
@@ -563,8 +563,10 @@ fn placement(
     workspace: &PersistedWorkspaceRecord,
     project: &PersistedProjectRecord,
 ) -> AgentPlacement {
-    let is_git = project.kind == PersistedProjectKind::Git
-        || workspace.kind != PersistedWorkspaceKind::Directory;
+    // An isolated directory stays outside Git even when its original has become a repository.
+    let is_git = !workspace.is_isolated_directory()
+        && (project.kind == PersistedProjectKind::Git
+            || workspace.kind != PersistedWorkspaceKind::Directory);
     AgentPlacement {
         active: !workspace.is_archived() && !project.is_archived(),
         project_key: project
@@ -582,8 +584,8 @@ fn placement(
                 .clone()
                 .unwrap_or_else(|| workspace.cwd.clone())
         }),
-        is_paseo_owned_worktree: workspace.is_paseo_owned_worktree,
-        main_repo_root: workspace.main_repo_root.clone(),
+        is_managed_worktree: is_git && workspace.is_managed_worktree,
+        main_repo_root: workspace.main_repo_root.clone().filter(|_| is_git),
     }
 }
 

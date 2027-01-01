@@ -8,7 +8,8 @@
 ## 文件位置与读取规则
 
 - 读取 Workspace 目录（`cwd`）下的 `ait.json`。从仓库子目录创建的 Worktree，`cwd` 是 Worktree 中对应的子目录。
-- `ait.json` 不存在时才读取旧文件名 `paseo.json`。`ait.json` 存在但无效时报错，不回退。
+- 0.4.0 起只读取 `ait.json`。仅有 `paseo.json` 的项目请将它改名，或在升级前用 0.3.x 的项目设置保存一次。
+  两个文件并存时，请先把要保留的设置合入 `ait.json`，逐个检查已有检出。旧文件不再享有配置文件的访客写保护。
 - 必须是普通文件，不能是符号链接；不超过 1 MiB；顶层必须是 JSON 对象。文件不存在等同于空配置。
 - 通过项目设置保存时，`worktree.setup`／`teardown` 必须是字符串或字符串数组，`scripts` 的每项必须是对象，
   `worktree.servicePorts` 只接受 `range`（如 `"3000-3999"`）和 `portScript`。daemon 运行时不使用 `servicePorts`；
@@ -16,8 +17,8 @@
 
 ### 新 Worktree 中的配置来源
 
-创建 Worktree 时，如果新检出中没有 `ait.json`（也没有被检出的 `paseo.json`），daemon 把来源检出中的
-`ait.json`（或旧文件名）复制进新 Worktree，作为未跟踪文件；分支自带的 `ait.json` 不会被覆盖。
+创建 Worktree 时，如果新检出中没有 `ait.json`，daemon 把来源检出中的
+`ait.json` 复制进新 Worktree，作为未跟踪文件；分支自带的 `ait.json` 不会被覆盖。
 因此分支没有该文件时，使用的是来源检出当时的配置，它引用的脚本文件在该分支上可能不存在，
 此时命令按普通 shell 失败处理。需要兼容旧分支的命令应先判断文件，例如
 `test ! -f scripts/x.mjs || node scripts/x.mjs`。
@@ -62,7 +63,8 @@
 | `AIT_BRANCH_NAME`（`PASEO_BRANCH_NAME`）                   | 当前分支；未知时为空字符串                        |
 | `AIT_WORKTREE_PORT`（`PASEO_WORKTREE_PORT`）               | daemon 为该 Workspace 分配的本机空闲端口          |
 
-两组名称的值相同；`PASEO_*` 为兼容旧配置保留。Workspace 端口在 daemon 进程内首次需要时分配，
+两组名称的值相同。旧脚本请改用 `AIT_*`，`PASEO_*` 已列入 [0.5.0 清理计划](../plans/compatibility-0.5.md)。
+Workspace 端口在 daemon 进程内首次需要时分配，
 setup、脚本和 teardown 共用，归档后仍保留到 daemon 退出；daemon 重启后会重新分配。
 
 ## 生命周期

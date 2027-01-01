@@ -28,7 +28,7 @@ fn native_routes_and_dynamic_role_ids_fit_the_existing_adapter_bounds() {
     value
         .feature_values
         .insert("modelRole.extra".to_owned(), json!("native"));
-    assert!(value.validate().is_err());
+    assert_eq!(value.validate(), Err(PresetViolation::TooManyFeatures));
 }
 
 #[test]
@@ -36,14 +36,27 @@ fn invalid_roles_null_features_and_excessive_data_are_rejected() {
     for key in ["modelRole.", "modelRole.task\n", "1feature"] {
         let mut value = preset();
         value.feature_values.insert(key.to_owned(), json!("native"));
-        assert!(value.validate().is_err(), "{key:?}");
+        assert_eq!(
+            value.validate(),
+            Err(PresetViolation::FeatureKey(key.to_owned())),
+            "{key:?}"
+        );
     }
-    for assignment in [Value::Null, json!("x".repeat(MAX_PRESET_BYTES))] {
+    for (assignment, violation) in [
+        (
+            Value::Null,
+            PresetViolation::NullFeature("modelRole.task".to_owned()),
+        ),
+        (
+            json!("x".repeat(MAX_PRESET_BYTES)),
+            PresetViolation::FeatureBudget,
+        ),
+    ] {
         let mut value = preset();
         value
             .feature_values
             .insert("modelRole.task".to_owned(), assignment);
-        assert!(value.validate().is_err());
+        assert_eq!(value.validate(), Err(violation));
     }
 }
 
@@ -90,19 +103,42 @@ fn fallback_chains_accept_native_and_bounded_selector_arrays_only() {
         rejected
             .feature_values
             .insert("modelFallback.default".to_owned(), invalid);
-        assert!(rejected.validate().is_err());
+        assert_eq!(
+            rejected.validate(),
+            Err(PresetViolation::FallbackChain(
+                "modelFallback.default".to_owned()
+            ))
+        );
     }
 }
 
 #[test]
 fn stored_lists_reject_duplicate_names_and_too_many_presets() {
     assert!(validate_presets(&[]).is_ok());
-    assert!(validate_presets(&[preset(), preset()]).is_err());
+    assert_eq!(
+        validate_presets(&[preset(), preset()]),
+        Err(PresetViolation::Duplicate("Team".to_owned()))
+    );
     let values: Vec<_> = (0..=MAX_PRESETS)
         .map(|index| ProviderPreset {
             name: format!("Team{index}"),
             ..preset()
         })
         .collect();
-    assert!(validate_presets(&values).is_err());
+    assert_eq!(
+        validate_presets(&values),
+        Err(PresetViolation::TooManyPresets)
+    );
+}
+
+#[test]
+fn violations_keep_their_client_readable_messages() {
+    assert_eq!(
+        PresetViolation::Duplicate("Team".to_owned()).to_string(),
+        "Preset \"Team\" is defined twice"
+    );
+    assert_eq!(
+        PresetViolation::FallbackChain("modelFallback.default".to_owned()).to_string(),
+        "Preset fallback chain \"modelFallback.default\" must be \"native\" or up to 32 model selectors"
+    );
 }

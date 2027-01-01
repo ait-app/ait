@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use super::super::ledger as hooks;
 use super::*;
-use crate::ports::usage_ledger::{CallOutcome, CallSource};
+use crate::ports::usage_ledger::{CallOutcome, CallSource, NoopUsageLedger};
 use crate::protocol::agent_execution::ActiveTurnBehavior;
 use crate::storage::timeline::Timeline;
 use crate::test_support::usage_ledger::{RecordingLedger, Write};

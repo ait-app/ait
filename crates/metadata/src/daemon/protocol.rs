@@ -28,22 +28,6 @@ pub struct ProviderAvailability {
     pub(crate) error: Option<String>,
 }
 
-/// Runtime relay configuration exposed by Paseo daemon status.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct RelayRuntimeConfig {
-    /// Whether relay connections are enabled.
-    enabled: bool,
-    /// Internal relay endpoint.
-    endpoint: String,
-    /// Endpoint clients should use.
-    public_endpoint: String,
-    /// Whether the internal endpoint uses TLS.
-    use_tls: bool,
-    /// Whether the public endpoint uses TLS.
-    public_use_tls: bool,
-}
-
 /// Current daemon process identity and availability.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,8 +44,6 @@ pub(crate) struct DaemonStatus {
     pub(crate) started_at: Option<String>,
     /// Bound listen address.
     pub(crate) listen: Option<String>,
-    /// Relay runtime settings, absent when relay support is not installed.
-    pub(crate) relay: Option<RelayRuntimeConfig>,
     /// Provider availability snapshot.
     pub(crate) providers: Vec<ProviderAvailability>,
 }
@@ -103,10 +85,10 @@ pub(crate) struct DaemonUpdateResult {
     pub(crate) new_version: Option<String>,
 }
 
-/// Relay fields mutable through the daemon configuration RPC.
+/// COMPAT(0.5.0): preserve saved Relay preferences for older peers. Hub ignores them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct MutableRelayConfig {
-    /// Whether relay connections should be enabled.
+    /// Last enabled state of the retired Relay connection.
     enabled: bool,
     /// Forward-compatible Paseo fields.
     #[serde(flatten)]
@@ -292,7 +274,7 @@ pub(crate) struct DaemonConfig {
     /// Git subcommand used for worktree operations on this Host.
     #[serde(default)]
     git_worktree_subcommand: GitWorktreeSubcommand,
-    /// Whether terminal agent hooks are enabled.
+    /// COMPAT(0.5.0): retain the old preference. Terminals belong to workspaces.
     enable_terminal_agent_hooks: bool,
     /// Whether a finished turn of an Agent that another Agent, a schedule or a Bot started
     /// notifies; files written before the setting existed omit it, which means on.

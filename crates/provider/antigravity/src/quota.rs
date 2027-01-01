@@ -3,36 +3,20 @@
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 
-use super::{AntigravityClient, PROVIDER, discovery, transport};
+use super::{AntigravityClient, PROVIDER, acp::version, transport};
 use provider_core::ports::account_usage::{PreparedUsage, UsageIdentity};
 use provider_core::ports::agent_session::AgentSessionError;
 use tokio::io::AsyncReadExt;
 
-/// The native login whose cached authentication `agy models` last confirmed.
-///
-/// Print mode can start OAuth when signed out, so a quota read checks the login first. A token
-/// file with the same contents as the confirmed one needs no second check; any rewrite (refresh,
-/// sign-in, sign-out) changes the key and checks again.
-#[derive(Debug, Clone, Default)]
-pub(super) struct VerifiedLogin(Arc<Mutex<Option<UsageIdentity>>>);
+/// First AGY release with the `agy usage` subcommand.
+const USAGE_COMMAND_VERSION: (u64, u64, u64) = (1, 5, 22);
 
-impl VerifiedLogin {
-    fn confirms(&self, login: &UsageIdentity) -> bool {
-        self.0
-            .lock()
-            .is_ok_and(|verified| verified.as_ref() == Some(login))
-    }
-
-    fn record(&self, login: UsageIdentity) {
-        if let Ok(mut verified) = self.0.lock() {
-            *verified = Some(login);
-        }
-    }
-}
+const NO_WINDOWS: &str = "Antigravity CLI did not report quota windows for this account.";
+const OUTDATED_CLI: &str = "This Antigravity CLI (agy) cannot report quota without a sign-in prompt. \
+     Upgrade agy to 1.5.22 or newer.";
 
 /// Read the bounded native OAuth state of the client's launch `HOME`.
 async fn token_file(client: &AntigravityClient) -> Option<Vec<u8>> {
@@ -101,37 +85,35 @@ pub(super) async fn prepare<'a>(client: &'a AntigravityClient, cwd: &str) -> Pre
 
 /// Read quotas with the client's native launch environment and the supplied working directory.
 ///
-/// Returns only quota display fields. Spawn, timeout, native failure and malformed output errors
-/// use `AgentSessionError`; no credentials or raw native diagnostics leave this adapter.
+/// Returns only quota display fields; a CLI older than [`USAGE_COMMAND_VERSION`] reports no
+/// quota. Spawn, timeout, native failure and malformed output errors use `AgentSessionError`;
+/// no credentials or raw native diagnostics leave this adapter.
 pub(super) async fn read(
     client: &AntigravityClient,
     cwd: &Path,
 ) -> Result<Value, AgentSessionError> {
-    // Native model listing only uses cached authentication. Print mode can launch OAuth even
-    // with stdin closed, so refuse signed-out background refreshes before invoking /usage.
-    let login = login_key(client).await;
-    if !login
-        .as_ref()
-        .is_some_and(|login| client.verified_login.confirms(login))
+    // A background refresh must never open a browser. `agy usage` exits with an error when the
+    // saved login cannot be used. Print mode (`--print /usage`) starts interactive OAuth
+    // instead, even when its token refresh only timed out. A release without the subcommand is
+    // not asked: what it does with these arguments is unverified.
+    if version::probe(client, cwd)
+        .await
+        .predates(USAGE_COMMAND_VERSION)
     {
-        discovery::catalog(client, cwd.to_str().ok_or(AgentSessionError::Failed)?).await?;
-        if let Some(login) = login {
-            client.verified_login.record(login);
-        }
+        return Ok(report(&[], &[], OUTDATED_CLI));
     }
-    // This built-in command returns quota JSON with zero turns and no conversation. Keep it
-    // separate from the session stream, where slash expansion is intentionally disabled.
+    // The subcommand returns quota JSON with zero turns and no conversation.
     let bytes = transport::query(
         client,
         cwd,
-        &["--print", "/usage", "--output-format", "json"].map(OsStr::new),
+        &["usage", "--output-format", "json"].map(OsStr::new),
     )
     .await?;
     let report = serde_json::from_slice(&bytes)
         .map_err(|_| AgentSessionError::Failed)
         .and_then(|response| project(&response));
     if report.is_err() {
-        tracing::warn!("AGY /usage output did not match the native command structure");
+        tracing::warn!("AGY usage output did not match the native command structure");
     }
     report
 }
@@ -169,6 +151,11 @@ fn project(response: &Value) -> Result<Value, AgentSessionError> {
         pools.push(json!({"id":name,"label":name,"modelIds":[],
             "mappingSource":null,"windowIds":window_ids}));
     }
+    Ok(report(&windows, &pools, NO_WINDOWS))
+}
+
+/// Quota report of `windows` grouped into `pools`; without windows, `missing` says why.
+fn report(windows: &[Value], pools: &[Value], missing: &str) -> Value {
     let empty = windows.is_empty();
     let mut report = json!({
         "providerId":PROVIDER,"displayName":"Antigravity",
@@ -178,10 +165,9 @@ fn project(response: &Value) -> Result<Value, AgentSessionError> {
         "fetchedAt":chrono::Utc::now().to_rfc3339(),"nextRefreshAt":null
     });
     if empty {
-        report["problem"] = json!({"kind":"no_quota",
-            "detail":"Antigravity CLI did not report quota windows for this account."});
+        report["problem"] = json!({"kind":"no_quota","detail":missing});
     }
-    Ok(report)
+    report
 }
 
 fn window(group: &str, id: &str, bucket: &Value) -> Result<Value, AgentSessionError> {

@@ -140,7 +140,6 @@ pub async fn dispatch(
         }
         ("server" | "daemon" | "diagnostics", _) => requests::daemon(method, context, state).await,
         ("push", _) => none(crate::push::connection::unregister(context, state, connection).await),
-        ("editor", _) => none(requests::editor(&method, context)),
         ("creation", _) => {
             none(crate::server::connection::creation::dispatch(context, state, connection).await)
         }
@@ -158,7 +157,7 @@ pub async fn dispatch(
             "clear_attention" | "mark_unread" => {
                 requests::workspace_state(method, context, state).await
             }
-            "worktree" => requests::worktrees(method, context, state).await,
+            "worktree" | "directory" => requests::worktrees(method, context, state).await,
             "storage" => requests::workspace_storage(method, context, state).await,
             "recovery" => requests::workspace_recovery(method, context, state).await,
             _ => requests::directory(method, context, state, connection).await,

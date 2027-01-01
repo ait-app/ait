@@ -170,6 +170,7 @@ vi.mock("@/hooks/use-projects", () => ({
 vi.mock("@/projects/icons", () => ({
   useProjectIcons: () => new Map(),
 }));
+import { SUPER_WORKSPACE_PROJECT_KEY } from "@ait/protocol/super-workspace";
 import { i18n } from "@/i18n/i18next";
 import ProjectsScreen from "./projects-screen";
 
@@ -276,6 +277,18 @@ describe("ProjectsScreen", () => {
     expect(container?.textContent).not.toContain("workspace");
     expect(container?.textContent).not.toContain("offline");
     expect(container?.textContent).not.toContain("github.com");
+  });
+
+  it("does not list the group of super workspaces", () => {
+    const superProject = project({ viewKey: "super", projectKey: SUPER_WORKSPACE_PROJECT_KEY });
+    setProjectsState({ projects: [superProject, project({ viewKey: "app" })] });
+    render();
+    const rows = [...container!.querySelectorAll<HTMLElement>('[data-testid^="project-row-"]')];
+    expect(rows.map((row) => row.dataset.testid)).toEqual(["project-row-app"]);
+
+    setProjectsState({ projects: [superProject] });
+    render("host-a");
+    expect(container?.textContent).toContain("No projects yet");
   });
 
   it("navigates to the project detail route when the row is pressed", () => {

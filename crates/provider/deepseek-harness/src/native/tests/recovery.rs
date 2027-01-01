@@ -97,7 +97,7 @@ async fn native_argument_validation_failures_do_not_fail_the_adapter_or_lose_use
         "history must not replay input"
     );
     assert!(
-        fixture.requests("session/page").len() > 1,
+        fixture.requests("session/events").len() > 1,
         "older messages must be paged in"
     );
     recover_legacy_and_reopen(&fixture, &replay);

@@ -103,7 +103,7 @@ describe("workspace descriptor message compatibility", () => {
               currentBranch: "main",
               remoteUrl: "https://github.com/acme/app.git",
               worktreeRoot: "/repo/app",
-              isPaseoOwnedWorktree: false,
+              isManagedWorktree: false,
               mainRepoRoot: null,
             },
           },
@@ -124,7 +124,7 @@ describe("workspace descriptor message compatibility", () => {
         currentBranch: "main",
         remoteUrl: "https://github.com/acme/app.git",
         worktreeRoot: "/repo/app",
-        isPaseoOwnedWorktree: false,
+        isManagedWorktree: false,
         mainRepoRoot: null,
       },
     });
@@ -134,7 +134,6 @@ describe("workspace descriptor message compatibility", () => {
     const parsed = SessionOutboundMessageSchema.parse(
       fetchWorkspacesResponse(
         workspaceDescriptor({
-          workspaceDirectory: undefined,
           projectKind: "non_git",
           workspaceKind: "directory",
           gitRuntime: null,
@@ -148,7 +147,7 @@ describe("workspace descriptor message compatibility", () => {
               currentBranch: null,
               remoteUrl: null,
               worktreeRoot: null,
-              isPaseoOwnedWorktree: false,
+              isManagedWorktree: false,
               mainRepoRoot: null,
             },
           },
@@ -519,14 +518,16 @@ describe("file explorer request compatibility", () => {
   });
 });
 
-describe("paseo worktree archive request compatibility", () => {
+describe("worktree archive requests", () => {
   test("omitted scope defaults to workspace", () => {
     const parsed = PaseoWorktreeArchiveRequestSchema.parse({
       type: "workspace.worktree.archive.request",
       worktreePath: "/repo/app",
       requestId: "req-old-scope",
+      deleteWorktreeFromDisk: true,
     });
     expect(parsed.scope).toBe("workspace");
+    expect(parsed).not.toHaveProperty("deleteWorktreeFromDisk");
   });
 
   test("scope worktree parses", () => {
@@ -638,4 +639,18 @@ test("agent statistics preserve explicit zeroes and reject invalid speed interva
   expect(SessionOutboundMessageSchema.parse(response)).toEqual(response);
   payload.generation.elapsedMs = 0;
   expect(SessionOutboundMessageSchema.safeParse(response).success).toBe(false);
+});
+
+test("heartbeats distinguish an explicit lack of terminal focus from a missing field", () => {
+  const heartbeat = {
+    type: "session.heartbeat",
+    deviceType: "web",
+    focusedAgentId: null,
+    lastActivityAt: "2026-12-27T00:00:00Z",
+    appVisible: true,
+  };
+  expect(SessionInboundMessageSchema.safeParse(heartbeat).success).toBe(false);
+  expect(
+    SessionInboundMessageSchema.safeParse({ ...heartbeat, focusedTerminalId: null }).success,
+  ).toBe(true);
 });

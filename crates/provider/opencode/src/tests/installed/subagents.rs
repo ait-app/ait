@@ -13,13 +13,19 @@ pub(super) fn model_response(request: &Value) -> Option<Response> {
             false,
         ));
     }
-    if !is_user_message(request, "Run native child") {
+    // Newer 2.x builds send a separate user message when the background child finishes.
+    let messages = request["messages"].as_array()?;
+    let child_finished = messages.last().is_some_and(|message| {
+        message["role"] == "user"
+            && message["content"].as_str().is_some_and(|text| {
+                text.starts_with("<background-result kind=\"subagent\"")
+                    && text.contains("CHILD_SENTINEL")
+            })
+    });
+    if !child_finished && !is_user_message(request, "Run native child") {
         return None;
     }
-    let has_result = request["messages"]
-        .as_array()
-        .is_some_and(|messages| messages.iter().any(|message| message["role"] == "tool"));
-    if has_result {
+    if child_finished || messages.iter().any(|message| message["role"] == "tool") {
         return Some(streamed_response(&json!({"content":"ROOT_DONE"}), false));
     }
     let tools = request["tools"].as_array()?;
@@ -56,10 +62,14 @@ async fn installed_acp_subagents_stream_and_restore_native_children() {
     let mut saw_running = false;
     let mut saw_text = false;
     let mut child_output = Vec::new();
-    loop {
+    // A background child can deliver progress and its terminal status after the root reply.
+    let mut root_finished = false;
+    let mut child_finished = false;
+    while !root_finished || !child_finished {
         match event(session.as_mut()).await {
             AgentTurnEvent::Subagent(SubagentEvent::Upsert(child)) => {
                 saw_running |= child.descriptor["status"] == "running";
+                child_finished |= child.descriptor["status"] == "completed";
             }
             AgentTurnEvent::Subagent(SubagentEvent::Progress { entry, .. }) => {
                 child_output.push(entry.item.clone());
@@ -69,7 +79,7 @@ async fn installed_acp_subagents_stream_and_restore_native_children() {
             }
             AgentTurnEvent::Completed(text) => {
                 assert_eq!(text.as_deref(), Some("ROOT_DONE"));
-                break;
+                root_finished = true;
             }
             AgentTurnEvent::Failed | AgentTurnEvent::Cancelled => {
                 panic!("native parent failed: {:?}", session.failure_message())

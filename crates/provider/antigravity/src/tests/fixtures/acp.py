@@ -8,7 +8,7 @@ import sys
 args = sys.argv[1:]
 scenario = os.environ.get('AGY_ACP_SCENARIO', '')
 if args == ['--version']:
-    print(os.environ.get('AGY_ACP_VERSION', '1.5.18'))
+    print(os.environ.get('AGY_ACP_VERSION', '1.5.22'))
     sys.exit(0)
 if args == ['acp', '--help']:
     if scenario == 'no-acp':
@@ -65,6 +65,15 @@ def shell_exit():
     update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'server', 'status': 'completed',
             'rawOutput': {'output': 'server stopped', 'exit_code': 3}})
 
+def schedule_daemon(daemon=True):
+    args = {'CronExpression': '*/5 * * * *', 'IsDaemon': daemon, 'Prompt': 'check'}
+    update({'sessionUpdate': 'tool_call', 'toolCallId': 'cron-1', 'name': 'schedule',
+            'title': 'Run schedule', 'kind': 'other', 'status': 'in_progress', 'rawInput': args})
+
+def schedule_exit():
+    update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'cron-1', 'status': 'completed',
+            'rawOutput': 'schedule finished'})
+
 def ask(content):
     """Send `ask_question` as AGY 1.5.22 does to a client that declares form elicitation."""
     database = [{'const': 'opt-pg', 'title': 'Postgres'}, {'const': 'opt-lite', 'title': 'SQLite'}]
@@ -85,6 +94,17 @@ def ask(content):
         'mode': 'url' if content == 'question-unsupported' else 'form',
         'message': 'The agent has 3 questions.',
         'requestedSchema': {'type': 'object', 'properties': properties}}})
+
+def ask_permission():
+    """Check permission on the `ask_question` step first, as AGY 1.6.4 does for a `PreToolUse` hook."""
+    call = {'toolCallId': 'ask', 'name': 'ask_question', 'title': 'Run ask_question',
+            'kind': 'other', 'status': 'pending'}
+    update({'sessionUpdate': 'tool_call', **call, 'status': 'in_progress'})
+    update({'sessionUpdate': 'tool_call_update', **call})
+    emit({'id': 40, 'method': 'session/request_permission', 'params': {
+        'sessionId': session, 'toolCall': {'sessionUpdate': 'tool_call', **call},
+        'options': [{'optionId': 'allow', 'name': 'Allow', 'kind': 'allow_once'},
+                    {'optionId': 'deny', 'name': 'Deny', 'kind': 'reject_once'}]}})
 
 def done(reason='end_turn'):
     emit({'id': prompt_id, 'result': {'stopReason': reason, 'usage': {
@@ -121,7 +141,7 @@ for line in sys.stdin:
                 session_caps = {'resume': {}, 'close': {}, 'list': {}, 'load': {}}
                 load_session = True
             reply(request, {'protocolVersion': 1,
-                'agentInfo': {'name': 'Antigravity ACP Server', 'version': os.environ.get('AGY_ACP_VERSION', '1.5.18')},
+                'agentInfo': {'name': 'Antigravity ACP Server', 'version': os.environ.get('AGY_ACP_VERSION', '1.5.22')},
                 'agentCapabilities': {
                 'loadSession': load_session,
                 'promptCapabilities': {'image': scenario != 'missing-capability'},
@@ -192,6 +212,23 @@ for line in sys.stdin:
                 update({'sessionUpdate': 'usage_update', 'used': 7, 'size': 1000})
                 shell_exit()
             continue
+        if content == 'daemon-schedule':
+            schedule_daemon(True)
+            text('cron armed')
+            done('end_turn')
+            continue
+        if content == 'daemon-schedule-exit':
+            text('cron done ')
+            schedule_exit()
+            text('ok')
+            done('end_turn')
+            continue
+        if content == 'wait-late-cancel':
+            update({'sessionUpdate': 'tool_call', 'toolCallId': 'timer-1', 'name': 'schedule',
+                    'title': 'Run schedule', 'kind': 'other', 'status': 'in_progress',
+                    'rawInput': {'DurationSeconds': 60, 'Prompt': 'check'}})
+            scenario = content
+            continue
         if content == 'daemon-exit':
             text('next ')
             shell_exit()
@@ -252,7 +289,15 @@ for line in sys.stdin:
             continue
         if content.startswith('question'):
             scenario = content
-            ask(content)
+            if content in ['question-permission', 'question-supersedes']:
+                ask_permission()
+            if content == 'question-supersedes':
+                # Another call's approval stays open; AGY sends no notice for the settled one.
+                emit({'id': 'permission', 'method': 'session/request_permission', 'params': {
+                    'sessionId': session, 'toolCall': {'toolCallId': 'file', 'title': 'write_file'},
+                    'options': [{'optionId': 'yes', 'name': 'Allow once', 'kind': 'allow_once'}]}})
+            if content != 'question-permission':
+                ask(content)
             continue
         if approval:
             scenario = content
@@ -294,9 +339,27 @@ for line in sys.stdin:
         if scenario != 'no-cancel':
             if scenario == 'race':
                 update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'file', 'status': 'completed'})
+            elif scenario == 'wait-late-cancel':
+                # Matches AGY 1.6.4: synthetic failed update before stopReason=cancelled, then a
+                # late settlement update for the cancelled schedule right after.
+                update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'timer-1',
+                        'name': 'schedule', 'title': 'Run schedule', 'status': 'failed'})
+                done('cancelled')
+                update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'timer-1',
+                        'name': 'schedule', 'title': 'Run schedule', 'status': 'completed',
+                        'rawInput': {'DurationSeconds': 60, 'Prompt': 'check'}})
+                scenario = ''
+                continue
             done('end_turn' if scenario == 'race' else 'cancelled')
     elif method == 'session/close':
         reply(request, {})
+    elif request.get('id') == 40:
+        if request['result']['outcome'].get('optionId') == 'allow':
+            update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'ask', 'status': 'in_progress'})
+            ask(scenario)
+        else:
+            update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'ask', 'status': 'failed'})
+            done()
     elif request.get('id') == 41:
         if 'error' in request:
             # AGY asks in chat when the client refuses the form.

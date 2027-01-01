@@ -147,7 +147,8 @@ fn checkout_status_preserves_null_non_git_shape_and_uppercase_errors() {
         behind_of_origin: None,
         has_remote: false,
         remote_url: None,
-        is_paseo_owned_worktree: false,
+        is_managed_worktree: false,
+        can_isolate_directory: true,
         error: Some(CheckoutError {
             code: CheckoutErrorCode::NotGitRepo,
             message: "not a repository".to_owned(),
@@ -158,6 +159,7 @@ fn checkout_status_preserves_null_non_git_shape_and_uppercase_errors() {
     assert!(value["repoRoot"].is_null());
     assert!(value.get("mainRepoRoot").is_none());
     assert_eq!(value["error"]["code"], "NOT_GIT_REPO");
+    assert_eq!(value["canIsolateDirectory"], true);
 
     let value = serde_json::to_value(CheckoutStatusResult {
         cwd: "/repo".to_owned(),
@@ -174,12 +176,14 @@ fn checkout_status_preserves_null_non_git_shape_and_uppercase_errors() {
         behind_of_origin: None,
         has_remote: false,
         remote_url: None,
-        is_paseo_owned_worktree: false,
+        is_managed_worktree: false,
+        can_isolate_directory: false,
         error: None,
     })
     .unwrap();
     assert!(value.get("mainRepoRoot").is_some());
     assert!(value["mainRepoRoot"].is_null());
+    assert!(value.get("canIsolateDirectory").is_none());
 }
 
 #[test]

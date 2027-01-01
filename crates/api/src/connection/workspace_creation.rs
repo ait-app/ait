@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use tracing::Instrument;
 
 use crate::Shared;
+use provider::service::agent_execution::Operation;
 
 /// Whether a `workspace.create` request also launches an initial Agent, which this module
 /// composes; a plain creation stays with metadata.
@@ -272,7 +273,7 @@ async fn finish(
         .provider
         .agent_execution
         .execute(
-            "internal.workspace.agent.create",
+            Operation::WorkspaceCreate,
             json!({
                 "agent":input.agent,"creation":receipt,"source":input.source,
             }),

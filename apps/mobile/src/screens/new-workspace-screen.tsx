@@ -113,6 +113,7 @@ import {
 } from "@/projects/host-projects";
 import { useProjectIcons } from "@/projects/icons";
 import { isSuperWorkspaceProject } from "@/projects/workspace-structure";
+import { SUPER_WORKSPACE_PROJECT_KEY } from "@ait/protocol/super-workspace";
 import { ICON_SIZE } from "@/styles/theme";
 import type { ComposerAttachment, UserComposerAttachment } from "@/attachments/types";
 import { useDraftWorkspaceAttachmentScopeKey } from "@/attachments/workspace-attachments-store";
@@ -159,6 +160,7 @@ import { useNewWorkspaceScreenPresence } from "./new-workspace/screen-presence";
 import { createSharedProjectAgent } from "./new-workspace/shared-project-agent";
 import {
   availableIsolations,
+  copiesDirectory,
   createsWorktree,
   parseIsolationOptionId,
   resolveEffectiveIsolation,
@@ -762,6 +764,8 @@ function useWorkspaceIsolation(input: {
   /** The screen was opened to add a super workspace, whatever choice is remembered. */
   opensSuperWorkspace: boolean;
   worktreeSupport: WorktreeSupport;
+  /** The worktree levels copy a directory outside Git, whatever `worktreeSupport` says. */
+  copiesDirectory: boolean;
 }): WorkspaceIsolationState {
   const { supportsMultiplicity, supportsSandbox, supportsReadOnly, worktreeSupport } = input;
   // The last isolation choice is remembered alongside the other New Workspace
@@ -778,7 +782,8 @@ function useWorkspaceIsolation(input: {
     input.embeddedAgent && (requested === "sandboxed-worktree" || requested === "readonly");
   const needsSelection = separatePlacement && !embeddedPlacement;
   const isolation = separatePlacement ? (embeddedPlacement ?? requested) : requested;
-  const canCreateWorktree = supportsMultiplicity && worktreeSupport !== "unsupported";
+  const canCreateWorktree =
+    supportsMultiplicity && (input.copiesDirectory || worktreeSupport !== "unsupported");
   const canSandboxWorktree = canCreateWorktree && supportsSandbox && !input.embeddedAgent;
   // Its members are picked separately, so the selected project's support does not matter.
   const canCreateSuperWorkspace =
@@ -815,11 +820,22 @@ function useWorkspaceIsolation(input: {
     canCreateSuperWorkspace,
     canReadOnly,
     showRefPicker:
-      !needsSelection && (!supportsMultiplicity || createsWorktree(effectiveIsolation)),
+      !needsSelection &&
+      !input.copiesDirectory &&
+      (!supportsMultiplicity || createsWorktree(effectiveIsolation)),
   };
 }
 
-function isolationLabel(t: TFunction, isolation: WorkspaceIsolation): string {
+function isolationLabel(
+  t: TFunction,
+  isolation: WorkspaceIsolation,
+  copiesDirectory: boolean,
+): string {
+  if (copiesDirectory && createsWorktree(isolation)) {
+    return isolation === "worktree"
+      ? t("newWorkspace.isolation.isolatedDirectory")
+      : t("newWorkspace.isolation.sandboxedDirectory");
+  }
   if (isolation === "sandboxed-worktree") return t("newWorkspace.isolation.sandboxedWorktree");
   if (isolation === "super-workspace") return t("newWorkspace.isolation.superWorkspace");
   if (isolation === "readonly") return t("newWorkspace.isolation.readOnly");
@@ -1427,16 +1443,28 @@ function useNewWorkspaceInitialContext({
       }),
     [projectId, routeDisplayName, serverId, sourceDirectoryProp],
   );
+  const hydratedRouteProject = useMemo(
+    () =>
+      routePlacement
+        ? resolveHostProjectCandidate({ candidate: routePlacement, projects, serverId })
+        : null,
+    [projects, routePlacement, serverId],
+  );
+  // The group of super workspaces leaves the project list with its last workspace, which can be
+  // archived while this screen is open. The route still asks for a super workspace then.
+  const [superRouteViewKey, setSuperRouteViewKey] = useState<string | null>(null);
+  const routeViewKey = routePlacement?.viewKey ?? null;
+  const routeNamesSuperProject =
+    hydratedRouteProject !== null && isSuperWorkspaceProject(hydratedRouteProject);
+  useEffect(() => {
+    if (routeNamesSuperProject) setSuperRouteViewKey(routeViewKey);
+  }, [routeNamesSuperProject, routeViewKey]);
   const routeProject = useMemo(() => {
-    if (!routePlacement) return null;
-    return (
-      resolveHostProjectCandidate({
-        candidate: routePlacement,
-        projects,
-        serverId,
-      }) ?? routePlacement
-    );
-  }, [projects, routePlacement, serverId]);
+    if (hydratedRouteProject || !routePlacement) return hydratedRouteProject;
+    return superRouteViewKey === routePlacement.viewKey
+      ? { ...routePlacement, projectKey: SUPER_WORKSPACE_PROJECT_KEY }
+      : routePlacement;
+  }, [hydratedRouteProject, routePlacement, superRouteViewKey]);
   const lastWorkspaceSelection = useLastWorkspaceSelection();
   const lastWorkspaceServerId = useMemo(
     () =>
@@ -1518,6 +1546,7 @@ interface NewWorkspaceFormStackInput {
   };
   isolation: FormPickerControl & {
     effectiveIsolation: WorkspaceIsolation;
+    copiesDirectory: boolean;
     needsSelection: boolean;
     options: ComboboxOptionType[];
     onSelect: (id: string) => void;
@@ -1555,7 +1584,7 @@ function useNewWorkspaceFormStack(input: NewWorkspaceFormStackInput): ReactEleme
   const showHostControl = groupHosts(host.allHosts).length > 1;
   const isolationTriggerLabel = isolation.needsSelection
     ? t("newWorkspace.tooltips.isolation")
-    : isolationLabel(t, isolation.effectiveIsolation);
+    : isolationLabel(t, isolation.effectiveIsolation, isolation.copiesDirectory);
   const addProjectAction = useMemo(
     () => <AddProjectPickerAction onPress={project.onAddProject} />,
     [project.onAddProject],
@@ -1964,6 +1993,7 @@ export function NewWorkspaceScreen({
         checkoutStatus,
       )
     : "unsupported";
+  const copiesSelectedDirectory = copiesDirectory(checkoutStatus);
   const superWorkspace = useSuperWorkspaceProjects({
     projects,
     serverId: selectedServerId,
@@ -1993,6 +2023,7 @@ export function NewWorkspaceScreen({
     // The synthetic project cannot be a source, so a route to it asks for another super workspace.
     opensSuperWorkspace: routeProject !== null && isSuperWorkspaceProject(routeProject),
     worktreeSupport,
+    copiesDirectory: copiesSelectedDirectory,
   });
   const isSuperWorkspace = !needsIsolationSelection && effectiveIsolation === "super-workspace";
   const isolationWarning = needsIsolationSelection
@@ -2197,10 +2228,10 @@ export function NewWorkspaceScreen({
     setIsolationPickerOpen(true);
   }, []);
 
-  // Worktree levels are omitted entirely (not disabled) when the project isn't a
-  // git checkout, the sandboxed level when the host cannot confine writes, the super
-  // workspace when the host cannot create one or has no Git project, and read-only
-  // when the host cannot run a directory read-only.
+  // Worktree levels are omitted entirely (not disabled) when the project is neither a
+  // git checkout nor a directory the host can copy, the sandboxed level when the host
+  // cannot confine writes, the super workspace when the host cannot create one or has no
+  // Git project, and read-only when the host cannot run a directory read-only.
   const isolationOptions = useMemo<ComboboxOptionType[]>(
     () =>
       availableIsolations({
@@ -2210,9 +2241,16 @@ export function NewWorkspaceScreen({
         canReadOnly,
       }).map((id) => ({
         id,
-        label: isolationLabel(t, id),
+        label: isolationLabel(t, id, copiesSelectedDirectory),
       })),
-    [canCreateWorktree, canSandboxWorktree, canCreateSuperWorkspace, canReadOnly, t],
+    [
+      canCreateWorktree,
+      canSandboxWorktree,
+      canCreateSuperWorkspace,
+      canReadOnly,
+      copiesSelectedDirectory,
+      t,
+    ],
   );
 
   const handleSelectIsolationOption = useCallback(
@@ -2311,11 +2349,13 @@ export function NewWorkspaceScreen({
             cwd: selectedSourceDirectory,
           })
         : null;
-      const checkoutRequest = checkoutStatusForCreate
-        ? pickerItemToCheckoutRequest(
-            selectedItem ?? defaultBasePickerItem(checkoutStatusForCreate),
-          )
-        : undefined;
+      // A directory outside Git has no ref to start from, also not one picked before.
+      const checkoutRequest =
+        checkoutStatusForCreate && !copiesDirectory(checkoutStatusForCreate)
+          ? pickerItemToCheckoutRequest(
+              selectedItem ?? defaultBasePickerItem(checkoutStatusForCreate),
+            )
+          : undefined;
       const normalizedWorkspace = await createMultiplicityWorkspace({
         draftId: creationDraftId,
         client: connectedClient,
@@ -2689,6 +2729,7 @@ export function NewWorkspaceScreen({
       anchorRef: isolationPickerAnchorRef,
       open: openIsolationPicker,
       effectiveIsolation,
+      copiesDirectory: copiesSelectedDirectory,
       needsSelection: needsIsolationSelection,
       options: isolationOptions,
       onSelect: handleSelectIsolationOption,

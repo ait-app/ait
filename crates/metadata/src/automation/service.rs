@@ -8,7 +8,7 @@ use model::workspace::registry::WorkspaceRegistry;
 
 use crate::automation::ports::{
     AutomationEvent, AutomationEventSink, ScriptRunCompletion, ScriptRunSnapshot, ScriptRunTarget,
-    ScriptSnapshot, SetupSnapshot, TeardownJob, WorkspaceAutomationError,
+    ScriptSnapshot, SetupLifecycle, SetupSnapshot, TeardownJob, WorkspaceAutomationError,
     WorkspaceAutomationRuntime, WorkspacePlacement,
 };
 
@@ -161,6 +161,40 @@ impl WorkspaceAutomation {
         self.runtime
             .start_setup(&placement(&workspace))
             .map_err(Into::into)
+    }
+
+    /// Start setup for the member of project `project_id` alone, newly added to a super
+    /// workspace. Returns false when it is not a member or a setup run is already active.
+    ///
+    /// # Errors
+    /// Returns missing workspace, registry, configuration, or runtime failures.
+    pub fn start_member_setup(
+        &self,
+        workspace_id: &str,
+        project_id: &str,
+    ) -> Result<bool, WorkspaceAutomationServiceError> {
+        let mut workspace = self.active_workspace(workspace_id)?;
+        let Some(recorded) = &mut workspace.super_workspace else {
+            return Ok(false);
+        };
+        recorded
+            .members
+            .retain(|member| member.project_id == project_id);
+        // Without a member the placement would run the setup of the directory itself.
+        if recorded.members.is_empty() || workspace.untrusted_source.is_some() {
+            return Ok(false);
+        }
+        self.runtime
+            .start_setup(&placement(&workspace))
+            .map_err(Into::into)
+    }
+
+    /// Whether a setup run of `workspace_id` is in progress.
+    #[must_use]
+    pub fn setup_running(&self, workspace_id: &str) -> bool {
+        self.runtime
+            .setup_snapshot(workspace_id)
+            .is_some_and(|snapshot| snapshot.lifecycle == SetupLifecycle::Running)
     }
 
     /// List configured scripts with refreshed process state.

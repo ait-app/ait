@@ -347,17 +347,26 @@ impl AgentClient for ClaudeClient {
     }
 
     async fn discover(&self, cwd: &str) -> Result<Details, AgentSessionError> {
-        let response = self
-            .probe(&AgentSessionSpec {
-                provider: "claude".to_owned(),
-                cwd: cwd.to_owned(),
-                config: StoredAgentConfig::default(),
-                confinement: None,
-                prompt_suggestions: false,
-                workspace_id: None,
-            })
-            .await?;
-        let models = config::models(&response)?;
+        let spec = AgentSessionSpec {
+            provider: "claude".to_owned(),
+            cwd: cwd.to_owned(),
+            config: StoredAgentConfig::default(),
+            confinement: None,
+            prompt_suggestions: false,
+            workspace_id: None,
+        };
+        config::validate_spec(&spec)?;
+        let mut transport = transport::Transport::spawn(self, &spec, None, None)?;
+        let result = async {
+            let response = transport.initialize().await?;
+            let mut models = config::models(&response)?;
+            transport.default_efforts(&mut models).await;
+            Ok((response, models))
+        }
+        .await;
+        transport.finish().await?;
+        let (response, models) = result?;
+        self.remember_models(&response)?;
         let default = StoredAgentConfig::default();
         Ok(Details {
             modes: config::modes(),

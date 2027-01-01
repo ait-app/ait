@@ -34,4 +34,23 @@ export const SuperWorkspaceSchema = z.object({
   ),
 });
 
+// Send only when the host advertises `workspaceSuperMembers`. The host checks the project out
+// into a new worktree on the branch the other members use.
+export const SuperWorkspaceMemberAddRequestSchema = z.object({
+  type: z.literal("workspace.member.add.request"),
+  requestId: z.string(),
+  workspaceId: z.string().min(1),
+  // An active Git project of the same host.
+  projectId: z.string().min(1),
+});
+
+// Deletes the member's worktree with its uncommitted changes. The branch stays.
+export const SuperWorkspaceMemberRemoveRequestSchema = z.object({
+  type: z.literal("workspace.member.remove.request"),
+  requestId: z.string(),
+  workspaceId: z.string().min(1),
+  // The member's `projectId`.
+  projectId: z.string().min(1),
+});
+
 export type SuperWorkspace = z.infer<typeof SuperWorkspaceSchema>;

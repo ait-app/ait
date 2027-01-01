@@ -30,6 +30,7 @@ export function useDraftAgentFeatures(input: {
   const [localFeatureValues, setLocalFeatureValues] = useState<Record<string, unknown>>(
     () => initialFeatureValues ?? {},
   );
+  const [editingEnvironment, setEditingEnvironment] = useState(false);
   const [snapshotProvider, setSnapshotProvider] = useState<AgentProvider | undefined>();
   const client = useHostRuntimeClient(serverId ?? "");
   const isConnected = useHostRuntimeIsConnected(serverId ?? "");
@@ -38,7 +39,10 @@ export function useDraftAgentFeatures(input: {
   const normalizedProvider = provider ?? null;
   const previousProviderRef = useRef<AgentProvider | null>(normalizedProvider);
   const persistedFeatureValues = useMemo(
-    () => (provider ? (preferences.providerPreferences?.[provider]?.featureValues ?? {}) : {}),
+    () =>
+      provider && provider !== "codex-cloud"
+        ? (preferences.providerPreferences?.[provider]?.featureValues ?? {})
+        : {},
     [preferences.providerPreferences, provider],
   );
 
@@ -83,7 +87,9 @@ export function useDraftAgentFeatures(input: {
   const availableFeatures = useMemo(() => availableFeaturesRaw ?? [], [availableFeaturesRaw]);
   const featureValues = useMemo(
     () =>
-      snapshotProvider === normalizedProvider && availableFeaturesRaw === undefined
+      // Submitting during a feature refresh must not switch a saved environment to GitHub.
+      availableFeaturesRaw === undefined &&
+      (snapshotProvider === normalizedProvider || normalizedProvider === "codex-cloud")
         ? localFeatureValues
         : resolveFeatureValues({
             features: availableFeatures,
@@ -101,8 +107,22 @@ export function useDraftAgentFeatures(input: {
   );
 
   const features = useMemo(() => {
-    return applyFeatureValues(availableFeatures, featureValues);
-  }, [availableFeatures, featureValues]);
+    const resolved = applyFeatureValues(availableFeatures, featureValues);
+    if (provider !== "codex-cloud") return resolved;
+    return resolved.map((feature) => {
+      if (feature.id !== "environmentId" || feature.type !== "select") return feature;
+      const selected = feature.value;
+      return {
+        ...feature,
+        label: t("agentControls.cloud.label"),
+        options: [
+          { id: "auto", label: t("agentControls.cloud.auto") },
+          ...(selected && selected !== "auto" ? [{ id: selected, label: selected }] : []),
+          { id: "__enter__", label: t("agentControls.cloud.enter") },
+        ],
+      };
+    });
+  }, [availableFeatures, featureValues, provider, t]);
 
   useEffect(() => {
     const previousProvider = previousProviderRef.current;
@@ -111,6 +131,7 @@ export function useDraftAgentFeatures(input: {
       return;
     }
     if (previousProvider !== normalizedProvider) {
+      setEditingEnvironment(false);
       setLocalFeatureValues({});
       setSnapshotProvider(undefined);
     }
@@ -130,6 +151,11 @@ export function useDraftAgentFeatures(input: {
   const effectiveFeatureValues = Object.keys(featureValues).length > 0 ? featureValues : undefined;
   const setFeatureValue = useCallback(
     (featureId: string, value: unknown) => {
+      const cloud = provider === "codex-cloud" && featureId === "environmentId";
+      if (cloud && value === "__enter__") {
+        setEditingEnvironment(true);
+        return;
+      }
       setLocalFeatureValues((current) => {
         if (Object.is(current[featureId], value)) {
           return current;
@@ -137,7 +163,8 @@ export function useDraftAgentFeatures(input: {
 
         return { ...current, [featureId]: value };
       });
-      if (!provider) {
+      // Each draft selects its own Cloud checkout, even across hosts with the same provider.
+      if (!provider || cloud) {
         return;
       }
       void updatePreferences((current) =>
@@ -168,7 +195,17 @@ export function useDraftAgentFeatures(input: {
     [],
   );
 
+  const cloudEnvironmentEditor = useMemo(() => {
+    if (!editingEnvironment || provider !== "codex-cloud") return undefined;
+    const id = featureValues.environmentId;
+    return {
+      initialValue: typeof id === "string" && id !== "auto" ? id : "",
+      close: () => setEditingEnvironment(false),
+    };
+  }, [editingEnvironment, featureValues.environmentId, provider]);
+
   return {
+    cloudEnvironmentEditor,
     features,
     computerUseAvailable: featuresQuery.data?.computerUseAvailable,
     featureValues: effectiveFeatureValues,

@@ -397,7 +397,7 @@ function project(
     viewKey: `view-${projectId}`,
     projectKey: null,
     projectName,
-    projectKind: worktreeSupport === "supported" ? "git" : "directory",
+    projectKind: worktreeSupport === "supported" ? "git" : "non_git",
     iconWorkingDir: `/work/${projectId}`,
     hosts: [{ serverId, projectId, iconWorkingDir: `/work/${projectId}`, worktreeSupport }],
     workspaceKeys: [],
@@ -850,6 +850,27 @@ describe("NewWorkspaceScreen form", () => {
       "workspace-create-isolation-worktree",
       "workspace-create-isolation-readonly",
     ]);
+  });
+
+  it.each([
+    ["worktree", "Isolated copy", undefined],
+    ["sandboxed-worktree", "Sandboxed copy", "worktree_writes"],
+  ])("copies a directory outside Git for %s, without a base ref", async (level, label, sandbox) => {
+    h.projects = [project("p1", "Plain", "local", "unsupported")];
+    h.checkoutStatus.current = { ...notGitStatus(), canIsolateDirectory: true };
+    h.ensureCheckoutStatus.mockResolvedValue(h.checkoutStatus.current);
+    const view = renderScreen();
+    const trigger = () => view.getByTestId("workspace-create-isolation-trigger");
+    fireEvent.click(trigger());
+    fireEvent.click(view.getByTestId(`workspace-create-isolation-${level}`));
+    expect(within(trigger()).getByText(label)).toBeTruthy();
+    expect(view.queryByTestId("new-workspace-ref-picker-trigger")).toBeNull();
+    await submit();
+    const { source } = local.createWorkspace.mock.calls[0][0];
+    expect(source).toMatchObject({ kind: "worktree", cwd: "/work/p1", projectId: "p1" });
+    expect(source.sandbox).toBe(sandbox);
+    expect(source.refName).toBeUndefined();
+    expect(source.action).toBeUndefined();
   });
 
   it("reads the directory again when the selected project is picked again", () => {
@@ -1913,6 +1934,26 @@ describe("NewWorkspaceScreen super workspace", () => {
       projectIds: ["p1"],
     });
     expect(h.updatePreferences).not.toHaveBeenCalledWith({ isolation: "super-workspace" });
+  });
+
+  it("still adds a super workspace after the group left the project list", () => {
+    h.preferences.current = { isolation: "local" };
+    const route = {
+      projectId: "super",
+      sourceDirectory: "/work/super",
+      displayName: "Super Workspaces",
+    };
+    const view = renderScreen(route);
+    h.projects = [project("p1", "Alpha"), project("p2", "Beta")];
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <NewWorkspaceScreen serverId="local" draftId="draft-1" {...route} />
+      </QueryClientProvider>,
+    );
+    expect(
+      within(view.getByTestId("workspace-create-isolation-trigger")).getByText("Super workspace"),
+    ).toBeTruthy();
+    expect(within(projectTrigger(view)).getByText("Alpha")).toBeTruthy();
   });
 
   it("starts a forked Agent at the root of the super workspace", async () => {

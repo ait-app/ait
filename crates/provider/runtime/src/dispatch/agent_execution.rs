@@ -51,6 +51,7 @@ use tokio_util::task::task_tracker::TaskTrackerToken;
 use tracing::Instrument;
 
 use crate::dispatch::State as Shared;
+use crate::service::agent_execution::Operation;
 use crate::service::agent_execution::{AdmittedResponse, AgentExecution};
 use model::Context;
 use model::methods::Method;
@@ -188,7 +189,7 @@ pub(crate) fn wait(
             let result = tokio::select! {
                 () = cancellation.cancelled() => return,
                 () = failure.cancelled() => return,
-                result = execution.execute("agent.finish.wait.request", params) => result,
+                result = execution.execute(Operation::Wait, params) => result,
             };
             let _ = outbound.respond(request_id, result.map_err(Into::into));
         }
@@ -245,7 +246,7 @@ pub(crate) async fn dispatch(
     let tracking = track(state)?;
     let result = state
         .agent_execution
-        .execute(method, params)
+        .execute(Operation::parse(method)?, params)
         .await
         .map_err(Into::into);
     drop(tracking);

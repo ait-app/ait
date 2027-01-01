@@ -15,7 +15,7 @@ use tokio::sync::{Semaphore, watch};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 use crate::protocol::provider::{ListRequest, RefreshRequest, SnapshotRequest};
-use provider_core::ports::agent_session::AgentClient;
+use provider_core::ports::agent_session::{AgentClient, AgentSessionError};
 use provider_core::ports::catalog::{CatalogPresentation, DefaultMode};
 use provider_core::protocol::provider::Details;
 
@@ -282,9 +282,15 @@ async fn discover(client: &dyn AgentClient, cwd: &str) -> Entry {
     let (status, error, details) = if matches!(available, Ok(true)) {
         match client.discover(cwd).await {
             Ok(details) => ("ready", None, details),
+            Err(error @ AgentSessionError::SignInRequired) => {
+                ("error", Some(error.to_string()), Details::default())
+            }
             Err(_) => (
                 "error",
-                Some("Provider discovery failed".to_owned()),
+                Some(guidance(
+                    client.discovery_failure().await,
+                    "Provider discovery failed",
+                )),
                 Details::default(),
             ),
         }
@@ -297,18 +303,10 @@ async fn discover(client: &dyn AgentClient, cwd: &str) -> Entry {
     } else {
         (
             "unavailable",
-            Some(
-                client
-                    .diagnostic()
-                    .await
-                    .ok()
-                    .filter(|message| {
-                        !message.trim().is_empty()
-                            && message.len() <= 4096
-                            && !message.contains('\0')
-                    })
-                    .unwrap_or_else(|| "Provider executable is unavailable".to_owned()),
-            ),
+            Some(guidance(
+                client.diagnostic().await.ok(),
+                "Provider executable is unavailable",
+            )),
             Details::default(),
         )
     };
@@ -334,6 +332,15 @@ async fn discover(client: &dyn AgentClient, cwd: &str) -> Entry {
         loading: None,
         refresh_again: false,
     }
+}
+
+/// An adapter's own guidance when it is displayable, else the host's `generic` message.
+fn guidance(message: Option<String>, generic: &str) -> String {
+    message
+        .filter(|message| {
+            !message.trim().is_empty() && message.len() <= 4096 && !message.contains('\0')
+        })
+        .unwrap_or_else(|| generic.to_owned())
 }
 
 /// Add an adapter's label, description and default mode to its discovered catalog entry.

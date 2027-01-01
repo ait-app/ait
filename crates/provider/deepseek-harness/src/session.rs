@@ -15,13 +15,15 @@ use provider_native::acp_permissions;
 use provider_native::acp_session;
 use provider_native::acp_streaming::Stream;
 use provider_native::acp_transport::Transport;
+use provider_native::diagnostics::Diagnostics;
 
 #[derive(Debug)]
 pub(super) struct Session {
-    transport: Transport,
+    client: DeepSeekHarnessClient,
+    spec: AgentSessionSpec,
+    transport: Option<Transport>,
+    diagnostics: Diagnostics,
     id: String,
-    cwd: String,
-    initial_config: StoredAgentConfig,
     pub(super) options: Value,
     capabilities: Value,
     active: Option<(String, String)>,
@@ -41,18 +43,20 @@ pub(super) async fn open(
     if handle.is_some_and(|handle| !acp_session::resumable(handle, PROVIDER, &spec.cwd)) {
         return Err(AgentSessionError::Rejected);
     }
-    let mut transport = transport::spawn(client, &spec.cwd, spec.workspace_id.as_deref())?;
+    let mut transport = transport::spawn(client, &spec.cwd, spec.workspace_id.as_deref()).await?;
     let acp_session::Opened {
         capabilities,
         result,
         id,
         ..
     } = acp_session::open(&mut transport, json!({}), spec, handle).await?;
+    let diagnostics = transport.diagnostics.clone();
     let mut session = Session {
-        transport,
+        client: client.clone(),
+        spec: spec.clone(),
+        transport: Some(transport),
+        diagnostics,
         id,
-        cwd: spec.cwd.clone(),
-        initial_config: spec.config.clone(),
         options: acp_config::state(&result)?,
         capabilities,
         active: None,
@@ -61,14 +65,14 @@ pub(super) async fn open(
         permissions: BTreeMap::new(),
         closed: false,
     };
-    if let Err(error) = config::apply(
-        &mut session.transport,
-        &session.id,
-        &mut session.options,
-        &spec.config,
-    )
-    .await
-    {
+    let applied = {
+        let transport = session
+            .transport
+            .as_mut()
+            .ok_or(AgentSessionError::Failed)?;
+        config::apply(transport, &session.id, &mut session.options, &spec.config).await
+    };
+    if let Err(error) = applied {
         let _ = session.close().await;
         return Err(error);
     }
@@ -76,6 +80,29 @@ pub(super) async fn open(
 }
 
 impl Session {
+    async fn reconnect(&mut self) -> Result<(), AgentSessionError> {
+        if !self.capabilities["sessionCapabilities"]["resume"].is_object() {
+            return Err(AgentSessionError::Rejected);
+        }
+        let mut transport = transport::spawn(
+            &self.client,
+            &self.spec.cwd,
+            self.spec.workspace_id.as_deref(),
+        )
+        .await?;
+        self.diagnostics = transport.diagnostics.clone();
+        let handle = acp_session::persistence(PROVIDER, &self.id, &self.spec.cwd);
+        let acp_session::Opened {
+            capabilities,
+            result,
+            ..
+        } = acp_session::open(&mut transport, json!({}), &self.spec, Some(&handle)).await?;
+        self.options = acp_config::state(&result)?;
+        self.capabilities = capabilities;
+        self.transport = Some(transport);
+        Ok(())
+    }
+
     async fn start(
         &mut self,
         prompt: &AgentPrompt,
@@ -84,18 +111,21 @@ impl Session {
         if self.closed
             || self.active.is_some()
             || !self.permissions.is_empty()
-            || config.mcp_servers != self.initial_config.mcp_servers
+            || config.mcp_servers != self.spec.config.mcp_servers
             || prompt.output_schema.is_some()
             || (!prompt.images.is_empty() && !self.accepts_images())
         {
             return Err(AgentSessionError::Rejected);
         }
         let blocks = prompt.blocks()?;
-        self.transport.diagnostics.clear();
-        config::apply(&mut self.transport, &self.id, &mut self.options, config).await?;
+        self.diagnostics.clear();
+        if self.transport.is_none() {
+            self.reconnect().await?;
+        }
+        let transport = self.transport.as_mut().ok_or(AgentSessionError::Failed)?;
+        config::apply(transport, &self.id, &mut self.options, config).await?;
         let turn = Uuid::new_v4().to_string();
-        let rpc_id = self
-            .transport
+        let rpc_id = transport
             .begin(
                 "session/prompt",
                 json!({"sessionId":self.id,"prompt":blocks}),
@@ -115,8 +145,9 @@ impl Session {
     /// Answer every unanswered permission with ACP's `cancelled` outcome, then ask the agent
     /// to cancel the running prompt. The correlated prompt response still settles the turn.
     async fn cancel_prompt(&mut self) -> Result<(), AgentSessionError> {
+        let transport = self.transport.as_mut().ok_or(AgentSessionError::Failed)?;
         acp_session::cancel(
-            &mut self.transport,
+            transport,
             &self.id,
             &mut self.permissions,
             &mut self.stream.events,
@@ -189,9 +220,9 @@ impl Session {
                 if message["id"] != *id {
                     return Err(AgentSessionError::Failed);
                 }
-                let event =
-                    self.stream
-                        .settle(message, &mut self.permissions, &self.transport.diagnostics);
+                let event = self
+                    .stream
+                    .settle(message, &mut self.permissions, &self.diagnostics);
                 self.stream.events.push_back(event);
                 self.active = None;
                 self.calls.clear();
@@ -210,11 +241,11 @@ impl AgentSession for Session {
     }
 
     fn failure_diagnostic(&self) -> Option<provider_core::ports::diagnostics::Diagnostic> {
-        self.transport.diagnostics.failure()
+        self.diagnostics.failure()
     }
 
     fn failure_message(&self) -> Option<Cow<'_, str>> {
-        self.transport.diagnostics.message().map(Cow::Owned)
+        self.diagnostics.message().map(Cow::Owned)
     }
 
     fn provider(&self) -> &'static str {
@@ -226,7 +257,7 @@ impl AgentSession for Session {
     }
 
     fn persistence(&self) -> Option<AgentPersistenceHandle> {
-        Some(acp_session::persistence(PROVIDER, &self.id, &self.cwd))
+        Some(acp_session::persistence(PROVIDER, &self.id, &self.spec.cwd))
     }
 
     async fn start_turn(
@@ -261,7 +292,10 @@ impl AgentSession for Session {
             return Ok(Some(event));
         }
         for _ in 0..128 {
-            let Some(message) = self.transport.poll()? else {
+            let Some(transport) = self.transport.as_mut() else {
+                return Ok(None);
+            };
+            let Some(message) = transport.poll()? else {
                 return Ok(None);
             };
             self.consume(&message)?;
@@ -284,8 +318,9 @@ impl AgentSession for Session {
         id: &str,
         response: &Value,
     ) -> Result<(), AgentSessionError> {
+        let transport = self.transport.as_mut().ok_or(AgentSessionError::Rejected)?;
         acp_session::respond(
-            &mut self.transport,
+            transport,
             &mut self.permissions,
             &mut self.stream.events,
             id,
@@ -298,12 +333,34 @@ impl AgentSession for Session {
         Ok(())
     }
 
+    async fn release_idle(&mut self) -> Result<(), AgentSessionError> {
+        if self.closed
+            || self.active.is_some()
+            || !self.permissions.is_empty()
+            || !self.stream.events.is_empty()
+            || !self.capabilities["sessionCapabilities"]["resume"].is_object()
+        {
+            return Ok(());
+        }
+        let Some(mut transport) = self.transport.take() else {
+            return Ok(());
+        };
+        self.calls.clear();
+        let closed = acp_session::close(&mut transport, &self.id, &self.capabilities).await;
+        if closed.is_err() {
+            self.diagnostics.clear();
+        }
+        closed
+    }
+
     async fn close(&mut self) -> Result<(), AgentSessionError> {
         if self.closed {
             return Ok(());
         }
-        let result = acp_session::close(&mut self.transport, &self.id, &self.capabilities).await;
         self.closed = true;
-        result
+        if let Some(mut transport) = self.transport.take() {
+            return acp_session::close(&mut transport, &self.id, &self.capabilities).await;
+        }
+        Ok(())
     }
 }

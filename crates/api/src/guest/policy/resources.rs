@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use domain::workspace::provisioning::{LEGACY_PROJECT_CONFIG_FILE_NAME, PROJECT_CONFIG_FILE_NAME};
+use domain::workspace::provisioning::PROJECT_CONFIG_FILE_NAME;
 use domain::workspace::records::PersistedWorkspaceRecord;
 use model::ErrorCode;
 use model::share::ResourceKind;
@@ -199,10 +199,9 @@ async fn configuration(
 /// of every super workspace member on the host.
 ///
 /// Scripts read the configuration of the workspace directory, and setup reads the project
-/// root; the store falls back to the legacy name, so both names steer commands. A super
-/// workspace runs the setup and teardown of each member checkout. A guest can reach such a
-/// checkout through a Workspace of another project, and its teardown still runs after the
-/// super workspace is archived, so members count whatever their Workspace's project or state.
+/// root. A super workspace runs setup and teardown for each member checkout. A guest can
+/// reach a checkout through another project's Workspace. Teardown can still run after the
+/// super workspace is archived, so include every member regardless of its project or state.
 ///
 /// # Errors
 /// Returns `Forbidden` for an unknown project and registry failures.
@@ -225,15 +224,13 @@ async fn configuration_files(state: &Shared, project: &str) -> Result<Vec<PathBu
         .chain(members)
         .chain([project.root_path.as_str()])
         .collect();
-    let mut files = Vec::with_capacity(roots.len() * 2);
+    let mut files = Vec::with_capacity(roots.len());
     for root in roots {
         // A missing workspace directory holds no file to protect.
         let Ok(root) = tokio::fs::canonicalize(root).await else {
             continue;
         };
-        for name in [PROJECT_CONFIG_FILE_NAME, LEGACY_PROJECT_CONFIG_FILE_NAME] {
-            files.push(resolved(&root.join(name)).await?);
-        }
+        files.push(resolved(&root.join(PROJECT_CONFIG_FILE_NAME)).await?);
     }
     files.sort_unstable();
     files.dedup();

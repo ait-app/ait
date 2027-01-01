@@ -42,10 +42,245 @@
 - Post comments, reply to threads, submit a review and mark files as viewed from the PR page.
   **Host settings** shows GitHub usage and lets you opt into PR notifications, local CI repairs
   and automatic archive after merge. Cancel a pending archive in the sidebar.
+
+## 0.4.4 - 2027-01-01
+
+- **ACP providers (Antigravity, MiniMax Code, DeepSeek Harness ACP mode, and OpenCode)** now
+  close and reap idle native ACP child processes (`session/close`) once a session is completely
+  idle (no active turn, queued input, pending approvals/questions, running `IsDaemon: true`
+  daemons, or active background subagents), while keeping the Agent registered as `idle` and
+  transparently reconnecting to the same native conversation (`session/resume` or `session/load`)
+  on the next message. This prevents idle `agy acp` and other ACP processes from staying resident
+  and blocking account switching or upgrades. Update the Host daemon to use it.
+
+## 0.4.3 - 2026-12-31
+
+- **LayerFS** workspaces now save their files at both ends of every turn and when an agent asks for
+  approval. Expand a turn's changed files in the conversation to **rewind files to this turn** or
+  **fork the workspace from this turn**. A rewind replaces all files of the workspace, including
+  ignored ones, and leaves Git commits and the conversation alone; it needs idle agents and closed
+  terminals. A fork opens a new workspace on its own branch. Update the Host daemon and clients to
+  use it.
+- Projects outside Git can now have isolated workspaces. When a Linux or macOS Host uses
+  **LayerFS** for Git worktrees, **New workspace** offers **Isolated copy** and **Sandboxed copy**
+  for a plain folder: agents work on a copy-on-write copy, and the sandboxed one keeps them from
+  writing to the original. **Apply changes to original folder** in the workspace menu writes the
+  changes back. If a file also changed in the original folder, nothing is written until you review
+  the list and confirm. Archiving deletes only the copy, and asks first because changes that were
+  not applied are lost. The MCP tool `workspace_create` accepts these folders too. Update the Host
+  daemon and clients to use it.
+- **LayerFS worktrees** now automatically share build and dependency caches across worktrees of the
+  same repository. Once a workspace finishes compiling and becomes idle—with no active Agent turn,
+  running script, setup, or foreground terminal command—the Host updates the repository's shared
+  cache in the background so new worktrees start with pre-warmed builds right away while keeping
+  their source files clean, with no extra settings or manual steps required. Update the Host daemon
+  to use it.
+- **Workspace storage**: when workspaces share deduplicated storage, Host Settings → Storage now
+  opens with a summary of their logical size, actual disk usage, savings and reclaimable space,
+  with **Compact & reclaim space** (`workspace.storage.compact.request`) and **Health check**
+  (`workspace.storage.doctor.request`). A workspace in shared storage says that archiving it alone
+  does not free its full size at once, and is measured without walking its files. Linux hosts also
+  spend less on polling the Git status of such workspaces while they are clean and unchanged.
+  Update the Host daemon and clients to use it.
+- Updated the composer background tasks pill to show natural localized counts (for example,
+  `1 task waiting` / `等待 1 个后台任务` and `1 background task` / `1 个后台任务`) instead of
+  parenthesized numbers like `Waiting (1)` or `等待后台任务（1）`, matching the sibling track
+  pills. Update clients to use it.
+
+## 0.4.2 - 2026-12-30
+
+- **Claude Code** approval requests now show why Claude Code asked. When one of its safety checks
+  asks although the session bypasses permissions, for example for an `rm` it cannot analyze, the
+  card says that the check still needs your approval in that mode. Update the Host daemon and
+  clients to use it.
+- **Git worktrees** in the Host settings is now a choice of Git, LayerFS and cow instead of a text
+  field for the subcommand. **LayerFS** is new, on Linux and macOS. Ait includes the `git-layerfs`
+  library for this, so a Host only needs the official `layerfs` CLI (2.0.1+) on `PATH`, not the
+  `git layerfs` command. Ait isolates its LayerFS stores under the managed worktrees directory,
+  shares a clean base per repository, guards mounts across both Linux FUSE and macOS loopback NFS,
+  remounts worktrees on daemon startup, periodically checkpoints live worktrees and compacts idle
+  stores, and continues to unmount existing LayerFS worktrees safely even if you switch back to Git.
+  A LayerFS that hangs does not keep the daemon from starting, and removing a worktree stops,
+  keeping its files, when it cannot be unmounted. Update the Host daemon and clients to use it.
+- Improved native **Antigravity (`agy`)** integration for background tasks, rich mid-turn steering,
+  and cancellation. Mid-turn steering now supports text attachments, inline images, and image-only
+  prompts over the local harness—including waking an AGY session that is waiting on a `schedule`
+  timer or background command without pressing `Esc`. Active background tasks and waiting states
+  are projected to the composer pill and running turn footer, daemon `schedule` tasks
+  (`IsDaemon: true`) detach cleanly across turns, and clean `session/cancel` completions reuse the
+  existing ACP connection while displaying interrupted tools with neutral `canceled` status instead
+  of errors. Update the Host daemon and clients to use it.
+
+- Fixed **Antigravity** showing `agent_io` or `provider session failed` when AGY 1.6.4 is signed
+  out. Creating or restoring an Agent, switching its model, sending a queued message, the model
+  list and the usage page now say that the provider is signed out on this Host and needs a
+  sign-in with its CLI. Custom clients receive the new error code `provider_sign_in_required`.
+  Update the Host daemon to use it.
+- Fixed **Antigravity** showing every MCP call as `Call mcp tool` with only the server name. Tool
+  cards now name the tool that ran, such as an Ait agent prompt or status check, and show its own
+  arguments. Calls recorded before the update keep the old card until the Agent is reloaded, and
+  calls inside native subagents keep it. Update the Host daemon to use it.
+
+## 0.4.1 - 2026-12-29
+
+- Fixed **Antigravity** mid-turn steering stalling in the queue while a command is still running,
+  and stopped the steer send button from turning disabled mid-turn. Ait now captures the active
+  turn's ACP `userConfig` from AGY's streamed or paged steps while `executorMetadatas` is not yet
+  written, preserves cached live `supportsSteer` capabilities across mid-turn usage and telemetry
+  updates, and creates a missing `~/.gemini/antigravity-cli/log` directory before binding the
+  local harness. Update the Host daemon to use it.
+
+- Fixed **Claude Code** conversation and file rewind failing with `AgentIo` when reverting a
+  mid-turn follow-up message (whether absorbed by Claude Code or cancelled before absorption) or
+  when a prior tool call was interrupted. Absorbed mid-turn prompts now replay with their message
+  ID, newly submitted prompts record a bounded rewind anchor until confirmed, and rejected rewind
+  targets report `InvalidMessage` instead of `AgentIo`. Update the Host daemon to use it.
+
+## 0.4.0 - 2026-12-27
+
+- **Before upgrading**, stop Ait and back up your Host data directory. If you are coming from
+  an older release, start 0.3.30 once with that same directory. Open each workspace notepad
+  whose contents still live in `.ait-notebook.md` so 0.3.30 can import it. Shut down cleanly,
+  then upgrade your clients before your Hosts. Version 0.4.0 no longer imports those files,
+  rewrites stored Agent labels, reads bare arrays in `agents.json`, or removes hidden Agents
+  from the v1 multi-Bot store. If startup fails with `invalid Agent runtime registry`,
+  keep the original file and check whether it is still a bare array before retrying the upgrade.
+- **Move project automation to `ait.json`** in each project and checkout. Save the settings
+  with 0.3.30 or rename `paseo.json` before upgrading. If both files exist, merge any settings
+  you want to keep into `ait.json`. Ait only reads, protects and copies the new file.
+- **OpenCode requires 2.x from 2.0.25 onward.** Follow the
+  [OpenCode installation guide](https://opencode.ai/docs/) and check `opencode --version`
+  on the Host. For CLI-managed credentials, sign in with `opencode auth login`. Quota checks
+  now use the CLI's credential export and no longer read `auth.json` directly.
+- Update MCP prompts, scripts and allowlists, then refresh `tools/list`. Use `agent_create`
+  for `create_agent` and `agent_archive` for `kill_agent`. Pass `title` to `agent_update`,
+  `scheduleId` or `heartbeatId` to target the corresponding resource, and `modeId` to
+  `schedule_update`. The Host no longer translates old names or arguments.
+- Update bookmarks for Sessions and Open Project to `/sessions` and `/open-project`.
+  The old `/h/<serverId>/sessions` and `/h/<serverId>/open-project` redirects have been removed.
+- For custom clients, use `publication.*` or `/api/device/authorization` for machine
+  authorization, and the desktop bridge for editors. The old Relay control API and daemon
+  editor stubs have been removed. Daemon status no longer includes the empty `relay` field.
+  Send `focusedTerminalId` as `null` when no terminal is focused.
+  Pass `workspaceId` or let the Host resolve `cwd` when calling `createTerminal`. The SDK now
+  rejects the obsolete `agentId` option before sending a command.
+- Workspace responses use `isManagedWorktree`. Use `git` or `non_git` for projects and
+  `local_checkout`, `worktree` or `directory` for workspaces. Supply `workspaceDirectory`
+  explicitly and include both `worktreeRoot` and `mainRepoRoot` in checkout summaries,
+  using `null` when a root is unavailable. For worktree creation, put the initial prompt and
+  attachments in `firstAgentContext`. Archive requests use `scope` and `workspaceId`. The Host
+  decides whether to remove a managed checkout from its remaining active references.
+
+- **DeepSeek Harness** agents no longer mix up replies after a background subagent finishes.
+  DeepSeek Harness then starts a turn of its own to handle the result, and a message you sent
+  during that turn was marked finished or failed with that turn's outcome, which also shifted
+  every later reply by one. That follow-up turn now appears in the conversation as it runs, and
+  its approval requests reach you. If it fails or you stop it while your message is still
+  waiting, your message is withdrawn and marked failed or cancelled; send it again to run it.
+  Update the Host daemon to use it.
+
+- You can now choose a model for a new **CodexCloud** agent before sending the first message.
+  Update the Host daemon to see the models listed by its Codex CLI, or keep **Cloud default** to
+  let Cloud choose. Existing Cloud threads keep their original model.
+
+- Fixed a client validation error that could prevent **CodexCloud** agents from opening after
+  creation. Existing drafts and threads can still be resumed.
+
+## 0.3.30 - 2026-12-27
+
+- Long Antigravity conversations (whose full trajectory exceeds 16 MiB) no longer lose mid-turn
+  steering, subagent controls, or live orchestration updates after reconnecting. Ait now skips
+  oversized initial stream snapshot frames in constant memory instead of dropping the harness
+  stream, and reads execution metadata through AGY's paginated
+  `GetCascadeTrajectoryExecutorMetadatas` RPC (falling back to `GetCascadeTrajectory` on older
+  AGY builds). Update the Host daemon to use it.
+
+- Antigravity agents in Full Access (and other non-default modes) no longer fall back to asking
+  for tool approval or drop session HTTP MCP servers after you send a mid-turn follow-up message.
+  Ait now forwards the active turn's ACP `cascadeConfig` when steering through the local harness
+  (and when guiding native subagents), and keeps the message queued if that configuration is not
+  yet available. Update the Host daemon to use it.
+
+## 0.3.29 - 2026-12-26
+
+- New Claude Code agents now start at the effort Claude Code itself would use, such as medium on
+  Opus 5.6 and Sonnet 5.6. Ait used to preselect the lowest level, low, for a model you had not
+  used before. The effort Ait remembers for a model you have already used stays as it is, so if
+  that is low and you did not mean it, pick another once. Update the Host daemon to use it.
+
+- **MiniMax Code** agents now warn you when an MCP server from the workspace's `.mcp.json` is
+  waiting for approval. MiniMax Code 0.9.0 and newer do not connect these servers until you
+  approve them on the Host, and ask again for each new worktree and after each change, but gave
+  no sign of it in Ait: the agent simply lacked the tools. Review the file, run
+  `mcode mcp approve <name>` in the workspace directory, then send another message. MCP servers
+  you configure in Ait need no approval. An agent in a sandboxed or read-only workspace cannot
+  approve servers itself. Update the Host daemon to use it.
+
+- Ait no longer opens a Google sign-in page in your browser while it refreshes Antigravity
+  quota in the background. This happened when the Antigravity CLI (agy) could not renew its
+  login in time, for example during a network interruption, and repeated on every retry. Ait
+  now reads the quota with a command that never asks you to sign in, so the usage card shows
+  the last known quota until the login works again. Quota needs agy 1.5.22 or newer. Update
+  the Host daemon to use it.
+
+- You can now change which projects a super workspace holds. The workspace's **Settings** tab
+  lists them under **Projects**. **Add project** creates a worktree of another Git project in the
+  workspace folder, on the workspace's branch, and runs that project's `worktree.setup`. Removing
+  a project runs its `worktree.teardown` and deletes its worktree folder, including uncommitted
+  changes; the branch stays in the repository, and adding the project again continues on it.
+  Update the Host daemon to add or remove projects.
+
+- **Super Workspaces** is no longer listed as one of your projects. It appears in the sidebar only
+  while a super workspace exists, and it is gone from **Settings → Host → Projects**. It used to
+  stay in both places after the last super workspace was archived.
+
+- Choose **CodexCloud** for a new Agent to run tasks on Codex Cloud using the current GitHub
+  repository or a saved environment ID. In a super workspace, Ait asks Cloud to prepare all
+  registered repositories before submitting your first task. Local changes are not uploaded.
+
+- Scrolling to the top of a long conversation now loads one page of earlier messages and keeps
+  your place. When the loaded part began in the middle of a group of tool calls, the desktop and
+  web apps used to jump to the top of each new page and keep loading until the whole
+  conversation was loaded.
+
+- DeepSeek Harness is found again when only its current desktop app is installed: Ait now starts
+  the `dsh` command that the app provides. Installing, updating or moving DeepSeek Harness takes
+  effect when you refresh the provider, without restarting the Host daemon. When it cannot be
+  used, the error lists where Ait looked and what was wrong there, or names the installed version
+  and whether Ait supports it. Update the Host daemon to use it.
+
+- A Provider you install while the daemon is running now appears in the model picker of every
+  workspace once you refresh it in **Settings → Host → Providers**. Workspaces that were opened
+  before the installation used to leave it out until the daemon restarted. Update the Host
+  daemon to use it.
+
+- In a workspace created as a worktree, the Git button and the pull request panel now follow
+  what the sidebar shows without a manual refresh: a new pull request, a changed check result,
+  a merge, or changes made in a terminal. They used to keep what they showed when the
+  workspace was opened. The Host daemon needs no update.
+
+## 0.3.28 - 2026-12-25
+
 - In **Settings → Host → Providers → DeepSeek Harness**, choose `dsh`, `npx @deepseek-ai/dsh`,
   or enter a custom launch command. Saving refreshes the model list and leaves running
   sessions alone. Clear the command to restore automatic discovery. Update the Host daemon
   to use this setting.
+
+- DeepSeek Harness conversations that already have messages reopen again with DeepSeek Harness
+  0.2.1 and later. Reopening one used to fail and left an empty session behind in DeepSeek
+  Harness each time. Update the Host daemon to use it.
+
+- Conversations with DeepSeek Harness 0.4.0, now in alpha, show their history, and sessions
+  started outside Ait can be previewed and imported. Update the Host daemon to use it.
+
+- A prompt no longer appears below its own replies when you send it, switch to another
+  workspace, and return after the session has produced a long response. It used to stay at the
+  bottom until you scrolled up far enough to load earlier messages.
+
+- Antigravity: when a hook makes AGY ask for approval before one of its questions, the question
+  now replaces an approval you have not answered, instead of leaving both cards open. This needs
+  AGY 1.6.4 or newer; earlier releases can wait forever at that point. Update the Host daemon
+  to use it.
 
 ## 0.3.27 - 2026-12-24
 
@@ -183,6 +418,10 @@
 
 ## 0.3.25 - 2026-12-22
 
+- Agents in a sandboxed Workspace can no longer read the Host's daemon data directory:
+  `local-api.token`, Bot and Hub credentials and timeline databases are hidden. Managed
+  worktrees, uploaded files, provider images and notepads stay readable. Restart running
+  Agents after upgrading the Host daemon.
 - Hover over or click the context indicator in a chat or on the desktop status bar to see
   token usage and cache reads and writes for the current session, plus generation speed
   and response times for the current or last turn. On mobile, tap the context ring.
@@ -220,10 +459,6 @@
 
 ## 0.3.24 - 2026-12-20
 
-- Agents in a sandboxed Workspace can no longer read the Host's daemon data directory:
-  `local-api.token`, Bot and Hub credentials and timeline databases are hidden. Managed
-  worktrees, uploaded files, provider images and notepads stay readable. Restart running
-  Agents after upgrading the Host daemon.
 - **Oh My Pi** turns that stop producing output now fail after ten minutes instead of
   staying running forever. Extension requests Ait cannot show are cancelled so they no
   longer leave the turn waiting.

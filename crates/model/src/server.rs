@@ -150,6 +150,8 @@ pub enum ErrorCode {
     CatalogBusy,
     /// Agent storage failed.
     AgentIo,
+    /// The provider's own login is missing or unusable on this host.
+    ProviderSignInRequired,
     /// A workspace record does not exist.
     WorkspaceNotFound,
     /// Project or workspace registry storage failed.
@@ -203,6 +205,9 @@ impl ErrorCode {
             Self::AgentNotFound => "Agent was not found",
             Self::CatalogBusy => "Catalog is busy",
             Self::AgentIo => "Agent operation failed; check the current state before retrying",
+            Self::ProviderSignInRequired => {
+                "The provider is signed out on this host. Sign in with its CLI there, then retry."
+            }
             Self::WorkspaceNotFound => "Workspace is not registered",
             Self::RegistryIo => "Project or workspace registry I/O failed",
             Self::DaemonConfigInvalid => "Daemon configuration is invalid",

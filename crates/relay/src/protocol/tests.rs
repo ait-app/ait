@@ -61,11 +61,3 @@ fn download_token_syntax_stays_bounded() {
         ));
     }
 }
-
-#[test]
-fn the_retired_relay_status_is_always_offline() {
-    assert_eq!(
-        serde_json::to_value(Status::default()).unwrap(),
-        json!({"connecting":false,"online":false,"epoch":null,"error":null})
-    );
-}

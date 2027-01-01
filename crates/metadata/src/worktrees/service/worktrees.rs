@@ -23,8 +23,11 @@ use crate::worktrees::ports::WorktreeArchiveCleanup;
 
 use super_workspace::{EnclosingSuperWorkspace, enclosing_super_workspace, is_super_project};
 
+mod isolated;
+pub mod members;
 pub mod provisioning;
 mod super_workspace;
+pub mod turns;
 
 /// Business rejection for sandboxed worktrees on platforms without an OS write sandbox.
 const SANDBOX_UNSUPPORTED: &str =
@@ -162,6 +165,9 @@ pub enum WorktreesError {
     /// Registry persistence or validation failed.
     #[error("project or workspace registry operation failed")]
     Registry,
+    /// The selected Workspace does not exist or is archived.
+    #[error("Unknown workspace: {0}")]
+    UnknownWorkspace(String),
     /// An explicitly selected project does not exist.
     #[error("Unknown project: {0}")]
     UnknownProject(String),
@@ -178,6 +184,12 @@ pub enum WorktreesError {
         /// Rejected source directory.
         cwd: String,
     },
+    /// Files cannot be replaced below a running turn.
+    #[error(
+        "An agent is still working in this workspace; wait for it to finish or stop it, then \
+         try again"
+    )]
+    WorkspaceBusy,
     /// Creation failed after Git succeeded and rollback also failed.
     #[error("{cause}; rollback also failed: {rollback}")]
     Rollback {
@@ -211,7 +223,9 @@ impl WorktreesError {
     pub fn kind(&self) -> WorktreeFailureKind {
         match self {
             Self::Worktree(error) => match error {
-                WorktreeError::NotGitRepository => WorktreeFailureKind::NotGitRepository,
+                WorktreeError::NotGitRepository | WorktreeError::DirectoryIsolationUnavailable => {
+                    WorktreeFailureKind::NotGitRepository
+                }
                 WorktreeError::NotAllowed => WorktreeFailureKind::NotAllowed,
                 WorktreeError::BranchAlreadyCheckedOut(_) => {
                     WorktreeFailureKind::BranchAlreadyCheckedOut
@@ -224,9 +238,38 @@ impl WorktreesError {
             },
             Self::Rollback { cause, .. } => cause.kind(),
             Self::Registry
+            | Self::UnknownWorkspace(_)
             | Self::UnknownProject(_)
             | Self::ArchivedProject(_)
+            | Self::WorkspaceBusy
             | Self::ProjectMismatch { .. } => WorktreeFailureKind::Other,
+        }
+    }
+
+    /// Return the stable wire error category; a failed rollback reports its cause.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Worktree(error) => match error {
+                // Released clients know the first code; only the message tells the two apart.
+                WorktreeError::NotGitRepository | WorktreeError::DirectoryIsolationUnavailable => {
+                    "not_git_repository"
+                }
+                WorktreeError::NotAllowed => "not_allowed",
+                WorktreeError::BranchAlreadyCheckedOut(_) => "branch_already_checked_out",
+                WorktreeError::MissingCheckoutTarget => "missing_checkout_target",
+                WorktreeError::UnknownBranch(_) => "unknown_branch",
+                WorktreeError::ForgeUnavailable => "unsupported_capability",
+                WorktreeError::Invalid(_) => "invalid_request",
+                WorktreeError::Io(_) => "unknown",
+            },
+            Self::Registry => "registry_io",
+            Self::UnknownWorkspace(_) => "unknown_workspace",
+            Self::UnknownProject(_) => "unknown_project",
+            Self::ArchivedProject(_) => "archived_project",
+            Self::WorkspaceBusy => "workspace_busy",
+            Self::ProjectMismatch { .. } => "project_mismatch",
+            Self::Rollback { cause, .. } => cause.code(),
         }
     }
 }
@@ -236,10 +279,11 @@ impl WorktreesError {
 pub struct Worktrees {
     projects: Box<dyn ProjectRegistry>,
     workspaces: Box<dyn WorkspaceRegistry>,
-    managed: Box<dyn ManagedWorktrees>,
+    managed: std::sync::Arc<dyn ManagedWorktrees>,
     server_id: String,
     names: Option<std::sync::Arc<dyn WorkspaceNaming>>,
     archive_cleanup: Option<Box<dyn WorktreeArchiveCleanup>>,
+    member_edits: members::ActiveEdits,
 }
 
 impl Worktrees {
@@ -254,10 +298,11 @@ impl Worktrees {
         Self {
             projects,
             workspaces,
-            managed,
+            managed: managed.into(),
             server_id,
             names: None,
             archive_cleanup: None,
+            member_edits: members::ActiveEdits::default(),
         }
     }
 
@@ -290,6 +335,9 @@ impl Worktrees {
 
     /// Create a Git worktree and then register its workspace, rolling back Git on later failure.
     ///
+    /// A source directory outside Git gets an isolated copy instead, where the host can make one
+    /// (see [`Self::create_isolated`]).
+    ///
     /// An explicitly selected project is validated before any Git work: it must be active and
     /// `input.cwd` must belong to it, as [`Self::require_project_source`] defines.
     ///
@@ -315,9 +363,27 @@ impl Worktrees {
         {
             return Err(WorktreeError::Invalid("workspaceId already exists".to_owned()).into());
         }
+        // A copy of a copy is made from the original, which is where its changes return to.
+        let copied_from = self.managed.isolated_source(&input.cwd)?;
+        let original = copied_from.map(|cwd| CreateWorktree {
+            cwd,
+            ..input.clone()
+        });
+        let input = original.as_ref().unwrap_or(input);
         if let Some(project_id) = &input.project_id {
             self.require_project_source(project_id, &input.cwd)?;
         }
+        if self.managed.repository_root(&input.cwd) == Err(WorktreeError::NotGitRepository) {
+            return self.create_isolated(input, timestamp);
+        }
+        self.create_git_worktree(input, timestamp)
+    }
+
+    fn create_git_worktree(
+        &self,
+        input: &CreateWorktree,
+        timestamp: &str,
+    ) -> Result<CreatedWorkspace, WorktreesError> {
         let change_request = input
             .checkout_source
             .as_ref()
@@ -425,7 +491,7 @@ impl Worktrees {
             .find(|record| record.workspace_id == id)
             .filter(|record| {
                 !record.is_archived()
-                    && record.is_paseo_owned_worktree
+                    && record.is_managed_worktree
                     && record.auto_archived_change_request_url.as_deref() != Some(url)
                     && record.github.as_ref().is_some_and(|github| {
                         github.archive_url.as_deref() == Some(url)
@@ -457,6 +523,9 @@ impl Worktrees {
     }
 
     /// Mark selected Workspaces archived while retaining the checkout for live resource cleanup.
+    ///
+    /// Every archive passes here, also one that another service already recorded, so this is
+    /// where the super workspace Project goes once it owns no active Workspace.
     ///
     /// # Errors
     /// Returns selection, ownership, or registry failures; completed registry writes are retained.
@@ -530,6 +599,7 @@ impl Worktrees {
                 .map_err(map_registry)?;
             archived.push(workspace.workspace_id);
         }
+        self.archive_empty_super_project(timestamp);
         Ok(PendingArchive {
             workspace_ids,
             archived: ArchivedWorktree {
@@ -671,7 +741,7 @@ impl Worktrees {
                 .base_branch
                 .clone()
                 .or_else(|| created.comparison_base_ref.clone()),
-            is_paseo_owned_worktree: true,
+            is_managed_worktree: true,
             main_repo_root: Some(created.repo_root.clone()),
             created_at: timestamp.to_owned(),
             updated_at: timestamp.to_owned(),
@@ -792,7 +862,7 @@ impl Worktrees {
             current_branch: None,
             remote_url: created.remote_url.clone(),
             worktree_root: Some(created.repo_root.clone()),
-            is_paseo_owned_worktree: false,
+            is_managed_worktree: false,
             main_repo_root: None,
         };
         self.projects
@@ -846,8 +916,10 @@ impl Worktrees {
                 .find(|entry| entry.branch_name.as_deref() == Some(branch))
                 .map(|entry| entry.path)
                 .ok_or_else(|| {
-                    WorktreeError::Invalid(format!("Paseo worktree not found for branch {branch}"))
-                        .into()
+                    WorktreeError::Invalid(format!(
+                        "Managed worktree not found for branch {branch}"
+                    ))
+                    .into()
                 });
         }
         if let Some(workspace_id) = &input.workspace_id {
@@ -896,14 +968,15 @@ fn workspace_ownership(
     managed: &dyn ManagedWorktrees,
     workspace: &PersistedWorkspaceRecord,
 ) -> Option<OwnedWorktree> {
-    if workspace.is_paseo_owned_worktree
+    if workspace.is_managed_worktree
         && let (Some(worktree_root), Some(main_repo_root)) = (
             workspace.worktree_root.as_deref(),
             workspace.main_repo_root.as_deref(),
         )
     {
         let mut owned = managed.owned(worktree_root).ok()?;
-        owned.repo_root = Some(main_repo_root.to_owned());
+        // The original of an isolated directory is no repository to unregister a worktree from.
+        owned.repo_root = (!workspace.is_isolated_directory()).then(|| main_repo_root.to_owned());
         return Some(owned);
     }
     if workspace.kind != PersistedWorkspaceKind::Worktree {

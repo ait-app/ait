@@ -1,5 +1,38 @@
+use super::search::Search;
 use super::*;
 use provider_core::ports::agent_session::AgentClient;
+
+/// A client fixed to `installation`.
+fn client(installation: Installation) -> DeepSeekHarnessClient {
+    let mut client = DeepSeekHarnessClient::new(installation.program);
+    client.desktop = installation.desktop;
+    client
+}
+
+/// The client that a search of only these locations settles on, or the unavailable default.
+pub(crate) fn resolve(
+    paths: &[PathBuf],
+    bundles: &[PathBuf],
+    npm_cache: Option<&Path>,
+) -> DeepSeekHarnessClient {
+    let search = Search {
+        paths: paths.into(),
+        bundles: bundles.into(),
+        ..Search::default()
+    };
+    if let Some(cache) = npm_cache {
+        search
+            .npm
+            .set(npm_config::Configuration {
+                prefix: cache.join("no-prefix"),
+                cache: cache.into(),
+            })
+            .unwrap();
+    }
+    search
+        .find()
+        .map_or_else(|| DeepSeekHarnessClient::new("dsh".into()), client)
+}
 
 #[tokio::test]
 async fn launch_command_replaces_the_entire_bundle_and_reset_restores_it() {
@@ -11,12 +44,12 @@ async fn launch_command_replaces_the_entire_bundle_and_reset_restores_it() {
         "@deepseek-ai/dsh".to_owned(),
     ])));
     let settings = command.clone();
-    let client = desktop(&root).unwrap().with_launch_command(move |id| {
+    let client = client(desktop(&root).unwrap()).with_launch_command(move |id| {
         assert_eq!(id, "deepseek-harness");
         settings.lock().unwrap().clone()
     });
     assert!(client.supports_launch_command());
-    let mut npx = client.command().unwrap();
+    let mut npx = client.command().await.unwrap();
     npx.args(["--profile", "web"]);
     assert_eq!(npx.as_std().get_program(), "npx");
     assert_eq!(
@@ -30,17 +63,17 @@ async fn launch_command_replaces_the_entire_bundle_and_reset_restores_it() {
     );
 
     *command.lock().unwrap() = Some(vec!["dsh".to_owned()]);
-    let direct = client.command().unwrap();
+    let direct = client.command().await.unwrap();
     assert_eq!(direct.as_std().get_program(), "dsh");
     assert_eq!(direct.as_std().get_args().count(), 0);
     *command.lock().unwrap() = Some(vec![temp.path().join("missing").display().to_string()]);
     assert!(!client.is_available().await.unwrap());
     *command.lock().unwrap() = None;
-    assert!(client.command().is_err());
+    assert!(client.command().await.is_err());
     assert!(client.is_available().await.is_err());
     *command.lock().unwrap() = Some(Vec::new());
     assert!(client.is_available().await.unwrap());
-    let default = client.command().unwrap();
+    let default = client.command().await.unwrap();
     assert_eq!(default.as_std().get_program(), program);
     assert_eq!(
         default.as_std().get_args().next(),
@@ -50,7 +83,7 @@ async fn launch_command_replaces_the_entire_bundle_and_reset_restores_it() {
 
 /// Create `path` with `contents`, marking it executable when `runnable` is true.
 /// Panics if the temporary fixture cannot be written.
-pub(super) fn file(path: &Path, contents: &str, runnable: bool) {
+pub(crate) fn file(path: &Path, contents: &str, runnable: bool) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, contents).unwrap();
     #[cfg(unix)]
@@ -63,7 +96,7 @@ pub(super) fn file(path: &Path, contents: &str, runnable: bool) {
 
 /// Build a desktop fixture at `root`, using a macOS layout when `mac` is true.
 /// Returns the runtime and CLI paths; panics if the temporary fixture cannot be written.
-pub(super) fn bundle(root: &Path, mac: bool) -> (PathBuf, PathBuf) {
+pub(crate) fn bundle(root: &Path, mac: bool) -> (PathBuf, PathBuf) {
     let resources = root.join(if mac { "Resources" } else { "resources" });
     file(
         &resources.join("app/package.json"),
@@ -88,7 +121,7 @@ async fn desktop_runtime_is_available_without_a_path_cli() {
     let client = resolve(&[], &[temp.path().into()], None);
     assert_eq!(client.program, program);
     assert!(client.is_available().await.unwrap());
-    let mut command = client.command().unwrap();
+    let mut command = client.command().await.unwrap();
     command.arg("--version");
     assert_eq!(
         command.as_std().get_args().collect::<Vec<_>>(),
@@ -98,8 +131,8 @@ async fn desktop_runtime_is_available_without_a_path_cli() {
     assert!(!client.is_available().await.unwrap());
 }
 
-#[test]
-fn path_cli_precedes_desktop_and_explicit_programs_remain_unchanged() {
+#[tokio::test]
+async fn path_cli_precedes_desktop_and_explicit_programs_remain_unchanged() {
     let temp = tempfile::tempdir().unwrap();
     bundle(temp.path(), false);
     let bin = temp.path().join("bin");
@@ -110,10 +143,19 @@ fn path_cli_precedes_desktop_and_explicit_programs_remain_unchanged() {
     assert!(client.desktop.is_none());
     let explicit = DeepSeekHarnessClient::new("custom-dsh".into());
     assert_eq!(
-        explicit.command().unwrap().as_std().get_program(),
+        explicit.command().await.unwrap().as_std().get_program(),
         "custom-dsh"
     );
-    assert_eq!(explicit.command().unwrap().as_std().get_args().count(), 0);
+    assert_eq!(
+        explicit
+            .command()
+            .await
+            .unwrap()
+            .as_std()
+            .get_args()
+            .count(),
+        0
+    );
 }
 
 #[cfg(unix)]
@@ -139,6 +181,7 @@ async fn npm_global_symlink_is_available_and_precedes_desktop() {
     assert!(client.is_available().await.unwrap());
     let output = client
         .command()
+        .await
         .unwrap()
         .arg("--version")
         .output()
@@ -176,16 +219,18 @@ fn incomplete_or_unrelated_desktop_bundles_are_skipped() {
     );
 }
 
-#[test]
-fn mac_bundle_uses_electron_as_node_and_preserves_paths_with_spaces() {
+#[tokio::test]
+async fn mac_bundle_uses_electron_as_node_and_preserves_paths_with_spaces() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("DeepSeek Harness.app/Contents");
     let (program, entrypoint) = bundle(&root, true);
-    let mut bundles = Vec::new();
-    applications(temp.path(), &mut bundles);
-    let client = resolve(&[], &bundles, None);
+    let search = Search {
+        applications: vec![temp.path().into()],
+        ..Search::default()
+    };
+    let client = client(search.find().unwrap());
     assert_eq!(client.program, program);
-    let command = client.command().unwrap();
+    let command = client.command().await.unwrap();
     assert_eq!(
         command.as_std().get_args().next(),
         Some(entrypoint.as_os_str())
@@ -212,6 +257,7 @@ async fn installed_launcher_runs_native_cli_without_a_wrapper() {
     assert!(client.is_available().await.unwrap());
     let output = client
         .command()
+        .await
         .unwrap()
         .arg("--version")
         .output()

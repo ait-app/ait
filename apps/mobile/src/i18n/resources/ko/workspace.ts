@@ -13,6 +13,8 @@ export const workspace = {
       local: "호스트 및 Agent 설정 적용",
       worktree: "워크트리 외부에 추가 제한 없음",
       sandboxedWorktree: "워크트리, 일부 Git 데이터, 임시 파일 및 제공업체 상태",
+      isolatedDirectory: "복사본 외부에 추가 제한 없음",
+      sandboxedDirectory: "복사본, 임시 파일 및 제공업체 상태",
       readOnly: "임시 파일과 제공업체 상태만 허용",
     },
     tools: "MCP 도구",
@@ -38,6 +40,16 @@ export const workspace = {
     nodeGuestHint: "모든 작업 공간, Agent 및 터미널 제어. Bot과 일정은 읽기 전용",
     terminal: "독립 터미널",
     terminalHint: "호스트 사용자로 실행. Agent 격리 제외",
+    projects: {
+      title: "프로젝트",
+      remove: "{{project}} 제거",
+      removeTitle: "이 작업 공간에서 {{project}} 프로젝트를 제거할까요?",
+      removeMessage:
+        "‘{{directory}}’ 폴더가 커밋되지 않은 변경 사항과 함께 디스크에서 삭제됩니다.\n\n{{branch}} 브랜치는 프로젝트 저장소에 그대로 남습니다.",
+      full: "슈퍼 작업 공간에는 프로젝트를 최대 {{limit}}개까지 담을 수 있습니다.",
+      updateHost: "프로젝트를 추가하거나 제거하려면 호스트를 업데이트하세요.",
+      failed: "이 작업 공간의 프로젝트를 변경할 수 없습니다",
+    },
   },
   computerUse: {
     label: "데스크톱 제어",
@@ -334,6 +346,17 @@ export const workspace = {
       },
     },
   },
+  applyDirectory: {
+    action: "원본 폴더에 변경 사항 적용",
+    applying: "변경 사항 적용 중...",
+    applied: "원본 폴더에 적용했습니다. 쓴 파일: {{written}}, 삭제한 파일: {{deleted}}",
+    nothing: "적용할 변경 사항이 없습니다",
+    conflictTitle: "원본 폴더의 파일을 덮어쓸까요?",
+    conflictMessage:
+      "다음 파일은 원본 폴더에서도 변경되었습니다. 아직 아무것도 적용되지 않았습니다.\n\n{{files}}\n\n덮어쓰면 이 워크스페이스의 버전으로 바뀝니다.",
+    moreConflicts: "외 {{count}}개",
+    overwrite: "덮어쓰기",
+  },
   header: {
     actions: {
       workspaceActions: "워크스페이스 작업",
@@ -562,6 +585,8 @@ export const workspace = {
         unpushedCommits: "푸시되지 않은 커밋 {{count}}개",
         superWorkspace:
           "다음 프로젝트의 워크트리가 커밋되지 않은 변경 사항과 함께 디스크에서 삭제됩니다: {{projects}}\n\n각 브랜치에 이미 커밋된 내용은 해당 저장소에 그대로 남습니다.",
+        isolatedDirectory:
+          "이 격리된 복사본이 디스크에서 삭제됩니다. {{directory}}에 적용하지 않은 변경 사항은 사라집니다.",
       },
     },
     diff: {

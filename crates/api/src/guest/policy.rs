@@ -188,6 +188,9 @@ async fn confine(
         Rule::WorkspaceInfo | Rule::Workspace | Rule::WorkspaceManage | Rule::Notepad => {
             workspaces(session, state, &params["workspaceId"]).await?;
         }
+        Rule::WorkspaceFork => {
+            workspaces(session, state, &params["sourceWorkspaceId"]).await?;
+        }
         Rule::WorkspaceList | Rule::ProjectList => {
             return Ok(
                 match private::prepare(session, rule == Rule::ProjectList, params)? {

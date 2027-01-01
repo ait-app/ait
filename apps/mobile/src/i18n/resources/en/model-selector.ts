@@ -22,6 +22,9 @@ export const modelSelector = {
   showShownModels: "Show only checked models",
   retry: "Retry",
   retrying: "Retrying...",
+  noProviders: "No Agent is available on this host",
+  noProvidersHint:
+    "Install an Agent CLI such as Claude Code or Codex on this host, then open Settings → Providers and press Refresh.",
   noMatches: "No models match your search",
   noMatchesForQuery: 'No models match "{{query}}"',
   searchAllPlaceholder: "Search all models...",

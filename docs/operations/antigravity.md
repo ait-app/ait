@@ -24,11 +24,16 @@ Windows 的官方安装和企业认证配置见
 安装后先在终端运行 `agy`，完成原生登录，再在 Ait 选择 Antigravity。
 Ait 使用 CLI 的缓存认证；登录信息不进入 Ait Provider snapshot 或 persistence handle。
 
-额度刷新、创建/恢复会话和配置变更后的重连，会先用只读的 `agy models` 检查缓存认证。
-检查失败时直接返回错误，避免启动可能打开浏览器的 `/usage` 或会话进程。
-未登录或登录失效时，请手动在终端运行 `agy` 完成登录，再回到 Ait 重试。
-该检查使用本次调用的原生环境和工作目录，结果只保存在内存中：额度刷新时，若原生 token 文件与上次检查通过时一致，
-就跳过该检查；token 文件被改写（刷新、重新登录或退出）后重新检查。重新登录后可直接重试。
+创建/恢复会话和配置变更后的重连，会先用只读的 `agy models` 检查缓存认证。
+检查失败时直接返回错误，避免启动可能打开浏览器的会话进程。
+未登录或登录失效时，聊天、模型列表和额度页会直接提示 Provider 未登录，创建请求返回
+`provider_sign_in_required`。请手动在终端运行 `agy` 完成登录，再回到 Ait 重试。
+排队的消息会先按启动重试规则等待约 30 秒，因为开机后桌面钥匙串可能稍后才解锁。
+Linux 上 AGY 把登录存在桌面钥匙串（Secret Service）中，按 `service=gemini`、`username=antigravity`
+查找。主机异常断电可能让条目留下、查找属性丢失，AGY 因此报告未登录；重新登录即可重建条目。
+该检查使用本次调用的原生环境和工作目录，不保存结果。重新登录后可直接重试。
+额度刷新不做这项检查：它使用的 `agy usage` 子命令在登录不可用时直接报错，不会打开浏览器
+（见[账号额度](#账号额度)）。
 
 daemon 默认检查 PATH，其次检查官方 `~/.local/bin/agy`、Windows 的
 `%LOCALAPPDATA%\agy\bin\agy.exe`、`HOMEBREW_PREFIX/bin/agy`、
@@ -64,7 +69,7 @@ Ait 不自动安装或升级 CLI。
 1.5.18 的真实测试发现原生 ACP 不返回子代理 `conversation_id` 与 `log_uri`；
 子代理执行本身正常，卡片只展示原生实际返回的信息。
 结构化摘要生成仍使用隔离、禁止工具的 headless `--json-schema` 调用；
-账号额度仍使用只读内置命令 `agy --print /usage --output-format json`，不增加轮询。
+账号额度使用只读子命令 `agy usage --output-format json`，不增加轮询。
 协议切换不承诺消除个人订阅的条款风险。
 
 已录制 Linux x86_64 / AGY 1.5.18 的多轮、配置切换、关闭恢复、图片、文件工具、原生子代理交互，
@@ -121,10 +126,14 @@ ACP 参数见[官方说明](https://antigravity.google/docs/ide/extensions/acp)�
 
 ACP 工具卡片保留原生状态和错误。交互审批被拒绝后，Ait 显示普通权限拒绝信息卡片；
 原生正常结束时，即使没有文字回复也正常结束本轮。原生认证、连接或协议故障仍显示失败。
-开发服务器等常驻命令可以跨轮运行，见 [AGY 1.5.15 更新记录](https://antigravity.google/docs/changelog.md)。
-AGY 明确将 `run_command` 标记为 `IsDaemon: true` 且已开始运行时，正常结束本轮只确认启动，
-卡片不会预填退出码。同一连接稍后收到退出结果时，原卡片会更新，即使已进入下一轮。
-仅设置 `WaitMsBeforeAsync` 的普通后台命令仍需返回结束状态。关闭或重连后，Ait 无法继续从旧连接获取退出结果。
+开发服务器与常驻定时任务可以跨轮运行，见 [AGY 1.5.15 更新记录](https://antigravity.google/docs/changelog.md)。
+AGY 明确将 `run_command`（非空 `CommandLine`）或 `schedule`（非空 `CronExpression`）标记为
+`IsDaemon: true` 且已开始运行时，正常结束本轮只确认启动，卡片不会预填退出码。
+同一连接稍后收到退出结果时，原卡片会更新，即使已进入下一轮。
+仅设置 `WaitMsBeforeAsync` 的普通后台命令与一次性 `schedule` 定时器（`DurationSeconds`）
+会由 AGY 保持本轮打开直至结束，运行期间同进程 harness 会将后台任务与等待状态实时投影到
+`runtimeInfo.extra.backgroundTasks`（在输入框上方胶囊与运行页脚显示等待原因，提示可直接插话）。
+关闭或重连后，Ait 无法继续从旧连接获取退出结果。
 
 AGY 的 stderr 与 RPC 错误会做有界分类诊断，仅公开权限、登录、额度、模型/API 或协议失败说明；
 原始诊断不进入 Ait 日志或快照。更详细的原生日志位于 `~/.gemini/antigravity-cli/log/`，
@@ -145,6 +154,8 @@ ACP 根据原生配置选项设置模型、思考等级和模式，并复核整�
 会话支持多轮文本和图片、工具进度、累计 token 用量与 conversation ID 恢复；
 模型或模式修改在下轮开始前通过同一 conversation ID 重启原生连接。
 读写、编辑、shell 和子代理步骤使用对应的工具卡片；
+MCP 调用按 `mcp__<server>__<tool>` 显示实际工具及其参数，不显示 AGY 的 `call_mcp_tool` 包装，
+原生子代理时间线里的 MCP 调用仍显示原始包装；
 编辑卡片展示原生参数里的 Target/Replacement 文本，多处替换时每处一个 hunk；
 写入卡片在原生没有返回写入内容、编辑卡片在参数缺失或格式不符时，只展示文件路径；
 参数很大时，写入和编辑卡片仍保留类型和路径，命令卡片保留命令；各文本字段按 32 KiB 截断，
@@ -157,10 +168,20 @@ Ait 关闭或重启不会删除原生 conversation，已存 Ait 时间线也会�
 agy --conversation <conversation-id>
 ```
 
-取消发送 `session/cancel`，等待关联 prompt 的原生终态；确认后下一轮重新连接同一 conversation。
-取消超时或进程提前退出时显示失败并清理活动轮次，下一条用户消息仍可重连。
+取消发送 `session/cancel`，等待关联 prompt 的原生终态。在 AGY 1.5.15 及更新版本上，
+原生确认 `stopReason: "cancelled"` 后 Ait 将取消的工具卡显示为中性的 `canceled` 状态，
+并吸收连接上迟到的旧工具收尾更新而不污染下一轮；若有排队后续输入则直接复用当前 `agy acp`
+连接与同进程 harness，无后续任务且会话完全空闲时自动回收该空闲进程；
+取消超时、旧版（低于 1.5.15）或进程提前退出时则回收连接并显示失败，下一条用户消息仍可重连。
 原生错误、协议错误和进程崩溃同样会回收连接，避免重复结束事件；发送失败的消息不会自动重发。
 Windows ACP 的真实取消行为尚未验证。关闭仍会回收拥有的原生进程。
+
+支持 `session/resume` 的 AGY 会话在完全空闲（无进行中轮次、无排队输入、无待处理审批或提问、
+无运行中的 `IsDaemon: true` 命令或定时任务，且同进程 harness 后台任务与子代理已结算或超过 5 秒
+收尾宽限）时，Ait 会发送 `session/close` 并回收 `agy acp` 子进程，同时保留 Agent 的 `idle` 状态、
+会话注册、累计用量与持久 conversation UUID，避免长驻空闲进程占用原生实例或阻塞外部切号与升级。
+下一条用户输入到来时，Ait 会按同一 conversation UUID 自动通过 `session/resume` 重新连回原对话
+并重新接入同进程 harness（缺少 `session/resume` 能力的旧版 CLI 保持连接不释放）。
 
 ## 提问
 
@@ -170,6 +191,10 @@ AGY 调用 `ask_question` 时，Ait 弹出与 Claude Code、Codex 相同的提�
 回答按 AGY 的选项标识和自由回答字段回传；关闭卡片表示跳过全部问题，AGY 继续本轮且不显示权限拒绝卡片。
 取消、关闭会话或轮次结束会撤回未回答的提问。提问卡片无法展示的表单会被拒绝，AGY 改为在聊天中以文字提问。
 
+`PreToolUse` hook 对 `ask_question` 返回 `ask` 时，AGY 先请求审批，批准后再提问，Ait 依次显示两张卡片。
+同一步骤的提问到达时，尚未回答的审批自动撤回，其他工具的审批不受影响。这一流程需要 AGY 1.6.4 或更新版本；
+实测 1.6.2 在权限检查后既不请求审批也不提问，本轮会一直等待，只能取消。
+
 AGY 只对声明支持表单的 ACP 客户端发送提问表单，Ait 在主会话初始化时声明；`/btw` 侧问答禁用工具，不声明。
 表单格式取自 AGY 1.5.22；不发送表单的旧版仍在聊天中以文字提问。无人值守 Bot 由 runtime 拒绝交互请求，
 提问按全部跳过处理。离线测试使用同一格式的合成帧，浏览器回归为
@@ -178,12 +203,17 @@ AGY 只对声明支持表单的 ACP 客户端发送提问表单，Ait 在主会�
 
 ## 账号额度
 
-Ait 使用同一个 AGY 安装的 `agy --print /usage --output-format json` 读取原生账号额度。
+Ait 使用同一个 AGY 安装的 `agy usage --output-format json` 读取原生账号额度。
+这个子命令从 agy 1.5.22 起提供，输出与 `agy --print /usage --output-format json` 相同。
+Ait 不使用后者：print 模式在静默刷新登录失败或超时（例如暂时连不上 Google 的令牌接口）时，
+会自行打开浏览器要求重新登录，后台刷新每次重试都会再弹一次；`agy usage` 在同样情况下只报错退出。
+每次读取前 Ait 先查询 `agy --version`；早于 1.5.22 的 agy 不查询额度，用量卡片不显示 Antigravity，
+升级 agy 后恢复。
 主机用量使用 daemon 的登录环境；活动会话用量使用该会话的启动环境和工作目录，
 不会替换为主机账号。账号身份取自原生 OAuth token 文件中的账号与认证方式，只以摘要形式在内存中比较；
 主机快照按该文件内容区分登录，按 [Provider 规格](../architecture/provider.md#账号用量)的活动规则复用，
 同时到达的读取共用一次查询，读取失败时保留同一账号上次成功的额度。手动刷新会绕过缓存。
-未登录时不缓存，每次读取都重新检查。
+未登录时不缓存，每次读取都重新查询。
 
 用量卡片分别保留原生模型组的 5 小时和每周窗口、剩余百分比与重置时间。
 原生 JSON 省略零值：缺少剩余比例的窗口按已用尽显示；重置时间为 Unix 纪元（未设置）时不显示重置时间。
@@ -205,12 +235,14 @@ Ait 使用同一个 AGY 安装的 `agy --print /usage --output-format json` 读�
 
 单轮 JSON schema、system prompt、stdio 与 SSE 的会话级 MCP 配置、
 导入前分页预览与 rewind 尚未接入。
-活跃轮次的纯文本 steer 在同进程 harness 已连接时经 `SendUserCascadeMessage` 提交（见 ADR-1174）；
-带图片或附件的输入以及 harness 断开时保留在排队队列等待下一轮。
-实测 AGY 1.6.1 起，其内部 Connect HTTP 服务对 `GetConversationMetadata` 返回
-`401 unauthenticated: missing CSRF token`，且 ACP 握手与 `--log-file` 未提供公开令牌参数；
-在该限制下 harness 会安全降级为不可用（`supportsSteer: false`，同时影响 `/btw`、子代理控制与 orchestration 阶段观测）。
+活跃轮次的轮中插话（纯文本、文本附件、图文混排及纯图片）在同进程 harness 已连接时经
+`SendUserCascadeMessage`（携带本轮锁存的 ACP `cascadeConfig` 与原生 `media`）直接提交，
+在等待后台命令或 `schedule` 定时器期间也可立即唤醒模型而不打断后台任务（见 ADR-1174）；
+启动受管进程时自动注入 `ANTIGRAVITY_SERVER_CSRF_TOKEN` 以通过 AGY 1.6+ 的本地校验。
+仅在 harness 断开、`cascadeConfig` 尚未就绪或目标不支持图片/结构化输出约束时退回排队队列。
 原生历史列举与导入通过官方 ACP 的 `session/list` 与 `session/load` 完成（自动过滤 Ait 辅助摘要会话）；
+从 AGY 1.6.4 起，新的 headless 运行（`agy -p` 与 `--input-format stream-json`）不在列表中，
+在 AGY 交互终端或 ACP 会话中继续发送一轮后才可导入；
 缺少 `list`/`load` 能力的旧版 CLI 自动降级为不支持导入，日常打开已有会话仍保留 Ait 本地时间线而不重复回放。
 不支持的输入与配置在发送前拒绝，保留具体输入错误原因；图片无法保存时提示检查磁盘空间和目录权限。
 HTTP 的会话级 MCP（包括 daemon 自动注入的 `ait`）经 ACP 交付，范围和版本限制见

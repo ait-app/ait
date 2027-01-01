@@ -11,7 +11,7 @@ import { DEFAULT_STATUS_BAR_ITEMS, type StatusBarItems, type StatusBarUsageMode 
 import { StatusBar } from "./status-bar";
 
 interface FakeWorkspace {
-  projectKind: "git" | "directory";
+  projectKind: "git" | "non_git";
   workspaceDirectory: string;
   gitRuntime?: { currentBranch?: string; aheadOfOrigin?: number; behindOfOrigin?: number };
   diffStat: { additions: number; deletions: number } | null;
@@ -393,7 +393,7 @@ describe("StatusBar", () => {
   });
 
   it("has no workspace items for a directory that is not a Git checkout", () => {
-    h.workspace!.projectKind = "directory";
+    h.workspace!.projectKind = "non_git";
     render(<StatusBar />);
 
     expect(screen.queryByTestId("status-bar-branch")).toBeNull();

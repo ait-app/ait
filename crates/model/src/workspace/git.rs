@@ -34,15 +34,37 @@ pub struct TurnFileChange {
     pub patch: Option<String>,
 }
 
+/// A saved state of a directory's files that the host can return to or start a workspace from.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct TurnCheckpoint {
+    /// Storage that holds the files, such as `layerfs`.
+    pub backend: &'static str,
+    /// Identity of the state in that storage. It is not a Git commit.
+    pub commit: String,
+}
+
+/// What one turn left behind in the observed directory.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct TurnChanges {
+    /// Net file changes; an empty list proves there were none.
+    pub files: Vec<TurnFileChange>,
+    /// Saved files at settlement, where the directory's storage can save them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checkpoint: Option<TurnCheckpoint>,
+}
+
 /// Blocking factory shared by all execution lanes of a host.
 pub trait TurnChangeObserver: Debug + Send + Sync {
     /// Observe the working tree at `cwd`, returning no baseline when unavailable.
     fn begin(&self, cwd: &str) -> Option<Box<dyn TurnBaseline>>;
+
+    /// Save the files at `cwd` now, so that a crash of their storage does not lose them. May
+    /// block. Does nothing where the storage already keeps every write, which is the default.
+    fn checkpoint(&self, _cwd: &str) {}
 }
 
 /// A private working tree observation held only while one input runs.
 pub trait TurnBaseline: Debug + Send + Sync {
-    /// Compare against the current tree. None means unavailable or ambiguous,
-    /// while an empty list proves there was no net change. May block.
-    fn finish(self: Box<Self>) -> Option<Vec<TurnFileChange>>;
+    /// Compare against the current tree. None means unavailable or ambiguous. May block.
+    fn finish(self: Box<Self>) -> Option<TurnChanges>;
 }

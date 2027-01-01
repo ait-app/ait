@@ -73,7 +73,7 @@ async fn external_import_reads_full_history_without_writes_then_restores_the_nat
     );
     assert_eq!(imported.config.model.as_deref(), Some("local/test"));
     assert_eq!(imported.config.mode_id.as_deref(), Some("workspace-write"));
-    assert_ne!(fixture.requests("session/page"), [] as [Value; 0]);
+    assert_ne!(fixture.requests("session/events"), [] as [Value; 0]);
     for method in [
         "session/create",
         "session/prompt",
@@ -107,11 +107,14 @@ async fn external_import_reads_full_history_without_writes_then_restores_the_nat
         .resume_session(&restored, &spec, AgentResumePurpose::Interactive)
         .await
         .unwrap();
-    assert_eq!(
-        fixture.requests("session/create").len(),
-        1,
-        "resume keeps the existing adopt path; reads never created a writer"
+    assert!(
+        fixture.requests("session/create").is_empty(),
+        "DSH would answer a started session with a new one"
     );
+    let follow = fixture.requests("session/follow");
+    assert_eq!(follow.len(), 1);
+    assert_eq!(follow[0]["request"]["address"]["sessionId"], "session");
+    assert_eq!(follow[0]["request"]["activate"], true);
     assert!(
         fixture
             .requests("session/selectModel")
@@ -142,7 +145,7 @@ async fn history_and_import_reads_do_not_follow_or_activate_an_existing_writer()
     assert!(fixture.requests("session/prompt").is_empty());
     assert!(
         fixture
-            .requests("session/page")
+            .requests("session/events")
             .iter()
             .all(|request| { request["request"]["throughSeq"] == 3 })
     );
@@ -237,7 +240,7 @@ async fn empty_read_only_history_keeps_the_native_negative_cursor() {
     assert!(imported.entries.is_empty());
     assert!(!imported.active);
     assert_eq!(
-        fixture.requests("session/page")[0]["request"]["throughSeq"],
+        fixture.requests("session/events")[0]["request"]["throughSeq"],
         -1
     );
     assert!(fixture.requests("session/follow").is_empty());
@@ -574,4 +577,24 @@ async fn history_recovery_projects_file_tools_to_typed_changes() {
             ),
         ]
     );
+}
+
+#[tokio::test]
+async fn resuming_a_blank_session_still_claims_it_through_create() {
+    let fixture = Fixture::new().await;
+    let mut created = fixture.client.create_session(&fixture.spec).await.unwrap();
+    let handle = created.persistence().unwrap();
+    created.close().await.unwrap();
+    fixture.set_sessions(json!([{"sessionId":"session","cwd":fixture.spec.cwd,"blank":true}]));
+
+    let mut resumed = fixture
+        .client
+        .resume_session(&handle, &fixture.spec, AgentResumePurpose::Interactive)
+        .await
+        .unwrap();
+    assert_eq!(resumed.persistence().unwrap().session_id, "session");
+    let requests = fixture.requests("session/create");
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1]["request"]["sessionId"], "session");
+    resumed.close().await.unwrap();
 }

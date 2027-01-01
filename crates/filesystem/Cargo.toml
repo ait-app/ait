@@ -35,6 +35,10 @@ two-face.workspace = true
 [target."cfg(unix)".dependencies]
 libc.workspace = true
 
+# LayerFS-backed worktrees; the crate refuses to build where LayerFS does not run.
+[target."cfg(any(target_os = \"linux\", target_os = \"macos\"))".dependencies]
+git-layerfs.workspace = true
+
 # FSEvents invalidation of cached Workspace checkout facts.
 [target."cfg(target_os = \"macos\")".dependencies]
 notify.workspace = true

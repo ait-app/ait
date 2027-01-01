@@ -1,12 +1,12 @@
 //! Adapter from the unified Workspace creation port to the shared worktree service.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use domain::workspace::worktrees::{
-    CreatedWorktreeWorkspace, DirectoryGit, SuperWorkspaceCreation, WorktreeAction,
-    WorktreeCreation, WorktreeCreationError, WorktreeError,
+    CreatedIsolatedDirectory, CreatedWorktreeWorkspace, DirectoryGit, SuperWorkspaceCreation,
+    WorktreeAction, WorktreeCreation, WorktreeCreationError, WorktreeError,
 };
-use model::workspace::worktrees::WorktreeProvisioning;
+use model::workspace::worktrees::{ManagedWorktrees, WorktreeProvisioning};
 
 use super::{CreateAction, CreateWorktree, Worktrees, WorktreesError};
 
@@ -14,13 +14,20 @@ use super::{CreateAction, CreateWorktree, Worktrees, WorktreesError};
 #[derive(Debug, Clone)]
 pub struct WorkspaceWorktrees {
     worktrees: Arc<Mutex<Worktrees>>,
+    /// The adapter of `worktrees`, for reads that must not wait for its running creation.
+    managed: Arc<dyn ManagedWorktrees>,
 }
 
 impl WorkspaceWorktrees {
     /// Bind unified workspace creation to an existing shared worktree service.
     #[must_use]
     pub fn new(worktrees: Arc<Mutex<Worktrees>>) -> Self {
-        Self { worktrees }
+        let managed = worktrees
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .managed
+            .clone();
+        Self { worktrees, managed }
     }
 }
 
@@ -127,6 +134,16 @@ impl WorktreeProvisioning for WorkspaceWorktrees {
         })
     }
 
+    fn isolated_directory(&self, cwd: &str) -> Option<CreatedIsolatedDirectory> {
+        self.managed.isolated_source(cwd).ok()??;
+        let root = self.managed.owned(cwd).ok()?.path;
+        Some(CreatedIsolatedDirectory {
+            source: self.managed.isolated_source(&root).ok()??,
+            root,
+            workspace_cwd: cwd.to_owned(),
+        })
+    }
+
     fn create_super(
         &self,
         input: &SuperWorkspaceCreation,
@@ -143,28 +160,28 @@ impl WorktreeProvisioning for WorkspaceWorktrees {
             project: created.project,
         })
     }
+
+    fn reopen_super(
+        &self,
+        workspace_id: &str,
+        timestamp: &str,
+    ) -> Result<CreatedWorktreeWorkspace, WorktreeCreationError> {
+        let reopened = self
+            .worktrees
+            .lock()
+            .map_err(|_| failure(&WorktreesError::Registry))?
+            .reopen_super(workspace_id, timestamp)
+            .map_err(|error| failure(&error))?;
+        Ok(CreatedWorktreeWorkspace {
+            workspace: reopened.workspace,
+            project: reopened.project,
+        })
+    }
 }
 
 fn failure(error: &WorktreesError) -> WorktreeCreationError {
-    let code = match error {
-        WorktreesError::Worktree(error) => match error {
-            WorktreeError::NotGitRepository => "not_git_repository",
-            WorktreeError::NotAllowed => "not_allowed",
-            WorktreeError::BranchAlreadyCheckedOut(_) => "branch_already_checked_out",
-            WorktreeError::MissingCheckoutTarget => "missing_checkout_target",
-            WorktreeError::UnknownBranch(_) => "unknown_branch",
-            WorktreeError::ForgeUnavailable => "unsupported_capability",
-            WorktreeError::Invalid(_) => "invalid_request",
-            WorktreeError::Io(_) => "unknown",
-        },
-        WorktreesError::Registry => "registry_io",
-        WorktreesError::UnknownProject(_) => "unknown_project",
-        WorktreesError::ArchivedProject(_) => "archived_project",
-        WorktreesError::ProjectMismatch { .. } => "project_mismatch",
-        WorktreesError::Rollback { cause, .. } => failure(cause).code,
-    };
     WorktreeCreationError {
-        code,
+        code: error.code(),
         message: error.to_string(),
     }
 }

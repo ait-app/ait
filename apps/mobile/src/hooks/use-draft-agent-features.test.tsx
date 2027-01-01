@@ -64,11 +64,48 @@ afterEach(() => {
 });
 
 describe("useDraftAgentFeatures", () => {
+  it("selects a saved Cloud environment for this draft only and can return to GitHub", async () => {
+    client.listProviderFeatures.mockResolvedValue({
+      features: [{ id: "environmentId", type: "select", value: "auto", options: [] }],
+    });
+    const { result } = renderFeatures({ provider: "codex-cloud" });
+    await waitFor(() => expect(result.current.features[0]?.value).toBe("auto"));
+    act(() => result.current.setFeatureValue("environmentId", "__enter__"));
+    expect(result.current.cloudEnvironmentEditor?.initialValue).toBe("");
+    expect(result.current.featureValues).toBeUndefined();
+    act(() => {
+      result.current.setFeatureValue("environmentId", "env_123");
+      result.current.cloudEnvironmentEditor?.close();
+    });
+    expect(result.current.cloudEnvironmentEditor).toBeUndefined();
+    expect(result.current.featureValues).toEqual({ environmentId: "env_123" });
+    expect(result.current.features[0]).toMatchObject({
+      value: "env_123",
+      options: expect.arrayContaining([{ id: "env_123", label: "env_123" }]),
+    });
+    act(() => result.current.setFeatureValue("environmentId", "auto"));
+    expect(result.current.featureValues).toEqual({ environmentId: "auto" });
+    expect(updatePreferences).not.toHaveBeenCalled();
+  });
+
   it("does not ask the host without a working directory", () => {
     const { result } = renderFeatures({ provider: "codex", cwd: "  " });
     expect(client.listProviderFeatures).not.toHaveBeenCalled();
     expect(result.current.features).toEqual([]);
     expect(result.current.featureValues).toBeUndefined();
+  });
+
+  it("keeps the chosen environment while the host refreshes Cloud features", async () => {
+    client.listProviderFeatures.mockResolvedValue({
+      features: [{ id: "environmentId", type: "select", value: "auto", options: [] }],
+    });
+    const { result, rerender } = renderFeatures({ provider: "codex-cloud" });
+    await waitFor(() => expect(result.current.features[0]?.value).toBe("auto"));
+    act(() => result.current.setFeatureValue("environmentId", "env_project"));
+    rerender({ provider: "codex-cloud", cwd: "/project/worktree" });
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.featureValues).toEqual({ environmentId: "env_project" });
+    await waitFor(() => expect(result.current.features[0]?.value).toBe("env_project"));
   });
 
   it("requests features for the draft's mode and thinking option", async () => {

@@ -9,6 +9,8 @@ paths:
 
 # ADR-062：Ait 运行路径与项目配置文件
 
+- 修订说明（2026-12-27）：0.4.0 项目配置只使用 `ait.json`，不再回退读取或复制 `paseo.json`。见[读取规则](../../operations/workspace-automation.md#文件位置与读取规则)。
+
 - 延续：ADR-055、ADR-056、ADR-061
 
 ## 决策

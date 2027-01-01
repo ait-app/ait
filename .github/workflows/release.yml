@@ -65,11 +65,16 @@ jobs:
         name: Verify release version
         run: node scripts/verify-release-version.mjs "$RELEASE_TAG"
 
-      - run: npm ci
-
-      - &verify-translations
-        name: Verify UI translations
-        run: npm run test --workspace=@ait/mobile -- src/i18n/resources.test.ts
+      # desktop-ui checks translations in the UI it exports; these jobs only package that export.
+      - &install-packaging
+        name: Install desktop packaging dependencies
+        run: |
+          # Tags before ci:desktop-packaging still compile every UI dependency while packaging.
+          if node -e 'process.exit(require("./package.json").scripts?.["ci:desktop-packaging"] ? 0 : 1)'; then
+            npm run ci:desktop-packaging
+          else
+            npm ci
+          fi
 
       - name: Download desktop UI
         uses: actions/download-artifact@v7
@@ -130,7 +135,9 @@ jobs:
       - *verify-version
       - run: npm ci
 
-      - *verify-translations
+      - &verify-translations
+        name: Verify UI translations
+        run: npm run test --workspace=@ait/mobile -- src/i18n/resources.test.ts
 
       - name: Build and check web client image
         run: |
@@ -209,9 +216,7 @@ jobs:
 
       - *setup-node
       - *verify-version
-      - run: npm ci
-
-      - *verify-translations
+      - *install-packaging
 
       - &validate-tooling
         name: Validate release tooling
@@ -243,6 +248,11 @@ jobs:
         with:
           name: desktop-ui
           path: .tmp/desktop-ui
+
+      - &install-for-export
+        name: Install the whole workspace to export the UI here
+        if: steps.desktop-ui.outcome != 'success'
+        run: npm ci
 
       - name: Package Linux desktop
         env:
@@ -301,9 +311,7 @@ jobs:
 
       - *setup-node
       - *verify-version
-      - run: npm ci
-
-      - *verify-translations
+      - *install-packaging
 
       - *validate-tooling
 
@@ -314,6 +322,7 @@ jobs:
         run: cargo build --locked --release -p "${{ steps.layout.outputs.package }}" --bin "${{ steps.layout.outputs.binary }}" --target aarch64-apple-darwin
 
       - *take-desktop-ui
+      - *install-for-export
 
       - name: Package, sign, and notarize macOS desktop
         env:
@@ -321,8 +330,8 @@ jobs:
           AITD_BIN: ${{ github.workspace }}/target/aarch64-apple-darwin/release/${{ steps.layout.outputs.binary }}
           # Old immutable tags rebuilt from this workflow still read the former name.
           AIT_SERVER_BIN: ${{ github.workspace }}/target/aarch64-apple-darwin/release/${{ steps.layout.outputs.binary }}
-          # Exporting the UI here peaks near 2.7 GB; Node's default heap on the 7 GB macOS runner is
-          # too small for that.
+          # When desktop-ui is not ready, exporting the UI here peaks near 2.7 GB; Node's default
+          # heap on the 7 GB macOS runner is too small for that.
           NODE_OPTIONS: --max-old-space-size=4096
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}

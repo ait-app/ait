@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use super::super::{resolve, tests::file};
+use super::super::tests::{file, resolve};
 use super::*;
 use provider_core::ports::agent_session::AgentClient;
 
@@ -115,6 +115,7 @@ async fn reported_prefix_runs_a_cli_outside_path() {
     assert!(client.is_available().await.unwrap());
     let output = client
         .command()
+        .await
         .unwrap()
         .arg("--version")
         .output()

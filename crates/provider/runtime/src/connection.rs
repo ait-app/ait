@@ -12,6 +12,7 @@ use uuid::Uuid;
 use crate::dispatch::State;
 use crate::protocol::timeline::SubscriptionRequest;
 use crate::service::agent_execution::AgentExecution;
+use crate::service::agent_execution::Operation;
 
 pub(crate) mod directory;
 
@@ -162,7 +163,7 @@ impl Connection {
             let resolved = state
                 .agent_execution
                 .execute(
-                    "internal.agent.identities.resolve",
+                    Operation::ResolveIdentities,
                     json!({"agentIds":request.agent_ids}),
                 )
                 .await?;

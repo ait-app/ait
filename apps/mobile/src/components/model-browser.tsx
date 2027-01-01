@@ -151,6 +151,8 @@ interface ModelBrowserInput {
 export interface ModelBrowserState {
   serverId: string | null;
   providers: ProviderSelectorProvider[];
+  /** True until the host has answered which providers it offers. */
+  isLoading: boolean;
   selectedProvider: string;
   selectedModel: string;
   profiles: AgentProfilePicker | null;
@@ -357,6 +359,7 @@ export function useModelBrowser({
   return {
     serverId,
     providers,
+    isLoading,
     selectedProvider,
     selectedModel,
     profiles,
@@ -954,6 +957,18 @@ function ProviderErrorEmptyState({
   );
 }
 
+/** The host answered and offers no provider: say why the list is empty and what fixes it. */
+function NoProvidersEmptyState() {
+  const { t } = useTranslation();
+  return (
+    <View style={styles.emptyState} testID="model-browser-no-providers">
+      <ThemedAlertTriangle size={ICON_SIZE.md} uniProps={mutedIconColorMapping} />
+      <Text style={styles.emptyStateText}>{t("modelSelector.noProviders")}</Text>
+      <Text style={styles.emptyStateHint}>{t("modelSelector.noProvidersHint")}</Text>
+    </View>
+  );
+}
+
 function ModelSearchEmptyState() {
   const { t } = useTranslation();
   return (
@@ -1309,6 +1324,7 @@ export function ModelBrowser({
     [isSearchFocused, normalizedQuery, providers, searchAllOnFocus],
   );
   const hasResults = profiles !== null || providers.length > 0 || rootBrowseContent != null;
+  const noProviders = !state.isLoading && providers.length === 0 && rootBrowseContent == null;
 
   if (view.kind === "provider") {
     return (
@@ -1389,7 +1405,7 @@ export function ModelBrowser({
             />
           </View>
         ) : null)}
-      {!hasResults ? <ModelSearchEmptyState /> : null}
+      {noProviders ? <NoProvidersEmptyState /> : !hasResults ? <ModelSearchEmptyState /> : null}
     </View>
   );
 
@@ -1553,6 +1569,12 @@ const styles = StyleSheet.create((theme) => ({
   emptyStateText: {
     fontSize: theme.fontSize.base,
     color: theme.colors.foregroundMuted,
+  },
+  emptyStateHint: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundMuted,
+    textAlign: "center",
+    paddingHorizontal: theme.spacing[4],
   },
   tooltipText: {
     fontSize: theme.fontSize.sm,

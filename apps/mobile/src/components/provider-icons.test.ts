@@ -1,4 +1,4 @@
-import { Bot } from "lucide-react-native";
+import { Bot, Cloud } from "lucide-react-native";
 import { SvgXml } from "react-native-svg";
 import { describe, expect, it } from "vitest";
 import { replaceProviderSnapshotIcons } from "@/data/provider-icon-name";
@@ -19,6 +19,10 @@ function renderIcon(Component: ProviderIconComponent) {
 }
 
 describe("getProviderIcon", () => {
+  it("distinguishes the Cloud adapter from local Codex", () => {
+    expect(getProviderIcon("codex-cloud")).toBe(Cloud);
+  });
+
   it("renders Antigravity with the existing AGY brand asset", () => {
     expect(renderIcon(getProviderIcon("antigravity"))).toMatchObject({
       type: SvgXml,

@@ -6,6 +6,9 @@ use model::workspace::worktrees::WorktreeProvisioning;
 use super::*;
 use crate::worktrees::service::worktrees::provisioning::WorkspaceWorktrees;
 
+mod members;
+mod project;
+
 const DIRECTORY: &str = "/managed/brave-otter";
 
 /// Projects in three repositories, one outside Git and one archived.
@@ -108,7 +111,7 @@ fn creation_places_one_member_per_project_under_the_super_project() {
         (&workspace.branch, &workspace.worktree_root),
         (&None, &None)
     );
-    assert!(!workspace.is_paseo_owned_worktree);
+    assert!(!workspace.is_managed_worktree);
     // The member keeps the project's place inside its repository as its own directory.
     assert_eq!(
         workspace.super_workspace.as_ref().unwrap().members,

@@ -1,5 +1,6 @@
 //! Each collaborator reads a shared Agent independently, across connections.
 use super::*;
+use provider::service::agent_execution::Operation;
 
 #[tokio::test]
 async fn guest_reads_follow_the_account_and_do_not_mutate_the_host() {
@@ -55,7 +56,7 @@ async fn guest_reads_follow_the_account_and_do_not_mutate_the_host() {
         .private("agent.attention.clear.request", json!({"agentId": [id]}))
         .await;
     assert_eq!(cleared["agents"][0]["requiresAttention"], false);
-    let host = execution.execute("agent.get.request", agent).await.unwrap();
+    let host = execution.execute(Operation::Get, agent).await.unwrap();
     assert_eq!(host["agent"]["requiresAttention"], true);
     assert_eq!(
         guest
@@ -74,11 +75,11 @@ async fn owner_read_does_not_clear_a_collaborators_completion() {
     let (guest, execution) = btw::guest_with_agent_directory().await;
     let agent = json!({"agentId":"owner-agent"});
     execution
-        .execute("agent.attention.clear.request", agent.clone())
+        .execute(Operation::ClearAttention, agent.clone())
         .await
         .unwrap();
     let owner = execution
-        .execute("agent.get.request", agent.clone())
+        .execute(Operation::Get, agent.clone())
         .await
         .unwrap();
     assert_eq!(owner["agent"]["requiresAttention"], false);

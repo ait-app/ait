@@ -59,6 +59,14 @@ pub(super) struct Stream {
 }
 
 impl Stream {
+    /// Tool-call details of the running native item `id`, such as one edit per changed file.
+    pub(super) fn running_details(&self, id: &str) -> Vec<&Value> {
+        self.tools
+            .get(id)
+            .map(|items| items.iter().map(|(_, item)| &item["detail"]).collect())
+            .unwrap_or_default()
+    }
+
     pub(super) fn complete(&mut self, item: &Value) -> Result<bool, AgentSessionError> {
         let id = text(item, "id")?;
         if self.completed.contains(id) {

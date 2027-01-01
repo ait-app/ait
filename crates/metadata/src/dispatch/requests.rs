@@ -8,15 +8,6 @@ use model::{Context, ErrorCode, ServerMessage};
 use super::{Completion, State};
 use crate::connection::Connection;
 
-/// Execute a routed editor request and send its response.
-/// # Errors
-/// Returns an encoding or queue failure when the response cannot be delivered.
-pub(super) fn editor(method: &Method, mut context: Context) -> Result<(), QueueError> {
-    let result =
-        crate::server::rpc::editor::execute(method, std::mem::take(&mut context.request.params));
-    context.respond(result)
-}
-
 /// Execute a routed Project or Workspace directory request.
 /// `state` supplies installed services; `connection` owns Workspace list subscriptions.
 /// # Errors
@@ -218,7 +209,8 @@ pub(super) async fn workspace_recovery(
 
 /// Execute a routed Workspace storage request.
 /// Reading the scan touches memory only and takes no job permit; starting one reads the
-/// registry on the shared budget and leaves the walks to threads of their own.
+/// registry on the shared budget and leaves the walks to threads of their own; shared
+/// pool compaction and health checks run on tracked blocking threads outside the short-job budget.
 /// # Errors
 /// Returns an encoding or queue failure when the response cannot be delivered.
 pub(super) async fn workspace_storage(
@@ -229,20 +221,53 @@ pub(super) async fn workspace_storage(
     use crate::worktrees::rpc::storage::execute;
 
     let params = std::mem::take(&mut context.request.params);
-    let result = if method.split() == ("workspace", "storage.get") {
-        execute(&state.workspace_storage, &state.runtime, &method, params)
-    } else {
-        let runtime = state.runtime.clone();
-        state
-            .runtime
-            .run_shared_queued(
-                state.workspace_storage.clone(),
-                ErrorCode::RegistryIo,
-                move |storage| execute(storage, &runtime, &method, params),
-            )
-            .await
+    let result = match method.split() {
+        ("workspace", "storage.get") => {
+            execute(&state.workspace_storage, &state.runtime, &method, params)
+        }
+        ("workspace", "storage.compact" | "storage.doctor") => {
+            run_storage_maintenance(state, method, params).await
+        }
+        _ => {
+            let runtime = state.runtime.clone();
+            state
+                .runtime
+                .run_shared_queued(
+                    state.workspace_storage.clone(),
+                    ErrorCode::RegistryIo,
+                    move |storage| execute(storage, &runtime, &method, params),
+                )
+                .await
+        }
     };
     context.respond(result)
+}
+
+/// Run long-running shared pool compaction or health checks on a tracked blocking thread without
+/// holding one of the short-job permits.
+async fn run_storage_maintenance(
+    state: &State,
+    method: Method,
+    params: serde_json::Value,
+) -> Result<serde_json::Value, ErrorCode> {
+    let runtime = state.runtime.clone();
+    let storage = state.workspace_storage.clone();
+    let job = {
+        let _admission = runtime
+            .admission
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if runtime.cancellation.is_cancelled() {
+            return Err(ErrorCode::ServerDraining);
+        }
+        let tracking = runtime.tasks.token();
+        let task_runtime = runtime.clone();
+        tokio::task::spawn_blocking(move || {
+            let _tracking = tracking;
+            crate::worktrees::rpc::storage::execute(&storage, &task_runtime, &method, params)
+        })
+    };
+    job.await.map_err(|_| ErrorCode::ProjectIo)?
 }
 
 /// Execute a routed GitHub repository search or Project clone request.

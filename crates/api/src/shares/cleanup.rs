@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::guests::Revoked;
 use model::share::VisitorGrant as Grant;
+use provider::service::agent_execution::Operation;
 
 /// Services that own guest-created resources. Held weakly: the provider's workspace
 /// cleanup hook holds the share book, so strong references would form a cycle that
@@ -78,7 +79,7 @@ async fn cancel_agents(execution: &AgentExecution, grant: Grant) {
 
 async fn cancel_pages<F, R>(mut execute: F, grant: Grant)
 where
-    F: FnMut(&'static str, Value) -> R,
+    F: FnMut(Operation, Value) -> R,
     R: Future<Output = Result<Value, provider::rpc::ErrorCode>>,
 {
     let mut params = json!({
@@ -91,7 +92,7 @@ where
         "page": {"limit": 200},
     });
     loop {
-        let listed = match execute("agent.list.request", params.clone()).await {
+        let listed = match execute(Operation::List, params.clone()).await {
             Ok(listed) => listed,
             Err(code) => {
                 tracing::error!(?code, "revoked guest Agents could not be listed");
@@ -99,7 +100,7 @@ where
             }
         };
         for id in agent_ids(&listed) {
-            if let Err(code) = execute("agent.cancel.request", json!({"agentId": id})).await {
+            if let Err(code) = execute(Operation::Cancel, json!({"agentId": id})).await {
                 tracing::warn!(?code, "revoked guest Agent turn could not be cancelled");
             }
         }
@@ -154,7 +155,7 @@ impl Owners {
                 page["cursor"] = json!(cursor);
             }
             let listed = match execution
-                .execute("agent.list.request", json!({"page": page}))
+                .execute(Operation::List, json!({"page": page}))
                 .await
             {
                 Ok(listed) => listed,

@@ -24,8 +24,8 @@ const actionLabels = {
 
 function hostStatus(connected: boolean, supported: boolean, sync: HostSyncState | undefined) {
   if (!connected) return "hostDisconnected";
-  // Old daemon status replies have no publication snapshot and cannot use these controls.
-  if (!supported || (sync?.status && !sync.publication)) return "updateHost";
+  if (!supported || (sync?.publication && !sync.publication.management?.autonomous))
+    return "updateHost";
   const link = sync?.publication?.hub.status;
   if (!link) return sync?.busy ? "syncing" : "hostOffline";
   if (link.online) return "hostOnline";
@@ -72,7 +72,7 @@ export function OnlineServiceHostSection({ host }: { host: HostProfile }) {
         <SettingsRow
           label={t("onlineService.syncHost")}
           hint={t("onlineService.syncHostHint", { name: host.label })}
-          error={sync?.error ?? sync?.status?.status.error}
+          error={sync?.error ?? sync?.publication?.hub.status.error}
         >
           <Button
             variant="outline"

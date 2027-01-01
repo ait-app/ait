@@ -5,18 +5,12 @@ async fn send(execution: &AgentExecution, id: &str, text: &str, steer: bool) -> 
     if steer {
         params["activeTurnBehavior"] = json!("steer");
     }
-    execution
-        .execute("agent.message.send.request", params)
-        .await
-        .unwrap()
+    execution.execute(Operation::Send, params).await.unwrap()
 }
 
 async fn page(execution: &AgentExecution, id: &str) -> Value {
     execution
-        .execute(
-            "agent.timeline.get.request",
-            json!({"agentId":id,"limit":0}),
-        )
+        .execute(Operation::Timeline, json!({"agentId":id,"limit":0}))
         .await
         .unwrap()
 }
@@ -34,10 +28,7 @@ fn assistant(page: &Value) -> String {
 async fn assert_completed_turn(execution: &AgentExecution, id: &str, completed: &Value) {
     assert_eq!(completed["agent"].get("activeTurn"), Some(&Value::Null));
     let prepared = execution
-        .execute(
-            "internal.agent.directory.prepare",
-            json!({"scope":"active"}),
-        )
+        .execute(Operation::PrepareDirectory, json!({"scope":"active"}))
         .await
         .unwrap();
     let directory_agent = &prepared["entries"][0]["agent"];
@@ -57,7 +48,7 @@ async fn large_generated_image_preserves_execution_and_history_refresh() {
         true
     );
     let finished = execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(finished["status"], "idle");
@@ -70,14 +61,14 @@ async fn large_generated_image_preserves_execution_and_history_refresh() {
     assert!(assistant(&completed).contains(&image));
     assert!(serde_json::to_vec(&completed).unwrap().len() < 8192);
     execution
-        .execute("agent.refresh.request", json!({"agentId":id}))
+        .execute(Operation::Refresh, json!({"agentId":id}))
         .await
         .unwrap();
     assert!(assistant(&page(&execution, id).await).contains(&image));
     assert_eq!(send(&execution, id, "next", false).await["accepted"], true);
     assert_eq!(
         execution
-            .execute("agent.finish.wait.request", json!({"agentId":id}))
+            .execute(Operation::Wait, json!({"agentId":id}))
             .await
             .unwrap()["status"],
         "idle"
@@ -126,7 +117,7 @@ async fn streaming_is_durable_searchable_and_steering_stays_in_one_native_turn()
     assert_eq!(
         execution
             .execute(
-                "internal.voice.send",
+                Operation::VoiceSend,
                 json!({"agentId":id,"text":"ordinary busy"})
             )
             .await
@@ -138,7 +129,7 @@ async fn streaming_is_durable_searchable_and_steering_stays_in_one_native_turn()
         true
     );
     let finished = execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(finished["status"], "idle");
@@ -150,7 +141,7 @@ async fn streaming_is_durable_searchable_and_steering_stays_in_one_native_turn()
     assert!(partial["agent"]["activeTurn"]["turnId"].is_string());
     let search = execution
         .execute(
-            "agent.timeline.search.request",
+            Operation::SearchTimeline,
             json!({"agentId":id,"query":"stream + continue"}),
         )
         .await
@@ -160,7 +151,7 @@ async fn streaming_is_durable_searchable_and_steering_stays_in_one_native_turn()
     // Paseo chat Find searches display blocks and cannot span that user message.
     let across_input = execution
         .execute(
-            "agent.timeline.search.request",
+            Operation::SearchTimeline,
             json!({"agentId":id,"query":"Echo: stream"}),
         )
         .await
@@ -226,7 +217,7 @@ async fn steer_rejection_preserves_turn_but_ambiguous_admission_closes_it() {
         };
         assert_eq!(
             execution
-                .execute("agent.finish.wait.request", json!({"agentId":id}))
+                .execute(Operation::Wait, json!({"agentId":id}))
                 .await
                 .unwrap()["status"],
             expected,
@@ -252,7 +243,7 @@ async fn steer_validation_preserves_permissions_and_idle_selection_starts_a_turn
     let id = created["agentId"].as_str().unwrap();
     assert_eq!(send(&execution, id, "hello", true).await["accepted"], true);
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     send(&execution, id, "permit-command", false).await;
@@ -264,7 +255,7 @@ async fn steer_validation_preserves_permissions_and_idle_selection_starts_a_turn
     assert_eq!(
         execution
             .execute(
-                "agent.message.send.request",
+                Operation::Send,
                 json!({"agentId":id,"text":"next","activeTurnBehavior":"unsupported"})
             )
             .await,
@@ -272,13 +263,13 @@ async fn steer_validation_preserves_permissions_and_idle_selection_starts_a_turn
     );
     execution
         .execute(
-            "agent.permission.resolve.request",
+            Operation::Permission,
             json!({"agentId":id,"requestId":permission["id"],"response":{"behavior":"deny"}}),
         )
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     assert!(

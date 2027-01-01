@@ -15,29 +15,31 @@ import {
 } from "@/runtime/host-runtime";
 import type { WorkspaceDescriptor } from "@/stores/session-store";
 import { useWorkspace } from "@/stores/session-store-hooks";
+import { SuperWorkspaceProjectsSection } from "./super-workspace-projects-section";
 import { IncomingSharing, OutgoingSharing } from "./workspace-sharing";
 
 const WorkspaceBotSettings = lazy(() =>
   import("@/bots/workspace-bot-tab").then((module) => ({ default: module.WorkspaceBotSettings })),
 );
 
+function isolationLevel(workspace: WorkspaceDescriptor) {
+  // Read-only takes precedence even if a Host supplies both isolation flags.
+  if (workspace.readOnly) return "readOnly";
+  const sandboxed = workspace.sandbox === "worktree_writes";
+  if (workspace.isolatedDirectory) return sandboxed ? "sandboxedDirectory" : "isolatedDirectory";
+  if (sandboxed) return "sandboxedWorktree";
+  if (workspace.superWorkspace) return "superWorkspace";
+  return workspace.workspaceKind === "worktree" ? "worktree" : "local";
+}
+
 function AgentIsolation({ workspace, guest }: { workspace: WorkspaceDescriptor; guest: boolean }) {
   const { t } = useTranslation();
-  // Read-only takes precedence even if a Host supplies both isolation flags.
-  const level = workspace.readOnly
-    ? "readOnly"
-    : workspace.sandbox === "worktree_writes"
-      ? "sandboxedWorktree"
-      : workspace.superWorkspace
-        ? "superWorkspace"
-        : workspace.workspaceKind === "worktree"
-          ? "worktree"
-          : "local";
+  const level = isolationLevel(workspace);
   const tools = guest
     ? t("workspace.settings.guestTools")
     : level === "readOnly"
       ? t("workspace.settings.readOnlyTools")
-      : level === "sandboxedWorktree"
+      : level === "sandboxedWorktree" || level === "sandboxedDirectory"
         ? t("workspace.settings.sandboxTools")
         : null;
   return (
@@ -108,8 +110,8 @@ export function WorkspaceSettingsScreen({
   const guest = isSharedResourceHost(host);
   const WorkspaceSharing = guest ? IncomingSharing : OutgoingSharing;
   const cwd = workspace.workspaceDirectory;
-  const showBot =
-    experimentalFeatures && supportsBot && cwd && (!guest || getSharedHostScope(host) === "node");
+  const managesHost = !guest || getSharedHostScope(host) === "node";
+  const showBot = experimentalFeatures && supportsBot && cwd && managesHost;
   const offline = status === "offline" || status === "error";
   return (
     <ScrollView
@@ -132,6 +134,15 @@ export function WorkspaceSettingsScreen({
         ) : null}
       </View>
       <AgentIsolation workspace={workspace} guest={guest} />
+      {workspace.superWorkspace ? (
+        <SuperWorkspaceProjectsSection
+          serverId={serverId}
+          workspaceId={workspaceId}
+          members={workspace.superWorkspace.members}
+          online={status === "online"}
+          canManage={managesHost}
+        />
+      ) : null}
       {status === "online" ? (
         <WorkspaceSharing workspace={workspace} host={host} interactive={interactive} />
       ) : (

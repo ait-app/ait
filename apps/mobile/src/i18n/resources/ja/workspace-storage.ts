@@ -63,10 +63,39 @@ export const workspaceStorage = {
     held: "次のフォルダは、ほかのワークスペースが中にある間はディスクに残ります。それらがなければ、アーカイブすると削除されます: {{names}}",
     unsaved:
       "次のワークスペースには未コミットの変更があり、フォルダとともに削除されます: {{names}}",
+    isolated:
+      "次のワークスペースはフォルダの分離コピーです。元のフォルダに適用していない変更は失われます: {{names}}",
     folders:
       "次のフォルダは中身ごとすべて削除されます。すべての worktree とその未コミットの変更、およびそこにクローンされたリポジトリとそのすべてのコミットが含まれます: {{names}}",
     repositories:
       "次のワークスペースは worktree ではなく独立したリポジトリです。未プッシュのものを含め、すべてのコミットとともに削除されます: {{names}}",
     failed: "アーカイブできませんでした: {{names}}",
+  },
+  shared: {
+    title: "共有ワークスペースストレージ",
+    subtitle: "{{workspaces}} 件のワークスペースが重複排除された共有ストレージを使用中",
+    subtitlePlural: "{{workspaces}} 件のワークスペースが重複排除された共有ストレージを使用中",
+    logicalTotal: "論理合計サイズ",
+    physicalUsage: "実際のディスク使用量",
+    dedupSaved: "重複排除による節約",
+    dedupSavedWithPercent: "{{size}}（{{percent}}%）",
+    reclaimable: "回収可能な容量",
+    needsCompactHint: "解放済みのストレージ容量を回収するため、圧縮の実行をおすすめします。",
+    compact: "圧縮して容量を回収",
+    compacting: "圧縮中…",
+    doctor: "ヘルスチェック",
+    checking: "チェック中…",
+    sharedHint:
+      "重複排除された共有ストレージを使用しています — ワークスペースを 1 つアーカイブしても全容量がすぐに解放されるわけではありません。上の「圧縮して容量を回収」で解放できます",
+    compactFreed: "圧縮が完了しました: {{freed}} を解放（{{before}} → {{after}}）。",
+    compactAlreadyCompact: "圧縮が完了しました: これ以上回収できる容量はありません（{{after}}）。",
+    compactBusy:
+      "使用中のワークスペース {{busy}} 件をスキップしました。アクティブなセッションやターミナルを閉じて再試行してください。",
+    compactFreedWithBusy:
+      "{{freed}} を解放（{{before}} → {{after}}）、使用中のワークスペース {{busy}} 件をスキップしました。",
+    doctorAllOk: "ヘルスチェックに合格しました。",
+    doctorIssues: "ヘルスチェックで問題を検出しました: {{details}}",
+    doctorIssuesUnspecified:
+      "ヘルスチェックで問題を検出しました。詳細はホストのログを確認してください。",
   },
 };

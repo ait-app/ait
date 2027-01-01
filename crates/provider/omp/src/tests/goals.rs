@@ -1,6 +1,7 @@
 //! Goal admission through the same creation endpoint used by the composer.
 
 use super::*;
+use provider::service::agent_execution::Operation;
 
 #[tokio::test]
 async fn initial_goal_uses_native_control_and_creation_retry_does_not_duplicate_it() {
@@ -17,7 +18,7 @@ async fn initial_goal_uses_native_control_and_creation_retry_does_not_duplicate_
         "clientMessageId":"initial-goal", "idempotencyKey":"goal-creation"
     });
     let created = execution
-        .execute("agent.create.request", request.clone())
+        .execute(Operation::Create, request.clone())
         .await
         .unwrap_or_else(|error| {
             panic!(
@@ -26,10 +27,7 @@ async fn initial_goal_uses_native_control_and_creation_retry_does_not_duplicate_
             )
         });
     assert_eq!(created["status"], "agent_created");
-    let retried = execution
-        .execute("agent.create.request", request)
-        .await
-        .unwrap();
+    let retried = execution.execute(Operation::Create, request).await.unwrap();
     assert_eq!(retried["agentId"], created["agentId"]);
     execution.shutdown().await.unwrap();
     let calls = calls_after(root.path(), 0);
@@ -149,7 +147,7 @@ async fn an_extension_owned_initial_goal_is_delivered_to_the_extension() {
     );
     let created = execution
         .execute(
-            "agent.create.request",
+            Operation::Create,
             json!({
                 "config":{"provider":"omp","cwd":spec.cwd},"initialPrompt":"/goal Custom objective"
             }),

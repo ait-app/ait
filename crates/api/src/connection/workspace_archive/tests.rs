@@ -83,7 +83,7 @@ async fn merged_archive_rechecks_the_target_and_retires_the_agent_before_checkou
             next.kind = PersistedWorkspaceKind::Worktree;
             next.cwd = checkout.to_string_lossy().into_owned();
             next.worktree_root = Some(next.cwd.clone());
-            next.is_paseo_owned_worktree = true;
+            next.is_managed_worktree = true;
             next.github = Some(WorkspaceGithub {
                 archive_url: Some(url.to_owned()),
                 archive_at: Some(1),

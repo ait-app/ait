@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use crate::service::agent_execution::Operation;
 use model::methods::{Method, split};
 use model::outbound::QueueError;
 use model::{Context, ErrorCode, Runtime};
@@ -61,11 +62,30 @@ pub async fn retire_workspaces(
     let value = state
         .agent_execution
         .execute(
-            "internal.workspace.retire",
+            Operation::RetireWorkspaces,
             serde_json::json!(workspace_ids),
         )
         .await?;
     serde_json::from_value(value).map_err(|_| ErrorCode::AgentIo)
+}
+
+/// Hold all Agent work in `workspace_ids` while their files are replaced; see
+/// [`AgentExecution::pause_workspaces`](crate::service::agent_execution::AgentExecution::pause_workspaces).
+///
+/// # Returns
+/// The pause, which ends when it is dropped, or `None` when a turn runs there.
+///
+/// # Errors
+/// Returns registry, worker, or native close failures; nothing is paused then.
+pub async fn pause_workspaces(
+    state: &State,
+    workspace_ids: Vec<String>,
+) -> Result<Option<crate::service::agent_execution::WorkspacePause>, ErrorCode> {
+    state
+        .agent_execution
+        .pause_workspaces(workspace_ids)
+        .await
+        .map_err(Into::into)
 }
 
 /// Remaining composition work after provider dispatch has completed.

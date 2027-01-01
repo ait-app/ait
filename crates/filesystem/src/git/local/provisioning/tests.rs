@@ -44,8 +44,11 @@ fn only_worktree_setup_differences_from_head_trigger_the_config_warning() {
     };
     commit();
     assert_eq!(changed(), Some(true));
+    std::fs::write(repo.join("paseo.json"), r#"{"worktree":{"setup":"build"}}"#).unwrap();
+    commit();
+    assert_eq!(changed(), Some(true));
     std::fs::write(
-        repo.join(LEGACY_PROJECT_CONFIG_FILE_NAME),
+        repo.join(PROJECT_CONFIG_FILE_NAME),
         r#"{"worktree":{"setup":"build"}}"#,
     )
     .unwrap();

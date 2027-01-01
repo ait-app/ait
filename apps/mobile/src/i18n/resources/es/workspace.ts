@@ -14,6 +14,8 @@ export const workspace = {
       worktree: "Sin límites adicionales fuera del árbol",
       sandboxedWorktree:
         "Árbol de trabajo, datos Git permitidos, archivos temporales y estado del proveedor",
+      isolatedDirectory: "Sin límites adicionales fuera de la copia",
+      sandboxedDirectory: "La copia, archivos temporales y estado del proveedor",
       readOnly: "Solo archivos temporales y estado del proveedor",
     },
     tools: "Herramientas MCP",
@@ -41,6 +43,16 @@ export const workspace = {
       "Todos los espacios, agentes y terminales. Bots y tareas programadas de solo lectura.",
     terminal: "Terminales independientes",
     terminalHint: "Usuario del host, sin aislamiento del agente",
+    projects: {
+      title: "Proyectos",
+      remove: "Quitar {{project}}",
+      removeTitle: "¿Quitar {{project}} de este espacio de trabajo?",
+      removeMessage:
+        "La carpeta «{{directory}}» se eliminará del disco, junto con los cambios no confirmados.\n\nLa rama {{branch}} se conserva en el repositorio del proyecto.",
+      full: "Un superespacio de trabajo puede contener hasta {{limit}} proyectos.",
+      updateHost: "Actualiza el host para añadir o quitar proyectos.",
+      failed: "No se pueden cambiar los proyectos de este espacio de trabajo",
+    },
   },
   computerUse: {
     label: "Control del escritorio",
@@ -341,6 +353,18 @@ export const workspace = {
       },
     },
   },
+  applyDirectory: {
+    action: "Aplicar cambios a la carpeta original",
+    applying: "Aplicando cambios...",
+    applied:
+      "Cambios aplicados a la carpeta original. Archivos escritos: {{written}}, eliminados: {{deleted}}",
+    nothing: "No hay cambios que aplicar",
+    conflictTitle: "¿Sobrescribir archivos de la carpeta original?",
+    conflictMessage:
+      "Estos archivos también cambiaron en la carpeta original. Todavía no se ha aplicado nada.\n\n{{files}}\n\nAl sobrescribirlos se reemplazan por las versiones de este espacio de trabajo.",
+    moreConflicts: "y {{count}} más",
+    overwrite: "Sobrescribir",
+  },
   header: {
     actions: {
       workspaceActions: "Acciones del espacio de trabajo",
@@ -569,6 +593,8 @@ export const workspace = {
         unpushedCommits: "{{count}} confirmaciones no enviadas",
         superWorkspace:
           "Los árboles de trabajo de estos proyectos se eliminarán del disco, junto con los cambios no confirmados: {{projects}}\n\nLas confirmaciones que ya están en sus ramas se conservan en cada repositorio.",
+        isolatedDirectory:
+          "Esta copia aislada se eliminará del disco. Los cambios que no se hayan aplicado a {{directory}} se perderán.",
       },
     },
     diff: {

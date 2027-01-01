@@ -13,6 +13,8 @@ paths:
 
 # ADR-143：OpenCode 2.0.25 兼容与 ACP 审批边界
 
+- 修订说明（2026-12-27）：0.4.0 仅支持 OpenCode 2.x（最低 2.0.25），已删除 1.x 的启动、发现与认证兼容逻辑。见[OpenCode 规格](../../architecture/providers/README.md#opencode)。
+
 - 范围：OpenCode adapter 与共享 ACP 审批转换；修订 [ADR-135](adr-135-opencode-catalog-readiness.md) 的最低版本判断。
 - 保持：[ADR-115](adr-115-opencode-acp-provider.md) 的官方 ACP、原生认证、配置与历史所有权。
 

@@ -686,7 +686,7 @@ describe("target workspace reads", () => {
               currentBranch: null,
               remoteUrl: null,
               worktreeRoot: null,
-              isPaseoOwnedWorktree: false,
+              isManagedWorktree: false,
               mainRepoRoot: null,
             },
           },
@@ -1737,7 +1737,7 @@ describe("DirectorySync session readiness", () => {
           projectId: "snapshot-project",
           projectDisplayName: "Renamed during hydration",
           projectRootPath: "/moved/snapshot-project",
-          projectKind: "directory",
+          projectKind: "non_git",
         },
       },
     });
@@ -1771,7 +1771,7 @@ describe("DirectorySync session readiness", () => {
     expect(projects?.get("snapshot-project")).toMatchObject({
       projectDisplayName: "Renamed during hydration",
       projectRootPath: "/moved/snapshot-project",
-      projectKind: "directory",
+      projectKind: "non_git",
     });
     expect(projects?.get("workspace-project")).toMatchObject({
       projectDisplayName: "Project from workspace update",

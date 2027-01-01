@@ -8,7 +8,7 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use domain::workspace::notepad::{MAX_TEXT_BYTES, Notepad};
+use domain::workspace::notepad::Notepad;
 use model::workspace::notepad::{NotepadStore, NotepadStoreError};
 use sha2::{Digest, Sha256};
 
@@ -136,17 +136,6 @@ fn read(path: &Path) -> Result<Notepad, StoreError> {
     snapshot(path, text, &stats)
 }
 
-/// The text of the legacy notebook file at `path`, when it is one a new notepad can start with.
-fn legacy_text(path: &Path) -> Option<String> {
-    let stats = fs::metadata(path).ok()?;
-    if !stats.is_file() || stats.len() > MAX_TEXT_BYTES as u64 {
-        return None;
-    }
-    let text = fs::read_to_string(path).ok()?;
-    let text = text.strip_prefix(BOM).unwrap_or(&text);
-    (!text.trim().is_empty() && !text.contains('\0')).then(|| text.to_owned())
-}
-
 /// Write `text` to a synced temporary file beside `path`.
 fn staged(path: &Path, text: &str) -> Result<tempfile::NamedTempFile, StoreError> {
     let directory = path.parent().ok_or(StoreError::Identity)?;
@@ -156,10 +145,9 @@ fn staged(path: &Path, text: &str) -> Result<tempfile::NamedTempFile, StoreError
     Ok(temporary)
 }
 
-fn create(path: &Path, legacy: Option<&Path>) -> Result<(), StoreError> {
+fn create(path: &Path) -> Result<(), StoreError> {
     fs::create_dir_all(path.parent().ok_or(StoreError::Identity)?)?;
-    let text = legacy.and_then(legacy_text).unwrap_or_default();
-    match staged(path, &text)?.persist_noclobber(path) {
+    match staged(path, "")?.persist_noclobber(path) {
         Ok(_) => Ok(()),
         // Another writer created the file first; theirs is the notepad.
         Err(error) if error.error.kind() == ErrorKind::AlreadyExists => Ok(()),
@@ -168,15 +156,11 @@ fn create(path: &Path, legacy: Option<&Path>) -> Result<(), StoreError> {
 }
 
 impl NotepadStore for FileNotepadStore {
-    fn open(
-        &self,
-        workspace_id: &str,
-        legacy: Option<&Path>,
-    ) -> Result<Notepad, NotepadStoreError> {
+    fn open(&self, workspace_id: &str) -> Result<Notepad, NotepadStoreError> {
         let path = self.directory(workspace_id)?.join(FILE_NAME);
         match read(&path) {
             Err(StoreError::Io(error)) if error.kind() == ErrorKind::NotFound => {
-                create(&path, legacy)?;
+                create(&path)?;
                 Ok(read(&path)?)
             }
             outcome => Ok(outcome?),

@@ -415,3 +415,196 @@ fn sidebar_summary_of_an_oversized_status_keeps_the_tracking_head() {
     assert!(summary.head.is_some());
     assert_eq!(summary.tracking_head, summary.head);
 }
+
+#[cfg(target_os = "linux")]
+fn write_mock_layerfs_for_summary(dir: &Path, dirty_flag: &Path, status_log: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let mock = dir.join("mock-layerfs");
+    let script = format!(
+        r#"#!/bin/sh
+set -eu
+DIRTY="{dirty}"
+LOG="{log}"
+STATE="${{LAYERFS_ROOT}}/mock-state"
+mkdir -p "$STATE/workspaces"
+cmd="${{1:-}}"
+sub="${{2:-}}"
+case "$cmd $sub" in
+  "home init"|"machine update"|"store create"|"project init"|"branch fork"|"branch remove")
+    printf '{{}}\n'
+    ;;
+  "workspace mount")
+    name=""
+    path=""
+    shift 2
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --name) name="$2"; shift 2 ;;
+        --path) path="$2"; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    printf '%s\n' "$path" >"$STATE/workspaces/$name"
+    printf '{{"workspace":"host:%s"}}\n' "$name"
+    ;;
+  "workspace status")
+    printf 'status\n' >>"$LOG"
+    if [ -e "$DIRTY" ]; then
+      printf '{{"changes":[{{"path":"/tracked.txt"}}],"partial":false}}\n'
+    else
+      printf '{{"changes":[],"partial":false}}\n'
+    fi
+    ;;
+  "workspace list")
+    printf '{{"items":[],"kept":[]}}\n'
+    ;;
+  *)
+    printf '{{}}\n'
+    ;;
+esac
+"#,
+        dirty = dirty_flag.display(),
+        log = status_log.display(),
+    );
+    fs::write(&mock, script).expect("write mock layerfs");
+    fs::set_permissions(&mock, fs::Permissions::from_mode(0o755)).expect("chmod mock");
+    mock
+}
+
+#[cfg(target_os = "linux")]
+fn create_mock_layerfs_worktree(dir: &Path, managed_root: &Path, mock: &Path) -> PathBuf {
+    use std::sync::Arc;
+
+    use domain::workspace::worktrees::{ManagedWorktreeCreate, WorktreeCreateMode};
+    use model::storage::daemon_config::DaemonConfigStore as _;
+    use model::workspace::worktrees::{ChangeRequestResolver, ManagedWorktrees as _};
+    use persistence::storage::daemon_config::FileDaemonConfigStore;
+    use serde_json::json;
+
+    use crate::git::local::worktrees::LocalManagedWorktrees;
+
+    #[derive(Debug)]
+    struct NoForge;
+    impl ChangeRequestResolver for NoForge {
+        fn resolve_change_request(
+            &self,
+            _cwd: &str,
+            _source: &domain::workspace::worktrees::WorktreeChangeRequest,
+            _head_ref: Option<&str>,
+        ) -> Result<
+            domain::workspace::worktrees::ChangeRequestCheckout,
+            domain::workspace::worktrees::WorktreeError,
+        > {
+            Err(domain::workspace::worktrees::WorktreeError::ForgeUnavailable)
+        }
+    }
+
+    let repo = dir.join("repo");
+    fs::create_dir_all(&repo).expect("create repo");
+    git(&repo, &["init", "-b", "main"]);
+    fs::write(repo.join("tracked.txt"), "one\ntwo\n").expect("write tracked");
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-m", "base"]);
+
+    let config = Arc::new(FileDaemonConfigStore::with_defaults(
+        dir.join("config.json"),
+    ));
+    config
+        .patch(&json!({"gitWorktreeSubcommand": "layerfs"}))
+        .expect("configure layerfs");
+    let worktrees = LocalManagedWorktrees::new(managed_root.to_path_buf(), Arc::new(NoForge))
+        .with_daemon_config(config)
+        .with_layerfs_program(mock.to_path_buf());
+    let created = worktrees
+        .create(&ManagedWorktreeCreate {
+            cwd: repo.to_string_lossy().into_owned(),
+            slug: "fast-poll".to_owned(),
+            mode: WorktreeCreateMode::BranchOff {
+                base_ref: Some("main".to_owned()),
+                branch_name: "fast-poll".to_owned(),
+            },
+        })
+        .expect("create layerfs worktree");
+    PathBuf::from(created.worktree_path)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_clean_layerfs_worktree_reuses_cached_summary_and_invalidates_on_change() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let managed_root = temp.path().join("worktrees");
+    let mock = write_mock_layerfs_for_summary(
+        temp.path(),
+        &temp.path().join("dirty"),
+        &temp.path().join("status.log"),
+    );
+    let wt_path = create_mock_layerfs_worktree(temp.path(), &managed_root, &mock);
+    let wt_text = wt_path.to_str().expect("utf8 worktree path");
+    let checkout = LocalCheckout::new(managed_root).with_layerfs_program(mock);
+
+    let first = checkout.sidebar_summary(wt_text).expect("first summary");
+    assert_eq!(first.git.as_ref().and_then(|g| g.is_dirty), Some(false));
+    assert_eq!(first.base_ref.as_deref(), Some("main"));
+
+    // Mutate a cached field in-memory to prove the second poll hits the cache without running Git.
+    {
+        let mut entries = checkout
+            .clean_summary
+            .entries
+            .lock()
+            .expect("clean summary lock");
+        let cached = entries
+            .get_mut(&wt_path)
+            .expect("clean summary entry stored");
+        cached.summary.tracking_head = Some("cached-marker".to_owned());
+    }
+    let second = checkout.sidebar_summary(wt_text).expect("cached summary");
+    assert_eq!(second.tracking_head.as_deref(), Some("cached-marker"));
+
+    // A ref update alters the Git fingerprint and bypasses the cache immediately.
+    git(
+        &wt_path,
+        &["update-ref", "refs/remotes/origin/fast-poll", "HEAD"],
+    );
+    let after_ref = checkout
+        .sidebar_summary(wt_text)
+        .expect("summary after ref update");
+    assert_eq!(after_ref.tracking_head, after_ref.head);
+
+    // A dirty overlay probe immediately rejects and evicts the cached clean summary.
+    assert!(
+        checkout
+            .clean_summary
+            .lookup_with(&wt_path, |_| Ok::<_, ()>(Some(true)))
+            .is_none()
+    );
+    assert_eq!(
+        checkout.clean_summary.entries.lock().expect("lock").len(),
+        0
+    );
+
+    // Re-populate cache, then modify a file and update layerfs.json (as a checkpoint does).
+    let repopulated = checkout.sidebar_summary(wt_text).expect("repopulate cache");
+    assert_eq!(
+        repopulated.git.as_ref().and_then(|g| g.is_dirty),
+        Some(false)
+    );
+    fs::write(wt_path.join("tracked.txt"), "edited\n").expect("modify file");
+    let git_dir_path = repopulated
+        .git_dirs
+        .as_ref()
+        .expect("git dirs")
+        .git_dir
+        .join("layerfs.json");
+    let record = fs::read_to_string(&git_dir_path).expect("read layerfs.json");
+    fs::write(&git_dir_path, format!("{record}\n")).expect("touch layerfs.json");
+    let after_edit = checkout
+        .sidebar_summary(wt_text)
+        .expect("summary after edit and checkpoint");
+    assert_eq!(after_edit.git.as_ref().and_then(|g| g.is_dirty), Some(true));
+    assert_eq!(
+        checkout.clean_summary.entries.lock().expect("lock").len(),
+        0
+    );
+}

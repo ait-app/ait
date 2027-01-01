@@ -34,6 +34,8 @@ use tokio::runtime::Runtime as Tokio;
 use base64 as _;
 use bytes as _;
 use chrono as _;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use git_layerfs as _;
 use http as _;
 use http_body_util as _;
 #[cfg(unix)]

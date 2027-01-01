@@ -1,5 +1,6 @@
 use super::*;
 
+mod file_changes;
 mod paseo;
 
 fn pending(kind: Kind) -> Pending {

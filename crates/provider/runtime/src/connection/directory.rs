@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use crate::dispatch::State;
 use crate::service::agent_execution::AgentExecution;
+use crate::service::agent_execution::Operation;
 
 pub(crate) mod pages;
 
@@ -20,7 +21,7 @@ struct Reader {
 impl Reader {
     async fn read(&self, params: Value) -> Result<Value, ErrorCode> {
         self.execution
-            .execute("internal.agent.directory.prepare", params)
+            .execute(Operation::PrepareDirectory, params)
             .await
             .map_err(Into::into)
     }

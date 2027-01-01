@@ -317,7 +317,7 @@ fn seed_registry(state: &Path, workspace: &Path) {
             "branch":"feature/test",
             "worktreeRoot":workspace,
             "baseBranch":null,
-            "isPaseoOwnedWorktree":false,
+            "isManagedWorktree":false,
             "mainRepoRoot":workspace,
             "createdAt":"2026-01-01T00:00:00.000Z",
             "updatedAt":"2026-01-01T00:00:00.000Z",

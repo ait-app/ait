@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir, networkInterfaces, uptime } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer } from "ws";
 import { RustDaemonManager, resolveDesktopDaemonHome, rotateDaemonLog } from "./rust-daemon";
 
@@ -61,6 +61,28 @@ it("rotates an oversized daemon log and leaves small logs in place", () => {
 });
 
 describe.skipIf(!process.env.AITD_BIN)("real Rust child lifecycle", () => {
+  beforeEach(() => {
+    // Offline model extraction in a fresh home can outlive the shutdown deadline.
+    vi.stubEnv("AIT_SPEECH_PROVIDER", "disabled");
+    vi.stubEnv("AIT_SPEECH_STT_PROVIDER", "disabled");
+    vi.stubEnv("AIT_SPEECH_TTS_PROVIDER", "disabled");
+    // The handover probe asks for provider availability. Keep it independent of installed CLIs.
+    const empty = mkdtempSync(path.join(tmpdir(), "ait-test-providers-"));
+    homes.push(empty);
+    for (const provider of [
+      "CODEX",
+      "CLAUDE",
+      "OPENCODE",
+      "PI",
+      "DEEPSEEK_HARNESS",
+      "ANTIGRAVITY",
+      "MINIMAX_CODE",
+      "OMP",
+    ]) {
+      vi.stubEnv(`AIT_SERVER_${provider}_BIN`, path.join(empty, provider));
+    }
+  });
+
   it("reads saved settings on each start, applies fixed ports, and lets the environment override them", async () => {
     let listen = "0.0.0.0:0";
     const manager = create(process.env.AITD_BIN!, undefined, {
@@ -189,7 +211,6 @@ describe.skipIf(!process.env.AITD_BIN)("real Rust child lifecycle", () => {
     await expect(manager.hubRequest("GET")).resolves.toMatchObject({
       management: { phase: "disconnected", binding: null },
     });
-    await expect(manager.relayRequest("DELETE")).resolves.toBeNull();
   }, 40000);
 
   it("does not adopt or stop another process using the same data directory", async () => {

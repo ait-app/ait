@@ -12,6 +12,8 @@ paths:
 
 # ADR-100：功能 crate 作为完整服务安装
 
+- 修订说明（2026-12-27）：0.4.0 Relay 控制 RPC 和两个编辑器占位方法已移除。[基础连接方法](../../../crates/metadata/src/capabilities.rs)保留七个，机器授权见[授权与发布](../../architecture/connection.md#授权与发布)。
+
 - 后续修订：[ADR-1175](adr-1175-complete-services-and-offline-test-services.md) 将 `api::Services` 的服务改为必需，不再有没有业务服务的精简 host；测试使用 `api::testing` 的离线服务。
 - 后续修订：[ADR-1133](adr-1133-capabilities-without-installation-filter.md) 删除 `installed_methods(bool)`，能力清单与 feature 不再按服务安装筛选。
 - 后续：[ADR-129](../providers/adr-129-provider-owned-skills.md) 将技能安装纳入 provider 的完整服务。

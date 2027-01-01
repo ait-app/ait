@@ -25,6 +25,8 @@ export const agentStream = {
     accept: "Разрешить",
     implement: "Реализовать",
     question: "Как бы вы хотели продолжить?",
+    bypassSafetyCheck:
+      "Проверка безопасности Claude Code: в режиме «{{mode}}» всё равно требуется ваше подтверждение.",
     proposedPlan: "Предлагаемый план",
   },
 };

@@ -169,6 +169,16 @@ impl Timeline {
         self.events.clone()
     }
 
+    /// The same projection whose events, through every clone of the result, can be held back
+    /// until the state they describe is committed; see [`EventHub::scoped`].
+    #[must_use]
+    pub(crate) fn scoped(&self) -> Self {
+        Self {
+            events: self.events.scoped(),
+            ..self.clone()
+        }
+    }
+
     /// Read the immutable generation and ordered rows, creating an empty generation if necessary.
     /// # Errors
     /// Returns storage or invalid persisted-data errors.

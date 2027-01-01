@@ -26,13 +26,20 @@ pub(super) fn read(paths: &[PathBuf]) -> Option<Configuration> {
         .iter()
         .map(|path| path.join("npm"))
         .find(|path| executable(path))?;
-    // Provider assembly is synchronous and may already run inside a Tokio runtime.
+    wait(async move { query(&npm, Duration::from_secs(3)).await })
+}
+
+/// Block on a short native query from synchronous code, which may already run inside a Tokio
+/// runtime. Returns `None` when the query does or when no runtime can be started for it.
+pub(super) fn wait<T: Send + 'static>(
+    query: impl Future<Output = Option<T>> + Send + 'static,
+) -> Option<T> {
     std::thread::spawn(move || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
+        tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
-            .ok()?;
-        runtime.block_on(query(&npm, Duration::from_secs(3)))
+            .ok()?
+            .block_on(query)
     })
     .join()
     .ok()?

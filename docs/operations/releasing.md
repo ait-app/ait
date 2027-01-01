@@ -469,11 +469,7 @@ AIT_DESKTOP_SMOKE=1 npm run package:mac
 ## Google Play Android Internal Testing
 
 每个稳定标签由 [Release Ait](../../.github/workflows/release.yml) 的 `android-play` job
-发布给内部测试者，预发布标签跳过。在 GitHub runner 上使用 Gradle
-和 Secrets 中的上传 keystore 构建签名 AAB，通过校验后直接调用 Play API 上传。
-`versionCode` 使用迁移基数、Actions 运行编号与重试次数计算，不依赖 EAS。
-
-首次服务账号配置、Play App Signing、测试者名单、安装链接和重试步骤统一见
+发布给内部测试者，预发布标签跳过。签名 AAB、服务账号、版本号计算、测试者名单和重试步骤见
 [Google Play 内部测试与 CI 发布](google-play-internal-testing.md)。
 Play 处理完成后，`android-apk` job 把 Google 签名的 universal APK 附加到草稿 Release。
 发布边界见 [ADR-175](../decisions/clients/adr-175-android-play-gradle-release.md)、

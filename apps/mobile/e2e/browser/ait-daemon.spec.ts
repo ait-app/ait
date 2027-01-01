@@ -87,7 +87,7 @@ test("Ait runs a native Codex turn through the offline protocol fixture", async 
   }
 });
 
-test("Ait migrates project configuration to ait.json through its API", async () => {
+test("Ait reads and writes only ait.json as project configuration", async () => {
   const workspace = await seedWorkspace({ repoPrefix: "ait-project-config-" });
   const client = await connectDaemonClient<DaemonClient>({ clientIdPrefix: "ait-config" });
   const legacyPath = path.join(workspace.repoPath, "paseo.json");
@@ -96,8 +96,9 @@ test("Ait migrates project configuration to ait.json through its API", async () 
     await writeFile(legacyPath, original);
     const previous = await client.readProjectConfig(workspace.repoPath);
     expect(previous.ok).toBe(true);
-    if (!previous.ok) throw new Error("Failed to read legacy config");
-    expect(previous.config).toEqual(JSON.parse(original));
+    if (!previous.ok) throw new Error("Failed to read project config");
+    expect(previous.config).toBeNull();
+    expect(previous.revision).toBeNull();
     const config = { scripts: { current: { command: "echo ait" } } };
     const saved = await client.writeProjectConfig({
       repoRoot: workspace.repoPath,

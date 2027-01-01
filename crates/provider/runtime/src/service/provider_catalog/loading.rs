@@ -1,6 +1,6 @@
 use super::{AgentClient, SessionEvents, Value, json, watch};
 use super::{Arc, BTreeMap, CancellationToken, Duration, ErrorCode, Instant, Semaphore};
-use super::{Cache, Catalog, Entry, Snapshot, discover, disk, response};
+use super::{Cache, Catalog, Entry, Snapshot, discover, disk, response, scope};
 
 #[derive(Clone, Copy)]
 pub(super) struct Scope<'a> {
@@ -17,12 +17,18 @@ pub(super) struct Scope<'a> {
     pub(super) known: bool,
 }
 
-struct Load {
+/// One Provider in one directory scope, with what its discovery needs.
+#[derive(Clone)]
+struct Target {
     key: Option<String>,
     provider: String,
     cwd: String,
     client: Arc<dyn AgentClient>,
     limit: Arc<Semaphore>,
+}
+
+struct Load {
+    target: Target,
     cancellation: CancellationToken,
     generation: u64,
     completion: watch::Sender<bool>,
@@ -81,18 +87,7 @@ impl Catalog {
             {
                 continue;
             }
-            let Ok(pending) = self.pending.clone().try_acquire_owned() else {
-                busy |= !answered;
-                continue;
-            };
-            let (completion, wait) = watch::channel(false);
-            entry.loading = Some(wait.clone());
-            entry.generation = generation;
-            snapshot.revision = generation;
-            if !answered {
-                waits.push(wait);
-            }
-            let load = Load {
+            let target = Target {
                 key: scope.key.clone(),
                 provider: provider.clone(),
                 cwd: scope.cwd.to_owned(),
@@ -101,19 +96,76 @@ impl Catalog {
                     .ok_or(ErrorCode::UnsupportedCapability)?
                     .clone(),
                 limit,
-                cancellation: snapshot.cancellation.child_token(),
-                generation,
-                completion,
-                _pending: pending,
-                queued: Instant::now(),
             };
-            let catalog = self.clone();
-            let events = events.clone();
-            self.tasks.spawn(async move {
-                run(catalog, load, events).await;
-            });
+            let wait = self.launch(snapshot, target, generation, events);
+            if !answered {
+                busy |= wait.is_none();
+                waits.extend(wait);
+            }
         }
         Ok(Started { waits, busy })
+    }
+
+    /// Start discovering `target` in its scope's `snapshot`; `None` when the pending bound is
+    /// full or the snapshot does not hold the Provider.
+    fn launch(
+        &self,
+        snapshot: &mut Snapshot,
+        target: Target,
+        generation: u64,
+        events: &SessionEvents,
+    ) -> Option<watch::Receiver<bool>> {
+        let entry = snapshot.entries.get_mut(&target.provider)?;
+        let pending = self.pending.clone().try_acquire_owned().ok()?;
+        let (completion, wait) = watch::channel(false);
+        entry.loading = Some(wait.clone());
+        entry.generation = generation;
+        snapshot.revision = generation;
+        let load = Load {
+            target,
+            cancellation: snapshot.cancellation.child_token(),
+            generation,
+            completion,
+            _pending: pending,
+            queued: Instant::now(),
+        };
+        let catalog = self.clone();
+        let events = events.clone();
+        self.tasks.spawn(async move {
+            run(catalog, load, events).await;
+        });
+        Some(wait)
+    }
+
+    /// Rediscover a Provider just found `available` in every scope that still reports it as
+    /// unavailable. Availability belongs to the host, not to a directory, and snapshot reads
+    /// never look again, so those scopes would miss a newly installed Provider until restart.
+    /// A discovery `error` can be the directory's own and stays.
+    fn spread_availability(&self, available: &Target, events: &SessionEvents) {
+        let Ok(mut cache) = self.cache.lock() else {
+            return;
+        };
+        let cache = &mut *cache;
+        for (key, snapshot) in &mut cache.snapshots {
+            let Some(entry) = snapshot.entries.get_mut(&available.provider) else {
+                continue;
+            };
+            if entry.loading.is_some() || entry.value["status"] != "unavailable" {
+                continue;
+            }
+            // When the pending bound is full, the scope's next read starts the discovery.
+            entry.fetched = None;
+            let Ok(cwd) = scope::discovery_cwd(key.as_deref()) else {
+                continue;
+            };
+            let target = Target {
+                key: key.clone(),
+                cwd: cwd.into_owned(),
+                ..available.clone()
+            };
+            cache.generation += 1;
+            self.launch(snapshot, target, cache.generation, events);
+        }
     }
 }
 
@@ -242,22 +294,23 @@ fn initial(provider: &str, client: &dyn AgentClient) -> Entry {
 }
 
 async fn run(catalog: Catalog, load: Load, events: SessionEvents) {
+    let target = &load.target;
     let mut queued = load.queued;
     loop {
         let probe = async {
-            let _provider = load.limit.acquire().await;
+            let _provider = target.limit.acquire().await;
             let _global = catalog.budget.acquire().await;
             let queue_ms = queued.elapsed().as_millis();
             let started = Instant::now();
             // Only native work counts toward the deadline: a probe that waited behind other
             // scopes' discoveries has not failed.
             let result = tokio::time::timeout(
-                load.client.discovery_timeout(),
-                discover(load.client.as_ref(), &load.cwd),
+                target.client.discovery_timeout(),
+                discover(target.client.as_ref(), &target.cwd),
             )
             .await;
             tracing::debug!(
-                provider = load.provider,
+                provider = target.provider,
                 class = "catalog",
                 queue_ms,
                 native_ms = started.elapsed().as_millis(),
@@ -270,10 +323,11 @@ async fn run(catalog: Catalog, load: Load, events: SessionEvents) {
             () = load.cancellation.cancelled() => break,
             result = probe => result,
         };
-        let result = result.unwrap_or_else(|_| failure(&load.provider, load.client.as_ref()));
+        let result = result.unwrap_or_else(|_| failure(&target.provider, target.client.as_ref()));
         let Some(Committed {
             snapshot,
             again,
+            ready,
             save,
         }) = commit(&catalog, &load, result)
         else {
@@ -293,12 +347,15 @@ async fn run(catalog: Catalog, load: Load, events: SessionEvents) {
             &events,
             super::Query::RefreshSnapshot,
             super::ReplyScope {
-                key: load.key.clone(),
+                key: target.key.clone(),
                 selected: None,
                 if_none_match: None,
                 refresh: true,
             },
         );
+        if ready {
+            catalog.spread_availability(target, &events);
+        }
         if !again {
             break;
         }
@@ -310,6 +367,7 @@ async fn run(catalog: Catalog, load: Load, events: SessionEvents) {
 struct Committed {
     snapshot: Snapshot,
     again: bool,
+    ready: bool,
     /// The catalog file's new contents and their sequence, when a ready entry changed them.
     save: Option<(u64, Vec<u8>)>,
 }
@@ -318,8 +376,8 @@ fn commit(catalog: &Catalog, load: &Load, mut result: Entry) -> Option<Committed
     let mut cache = catalog.cache.lock().ok()?;
     cache.generation += 1;
     let revision = cache.generation;
-    let snapshot = cache.snapshots.get_mut(&load.key)?;
-    let current = snapshot.entries.get(&load.provider)?;
+    let snapshot = cache.snapshots.get_mut(&load.target.key)?;
+    let current = snapshot.entries.get(&load.target.provider)?;
     if current.generation != load.generation || load.cancellation.is_cancelled() {
         return None;
     }
@@ -329,18 +387,22 @@ fn commit(catalog: &Catalog, load: &Load, mut result: Entry) -> Option<Committed
         result.loading.clone_from(&current.loading);
     }
     // Only a ready entry is saved: a failure keeps the last usable models on disk.
-    let ready = (result.value["status"] == "ready").then(|| result.value.clone());
-    snapshot.entries.insert(load.provider.clone(), result);
+    let saved = (result.value["status"] == "ready").then(|| result.value.clone());
+    snapshot
+        .entries
+        .insert(load.target.provider.clone(), result);
     snapshot.fetched = Instant::now();
     snapshot.revision = revision;
     let snapshot = snapshot.clone();
-    let save = match (catalog.store.is_some(), ready) {
+    let ready = saved.is_some();
+    let save = match (catalog.store.is_some(), saved) {
         (true, Some(value)) => save(&mut cache, load, value),
         _ => None,
     };
     Some(Committed {
         snapshot,
         again,
+        ready,
         save,
     })
 }
@@ -348,12 +410,18 @@ fn commit(catalog: &Catalog, load: &Load, mut result: Entry) -> Option<Committed
 /// Record a ready entry and encode the catalog file, unless it already held that content
 /// (discovery time aside); the refreshed save time then reaches disk with the next change.
 fn save(cache: &mut Cache, load: &Load, value: Value) -> Option<(u64, Vec<u8>)> {
-    let unchanged = disk::entry(cache.saved.get(&load.key), &load.provider).is_some_and(|saved| {
-        let mut saved = saved.clone();
-        saved["fetchedAt"] = value["fetchedAt"].clone();
-        saved == value
-    });
-    disk::remember(&mut cache.saved, load.key.clone(), &load.provider, value);
+    let unchanged = disk::entry(cache.saved.get(&load.target.key), &load.target.provider)
+        .is_some_and(|saved| {
+            let mut saved = saved.clone();
+            saved["fetchedAt"] = value["fetchedAt"].clone();
+            saved == value
+        });
+    disk::remember(
+        &mut cache.saved,
+        load.target.key.clone(),
+        &load.target.provider,
+        value,
+    );
     if unchanged {
         return None;
     }

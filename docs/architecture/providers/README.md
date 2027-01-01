@@ -58,6 +58,12 @@
 - 时间线从 JSONL 文件末尾分块倒读，以字节位置和边界摘要续读。通常每页读取 100 条记录或 4 MiB，
   工具结果与对应调用一起读取。完整导入和显式检查仍受 128 MiB 和 65536 条记录限制。
   最多保留 512 条非 UUID 客户端输入映射，优先保留近期输入，较早的消息可由原生 UUID 标识。
+- 会话回退（`conversation`）定位原生 `user` 记录、已吸收的 mid-turn steer（`attachment` 中
+  `queued_command` 的 `source_uuid`）或持久化的有界提交锚点（`promptAnchors`，上限 64，在原生回显或
+  `command_lifecycle` 确认后移除），把目标之前的主链前缀分叉为新会话并重映射 `queued_command.source_uuid`；
+  前缀停在未闭合的 `tool_use` 或活跃尾部时补写中断 `tool_result` 与合成收尾 assistant（回放时隐藏）以保持分叉可恢复。
+  文件回退（`files` / `both`）对非原生消息仅在目标之后无工具调用时视为无变更，或在首次 `tool_use` 前存在带
+  `file-history-snapshot` 的后续 `user` 记录时复用该检查点，否则拒绝而不误报成功（`rewind.rs`）。
 
 ## DeepSeek Harness
 
@@ -67,7 +73,7 @@
   [ADR-067](../../decisions/providers/adr-067-deepseek-harness-acp.md) 的默认传输；
   [DSH 手册](../../operations/deepseek-harness.md)）。
 - DSH 非活动历史、导入检查与只读预览仅使用 `session/list`、`session/projections`、
-  `session/page` 的非激活读取；固定截面分页游标绑定 provider/原生 ID/cwd/throughSeq，
+  `session/events`（旧版 Host 为 `session/page`）的非激活读取；固定截面分页游标绑定 provider/原生 ID/cwd/throughSeq，
   缺失权威投影时失败而不回退 follow。类型化 `provider.sessions.preview.get` 由快照
   `supportsSessionPreview` 逐 Provider 广告，浏览不创建或激活原生写入者
   （[ADR-240](../../decisions/providers/adr-240-dsh-inactive-history-preview.md)）。
@@ -81,9 +87,9 @@
 
 ## OpenCode
 
-- OpenCode 通过官方 `opencode acp` 运行；接受 1.x 与 2.0.25 及以上版本，其余版本报告不可用
-  （[ADR-115](../../decisions/providers/adr-115-opencode-acp-provider.md)，最低版本已由
-  [ADR-143](../../decisions/providers/adr-143-opencode-2-0-25-compatibility.md) 修订）。
+- 0.4.0 起只支持 OpenCode 2.x，最低 2.0.25。通过官方 `opencode acp` 运行，
+  新进程在共享数据库初始化期间串行启动。使用 CLI 管理的凭据时，配额查询通过 `opencode auth export` 读取，
+  不再回退到 `auth.json`。版本检测见 [launcher.rs](../../../crates/provider/opencode/src/launcher.rs)。
   已验证归属的子会话可只读核对 V2 持久终态，以修复遗漏的完成通知
   （[ADR-237](../../decisions/providers/adr-237-opencode-child-terminal-readback.md)）。
 - ACP 的 `session/load` 仍传输整段会话。交互恢复只提取输入、压缩标识和子任务关联。
@@ -93,8 +99,8 @@
 - OpenCode 2.2.0 及以上且 ACP 提供历史加载与会话列表时支持会话回退（仅 `conversation`）。ACP 的
   `session/fork` 只能复制整个会话，因此截断由一次固定的
   `opencode api --standalone session.fork`（带 `before`）完成：该命令自带的私有服务随命令结束，不使用用户的
-  后台服务，并在 Agent 的 confinement 与 Workspace 下运行。这是 ACP 之外唯一的原生写入；没有通用请求入口，
-  1.18 的 HTTP 观测端点仍为只读。目标由 adapter 从 ACP 重放的历史中选定，只接受用户消息；分叉会话的
+  后台服务，并在 Agent 的 confinement 与 Workspace 下运行。这是 ACP 之外唯一的原生写入，没有通用请求入口。
+  目标由 adapter 从 ACP 重放的历史中选定，只接受用户消息。分叉会话的
   消息 ID 全部更新，其余内容须与所选消息之前的行逐行相同，否则删除分叉并失败。分叉是顶层会话，不是
   子 Agent（`rewind.rs`、`launcher.rs` 的 `fork`）。
 
@@ -154,6 +160,27 @@
 - `sleep` 条目（`durationMs`）在实时流和历史回放里都是一行工具调用，摘要为等待时长。失败的
   `commandExecution` 带正数 `exitCode` 时，错误文本为 `Command exited with code <n>`；没有启动的命令
   （`-1`）和其他原生工具仍用通用文本（`provider-native` 的 `tool_detail`）。
+
+## CodexCloud
+
+- `codex-cloud` 复用 Host 的 Codex CLI 和 ChatGPT 登录。每轮通过标准输入提交提示词，按行读取
+  `codex exec --cloud --json` 的回复。首次收到 `thread.started` 后，原生线程 UUID 取代草稿的本地标识。
+  后续进程只按这个 UUID 续聊，沿用创建时的环境和模型。恢复状态写入 `metadata.cloudBinding`，
+  仍可读取旧版 `nativeHandle` 中的对象。Host 重启后，首次续聊前也会核对模型和环境绑定，空草稿仍可更改。
+  Timeline 保存本机收到的消息，CLI 不提供历史回放。
+  一条完整的助手消息可能只是进度说明，成功还需要本轮完成事件和进程正常退出。
+- 模型选择器保留 `Cloud default`，此时由云端选模型。若 `exec` 支持 `--model`，适配器还会在当前目录读取
+  `codex debug models` 的可见模型，只在创建线程时传入选中的模型 ID。CLI 目录不保证云端账号有权使用每个模型。
+  目录读取失败时仍可使用云端默认值。只有 `exec` 支持 `--effort` 时才展示思考等级，指定模型时还需该模型支持。
+- 普通 Workspace 自动模式要求当前目录所属仓库有 GitHub.com 的 `origin`。指定已保存环境时，
+  本地目录可以没有 Git 仓库。云端使用自己的 checkout，不同步本地分支、未推送提交或工作树修改。
+- super workspace 的成员由 Host 按 Workspace ID 读取登记记录，忽略未登记目录。两种模式都先解析
+  所有成员的 GitHub 来源，只发送去除凭据后的仓库名。自动模式从首个成员启动，指定环境模式使用所选环境。
+  CLI 只能选一个环境，适配器在同一线程中先用独立一轮要求云端核对并补齐所有仓库，保留已有修改。
+  只有回复涵盖全部仓库且每项都有完整的 HEAD 提交号，才发送用户输入和图片。这是云端助手的报告，
+  Host 无法独立检查其工作树，也不会修改已发布环境的配置。准备未完成的线程恢复后仍须通过检查。
+- 审批和补充输入需要在 Codex 交互客户端处理。断线可能发生在云端接受任务之后，适配器不自动重投。
+  停止时先请求 CLI 中断当前轮次；退出或断线本身不能证明远端已停止。
 
 ## Oh My Pi
 

@@ -345,3 +345,29 @@ fn resolve_orders_candidates_by_toggle_stored_variant_and_current_value() {
         Err(AgentSessionError::Rejected)
     ));
 }
+
+#[tokio::test]
+async fn a_stored_default_level_opens_a_route_that_offers_only_concrete_levels() {
+    let (root, client, mut spec) = fixture();
+    std::fs::write(root.path().join("scenario"), "direct-api-key").unwrap();
+
+    let details = client.discover(&spec.cwd).await.unwrap();
+    let mut confirmed = Vec::new();
+    for level in ["default", "low"] {
+        spec.config.thinking_option_id = Some(level.into());
+        confirmed.push(runtime(&client, &spec).await.unwrap().1);
+    }
+
+    let flash = &details.models[0];
+    let levels: Vec<_> = flash["thinkingOptions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|option| option["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(levels, ["low", "high"]);
+    assert_eq!(flash["defaultThinkingOptionId"], "high");
+    assert_eq!(confirmed, [Some("high".to_owned()), Some("low".to_owned())]);
+    let requests = std::fs::read_to_string(root.path().join("requests.jsonl")).unwrap();
+    assert!(!requests.contains(r#""value": "default""#), "{requests}");
+}

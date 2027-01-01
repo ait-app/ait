@@ -9,6 +9,7 @@ use clap::{Args, Parser, Subcommand};
 use persistence::File;
 use secrecy::{ExposeSecret, SecretString};
 
+use crate::data_layout;
 use serde::Deserialize;
 
 mod data_home;
@@ -163,7 +164,9 @@ impl Config {
             validate_token(token.expose_secret())?;
         }
         let explicit_config = cli.config.is_some();
-        let config_path = cli.config.unwrap_or_else(|| data_dir.join("config.toml"));
+        let config_path = cli
+            .config
+            .unwrap_or_else(|| data_layout::startup_config(&data_dir));
         let file = match File::new(&config_path).read_text() {
             Ok(text) => {
                 // TOML diagnostics echo source lines, which may contain misplaced credentials.

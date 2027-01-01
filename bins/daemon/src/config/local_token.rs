@@ -4,6 +4,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::Path;
 
+use crate::data_layout;
 use anyhow::{Context, ensure};
 use secrecy::{ExposeSecret, SecretString};
 
@@ -20,7 +21,7 @@ pub(super) fn load_or_create(directory: &Path) -> anyhow::Result<SecretString> {
     builder
         .create(directory)
         .context("create daemon data directory")?;
-    let path = directory.join("local-api.token");
+    let path = data_layout::local_api_token(directory);
     if let Some(token) = read(&path)? {
         return Ok(token);
     }

@@ -13,7 +13,9 @@ use tokio_util::sync::CancellationToken;
 
 pub mod attention;
 pub(crate) mod operation;
-use operation::{Access, Operation};
+use operation::Access;
+pub use operation::Operation;
+pub use routing::WorkspacePause;
 mod export;
 mod lane;
 mod routing;
@@ -57,6 +59,11 @@ enum Command {
         realtime: Option<model::realtime::Endpoint>,
         permit: OwnedSemaphorePermit,
         queued: std::time::Instant,
+    },
+    Pause {
+        workspaces: Vec<String>,
+        reply: oneshot::Sender<Result<Option<WorkspacePause>, ErrorCode>>,
+        permit: OwnedSemaphorePermit,
     },
     Shutdown(oneshot::Sender<Result<(), ErrorCode>>),
 }
@@ -316,8 +323,7 @@ impl AgentExecution {
     ///
     /// # Errors
     /// Returns safe validation, admission, provider or registry errors.
-    pub async fn execute(&self, method: &str, params: Value) -> Result<Value, ErrorCode> {
-        let operation = Operation::parse(method)?;
+    pub async fn execute(&self, operation: Operation, params: Value) -> Result<Value, ErrorCode> {
         if operation.access() == Access::Catalog {
             return self.catalog(operation, params).await;
         }
@@ -327,6 +333,30 @@ impl AgentExecution {
             return self.call(operation, params).await;
         }
         self.wait(params).await
+    }
+
+    /// Hold all Agent work in `workspaces` so that their files can be replaced below it.
+    ///
+    /// Native sessions there are closed, because a process keeps its working directory in use;
+    /// the next input resumes them. Inputs sent meanwhile wait for the pause to end.
+    ///
+    /// # Returns
+    /// The pause, which ends when it is dropped, or `None` when a turn runs in one of the
+    /// Workspaces. Nothing was closed then.
+    ///
+    /// # Errors
+    /// Returns admission, registry, and native close failures.
+    pub async fn pause_workspaces(
+        &self,
+        workspaces: Vec<String>,
+    ) -> Result<Option<WorkspacePause>, ErrorCode> {
+        let (reply, receiver) = oneshot::channel();
+        self.submit(|permit| Command::Pause {
+            workspaces,
+            reply,
+            permit,
+        })?;
+        receiver.await.map_err(|_| ErrorCode::AgentIo)?
     }
 
     /// Drain accepted commands, close native children, and join the owning thread.
@@ -469,6 +499,29 @@ impl AgentExecution {
         cancel: Option<CancellationToken>,
         realtime: Option<model::realtime::Endpoint>,
     ) -> Result<oneshot::Receiver<Result<Value, ErrorCode>>, ErrorCode> {
+        if method == Operation::Create
+            && params.get("idempotencyKey").is_none()
+            && params.is_object()
+        {
+            params["idempotencyKey"] = json!(uuid::Uuid::new_v4().to_string());
+        }
+        let (reply, receiver) = oneshot::channel();
+        self.submit(|permit| Command::Request {
+            method,
+            params,
+            reply,
+            cancel,
+            realtime,
+            permit,
+            queued: std::time::Instant::now(),
+        })?;
+        Ok(receiver)
+    }
+
+    /// Queue the command that `build` makes of one admission slot.
+    /// # Errors
+    /// Rejects shutdown, exhausted request slots, or a full or closed worker queue.
+    fn submit(&self, build: impl FnOnce(OwnedSemaphorePermit) -> Command) -> Result<(), ErrorCode> {
         if self.0.cancellation.is_cancelled() {
             return Err(ErrorCode::AgentIo);
         }
@@ -478,29 +531,13 @@ impl AgentExecution {
             .clone()
             .try_acquire_owned()
             .map_err(|_| ErrorCode::CatalogBusy)?;
-        if method == Operation::Create
-            && params.get("idempotencyKey").is_none()
-            && params.is_object()
-        {
-            params["idempotencyKey"] = json!(uuid::Uuid::new_v4().to_string());
-        }
-        let (reply, receiver) = oneshot::channel();
         self.0
             .sender
-            .try_send(Command::Request {
-                method,
-                params,
-                reply,
-                cancel,
-                realtime,
-                permit,
-                queued: std::time::Instant::now(),
-            })
+            .try_send(build(permit))
             .map_err(|error| match error {
                 mpsc::error::TrySendError::Full(_) => ErrorCode::CatalogBusy,
                 mpsc::error::TrySendError::Closed(_) => ErrorCode::AgentIo,
-            })?;
-        Ok(receiver)
+            })
     }
 }
 

@@ -6,6 +6,9 @@ use tokio::sync::{Semaphore, mpsc};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 mod mutation;
+mod pause;
+
+pub use pause::WorkspacePause;
 
 struct Lane {
     sender: mpsc::Sender<super::lane::Message>,
@@ -39,17 +42,25 @@ impl Router {
     }
 
     pub(super) async fn dispatch(&mut self, command: Command) {
-        let Command::Request {
-            method,
-            mut params,
-            reply,
-            cancel,
-            realtime,
-            permit,
-            queued,
-        } = command
-        else {
-            return;
+        let (method, mut params, reply, cancel, realtime, permit, queued) = match command {
+            Command::Request {
+                method,
+                params,
+                reply,
+                cancel,
+                realtime,
+                permit,
+                queued,
+            } => (method, params, reply, cancel, realtime, permit, queued),
+            Command::Pause {
+                workspaces,
+                reply,
+                permit,
+            } => {
+                self.pause(workspaces, reply, permit).await;
+                return;
+            }
+            Command::Shutdown(_) => return,
         };
         let template = self.template.clone();
         let planned = tokio::task::spawn_blocking(move || {
@@ -119,20 +130,24 @@ impl Router {
                 reject(command, ErrorCode::CatalogBusy);
             }
         } else {
-            let reads = if matches!(method.access(), Access::Catalog | Access::Discovery)
-                && !matches!(
-                    method,
-                    Operation::Snapshot | Operation::RefreshSnapshot | Operation::KnownAvailable
-                ) {
-                self.providers.clone()
-            } else {
-                self.reads.clone()
-            };
-            self.tasks.spawn(async move {
-                let _permit = reads.acquire_owned().await;
-                let _ = super::lane::request(state, command, false).await;
-            });
+            self.dispatch_read(state, method, command);
         }
+    }
+
+    fn dispatch_read(&self, state: ExecutionState, method: Operation, command: Command) {
+        let reads = if matches!(method.access(), Access::Catalog | Access::Discovery)
+            && !matches!(
+                method,
+                Operation::Snapshot | Operation::RefreshSnapshot | Operation::KnownAvailable
+            ) {
+            self.providers.clone()
+        } else {
+            self.reads.clone()
+        };
+        self.tasks.spawn(async move {
+            let _permit = reads.acquire_owned().await;
+            let _ = super::lane::request(state, command, false).await;
+        });
     }
 
     pub(super) async fn maintenance(&mut self) {

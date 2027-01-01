@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use super::*;
 
 #[test]
-fn records_match_pinned_paseo_zod_outputs_and_rejections() {
+fn records_read_pinned_inputs_and_write_the_current_ownership_key() {
     let fixtures: Value =
         serde_json::from_str(include_str!("../../../tests/fixtures/paseo-registry.json")).unwrap();
     for case in fixtures["cases"].as_array().unwrap() {
@@ -25,7 +25,15 @@ fn records_match_pinned_paseo_zod_outputs_and_rejections() {
             case["name"]
         );
         if let Ok(output) = result {
-            assert_eq!(output, case["output"], "{}", case["name"]);
+            let mut expected = case["output"].clone();
+            if let Some(owner) = expected
+                .as_object_mut()
+                .unwrap()
+                .remove("isPaseoOwnedWorktree")
+            {
+                expected["isManagedWorktree"] = owner;
+            }
+            assert_eq!(output, expected, "{}", case["name"]);
         }
     }
 }
@@ -180,4 +188,26 @@ fn super_workspace_members_are_optional_for_other_records_and_round_trip_when_pr
         .unwrap()
         .remove("worktreeRoot");
     assert!(serde_json::from_value::<PersistedWorkspaceRecord>(stored).is_err());
+}
+
+#[test]
+fn existing_managed_worktrees_keep_ownership_when_saved_and_reopened() {
+    let mut input = json!({
+        "workspaceId":"wks_1", "projectId":"prj_1", "cwd":"/managed/w", "kind":"worktree",
+        "displayName":"w", "createdAt":"c", "updatedAt":"u", "archivedAt":null,
+        "isPaseoOwnedWorktree":true, "worktreeRoot":"/managed/w", "mainRepoRoot":"/repo"
+    });
+    let original: PersistedWorkspaceRecord = serde_json::from_value(input.clone()).unwrap();
+    assert!(original.is_managed_worktree);
+    let saved = serde_json::to_value(&original).unwrap();
+    assert_eq!(saved["isManagedWorktree"], true);
+    assert!(saved.get("isPaseoOwnedWorktree").is_none());
+    assert_eq!(
+        serde_json::from_value::<PersistedWorkspaceRecord>(saved).unwrap(),
+        original
+    );
+
+    // Conflicting ownership must fail the load, never silently authorize deleting a worktree.
+    input["isManagedWorktree"] = Value::Bool(false);
+    assert!(serde_json::from_value::<PersistedWorkspaceRecord>(input).is_err());
 }

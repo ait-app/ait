@@ -2,6 +2,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
+use crate::data_layout;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use host_link::{Credential, CredentialStore, Error, Machine, Pending, State};
 use secrecy::ExposeSecret;
@@ -17,7 +18,7 @@ pub(crate) struct Store {
 
 impl Store {
     pub(crate) fn open(data: &Path) -> Result<Self, Error> {
-        let directory = data.join("device");
+        let directory = data_layout::device(data);
         match std::fs::symlink_metadata(&directory) {
             Ok(m) if m.file_type().is_symlink() || !m.is_dir() => return Err(Error::Storage),
             Ok(_) => {}
@@ -67,7 +68,7 @@ impl Store {
 
     /// Read only the presence of secrets without contending with the runtime's exclusive lock.
     pub(crate) fn credentials_present(data: &Path) -> Result<bool, Error> {
-        Ok(Self::read_snapshot(&data.join("device"))?
+        Ok(Self::read_snapshot(&data_layout::device(data))?
             .is_some_and(|state| state.credential.is_some() || state.pending.is_some()))
     }
 

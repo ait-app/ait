@@ -12,6 +12,7 @@ use domain::workspace::records::{
 };
 use model::storage::daemon_config::DaemonConfigStore;
 use model::workspace::registry::WorkspaceRegistry;
+use provider::service::agent_execution::Operation;
 use provider::storage::timeline::Timeline;
 use serde_json::{Value, json};
 
@@ -31,6 +32,7 @@ pub(super) struct Follower {
     pub(super) timeline: Timeline,
     pub(super) execution: AgentExecution,
     pub(super) runtime: WorkspaceRuntime,
+    pub(super) forge: LocalForge,
 }
 
 enum Action {
@@ -250,14 +252,13 @@ impl Follower {
         let config = self.config.get().ok()?;
         let mut work = record.github.clone().unwrap_or_default();
         let follow = mode(&work, &config);
-        let auto = config["autoArchiveAfterMerge"] == true && record.is_paseo_owned_worktree;
+        let auto = config["autoArchiveAfterMerge"] == true && record.is_managed_worktree;
         if !auto && work.archive_at.is_some() {
             self.schedule(record, &mut work, None)?;
         }
         if follow == PrFollow::Off && !auto {
             return None;
         }
-        let forge = self.runtime.forge_service(Box::new(LocalForge::new()));
         let status = self.runtime.follow_status(&record.cwd)?;
         let url = status["url"].as_str()?;
         let head = status["headSha"].as_str().filter(|sha| sha.len() >= 7)?;
@@ -317,6 +318,7 @@ impl Follower {
                 && follow::idle(agent.last_status)
                 && LocalForge::clean_head(&record.cwd, head)
             {
+                let forge = self.runtime.forge_service(Box::new(self.forge.clone()));
                 let log = forge.failure_log(&record.cwd, &status);
                 repair = Some(Repair {
                     head: head.to_owned(),
@@ -417,10 +419,7 @@ impl Follower {
         if !matches!(ready, Ok(Some(true))) {
             return;
         }
-        let sent = self
-            .execution
-            .execute("agent.message.send.request", request)
-            .await;
+        let sent = self.execution.execute(Operation::Send, request).await;
         if sent.is_ok_and(|value| value["accepted"] == true) {
             let workspaces = self.workspaces.clone();
             let _result = tokio::task::spawn_blocking(move || {

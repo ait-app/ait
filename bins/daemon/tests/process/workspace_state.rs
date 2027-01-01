@@ -130,7 +130,8 @@ fn seed(state: &std::path::Path, active_cwd: &std::path::Path, archived_cwd: &st
     );
     std::fs::write(
         agents.join("agents.json"),
-        serde_json::to_vec_pretty(&[root, attention, permission]).expect("Agents encode"),
+        serde_json::to_vec_pretty(&json!({"agents":[root, attention, permission]}))
+            .expect("Agents encode"),
     )
     .expect("Agents persist");
 }
@@ -166,7 +167,7 @@ fn workspace(
         branch: None,
         worktree_root: None,
         base_branch: None,
-        is_paseo_owned_worktree: false,
+        is_managed_worktree: false,
         main_repo_root: None,
         created_at: "2026-09-22T09:00:00.000Z".to_owned(),
         updated_at: "2026-09-22T10:00:00.000Z".to_owned(),

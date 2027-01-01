@@ -290,13 +290,12 @@ describe("ProjectSettingsScreen target", () => {
 });
 
 describe("ProjectSettingsScreen super workspace project", () => {
-  it("can be renamed but has no ait.json to read or save", () => {
+  it("has no settings, even when its page is opened directly", () => {
     h.projects = [{ ...project(), projectKey: "ait-super-workspace" }];
     const view = renderScreen();
 
-    expect(view.getByTestId("project-edit-button")).toBeTruthy();
-    expect(view.queryByTestId("save-button")).toBeNull();
-    expect(view.queryByTestId("loading-spinner")).toBeNull();
+    expect(view.getByText(i18n.t("settings.project.noEditableTarget"))).toBeTruthy();
+    expect(view.queryByTestId("project-edit-button")).toBeNull();
     expect(client.readProjectConfig).not.toHaveBeenCalled();
   });
 });

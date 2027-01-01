@@ -26,6 +26,13 @@ pub(crate) const RUNTIME_OVERLAY_FIELDS: [&str; 8] = [
     "inputQueue",
 ];
 
+/// A stored snapshot whose waiters [`Owners::wake`] has yet to notify.
+#[derive(Debug)]
+pub(crate) struct Published {
+    sender: watch::Sender<Value>,
+    snapshot_changed: bool,
+}
+
 #[derive(Debug)]
 struct PendingRetirement {
     action: Retirement,
@@ -39,12 +46,56 @@ struct Routes {
     scopes: BTreeMap<String, BTreeSet<String>>,
 }
 
+#[derive(Clone, PartialEq)]
+struct PersistenceKey {
+    provider: String,
+    session_id: String,
+    native_handle: Option<Value>,
+}
+
+impl PersistenceKey {
+    fn from_handle(handle: &AgentPersistenceHandle) -> Self {
+        Self {
+            provider: handle.provider.clone(),
+            session_id: handle.session_id.clone(),
+            native_handle: handle.native_handle.clone(),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq)]
+struct RuntimeControlsKey {
+    provider: String,
+    session_id: Option<String>,
+    model: Option<String>,
+    thinking_option_id: Option<String>,
+    mode_id: Option<String>,
+    available_modes: Option<Value>,
+}
+
+impl RuntimeControlsKey {
+    fn from_runtime(info: &StoredAgentRuntimeInfo) -> Self {
+        Self {
+            provider: info.provider.clone(),
+            session_id: info.session_id.clone(),
+            model: info.model.clone(),
+            thinking_option_id: info.thinking_option_id.clone(),
+            mode_id: info.mode_id.clone(),
+            available_modes: info
+                .extra
+                .as_ref()
+                .and_then(|extra| extra.get("availableModes"))
+                .cloned(),
+        }
+    }
+}
+
 #[derive(Clone)]
 struct ControlSnapshot {
     provider: String,
-    persistence: Option<AgentPersistenceHandle>,
+    persistence: Option<PersistenceKey>,
     config: Option<StoredAgentConfig>,
-    runtime: Option<StoredAgentRuntimeInfo>,
+    runtime: Option<RuntimeControlsKey>,
     internal: bool,
     archived: bool,
     modes: Value,
@@ -78,9 +129,13 @@ impl std::fmt::Debug for ControlSnapshot {
 impl ControlSnapshot {
     fn matches(&self, record: &PersistedAgentRuntimeRecord) -> bool {
         self.provider == record.provider
-            && self.persistence == record.persistence
+            && self.persistence == record.persistence.as_ref().map(PersistenceKey::from_handle)
             && self.config == record.config
-            && self.runtime == record.runtime_info
+            && self.runtime
+                == record
+                    .runtime_info
+                    .as_ref()
+                    .map(RuntimeControlsKey::from_runtime)
             && self.internal == record.internal
             && self.archived == record.archived_at.is_some()
     }
@@ -213,9 +268,12 @@ impl Owners {
             record.id.clone(),
             ControlSnapshot {
                 provider: record.provider.clone(),
-                persistence: record.persistence.clone(),
+                persistence: record.persistence.as_ref().map(PersistenceKey::from_handle),
                 config: record.config.clone(),
-                runtime: record.runtime_info.clone(),
+                runtime: record
+                    .runtime_info
+                    .as_ref()
+                    .map(RuntimeControlsKey::from_runtime),
                 internal: record.internal,
                 archived: record.archived_at.is_some(),
                 modes: snapshot["availableModes"].clone(),
@@ -565,30 +623,40 @@ impl Owners {
             .subscribe())
     }
 
-    /// Publish only a changed, fully committed snapshot and wake its waiters.
+    /// Store a changed, fully committed snapshot for independent readers without waking its
+    /// waiters, which [`Self::wake`] does once the events it covers are delivered.
     /// # Errors
     /// Returns Agent I/O errors if the observation registry is poisoned.
-    pub(crate) fn publish(&self, id: &str, value: Value) -> Result<(), ErrorCode> {
+    pub(crate) fn publish(&self, id: &str, value: Value) -> Result<Option<Published>, ErrorCode> {
         let mut observations = self.observations.lock().map_err(|_| ErrorCode::AgentIo)?;
         let sender = observations
             .entry(id.to_owned())
             .or_insert_with(|| watch::channel(Value::Null).0);
-        let mut snapshot_changed = false;
-        let changed = sender.send_if_modified(|current| {
-            if *current == value {
-                return false;
+        let mut snapshot_changed = None;
+        // Returning `false` keeps the stored value but notifies no receiver yet.
+        sender.send_if_modified(|current| {
+            if *current != value {
+                snapshot_changed = Some(current["final"] != value["final"]);
+                *current = value;
             }
-            snapshot_changed = current["final"] != value["final"];
-            *current = value;
-            true
+            false
         });
-        if changed
-            && snapshot_changed
+        Ok(snapshot_changed.map(|snapshot_changed| Published {
+            sender: sender.clone(),
+            snapshot_changed,
+        }))
+    }
+
+    /// Wake the waiters of `published` snapshots and the directory observers of changed ones.
+    pub(crate) fn wake(&self, published: &[Published]) {
+        for published in published {
+            published.sender.send_modify(|_| {});
+        }
+        if published.iter().any(|published| published.snapshot_changed)
             && let Some(changes) = &self.changes
         {
             changes.notify();
         }
-        Ok(())
     }
 
     /// Return the last committed runtime overlay for an independent reader.

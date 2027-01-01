@@ -24,13 +24,14 @@ function workspace(
     statusEnteredAt: null,
     diffStat: input.diffStat ?? null,
     scripts: input.scripts ?? [],
+    superWorkspace: input.superWorkspace,
   };
 }
 
 describe("buildWorkspaceArchiveRedirectRoute", () => {
   it("redirects an archived worktree to the new workspace screen for the same project", () => {
     const workspaces = [
-      workspace({ id: "/repo", workspaceKind: "checkout", name: "main" }),
+      workspace({ id: "/repo", workspaceKind: "local_checkout", name: "main" }),
       workspace({ id: "/repo/.ait-server/worktrees/feature", name: "feature" }),
     ];
 
@@ -67,8 +68,8 @@ describe("buildWorkspaceArchiveRedirectRoute", () => {
         id: "/notes",
         projectId: "notes",
         projectRootPath: "/notes",
-        projectKind: "directory",
-        workspaceKind: "checkout",
+        projectKind: "non_git",
+        workspaceKind: "directory",
       }),
     ];
 
@@ -79,6 +80,31 @@ describe("buildWorkspaceArchiveRedirectRoute", () => {
         workspaces,
       }),
     ).toBe("/new?serverId=server-1&dir=%2Fnotes&name=Project&projectId=notes");
+  });
+});
+
+describe("redirecting from an archived super workspace", () => {
+  const superWorkspace = (id: string) =>
+    workspace({
+      id,
+      projectId: "super",
+      projectDisplayName: "Super Workspaces",
+      projectRootPath: "/data/.super-workspaces",
+      superWorkspace: { members: [] },
+    });
+  const redirect = (workspaces: WorkspaceDescriptor[]) =>
+    buildWorkspaceArchiveRedirectRoute({
+      serverId: "server-1",
+      archivedWorkspaceId: "ws-super",
+      workspaces,
+    });
+
+  it("names their group only while another super workspace keeps it", () => {
+    const archived = superWorkspace("ws-super");
+    expect(redirect([archived, workspace({ id: "main" })])).toBe("/new?serverId=server-1");
+    expect(redirect([archived, superWorkspace("other")])).toBe(
+      "/new?serverId=server-1&dir=%2Fdata%2F.super-workspaces&name=Super+Workspaces&projectId=super",
+    );
   });
 });
 

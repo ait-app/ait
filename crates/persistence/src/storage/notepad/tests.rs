@@ -29,7 +29,7 @@ impl Fixture {
     }
 
     fn open(&self, workspace: &str) -> Notepad {
-        self.store.open(workspace, None).unwrap()
+        self.store.open(workspace).unwrap()
     }
 
     fn save(&self, workspace: &str, text: &str) -> Notepad {
@@ -95,36 +95,6 @@ fn a_save_is_refused_once_the_file_no_longer_holds_what_was_read() {
 }
 
 #[test]
-fn a_new_notepad_starts_with_the_legacy_notebook_when_that_holds_text() {
-    let fixture = Fixture::new();
-    let legacy = fixture.root.path().join(".ait-notebook.md");
-    fs::write(&legacy, "\u{feff}old notes\n").unwrap();
-    let imported = fixture.store.open("wks_a", Some(&legacy)).unwrap();
-    assert_eq!(imported.text(), "old notes\n");
-    assert_eq!(fs::read_to_string(&legacy).unwrap(), "\u{feff}old notes\n");
-
-    fs::write(&legacy, "changed later").unwrap();
-    assert_eq!(
-        fixture.store.open("wks_a", Some(&legacy)).unwrap(),
-        imported
-    );
-
-    for unusable in [&b"  \n"[..], b"a\0b", b"\xff\xfe"] {
-        fs::write(&legacy, unusable).unwrap();
-        fixture.store.clear("wks_b").unwrap();
-        assert_eq!(
-            fixture.store.open("wks_b", Some(&legacy)).unwrap().text(),
-            ""
-        );
-    }
-    let missing = fixture.root.path().join("missing.md");
-    assert_eq!(
-        fixture.store.open("wks_c", Some(&missing)).unwrap().text(),
-        ""
-    );
-}
-
-#[test]
 fn clear_removes_only_the_named_notepad() {
     let fixture = Fixture::new();
     fixture.save("wks_a", "text");
@@ -178,25 +148,16 @@ fn the_owner_of_a_notepad_directory_is_its_workspace() {
 fn unusable_identities_and_files_are_storage_failures() {
     let fixture = Fixture::new();
     for id in [String::new(), "x".repeat(81)] {
-        assert_eq!(fixture.store.open(&id, None), Err(NotepadStoreError::Io));
+        assert_eq!(fixture.store.open(&id), Err(NotepadStoreError::Io));
         assert_eq!(fixture.store.clear(&id), Err(NotepadStoreError::Io));
     }
     fixture.open("wks_a");
     fs::write(fixture.file("wks_a"), [0xff, 0xfe]).unwrap();
-    assert_eq!(
-        fixture.store.open("wks_a", None),
-        Err(NotepadStoreError::Io)
-    );
+    assert_eq!(fixture.store.open("wks_a"), Err(NotepadStoreError::Io));
     let large = vec![b'x'; usize::try_from(MAX_FILE_BYTES).unwrap() + 1];
     fs::write(fixture.file("wks_a"), large).unwrap();
-    assert_eq!(
-        fixture.store.open("wks_a", None),
-        Err(NotepadStoreError::Io)
-    );
+    assert_eq!(fixture.store.open("wks_a"), Err(NotepadStoreError::Io));
     fs::remove_file(fixture.file("wks_a")).unwrap();
     fs::create_dir(fixture.file("wks_a")).unwrap();
-    assert_eq!(
-        fixture.store.open("wks_a", None),
-        Err(NotepadStoreError::Io)
-    );
+    assert_eq!(fixture.store.open("wks_a"), Err(NotepadStoreError::Io));
 }

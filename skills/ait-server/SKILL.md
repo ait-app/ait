@@ -34,14 +34,18 @@ host. Check for MCP `isError`, RPC errors and rejected operations before using r
 3. Reuse the selected workspace. For a new workspace, call `workspace_create` with a unique
    `idempotencyKey`, `isolation` and exactly one source on that host. Use `path` for `readonly` or
    `local`, and `projectId` or `path` for `sandboxed-worktree` or `worktree`. Prefer a sandboxed
-   worktree for isolated edits. Use the returned `workspace.id` as `workspaceId`. Never assume a
+   worktree for isolated edits. A worktree starts a new branch by default. To continue existing
+   work, pass `mode: "checkout-branch"` with `branch`, or `mode: "checkout-pr"` with `prNumber`.
+   A PR is looked up on GitHub unless `forge` is `gitlab` or `cnb`, so set it when the repository
+   is hosted there. Use the returned `workspace.id` as `workspaceId`. Never assume a
    new checkout contains uncommitted changes from another workspace.
 
 ## Distribute the work
 
 - Use one agent for tightly coupled edits. For independent deliverables, launch the ready
   assignments before waiting on any of them. Spread work across eligible hosts only when each
-  has the required inputs. Use `agent_list` to check for work already in progress. Keep one
+  has the required inputs. Use `agent_list` to check for work already in progress, with
+  `statuses` such as `["running"]` to narrow it. Keep one
   writer per file in a shared checkout. Separate worktrees need an explicit integration step
   before combined validation.
 - On each selected host, use `provider_list` then `provider_model_list` for the chosen provider.
@@ -52,6 +56,16 @@ host. Check for MCP `isError`, RPC errors and rejected operations before using r
   `initialPrompt` and a unique `idempotencyKey`. Give each agent its objective, relevant context,
   owned files, constraints, checks and expected evidence. Send only the information it needs.
   Keep coordination here to avoid recursive delegation.
+- Omit `agent_create.settings` to keep the host's defaults, and set only the fields the task
+  needs. Hub cannot change them after creation.
+  - `thinkingOptionId`: an ID from the chosen model's `thinkingOptions`. Raise it for hard
+    problems or when the user asks for more thought.
+  - `features`: feature IDs mapped to values. Use `{"fast_mode": true}` when the user wants
+    speed and the model has `supportsFastMode: true`.
+  - `modeId`: the permission mode, which decides what needs approval. Set it only when the user
+    chooses a mode. Hub does not list mode IDs, but `agent_get` shows the `currentModeId` of an
+    existing agent. Being away or in a hurry is not a request to skip approvals. Tell the
+    user that the agent may stop for approval in Ait.
 - Track each assignment by `hostId`, `workspaceId` and returned `agentId`. For follow-ups, locate
   the existing agent by these IDs or use `agent_list` and `agent_get` to confirm the match.
   Use `agent_prompt` with `agentId`, `prompt` and a fresh `messageId` to continue its work.

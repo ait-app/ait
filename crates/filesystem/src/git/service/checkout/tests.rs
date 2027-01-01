@@ -103,7 +103,7 @@ fn reset_workspace_rejects_archived_and_unmanaged_records_without_mutation() {
         let fixture = ResetFixture::new("/");
         let mut original = fixture.workspace();
         original.archived_at = archived.then(|| "2026-10-05T00:00:00Z".to_owned());
-        original.is_paseo_owned_worktree = managed;
+        original.is_managed_worktree = managed;
         fixture
             .registry
             .upsert(&original, WorkspaceMutationContext::default())
@@ -246,7 +246,7 @@ impl ResetFixture {
             "displayName": "initial-workspace",
             "branch": "renamed-workspace",
             "worktreeRoot": linked.to_str().unwrap(),
-            "isPaseoOwnedWorktree": true,
+            "isManagedWorktree": true,
             "createdAt": "2026-10-05T00:00:00Z",
             "updatedAt": "2026-10-05T00:00:00Z",
             "archivedAt": null

@@ -1024,6 +1024,37 @@ describe("AgentStreamView turn footers", () => {
     expect(container?.querySelector('[data-testid="turn-working-indicator"]')).not.toBeNull();
     expect(propsOf("AssistantForkMenu")).toEqual([]);
   });
+
+  it("shows the waiting background task status in the running footer and hides it when disconnected", () => {
+    const waitingAgent = {
+      id: AGENT_ID,
+      runtimeInfo: {
+        provider: "antigravity",
+        sessionId: "native-1",
+        extra: {
+          backgroundTasks: {
+            waiting: true,
+            tasks: [{ id: "task-1", kind: "schedule", summary: "60m check", isDaemon: false }],
+          },
+        },
+      },
+    };
+    h.session = createSession({
+      agents: new Map([[AGENT_ID, waitingAgent]]),
+      client: { isConnected: true },
+    });
+    render(createProps({ streamItems: [userMessage("u1", 1)], turnPresentation: RUNNING_TURN }));
+    expect(
+      container?.querySelector('[data-testid="turn-working-waiting-status"]')?.textContent,
+    ).toBe("Waiting on 60m check");
+
+    h.session = createSession({
+      agents: new Map([[AGENT_ID, waitingAgent]]),
+      client: { isConnected: false },
+    });
+    render(createProps({ streamItems: [userMessage("u1", 1)], turnPresentation: RUNNING_TURN }));
+    expect(container?.querySelector('[data-testid="turn-working-waiting-status"]')).toBeNull();
+  });
 });
 
 describe("AgentStreamView turn changes", () => {

@@ -6,10 +6,7 @@ async fn wait_for_prefix(execution: &AgentExecution, id: &str) {
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
             let page = execution
-                .execute(
-                    "agent.timeline.get.request",
-                    json!({"agentId":id,"limit":0}),
-                )
+                .execute(Operation::Timeline, json!({"agentId":id,"limit":0}))
                 .await
                 .unwrap();
             if page["entries"]
@@ -29,7 +26,7 @@ async fn wait_for_prefix(execution: &AgentExecution, id: &str) {
 
 async fn exported(execution: &AgentExecution, id: &str) -> String {
     execution
-        .execute("agent.fork_context.request", json!({"agentId":id}))
+        .execute(Operation::ForkContext, json!({"agentId":id}))
         .await
         .unwrap()["attachment"]["text"]
         .as_str()
@@ -44,22 +41,19 @@ async fn completed_native_stream_exports_readable_context_before_and_after_resta
     let created = create(&execution, &fixture).await;
     let id = created["agentId"].as_str().unwrap();
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"stream"}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":"stream"}))
         .await
         .unwrap();
     wait_for_prefix(&execution, id).await;
     execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"continue","activeTurnBehavior":"steer"}),
         )
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     let before = exported(&execution, id).await;

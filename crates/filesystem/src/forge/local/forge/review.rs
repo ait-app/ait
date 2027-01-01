@@ -62,11 +62,12 @@ impl Pins {
 use domain::workspace::protocol::workspace::CheckStatus;
 use serde_json::{Value, json};
 
+use super::command::git_command;
+use super::parse::{check_duration, nodes};
 use super::{
     CommandFamily, ForgeContext, ForgeFailureKind, ForgeRuntimeError, LocalForge, READ_TIMEOUT,
-    ReviewContent, ReviewTarget, WRITE_TIMEOUT, forge_error, git_command, git_required, nodes,
-    parse_json, parse_repo_from_pull_url, renamed_upstream, require_git_directory, run_command,
-    strings,
+    ReviewContent, ReviewTarget, WRITE_TIMEOUT, forge_error, git_required, parse_json,
+    parse_repo_from_pull_url, renamed_upstream, require_git_directory, run_command, strings,
 };
 use crate::forge::ports::CheckStep;
 
@@ -524,7 +525,7 @@ pub(super) fn job_steps(jobs: &Value, check_id: u64) -> Vec<CheckStep> {
                     .or_else(|| step["status"].as_str())
                     .unwrap_or("unknown")
                     .to_owned(),
-                duration: super::check_duration(
+                duration: check_duration(
                     &json!({"startedAt":step["started_at"],"completedAt":step["completed_at"]}),
                 ),
             })

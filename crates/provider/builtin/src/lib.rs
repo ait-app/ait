@@ -13,6 +13,7 @@ use provider_ait::AitClient;
 use provider_antigravity::AntigravityClient;
 use provider_claude::ClaudeClient;
 use provider_codex::CodexClient;
+use provider_codex_cloud::CodexCloudClient;
 use provider_deepseek_harness::DeepSeekHarnessClient;
 use provider_minimax::MiniMaxClient;
 use provider_omp::OmpClient;
@@ -30,16 +31,20 @@ pub fn providers(data_dir: &Path) -> Providers {
 
 /// Assemble the Host's providers with live launcher preferences and image storage in `data_dir`.
 /// For a provider id, `read` returns the program and arguments, an empty list for automatic
-/// discovery or `None` on failure. Explicit binary environment overrides remain authoritative.
+/// discovery or `None` on failure. For a Workspace ID, `members` returns its registered super
+/// workspace checkout roots, an empty list for ordinary Workspaces or `None` on lookup failure.
+/// Explicit binary environment overrides remain authoritative.
 #[must_use]
 pub fn providers_with_launch_commands(
     data_dir: &Path,
     read: impl Fn(&str) -> Option<Vec<String>> + Send + Sync + 'static,
+    members: impl Fn(&str) -> Option<Vec<PathBuf>> + Send + Sync + 'static,
 ) -> Providers {
     assemble(
         data_dir,
         |name| std::env::var_os(name),
         || DeepSeekHarnessClient::installed().with_launch_command(read),
+        members,
     )
 }
 
@@ -50,13 +55,19 @@ pub fn providers_with_launch_commands(
 #[doc(hidden)]
 #[must_use]
 pub fn configured(data_dir: &Path, environment: impl Fn(&str) -> Option<OsString>) -> Providers {
-    assemble(data_dir, environment, DeepSeekHarnessClient::installed)
+    assemble(
+        data_dir,
+        environment,
+        DeepSeekHarnessClient::installed,
+        |_| Some(Vec::new()),
+    )
 }
 
 fn assemble(
     data_dir: &Path,
     environment: impl Fn(&str) -> Option<OsString>,
     default_dsh: impl FnOnce() -> DeepSeekHarnessClient,
+    members: impl Fn(&str) -> Option<Vec<PathBuf>> + Send + Sync + 'static,
 ) -> Providers {
     let omp = provider_omp::installed_program(&environment);
     let antigravity = environment("AIT_SERVER_ANTIGRAVITY_BIN");
@@ -77,7 +88,8 @@ fn assemble(
     Providers::empty(data_dir)
         .with(|_| AitClient::new(data_dir))
         .with(|_| OpenCodeClient::new(opencode))
-        .with(|images| CodexClient::new(codex).with_image_directory(images.to_owned()))
+        .with(|images| CodexClient::new(codex.clone()).with_image_directory(images.to_owned()))
+        .with(|images| CodexCloudClient::new(codex, images, members))
         .with(|images| ClaudeClient::new(claude).with_image_directory(images.to_owned()))
         .with(|images| {
             let mut client = dsh

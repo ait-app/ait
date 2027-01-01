@@ -13,6 +13,8 @@ export const workspace = {
       local: "Host and agent defaults",
       worktree: "No extra restrictions outside the worktree",
       sandboxedWorktree: "Worktree, permitted Git data, temp files and provider state",
+      isolatedDirectory: "No extra restrictions outside the copy",
+      sandboxedDirectory: "The copy, temp files and provider state",
       readOnly: "Temp files and provider state only",
     },
     tools: "MCP tools",
@@ -39,6 +41,16 @@ export const workspace = {
     nodeGuestHint: "All workspaces, agents and terminals. Read-only bots and schedules.",
     terminal: "Standalone terminals",
     terminalHint: "Runs as the host user outside agent isolation",
+    projects: {
+      title: "Projects",
+      remove: "Remove {{project}}",
+      removeTitle: "Remove {{project}} from this workspace?",
+      removeMessage:
+        "The folder “{{directory}}” is deleted from disk, together with any uncommitted changes.\n\nThe branch {{branch}} stays in the project's repository.",
+      full: "A super workspace can hold up to {{limit}} projects.",
+      updateHost: "Update the host to add or remove projects.",
+      failed: "Unable to change the projects of this workspace",
+    },
   },
   computerUse: {
     label: "Desktop control",
@@ -334,6 +346,17 @@ export const workspace = {
       },
     },
   },
+  applyDirectory: {
+    action: "Apply changes to original folder",
+    applying: "Applying changes...",
+    applied: "Applied to the original folder. Files written: {{written}}, deleted: {{deleted}}",
+    nothing: "No changes to apply",
+    conflictTitle: "Overwrite files in the original folder?",
+    conflictMessage:
+      "These files also changed in the original folder. Nothing has been applied yet.\n\n{{files}}\n\nOverwriting replaces them with the versions from this workspace.",
+    moreConflicts: "and {{count}} more",
+    overwrite: "Overwrite",
+  },
   header: {
     actions: {
       workspaceActions: "Workspace actions",
@@ -562,6 +585,8 @@ export const workspace = {
         unpushedCommits: "{{count}} unpushed commits",
         superWorkspace:
           "The worktrees of these projects are removed from disk, together with any uncommitted changes: {{projects}}\n\nCommits already on their branches stay in each repository.",
+        isolatedDirectory:
+          "This isolated copy is removed from disk. Changes that were not applied to {{directory}} are lost.",
       },
     },
     diff: {

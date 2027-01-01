@@ -1,8 +1,7 @@
 import { app, type BrowserWindow, powerMonitor } from "electron";
 
-// COMPAT(darwinCompositorWatchdog): added in v0.1.78, target removal after
-// 2026-11-19. Workaround for Electron/Chromium macOS display-sleep compositor
-// stalls; re-test when Electron/Chromium is upgraded.
+// COMPAT(0.5.0): retire the macOS display-sleep recovery after verifying that
+// the packaged Electron renderer still produces frames following wake.
 
 // How often the main process probes the renderer for frame production.
 const FRAME_PROBE_INTERVAL_MS = 2000;

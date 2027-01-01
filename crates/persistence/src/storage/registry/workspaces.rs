@@ -148,7 +148,7 @@ impl WorkspaceRegistry for FileBackedWorkspaceRegistry {
             if let Some(url) = merged {
                 // Legacy local checkouts have no follower state. A scheduled worktree must
                 // still be pending under the registry lock, even after a successful preflight.
-                if record.is_paseo_owned_worktree || record.github.is_some() {
+                if record.is_managed_worktree || record.github.is_some() {
                     let github = record.github.as_mut().ok_or(RegistryError::InvalidRecord)?;
                     if github.archive_url.as_ref() != Some(url)
                         || github.archive_at.is_none()

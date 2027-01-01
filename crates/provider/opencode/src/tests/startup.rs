@@ -41,23 +41,6 @@ async fn discovery_initializes_acp_once_and_records_native_capabilities() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn legacy_catalog_reads_models_while_primary_modes_are_loading() {
-    let (root, mut client, spec) = fixture("catalog-parallel");
-    client
-        .environment
-        .insert("AIT_ACP_VERSION".into(), "1.17.0".into());
-
-    let details = client.discover(&spec.cwd).await.unwrap();
-
-    assert_eq!(details.models.len(), 2);
-    assert_eq!(details.modes.len(), 3);
-    assert!(root.path().join("models.entered").exists());
-    assert!(root.path().join("agents.entered").exists());
-    assert!(!root.path().join("native-fixture.json").exists());
-}
-
-#[cfg(unix)]
-#[tokio::test]
 async fn cold_history_restore_uses_startup_budget() {
     let (root, mut client, spec) = fixture("normal");
     let mut session = client.create_session(&spec).await.unwrap();
@@ -117,68 +100,8 @@ async fn auxiliary_session_creation_uses_the_same_startup_budget() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn legacy_owned_catalog_avoids_extra_cli_processes_and_native_sessions() {
-    let (root, mut client, spec) = fixture("normal");
-    client
-        .environment
-        .insert("AIT_ACP_VERSION".into(), "1.18.4".into());
-
-    assert!(client.is_available().await.unwrap());
-    let details = client.discover(&spec.cwd).await.unwrap();
-
-    assert_eq!(details.models.len(), 2);
-    assert_eq!(
-        details.models[0]["thinkingOptions"],
-        json!([{"id":"high","label":"high"}])
-    );
-    assert_eq!(details.modes.len(), 3);
-    assert!(!root.path().join("native-fixture.json").exists());
-    // Availability probes the daemon directory; discovery probes the project once for its child.
-    assert_eq!(process_count(&root), 3);
-    let requests: Vec<Value> = std::fs::read_to_string(root.path().join("http-requests.jsonl"))
-        .unwrap()
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
-    assert_eq!(
-        requests,
-        vec![
-            json!({"method":"GET","path":"/config/providers"}),
-            json!({"method":"GET","path":"/agent"})
-        ]
-    );
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn legacy_owned_catalog_failure_falls_back_to_cli_without_creating_a_session() {
-    let (root, mut client, spec) = fixture("catalog-http-failed");
-    client
-        .environment
-        .insert("AIT_ACP_VERSION".into(), "1.18.4".into());
-
-    let details = client.discover(&spec.cwd).await.unwrap();
-
-    assert_eq!(details.models.len(), 2);
-    assert_eq!(details.modes.len(), 3);
-    assert!(!root.path().join("native-fixture.json").exists());
-    assert!(
-        std::fs::read_to_string(root.path().join("pids.txt"))
-            .unwrap()
-            .lines()
-            .count()
-            > 3
-    );
-}
-
-#[cfg(unix)]
-#[tokio::test]
 async fn repeated_launches_reuse_the_directory_version_probe() {
-    let (root, mut client, spec) = fixture("normal");
-    client
-        .environment
-        .insert("AIT_ACP_VERSION".into(), "1.18.4".into());
-
+    let (root, client, spec) = fixture("normal");
     client.discover(&spec.cwd).await.unwrap();
     let first = process_count(&root);
     client.discover(&spec.cwd).await.unwrap();
@@ -202,12 +125,12 @@ async fn availability_reprobes_after_an_upgrade_and_resets_launch_versions() {
 
     client
         .environment
-        .insert("AIT_ACP_VERSION".into(), "1.18.4".into());
+        .insert("AIT_ACP_VERSION".into(), "2.0.25".into());
     assert!(client.is_available().await.unwrap());
     let before = process_count(&root);
     client.discover(&spec.cwd).await.unwrap();
 
-    // The upgraded project directory is probed again instead of reusing the stale 2.0.20 entry.
+    // The upgraded project directory is probed again instead of trusting an unsupported release.
     assert_eq!(process_count(&root), before + 2);
 }
 

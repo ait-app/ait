@@ -222,7 +222,7 @@ async fn blocked_native_creation_keeps_the_connection_worker_responsive() {
     );
     let responsive = tokio::time::timeout(Duration::from_secs(2), async {
         let agent = execution
-            .execute("agent.get.request", json!({"agentId":id}))
+            .execute(Operation::Get, json!({"agentId":id}))
             .await
             .unwrap();
         assert_eq!(agent["agent"]["id"], id);

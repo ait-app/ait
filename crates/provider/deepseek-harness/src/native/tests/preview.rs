@@ -126,10 +126,10 @@ async fn preview_pages_newest_first_on_a_fixed_cut_without_writer_requests() {
             "{method} must never run while previewing"
         );
     }
-    let pages = fixture.requests("session/page");
+    let pages = fixture.requests("session/events");
     assert!(
         pages.len() > 1,
-        "older pages must be read through session/page"
+        "older pages must be read through session/events"
     );
     assert!(
         pages.iter().all(|page| page["request"]["throughSeq"] == 23),
@@ -171,7 +171,7 @@ async fn preview_keeps_reading_the_original_cut_after_native_history_grows() {
     assert_eq!(texts, ["answer 0", "question 0"]);
     assert!(
         fixture
-            .requests("session/page")
+            .requests("session/events")
             .iter()
             .all(|page| page["request"]["throughSeq"] == 7)
     );
@@ -188,7 +188,7 @@ async fn preview_rejects_foreign_stale_and_forged_cursors_before_native_reads() 
         .await
         .unwrap();
     let cursor = first.older_cursor.expect("older history remains");
-    let reads_before = fixture.requests("session/page").len();
+    let reads_before = fixture.requests("session/events").len();
     let forgeries = [
         PreviewRequest {
             session_id: "other-session".into(),
@@ -242,7 +242,7 @@ async fn preview_rejects_foreign_stale_and_forged_cursors_before_native_reads() 
         assert!(fixture.client.preview_session(&forged).await.is_err());
     }
     assert_eq!(
-        fixture.requests("session/page").len(),
+        fixture.requests("session/events").len(),
         reads_before,
         "rejected cursors must not reach the native Host"
     );
@@ -273,7 +273,7 @@ async fn preview_rejects_foreign_or_subagent_identities_without_writes() {
         "session/create",
         "session/prompt",
         "session/selectModel",
-        "session/page",
+        "session/events",
     ] {
         assert!(
             fixture.requests(method).is_empty(),
@@ -330,7 +330,7 @@ async fn preview_empty_history_keeps_the_native_negative_cursor() {
     assert!(!preview.active);
     assert!(preview.older_cursor.is_none());
     assert_eq!(
-        fixture.requests("session/page")[0]["request"]["throughSeq"],
+        fixture.requests("session/events")[0]["request"]["throughSeq"],
         -1
     );
     assert!(fixture.requests("session/follow").is_empty());
@@ -382,7 +382,7 @@ async fn preview_rejects_invalid_limits_and_acp_transport() {
     let acp = fixture.client.clone().with_acp_profile();
     assert!(!acp.supports_session_preview());
     assert!(acp.preview_session(&request(&fixture, 10)).await.is_err());
-    assert!(fixture.requests("session/page").is_empty());
+    assert!(fixture.requests("session/events").is_empty());
     assert!(fixture.requests("session/follow").is_empty());
 }
 
@@ -392,7 +392,7 @@ async fn preview_replays_excess_items_before_advancing_the_native_window() {
     let records = turn_records(6);
     fixture.seed_records(records.clone());
     fixture.reply(
-        "session/page",
+        "session/events",
         json!({"records":records[8..],"hasMore":true}),
     );
     let first = fixture
@@ -412,7 +412,7 @@ async fn preview_replays_excess_items_before_advancing_the_native_window() {
     assert_eq!(next.cursor.as_ref().unwrap().before_seq, 8);
     assert!(next.cursor.as_ref().unwrap().window.is_none());
     // Later display and activity reads have different beforeSeq values.
-    fixture.clear_reply("session/page");
+    fixture.clear_reply("session/events");
     let third = fixture.client.preview_session(&next).await.unwrap();
     assert!(third.older_cursor.is_none());
     let entries: Vec<_> = first
@@ -451,7 +451,7 @@ async fn preview_terminal_window_preserves_multiple_items_from_one_native_event(
         {"type":"text","text":"answer 0"}
     ]);
     fixture.seed_records(records.clone());
-    fixture.reply("session/page", json!({"records":records,"hasMore":false}));
+    fixture.reply("session/events", json!({"records":records,"hasMore":false}));
     let first = fixture
         .client
         .preview_session(&request(&fixture, 1))
@@ -468,7 +468,7 @@ async fn preview_terminal_window_preserves_multiple_items_from_one_native_event(
     );
     let mut invalid = cursor.clone();
     invalid.window.as_mut().unwrap().skipped_items = usize::MAX;
-    let reads = fixture.requests("session/page").len();
+    let reads = fixture.requests("session/events").len();
     assert!(
         fixture
             .client
@@ -479,7 +479,7 @@ async fn preview_terminal_window_preserves_multiple_items_from_one_native_event(
             .await
             .is_err()
     );
-    assert_eq!(fixture.requests("session/page").len(), reads + 1);
+    assert_eq!(fixture.requests("session/events").len(), reads + 1);
     let mut entries = first.entries;
     let mut exhausted = false;
     // New native history must not change this saved window or its projected-item offset.
@@ -525,7 +525,7 @@ async fn preview_terminal_window_preserves_multiple_items_from_one_native_event(
     );
     assert!(
         fixture
-            .requests("session/page")
+            .requests("session/events")
             .iter()
             .all(|page| page["request"]["throughSeq"] == 7)
     );
@@ -548,7 +548,7 @@ async fn preview_window_replay_stays_within_the_native_page_budget() {
         start_seq: 0,
         skipped_items: 1,
     });
-    let before = fixture.requests("session/page").len();
+    let before = fixture.requests("session/events").len();
     assert!(
         fixture
             .client
@@ -559,7 +559,7 @@ async fn preview_window_replay_stays_within_the_native_page_budget() {
             .await
             .is_err()
     );
-    assert_eq!(fixture.requests("session/page").len() - before, 16);
+    assert_eq!(fixture.requests("session/events").len() - before, 16);
     assert!(fixture.requests("session/follow").is_empty());
 }
 
@@ -578,7 +578,7 @@ async fn preview_resolves_long_running_turn_at_the_fixed_cut_on_older_pages() {
         first.active,
         "the start is outside the newest display window"
     );
-    assert!(fixture.requests("session/page").len() > 1);
+    assert!(fixture.requests("session/events").len() > 1);
     let mut next = request(&fixture, 1);
     next.cursor = first.older_cursor;
     // Completion after the fixed cut must not change the activity of its older pages.
@@ -606,7 +606,7 @@ async fn preview_resolves_long_running_turn_at_the_fixed_cut_on_older_pages() {
     assert!(reached_previous_turn);
     assert!(
         fixture
-            .requests("session/page")
+            .requests("session/events")
             .iter()
             .all(|page| page["request"]["throughSeq"] == cut)
     );
@@ -638,7 +638,7 @@ async fn preview_rejects_unknown_activity_at_the_shared_native_page_budget() {
             .is_err()
     );
     assert_eq!(
-        fixture.requests("session/page").len(),
+        fixture.requests("session/events").len(),
         16,
         "display and activity reads share one budget, rather than sixteen pages each"
     );
@@ -669,7 +669,7 @@ async fn timeline_pages_only_the_requested_cut_in_chronological_order() {
         .history_page(&handle, &fixture.spec.cwd, None)
         .await
         .unwrap();
-    assert_eq!(fixture.requests("session/page").len(), 1);
+    assert_eq!(fixture.requests("session/events").len(), 1);
     assert_eq!(page.entries.last().unwrap().item["text"], "answer 5");
     let mut entries = page.entries;
     fixture.seed_records(turn_records(7));
@@ -708,7 +708,7 @@ async fn timeline_pairs_a_result_with_its_call_on_the_previous_wire_page() {
     assert!(page.older.is_none());
     assert_eq!(page.entries.len(), 1);
     assert_eq!(page.entries[0].item["status"], "completed");
-    assert_eq!(fixture.requests("session/page").len(), 2);
+    assert_eq!(fixture.requests("session/events").len(), 2);
 }
 
 #[tokio::test]
@@ -728,4 +728,42 @@ async fn timeline_skips_control_only_windows_without_losing_the_frontier() {
     assert_eq!(page.entries.last().unwrap().item["text"], "answer 0");
     assert_eq!(fixture.requests("session/projections").len(), 1);
     assert!(page.older.is_some());
+}
+
+#[tokio::test]
+async fn only_a_host_without_session_events_is_read_through_the_older_page_name() {
+    let fixture = Fixture::new().await;
+    fixture.seed_records(turn_records(6));
+    let expected = fixture
+        .client
+        .preview_session(&request(&fixture, 100))
+        .await
+        .unwrap();
+    assert!(!expected.entries.is_empty());
+    assert!(fixture.requests("session/page").is_empty());
+
+    fixture.fail("session/events", "404");
+    let older = fixture
+        .client
+        .preview_session(&request(&fixture, 100))
+        .await
+        .unwrap();
+    assert_eq!(older.entries, expected.entries);
+    let asked = fixture.requests("session/page");
+    assert!(asked.len() > 1, "every page falls back");
+    assert!(asked[1]["request"]["beforeSeq"].is_number());
+
+    for scenario in ["500", "rejected"] {
+        let fixture = Fixture::new().await;
+        fixture.seed_records(turn_records(6));
+        fixture.fail("session/events", scenario);
+        assert!(
+            fixture
+                .client
+                .preview_session(&request(&fixture, 100))
+                .await
+                .is_err()
+        );
+        assert!(fixture.requests("session/page").is_empty(), "{scenario}");
+    }
 }

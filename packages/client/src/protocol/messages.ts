@@ -24,7 +24,10 @@ import {
 import { compactProviderSnapshot } from "@ait/protocol/provider-snapshot-codec";
 import { sessionEventMethod } from "@ait/protocol/session-event-kinds";
 import { WORKSPACE_NOTEPAD_METHODS } from "@ait/protocol/workspace-notepad";
-import { WORKSPACE_STORAGE_METHODS } from "@ait/protocol/workspace-storage";
+import {
+  WORKSPACE_STORAGE_MAINTENANCE_METHODS,
+  WORKSPACE_STORAGE_METHODS,
+} from "@ait/protocol/workspace-storage";
 import { object, type Payload } from "./types.js";
 import type { HubShareResourceKind } from "../hub/index.js";
 
@@ -107,6 +110,7 @@ export function serverInfo(
     workspaceNotepad: supports(WORKSPACE_NOTEPAD_METHODS),
     // Sizes and paths of every Workspace on the host: whole-host operators only.
     workspaceStorage: !scopedGuest && supports(WORKSPACE_STORAGE_METHODS),
+    workspaceStorageMaintenance: !scopedGuest && supports(WORKSPACE_STORAGE_MAINTENANCE_METHODS),
     workspaceBotFeishuSetup:
       serverFeatures.has("workspace-bots-v2") &&
       BOT_METHODS.every(has) &&
@@ -215,9 +219,12 @@ export function serverInfo(
     githubCheckDetails: has("checkout.github.get_check_details.request"),
     forgeCheckDetails: has("checkout.forge.get_check_details.request"),
     forgeSearch: has("forge.search.request"),
-    daemonStatusRpc: has("daemon.get_status.request"),
     hostStats: !scopedGuest && has("daemon.host_stats.request"),
-    onlineServiceSync: has("relay.status.request"),
+    onlineServiceSync: supports([
+      "publication.status.request",
+      "publication.authorize.request",
+      "publication.stop.request",
+    ]),
     daemonConfigReload: has("daemon.config.reload.request"),
     relayConfig: supports(["daemon.config.get.request", "daemon.config.set.request"]),
     pushTokenRevocation: has("push.unregister.request"),
@@ -225,7 +232,6 @@ export function serverInfo(
     // explicit so it cannot disappear from the producer silently.
     pluginTimelineItems: false,
     skillManagement: has("agent.skills.get_status.request"),
-    "terminal-restore-modes": has("terminal.subscribe.request"),
     "terminal-input-mode-replay": has("terminal.subscribe.request"),
     "terminal-size-ownership": has("terminal.input"),
     rewind: has("agent.rewind.request"),
@@ -247,7 +253,6 @@ export function serverInfo(
       has("agent.timeline.export.request") && has("agent.timeline.export.cancel.request"),
     agentThinkingUpdate: has("agent.thinking.set.request"),
     daemonDiagnostics: has("diagnostics.request"),
-    daemonSelfUpdate: has("daemon.update.request"),
     agentForkContext: has("agent.fork_context.request"),
     agentForkContextCursor: has("agent.fork_context.request"),
     unifiedSubagentAgents: has("agent.subagents.list.request"),
@@ -273,6 +278,13 @@ export function serverInfo(
     workspaceReadOnly:
       serverFeatures.has("workspace-readonly-v1") && has("workspace.create.request"),
     workspaceSuper: serverFeatures.has("workspace-super-v1") && has("workspace.create.request"),
+    workspaceSuperMembers:
+      serverFeatures.has("workspace-super-members-v1") &&
+      supports(["workspace.member.add.request", "workspace.member.remove.request"]),
+    workspaceDirectoryApply: has("workspace.directory.apply.request"),
+    workspaceTurnCheckpoints:
+      serverFeatures.has("workspace-turn-checkpoints-v1") &&
+      supports(["workspace.turn.rewind.request", "workspace.turn.fork.request"]),
     selectiveAgentTimeline: has("agent.timeline.set_subscription.request"),
     agentTimelineCachedReads:
       has("agent.timeline.get.request") && serverFeatures.has("agent-timeline-cached-reads-v1"),

@@ -16,6 +16,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::config::Login;
+use crate::data_layout;
 use crate::instance::InstanceLease;
 pub(super) use http::HttpCenter;
 pub(super) use store::Store;
@@ -298,12 +299,12 @@ struct RuntimeSnapshot {
 }
 
 pub(super) fn status(data: &Path, json_output: bool) -> anyhow::Result<()> {
-    let id_path = data.join("server-id");
+    let id_path = data_layout::server_id(data);
     // Status is read-only and does not contend with the running credential lock.
     let server_id = std::fs::read_to_string(id_path)
         .ok()
         .and_then(|s| Uuid::parse_str(s.trim()).ok());
-    let runtime = std::fs::read(data.join("device/status.json"))
+    let runtime = std::fs::read(data_layout::device_status(data))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<RuntimeSnapshot>(&bytes).ok());
     // A snapshot outlives a crashed daemon; report whether its recorded process still exists.
@@ -423,7 +424,7 @@ impl StatusRelay {
         instance: Arc<InstanceLease>,
         center: HttpCenter,
     ) -> Self {
-        let directory = data.join("device");
+        let directory = data_layout::device(data);
         remove_stale_snapshots(&directory);
         Self {
             inner,

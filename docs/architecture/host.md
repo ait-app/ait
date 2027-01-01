@@ -80,22 +80,24 @@ Host 可以把一个 Workspace、一个 Project 或整台 Host 分享给其他�
 一个数据目录就是一台 Host 的全部持久状态。`instance.lock` 保证同一时刻只有一个 daemon 进程持有它；
 各存储在使用期间都依赖这把锁。与各概念页相关的内容：
 
-| 路径                         | 内容                                                                          |
-| ---------------------------- | ----------------------------------------------------------------------------- |
-| `server-id`、`instance.lock` | Host 身份与独占锁                                                             |
-| `config.toml`、`config.json` | 启动配置；可在运行中修改的 daemon 配置（含 Ait 模型预设）                     |
-| `projects/`                  | [Project](project.md) 与 [Workspace](workspace.md) 的登记、项目图标           |
-| `agents/`                    | [Agent](agent.md) 记录、[Timeline](timeline.md)、侧会话、[用量](usage.md)账本 |
-| `schedules/`                 | [Schedule](schedule.md)                                                       |
-| `workspace-bots/`            | [Bot](bot.md) 的全部记录                                                      |
-| `creations/`                 | 创建 Workspace 与 Agent 的幂等回执                                            |
-| `notepads/`                  | Workspace 记事本                                                              |
-| `worktrees/`                 | 托管 worktree 的 checkout                                                     |
-| `device/`、`hub/`            | 机器授权凭据；[分享](share.md)设置与向中心上报的重试记录                      |
-| `push-tokens.json`           | 客户端登记的推送令牌，见 [attention 与通知](attention.md#推送令牌)            |
-| `skills-state/`              | 已分发 Skill 的状态                                                           |
+| 路径                         | 内容                                                                                         |
+| ---------------------------- | -------------------------------------------------------------------------------------------- |
+| `server-id`、`instance.lock` | Host 身份与独占锁                                                                            |
+| `config.toml`、`config.json` | 启动配置；可在运行中修改的 daemon 配置（含 Ait 模型预设）                                    |
+| `projects/`                  | [Project](project.md) 与 [Workspace](workspace.md) 的登记、项目图标                          |
+| `agents/`                    | [Agent](agent.md) 记录、[Timeline](timeline.md)、侧会话、[用量](usage.md)账本、Provider 目录 |
+| `schedules/`                 | [Schedule](schedule.md)                                                                      |
+| `workspace-bots/`            | [Bot](bot.md) 的全部记录                                                                     |
+| `creations/`                 | 创建 Workspace 与 Agent 的幂等回执                                                           |
+| `notepads/`                  | Workspace 记事本                                                                             |
+| `worktrees/`                 | 托管 worktree 的 checkout                                                                    |
+| `device/`、`hub/`            | 机器授权凭据；[分享](share.md)设置与向中心上报的重试记录                                     |
+| `push-tokens.json`           | 客户端登记的推送令牌，见 [attention 与通知](attention.md#推送令牌)                           |
+| `skills-state/`              | 已分发 Skill 的状态                                                                          |
 
-不在这张表里的状态都不跨重启：[终端](terminal.md)、Provider 目录、账号用量缓存、连接和订阅只在进程内存里。
+Provider 目录落盘后供重启沿用（[ADR-343](../decisions/providers/adr-343-persisted-provider-catalog.md)）。
+不在这张表里的状态都不跨重启：[终端](terminal.md)、账号用量缓存、连接和订阅只在进程内存里。
+daemon 内这些路径的名称集中在 `bins/daemon/src/data_layout.rs`，读写同一文件的代码都从那里取路径。
 
 完整的路径、环境变量和恢复方式以 [daemon 手册](../operations/daemon.md)为准。
 

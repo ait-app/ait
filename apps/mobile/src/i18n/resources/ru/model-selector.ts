@@ -22,6 +22,9 @@ export const modelSelector = {
   showShownModels: "Показать только отмеченные модели",
   retry: "Повторить попытку",
   retrying: "Повторная попытка...",
+  noProviders: "На этом хосте нет доступного Agent",
+  noProvidersHint:
+    "Установите на этот хост CLI агента, например Claude Code или Codex, затем откройте Настройки → Провайдеры и нажмите «Обновить».",
   noMatches: "Ни одна модель не соответствует вашему запросу",
   noMatchesForQuery: "Нет моделей, соответствующих «{{query}}»",
   searchAllPlaceholder: "Поиск по всем моделям...",

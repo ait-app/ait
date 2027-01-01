@@ -2,6 +2,8 @@
 use std::time::Instant;
 
 use super::*;
+use crate::forge::ports::ChangeRequestDiffStat;
+use crate::support::checkout_base;
 use serde_json::json;
 
 struct Fixture {

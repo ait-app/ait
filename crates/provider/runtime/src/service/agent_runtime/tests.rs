@@ -646,7 +646,7 @@ fn workspace(id: &str, project_id: &str) -> PersistedWorkspaceRecord {
         branch: Some("main".to_owned()),
         worktree_root: Some("/repo".to_owned()),
         base_branch: None,
-        is_paseo_owned_worktree: false,
+        is_managed_worktree: false,
         main_repo_root: None,
         created_at: "2026-09-20T00:00:00.000Z".to_owned(),
         updated_at: "2026-09-20T00:00:00.000Z".to_owned(),
@@ -659,5 +659,27 @@ fn workspace(id: &str, project_id: &str) -> PersistedWorkspaceRecord {
         untrusted_source: None,
         super_workspace: None,
         sandbox: None,
+    }
+}
+
+#[test]
+fn an_isolated_directory_is_placed_outside_git() {
+    let (service, _) = service();
+    let mut workspace = service.workspaces.get("wks-one").unwrap().unwrap();
+    let mut project = service
+        .projects
+        .get(&workspace.project_id)
+        .unwrap()
+        .unwrap();
+    workspace.kind = PersistedWorkspaceKind::Directory;
+    workspace.is_managed_worktree = true;
+    workspace.worktree_root = Some("/data/worktrees/copy".to_owned());
+    workspace.main_repo_root = Some("/notes".to_owned());
+    // The original directory may become a repository later; the copy does not.
+    for kind in [PersistedProjectKind::NonGit, PersistedProjectKind::Git] {
+        project.kind = kind;
+        let placed = placement(&workspace, &project);
+        assert!(!placed.is_git && !placed.is_managed_worktree);
+        assert_eq!((placed.worktree_root, placed.main_repo_root), (None, None));
     }
 }

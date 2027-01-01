@@ -43,6 +43,9 @@ adapter 是把一个 Provider 接入运行时的实现，对外只有一个 `Age
 - **身份与可用性**：标识、原生程序当前能否启动，以及不可用时给用户看的诊断。
 - **行为声明**：不做 I/O 的方法，回答“这个 adapter 支持什么、遇到某种情况该怎么处理”。运行时只读这些声明，
   不按标识分支；新 adapter 的特殊行为加在这里，而不是加在运行时里。
+  保存模型选择或应用模型预设时，adapter 可通过 `accepts_saved_config` 检查持久句柄中的绑定，
+  无需先启动原生会话。默认不额外限制选择，活动会话仍通过 `validate_config_update` 校验
+  （[ADR-1260](../decisions/providers/adr-1260-saved-session-config-validation.md)）。
 - **发现**：返回 `Details`，即模型、模式和功能三个列表。三者在 Rust 一侧都是不解释的 JSON，
   形状由协议包里的 `AgentModelDefinition`、`AgentMode` 和 `AgentFeature` 定义；思考等级是模型定义的一部分。
 - **会话与辅助调用**：创建或恢复 [Session](agent.md#agent-与-session)，以及不经过 Session 的原生历史、
@@ -59,7 +62,7 @@ Provider 目录（Catalog）是运行时缓存的发现结果，客户端的模�
 - **按目录作用域缓存。** 同一个 Provider 在不同目录下能用的模型和模式可以不同，所以目录以规范化后的 `cwd` 为键，
   没有 `cwd` 时用 home 目录；作用域数量有上限，超出时淘汰最旧的一个。
 - **条目状态是四选一。** `status` 为 `loading`、`ready`、`unavailable`（原生程序不可用，`error` 里是 adapter 的诊断）
-  或 `error`（可用性检查或发现失败）。“正在重新发现”不是一个状态：它记在快照的 `refreshing` 列表里，
+  或 `error`（可用性检查或发现失败，adapter 可以用 `discovery_failure` 说明原因）。“正在重新发现”不是一个状态：它记在快照的 `refreshing` 列表里，
   此时条目仍保留上一次的 `status` 和内容。
 - **功能不在条目里。** 条目带模型和模式，功能列表单独查询，因为它还取决于具体的会话配置。
 - `snapshotHash` 不含各条目的发现时间，内容没变时客户端可以凭它跳过整份快照。
@@ -145,7 +148,7 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 
 ## 边界与装配
 
-- provider 家族的 13 个 crate 都在 `crates/provider/<目录>`，包名等于 `crates/` 之下的路径以连字符连接
+- provider 家族的 crate 都在 `crates/provider/<目录>`，包名等于 `crates/` 之下的路径以连字符连接
   （`crates/provider/codex` 即 `provider-codex`）；唯一的例外是运行时，包名保持 `provider`，目录为
   `crates/provider/runtime`。`crates/provider` 本身不是 package：根 `Cargo.toml` 用 `exclude`
   把它从 `crates/*` 中排除并逐个列出成员，新增 provider crate 时在 `members` 与 `[workspace.dependencies]`
@@ -160,17 +163,19 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 - 内置 adapter 列表只在 `crates/provider/builtin`。装配从空容器
   `provider::Providers::empty` 开始，
   用 `Providers::with` 依次追加 `provider-ait` 的 `AitClient`、`provider-opencode` 的 `OpenCodeClient`、`provider-codex` 的 `CodexClient`、
+  `provider-codex-cloud` 的 `CodexCloudClient`、
   `provider-claude` 的 `ClaudeClient`、`provider-deepseek-harness` 的 `DeepSeekHarnessClient`、`provider-antigravity` 的 `AntigravityClient`、`provider-minimax` 的 `MiniMaxClient`、`provider-omp` 的 `OmpClient` 与 `provider-pi` 的 `PiClient`，共享同一图片目录（`AitClient` 和 `OpenCodeClient` 不接收该目录）；
   注册顺序只决定故障证据中 Harness 段的顺序。daemon 在 `compose_providers` 中通过 `providers_with_launch_commands`
-  传入当前主机的命令读取函数，故障证据仍通过 `provider_builtin::providers` 取得默认程序和环境变量。
+  传入当前主机的命令读取函数和按 Workspace ID 查询 super workspace 成员目录的函数。
+  故障证据仍通过 `provider_builtin::providers` 取得默认程序和环境变量。
   `Providers` 是运行时的 adapter 容器，
-  负责注册与摘要生成器装配。`provider-builtin` 的生产依赖只有 `provider`、`provider-ait`、`provider-antigravity`、`provider-claude`、`provider-codex`、`provider-deepseek-harness`、`provider-minimax`、`provider-omp`、`provider-opencode` 与 `provider-pi`。
+  负责注册与摘要生成器装配。`provider-builtin` 的生产依赖只有 `provider`、`provider-ait`、`provider-antigravity`、`provider-claude`、`provider-codex`、`provider-codex-cloud`、`provider-deepseek-harness`、`provider-minimax`、`provider-omp`、`provider-opencode` 与 `provider-pi`。
   可执行文件默认值与 `AIT_SERVER_*_BIN` 覆盖随 adapter 列表维护（OMP 的经 `provider_omp::installed_program`）。
   运行时不按 provider id 分支，只读取 adapter 在 `AgentClient` 上按行为声明的决定（默认值即非特殊 adapter 的行为）：
   `harness_evidence` 给出故障证据的程序覆盖变量、默认程序、日志目录覆盖变量与 `NativeLogs`
   （OpenCode、Codex、Claude、DeepSeek Harness、Antigravity、Pi 声明），`Providers::harness_evidence` 按注册顺序组成
   收集器，daemon 启动诊断收集器时调用；`catalog_presentation` 给出 Catalog 条目的 `label`、`description` 与
-  `defaultModeId` 来源（DeepSeek Harness 取发现的默认模式，Antigravity 固定 `default`，OMP 固定 `full`，MiniMax Code 不设）；
+  `defaultModeId` 来源（DeepSeek Harness 取发现的默认模式，Antigravity 固定 `default`，OMP 固定 `full`，CodexCloud 与 MiniMax Code 不设）；
   `continues_interrupted_turns`（Codex）决定重启后是否排入继续指令；`live_subagents_are_complete`（OpenCode）
   允许活动会话已报告子会话时跳过原生子会话发现；`imported_session_mode`（Claude 与 Antigravity 为 `default`，默认 `read-only`）
   是导入会话缺少模式时记录的模式。`provider-builtin` 的 `runtime_provider_ids` 测试从注册的 adapter 取得 id，
@@ -221,7 +226,7 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   只读回放完成，旧版 CLI 缺失对应能力时按握手结果自动降级；`supports_history_replay` 保持 `false`。
   配置变更在轮次边界恢复并整体确认最终模型、思考等级及模式后生效，后续选项不得重置已确认值；
   ACP 每轮用量只提交一个账本 segment，累计展示保存于可选 `metadata.acpUsage`，与上下文占用独立；
-  结构化摘要（headless `--json-schema`）、账号额度（`--print /usage`）与未接入能力保持原边界
+  结构化摘要（headless `--json-schema`）、账号额度（`agy usage`）与未接入能力保持原边界
   （[ADR-312](../decisions/providers/adr-312-antigravity-acp-migration.md)）。
   BTW 使用独立辅助 ACP 进程的原生 SIDE_QUESTION，不恢复主 conversation；按原生模型目录
   精确确认冻结模型与思考强度，禁用工具与 MCP。取消只回收辅助进程组，问答保存在既有侧话题存储。
@@ -233,11 +238,18 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   以文字提问；主会话初始化时声明该能力，BTW 辅助进程不声明。表单与审批共用未决请求和
   `PermissionRequested`（`kind: "question"`）链路：`q<n>` 选项与 `q<n>_other` 自由回答折叠为一个问题，
   按原生顺序排列，回答由 `provider_native::acp_questions` 转回原生字段。关闭提问回传 `decline` 且不显示
-  权限拒绝卡片，取消回传 `cancel`；提问界面无法展示的表单以 JSON-RPC 错误拒绝，由 AGY 改为文字提问
+  权限拒绝卡片，取消回传 `cancel`；提问界面无法展示的表单以 JSON-RPC 错误拒绝，由 AGY 改为文字提问。
+  AGY 可在同一步骤先请求审批再提问；提问到达时撤回同一 `toolCallId` 尚未回答的审批并发布 `PermissionResolved`，
+  不向 AGY 补发答复
   （[Antigravity 操作手册](../operations/antigravity.md#提问)）。
   会话配置中的 MCP 只接受 HTTP 项，随 ACP `session/new` 与 `session/resume` 的 `mcpServers` 交付，
   不以 AGY 声明 `mcpCapabilities.http` 为前提
   （[ADR-320](../decisions/providers/adr-320-antigravity-agent-mcp-over-acp.md)）。
+  支持 `sessionCapabilities.resume` 的会话在完全空闲时由 `AgentSession::release_idle` 关闭并回收
+  `agy acp` 子进程（若存在活动 `IsDaemon: true` 命令/定时任务则保持连接，同进程 harness 仍有后台任务
+  或运行中子代理时至多等待 5 秒收尾宽限；驻留释放期间保留 `supportsSteer` 能力宣告），下次输入时按同一
+  conversation UUID 自动经 `session/resume` 重连并重新绑定 harness；`/btw` 读取历史时同步释放未消费的
+  空闲辅助进程。
 - Claude Code 的 adapter 在 `crates/provider/claude`，生产依赖为 `provider-core`、`provider-native` 与
   `domain`（`model`、`persistence` 与带 `test-support` 的 `provider` 仅测试使用），只公开 `ClaudeClient`；
   `provider` 与 daemon 都不依赖它。`provider-builtin` 用 `Providers::with` 追加它，可执行文件默认 `claude`，
@@ -255,12 +267,15 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   这是运行时唯一的 adapter dev 依赖
   （[ADR-032](../decisions/providers/adr-032-daemon-native-provider-execution.md)、
   [ADR-270](../decisions/providers/adr-270-provider-crate-family.md)）。
+- [CodexCloud](providers/README.md#codexcloud) 的 adapter 在 `crates/provider/codex-cloud`，生产依赖为
+  `provider-core`、`provider-native` 与 `domain`。它复用 Codex 可执行文件，通过 `exec --cloud` 启动线程。
+  只有该 adapter 读取 Host 提供的成员目录，用于在首轮任务前核对云端仓库。CLI 替身及会话恢复测试也在该 crate。
 - DeepSeek Harness 的 adapter 在 `crates/provider/deepseek-harness`，生产依赖为 `provider-core`、`provider-native`
   与 `domain`（`model`、`persistence` 与带 `test-support` 的 `provider` 仅测试使用），只公开
   `DeepSeekHarnessClient`；`provider` 与 daemon 都不依赖它。`provider-builtin` 用 `Providers::with` 追加它：
   设置 `AIT_SERVER_DEEPSEEK_HARNESS_BIN` 时固定使用该程序，否则快照声明 `supportsLaunchCommand`，
   adapter 启动前读取[主机启动命令](../operations/deepseek-harness.md#启动命令)。
-  缺省时沿用 `DeepSeekHarnessClient::installed` 查到的 CLI、桌面包或 npx 安装。
+  缺省时 `DeepSeekHarnessClient::installed` 在每次启动前确认已找到的 CLI、桌面包或 npx 安装仍可执行，失效时重新查找。
   会话和它的账号查询共用启动时的命令，单次辅助生成的配置读取和执行也共用同一命令。
   `AIT_SERVER_DEEPSEEK_HARNESS_PROFILE` 选择 Web Host profile，
   `AIT_SERVER_DEEPSEEK_HARNESS_TRANSPORT=acp` 改用 ACP。DSH 测试与 ACP、Web Host、元数据假程序归
@@ -297,7 +312,8 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 - OpenCode 的 adapter 在 `crates/provider/opencode`，生产依赖为 `provider-core`、`provider-native` 与
   `domain`（`model`、`persistence` 与带 `test-support` 的 `provider` 仅测试使用），只公开 `OpenCodeClient`；
   `provider` 与 daemon 都不依赖它。`provider-builtin` 用 `Providers::with` 追加它，可执行文件默认 `opencode`，
-  由 `AIT_SERVER_OPENCODE_BIN` 覆盖。OpenCode 测试与 ACP、观测服务、子会话假程序和工具卡片、工具历史样本归
+  由 `AIT_SERVER_OPENCODE_BIN` 覆盖。只支持 [OpenCode 2.x（最低 2.0.25）](providers/README.md#opencode)。
+  OpenCode 测试与 ACP、子会话假程序和工具卡片、工具历史样本归
   `provider-opencode`，需要执行 worker、`AgentManager`、Timeline、所有权 lane 或 Provider 目录的场景使用
   `provider::testing`
   （[ADR-115](../decisions/providers/adr-115-opencode-acp-provider.md)、
@@ -330,7 +346,8 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   （[ADR-278](../decisions/providers/adr-278-shared-btw-sessions.md)、[操作说明](../operations/btw.md)）。
 - BTW 使用独立的 `side:{agentId}` 执行 lane；等待辅助探测或接受确认不阻塞主 writer 的轮询、取消
   与下一条输入。归档和删除以稳定 Agent 身份同时覆盖两条 lane。侧执行和探测共享单独的 8 个许可，
-  闲置 60 秒后回收 runner，持久历史仍可读取；辅助初始化有独立的 30 秒预算，发送问题前失败
+  闲置 60 秒后回收 runner，持久历史仍可读取；[创建辅助 runner](../../crates/provider/runtime/src/service/agent_manager/side_flow.rs)
+  有独立的 30 秒预算，不占用发送后的确认时间。发送问题前失败
   返回已拒绝收据，可由用户重新提交。发送后的接受确认超过 10 秒时保留未确认收据并核对事实，
   不重发问题。临时启动环境仅在内存中按 Agent 共享，不写入侧话题或收据。
 
@@ -342,6 +359,9 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   的屏障执行（[ADR-091](../decisions/providers/adr-091-independent-session-execution.md)，修订
   [ADR-088](../decisions/providers/adr-088-provider-catalog-startup-isolation.md)、
   [ADR-032](../decisions/providers/adr-032-daemon-native-provider-execution.md) 的全局串行）。
+- Host 替换 Workspace 的文件时用 `pause_workspaces` 设置同样的屏障：有 Agent 正在运行或启动时放弃，否则关闭这些 Workspace
+  的空闲原生会话并保持屏障，直到返回的句柄被释放；期间的输入排队，随后由恢复流程重启会话
+  （[ADR-1278](../decisions/workspace/adr-1278-layerfs-turn-checkpoints-and-rewind.md)）。
 - 普通原生执行与 Timeline 请求在连接 worker 内同步接纳，再由受追踪的任务等待响应；
   慢速会话操作不占用该连接的 Provider worker。`agent.create.request` 的原生启动同样只占用执行
   响应槽，创建观察与订阅建立仍在各自入口完成，掉线不取消已接纳的创建（其收据照常结算）。
@@ -360,11 +380,24 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   超过 60 秒的条目照常在后台重新发现，但只等待还没有结果（`loading`）的条目，所以桌面核对接管身份的状态查询
   不随发现耗时变慢；对外的 `provider.available.list.request` 仍等待重新发现。发现期限（默认 30 秒）只计原生工作，不计排队等待
   并发预算的时间。
+- 是否已安装是整台 Host 的状态，与目录无关：任一 scope 发现某个 Provider 为 `ready` 时，其余仍记为 `unavailable`
+  的 scope 立即各自重新发现并推送，所以在 daemon 运行期间安装的 Provider，在设置页刷新一次后各 Workspace 的选择器
+  都能选到。`error` 可能只属于某个目录，不随之重试。
 - daemon 启动后立即在后台发现 home 目录。新目录 scope 的初始条目依次取磁盘上该 scope 保存的条目、
   home（其次是最近发现的其他 scope）发现为 `ready` 的条目、磁盘上 home 保存的条目，标为 `refreshing` 并立即发现本目录；
   单个 Provider 的模型、模式、功能查询仍等待本目录的发现
   （[ADR-339](../decisions/providers/adr-339-provider-catalog-without-cold-waits.md)、
   [ADR-343](../decisions/providers/adr-343-persisted-provider-catalog.md)）。
+- 会话 lane 后台排空原生 session 时暂存 Agent 事件：先存入运行时观测，再按原顺序发出事件，
+  最后唤醒完成等待者。因此收到事件后的独立读取已能看到事件所描述的控制字段；前台请求期间的事件
+  不暂存（[ADR-1224](../decisions/providers/adr-1224-agent-events-after-committed-observations.md)）。
+- 会话 lane 在排空事件与派发排队输入之后、提交状态之前，若无待处理的 lane 级请求或控制，通过
+  `AgentManager::release_idle_sessions` 为完全空闲的已注册会话先持久化最新句柄，再调用
+  `AgentSession::release_idle`（默认空操作）。支持会话恢复的 ACP adapter（Antigravity、MiniMax Code、
+  DeepSeek Harness ACP 模式与 OpenCode）在无活动后台守护进程或子会话时发送 `session/close` 并回收
+  空闲子进程，同时保留运行时活动注册、`idle` 状态与会话级启动覆盖层；下一次输入透明通过
+  `session/resume`（OpenCode 兼容仅支持 `loadSession` 时用 `session/load`）重连回同一原生对话
+  （[ADR-1282](../decisions/providers/adr-1282-idle-acp-transport-release.md)）。
 - 独立读取只在 Provider、原生持久句柄、配置和 runtime 信息完全一致时复用会话所有者发布的
   动态模式与功能；比较用的配置只存在内存中，不进入响应或事件
   （[ADR-205](../decisions/providers/adr-205-provider-execution-contracts.md)）。
@@ -451,6 +484,9 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   不计忽略文件、嵌套仓库与子模块。重叠轮次、无基线、冲突、脏文件需要过滤器或预算超限时放弃观察。
   宿主把完整结果存成一条随原生轮次保留的 Timeline plugin 记录，空列表清除本轮工作区内的工具估算。大补丁可省略，
   文件清单不截断。客户端保留工作区外的工具记录，点击文件查看该轮补丁。详见 [ADR-1092](../decisions/providers/adr-1092-turn-changes.md)。
+- LayerFS 工作树（含其子目录）中的轮次改用两端的检查点比较，记录带可选的 `checkpoint: { backend, commit }`。原生请求用户审批时、
+  没有留下这条记录的轮次结束时，在后台另存检查点，不阻塞审批或终态。保存失败只写日志
+  （[ADR-1278](../decisions/workspace/adr-1278-layerfs-turn-checkpoints-and-rewind.md)）。
 
 - 原生会话、认证与历史由原生程序持有；provider 的 Timeline SQLite 包含可重建的展示索引，
   也持有避免输入重复执行的收据和宿主记录的改动摘要。schema v9 在 v8 的预设创建首条输入收据标记基础上增加原生历史续读游标。旧数据库自动升级，
@@ -531,6 +567,9 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   条目身份在重试间稳定。原生声明仍在重试的诊断不作为最终失败原因
   （[ADR-144](../decisions/providers/adr-144-provider-error-reporting.md)，展示策略已由
   [ADR-185](../decisions/providers/adr-185-native-provider-failure-details.md) 修订）。
+- 会话启动前就确认 Provider 自身未登录时，adapter 返回 `AgentSessionError::SignInRequired`：RPC 错误码为
+  `provider_sign_in_required`，排队输入的失败说明、Provider 快照与额度页给出同一条登录提示。
+  排队输入仍按启动重试处理，因为钥匙串可能稍后解锁。目前由 Antigravity 上报。
 - 订阅额度拒绝只在轮次最终失败、没有后续排队输入且有可恢复身份时产生接力提示。优先使用
   adapter 上报的拒绝窗口。没有重置时间时，在关闭前限时读取该 Session 的用量，沿用账号退避，
   不用 Host 登录替代。多个适用窗口同时耗尽时取最晚的有效重置时间。仅有通用限流或余额错误时，
@@ -740,8 +779,9 @@ DSH 以安装包 `@deepseek-ai/dsh-tool-todo` 的 `todo/write` 日志契约为�
 
 ## 测试归属
 
-- Provider 协议、发现、执行、权限、原生历史、恢复与回退的测试归所属 adapter 的 crate
-  （运行时为 `crates/provider/runtime`，Antigravity 为 `crates/provider/antigravity`，Claude Code 为 `crates/provider/claude`，Codex 为 `crates/provider/codex`，DeepSeek Harness 为 `crates/provider/deepseek-harness`，MiniMax Code 为 `crates/provider/minimax`，Oh My Pi 为 `crates/provider/omp`，OpenCode 为 `crates/provider/opencode`，Pi 为 `crates/provider/pi`；共享工具的测试归 `crates/provider/native`），放在所属模块的测试子文件；daemon 只测宿主生命周期、传输和跨能力组合，断言的能力边界决定归属
+- 按断言的行为确定测试归属。协议、发现、执行、权限、原生历史、恢复与回退测试放在
+  [所属 adapter](../../crates/provider/) 的模块旁。共享工具归 `crates/provider/native`，运行时归
+  `crates/provider/runtime`。daemon 只测宿主生命周期、传输和跨能力组合
   （[ADR-179](../decisions/providers/adr-179-provider-owned-tests.md)、
   [ADR-249](../decisions/providers/adr-249-omp-adapter-crate.md)、
   [ADR-270](../decisions/providers/adr-270-provider-crate-family.md)）。

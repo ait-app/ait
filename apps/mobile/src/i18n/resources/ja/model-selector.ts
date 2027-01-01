@@ -21,6 +21,9 @@ export const modelSelector = {
   showShownModels: "チェックしたモデルのみ表示",
   retry: "再試行",
   retrying: "再試行中...",
+  noProviders: "このホストで使える Agent がありません",
+  noProvidersHint:
+    "このホストに Claude Code や Codex などの Agent CLI をインストールし、「設定 → プロバイダー」で更新を押してください。",
   noMatches: "検索に一致するモデルがありません",
   noMatchesForQuery: "「{{query}}」に一致するモデルがありません",
   searchAllPlaceholder: "すべてのモデルを検索...",

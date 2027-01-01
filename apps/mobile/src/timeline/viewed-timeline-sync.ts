@@ -92,6 +92,7 @@ async function prepareCachedTimeline(input: {
       epoch: liveItems.find((item) => item.timelineCursor)?.timelineCursor?.epoch ?? "",
       endSeq: null,
     },
+    hasOlder: stored.hasOlder,
   });
   useSessionStore.getState().applyAgentTimelineResponseState(input.serverId, input.agentId, {
     items: replacement.tail,

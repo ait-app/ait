@@ -146,8 +146,8 @@ replacing it.
 - Each workspace, including each worktree workspace, has its own notepad. Pass `workspaceId` to
   reach the notepad of another workspace the caller may access.
 
-Tool names changed to `<domain>_<verb>` (for example `agent_create`, formerly `create_agent`). Use
-the names in the live `tools/list`; retired names still work for now but are no longer listed.
+Use the tool names and argument schemas in the live `tools/list`. Ait 0.4.0 removed the old
+verb-first names and their argument translations.
 
 ## Scripts, terminals, and recurring work
 

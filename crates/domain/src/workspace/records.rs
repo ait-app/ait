@@ -1,9 +1,5 @@
-//! Paseo registry records, translated from workspace-registry.ts at 2c8e8a8.
-//! These identities and timestamps intentionally remain strings, including legacy IDs.
-//! Rust translation and modifications: see third-party/paseo/NOTICE and LICENSE.
-//!
-//! In 0.4.0, drop the Paseo naming and compatibility fields such as `is_paseo_owned_worktree`
-//! (docs/plans/README.md, compatibility cleanup).
+//! Durable project and workspace records. IDs and timestamps retain their original spelling.
+//! Adapted from workspace-registry.ts at 2c8e8a8. See third-party/paseo/NOTICE and LICENSE.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,7 +9,7 @@ use crate::workspace::protocol::workspace::serde_fields::{
     positive_integer, present, required_nullable,
 };
 
-/// The two persisted project kinds; the wire protocol separately accepts `directory`.
+/// Project kinds shared by the registry and public descriptors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PersistedProjectKind {
@@ -83,7 +79,11 @@ impl PersistedProjectRecord {
 
 /// Provenance that requires an explicit automation trust decision.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
 pub enum UntrustedWorkspaceSource {
     /// A checkout obtained from a change request.
     ChangeRequest {
@@ -93,7 +93,6 @@ pub enum UntrustedWorkspaceSource {
         #[serde(deserialize_with = "positive_integer")]
         number: u64,
         /// Repository supplying the head branch.
-        #[serde(rename = "headRepository")]
         head_repository: String,
     },
 }
@@ -152,17 +151,19 @@ pub struct PersistedWorkspaceRecord {
     /// Git branch identity, independent of the title.
     #[serde(default)]
     pub branch: Option<String>,
-    /// Exact backing checkout/worktree root, retained after deletion.
+    /// Exact backing checkout/worktree root, retained after deletion. For an isolated directory,
+    /// the root of the managed copy.
     #[serde(default)]
     pub worktree_root: Option<String>,
     /// Base branch recorded at creation, else the creation-time comparison base; retained on
     /// reconciliation and restore.
     #[serde(default)]
     pub base_branch: Option<String>,
-    /// Original Paseo field spelling is retained for serialized compatibility.
-    #[serde(default)]
-    pub is_paseo_owned_worktree: bool,
-    /// Main checkout root for a linked worktree.
+    /// Only worktrees created and managed by Ait may be removed by its archive flow.
+    // COMPAT(0.5.0): read the 0.3.x key until existing registries have been rewritten.
+    #[serde(default, alias = "isPaseoOwnedWorktree")]
+    pub is_managed_worktree: bool,
+    /// Main checkout root for a linked worktree, or the original directory of an isolated one.
     #[serde(default)]
     pub main_repo_root: Option<String>,
     /// Original creation timestamp string.
@@ -222,6 +223,18 @@ impl PersistedWorkspaceRecord {
     #[must_use]
     pub fn display_name(&self) -> &str {
         self.title.as_deref().unwrap_or(&self.display_name)
+    }
+
+    /// Whether this is an isolated copy of a directory outside Git: a managed isolated copy at
+    /// `worktree_root` whose files came from the directory `main_repo_root`.
+    ///
+    /// The placement has no `kind` of its own, because released readers accept only the known
+    /// ones: it is a `directory` that Ait manages, which no other record is.
+    #[must_use]
+    pub fn is_isolated_directory(&self) -> bool {
+        self.kind == PersistedWorkspaceKind::Directory
+            && self.is_managed_worktree
+            && self.super_workspace.is_none()
     }
 
     /// Whether the workspace is archived; an empty archive timestamp counts as active.

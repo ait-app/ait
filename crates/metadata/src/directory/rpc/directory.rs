@@ -664,7 +664,7 @@ fn workspace_create_worktree(
     let result = provisioning.create(
         &WorktreeCreation {
             linked_work: source.linked_work.map(|linked| *linked),
-cwd: source.cwd,
+            cwd: source.cwd,
             project_id: source.project_id,
             workspace_id: request.workspace_id,
             title: request.title,

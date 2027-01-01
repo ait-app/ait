@@ -17,7 +17,7 @@ async fn unknown_and_internal_agents_return_inline_wait_errors() {
         .unwrap();
     for target in ["does-not-exist", id] {
         let result = execution
-            .execute("agent.finish.wait.request", json!({"agentId":target}))
+            .execute(Operation::Wait, json!({"agentId":target}))
             .await
             .unwrap();
         assert_eq!(result["status"], "error");
@@ -34,7 +34,7 @@ async fn in_flight_wait_keeps_final_text_after_auto_archive_but_later_wait_is_st
     let (execution, _) = worker(&fixture);
     let created = execution
         .execute(
-            "agent.create.request",
+            Operation::Create,
             json!({"config":{"provider":"codex","cwd":fixture.cwd},
                 "initialPrompt":"hang","autoArchive":true}),
         )
@@ -45,14 +45,14 @@ async fn in_flight_wait_keeps_final_text_after_auto_archive_but_later_wait_is_st
     let target = id.clone();
     let waiting = tokio::spawn(async move {
         waiter
-            .execute("agent.finish.wait.request", json!({"agentId":target}))
+            .execute(Operation::Wait, json!({"agentId":target}))
             .await
     });
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(!waiting.is_finished());
     execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"final answer","activeTurnBehavior":"steer"}),
         )
         .await
@@ -62,7 +62,7 @@ async fn in_flight_wait_keeps_final_text_after_auto_archive_but_later_wait_is_st
     assert_eq!(result["lastMessage"], "Echo: final answer");
     assert!(result["final"]["archivedAt"].is_string());
     let later = execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     assert_eq!(later["status"], "idle");
@@ -108,12 +108,12 @@ async fn pending_permission_finishes_a_wait_without_canceling_the_native_turn() 
     let created = create(&execution, &fixture).await;
     let id = created["agentId"].as_str().unwrap();
     let first = execution
-        .execute("agent.list.request", json!({"scope":"active","sync":{}}))
+        .execute(Operation::List, json!({"scope":"active","sync":{}}))
         .await
         .unwrap();
     execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"permit-command"}),
         )
         .await
@@ -121,7 +121,7 @@ async fn pending_permission_finishes_a_wait_without_canceling_the_native_turn() 
     let permission = controls::pending(&execution, id).await;
     let synchronized = execution
         .execute(
-            "agent.list.request",
+            Operation::List,
             json!({"scope":"active","sync":{
                 "generation":first["sync"]["generation"],"afterSeq":first["sync"]["headSeq"]
             }}),
@@ -140,10 +140,7 @@ async fn pending_permission_finishes_a_wait_without_canceling_the_native_turn() 
     );
     assert_eq!(synced["agent"]["providerUnavailable"], false);
     let waited = execution
-        .execute(
-            "agent.finish.wait.request",
-            json!({"agentId":id,"timeoutMs":100}),
-        )
+        .execute(Operation::Wait, json!({"agentId":id,"timeoutMs":100}))
         .await
         .unwrap();
     assert_eq!(waited["status"], "permission", "{waited}");
@@ -154,14 +151,14 @@ async fn pending_permission_finishes_a_wait_without_canceling_the_native_turn() 
     );
     execution
         .execute(
-            "agent.permission.resolve.request",
+            Operation::Permission,
             json!({"agentId":id,"requestId":permission["id"],"response":{"behavior":"allow"}}),
         )
         .await
         .unwrap();
     assert_eq!(
         execution
-            .execute("agent.finish.wait.request", json!({"agentId":id}))
+            .execute(Operation::Wait, json!({"agentId":id}))
             .await
             .unwrap()["status"],
         "idle"
@@ -176,33 +173,21 @@ async fn waits_accept_longer_explicit_timeouts_and_omit_stale_messages_on_timeou
     let created = create(&execution, &fixture).await;
     let id = created["agentId"].as_str().unwrap();
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"finished"}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":"finished"}))
         .await
         .unwrap();
     let finished = execution
-        .execute(
-            "agent.finish.wait.request",
-            json!({"agentId":id,"timeoutMs":60_000}),
-        )
+        .execute(Operation::Wait, json!({"agentId":id,"timeoutMs":60_000}))
         .await
         .unwrap();
     assert_eq!(finished["status"], "idle");
     assert_eq!(finished["lastMessage"], "Echo: finished");
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"hang"}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":"hang"}))
         .await
         .unwrap();
     let timed_out = execution
-        .execute(
-            "agent.finish.wait.request",
-            json!({"agentId":id,"timeoutMs":1}),
-        )
+        .execute(Operation::Wait, json!({"agentId":id,"timeoutMs":1}))
         .await
         .unwrap();
     assert_eq!(timed_out["status"], "timeout");
@@ -211,20 +196,17 @@ async fn waits_accept_longer_explicit_timeouts_and_omit_stale_messages_on_timeou
     for timeout in [0, 9_007_199_254_740_992_u64] {
         assert_eq!(
             execution
-                .execute(
-                    "agent.finish.wait.request",
-                    json!({"agentId":id,"timeoutMs":timeout})
-                )
+                .execute(Operation::Wait, json!({"agentId":id,"timeoutMs":timeout}))
                 .await,
             Err(ErrorCode::InvalidMessage)
         );
     }
     execution
-        .execute("agent.cancel.request", json!({"agentId":id}))
+        .execute(Operation::Cancel, json!({"agentId":id}))
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     execution.shutdown().await.unwrap();

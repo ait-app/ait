@@ -20,7 +20,6 @@ pub(super) fn implemented_methods() -> impl Iterator<Item = model::methods::Meth
         .chain(filesystem::implemented_methods())
         .chain(provider::implemented_methods())
         .chain(terminal::implemented_methods())
-        .chain(relay::rpc::METHODS.iter().copied())
         .chain(crate::publication::METHODS.iter().copied())
         .chain(crate::shares::rpc::METHODS.iter().copied())
 }
@@ -62,6 +61,12 @@ const FEATURES: &[&str] = &[
     // The `super_workspace` creation source: one Workspace holding a worktree of each
     // selected project (ADR-1160).
     "workspace-super-v1",
+    // `workspace.member.add` and `workspace.member.remove` edit the projects of a super
+    // workspace (ADR-1236).
+    "workspace-super-members-v1",
+    // `workspace.turn.rewind` and `workspace.turn.fork` use the checkpoints that turns in
+    // LayerFS worktrees leave in the Timeline (ADR-1278).
+    "workspace-turn-checkpoints-v1",
 ];
 
 /// macOS and Linux can confine Agent writes (ADR-215, ADR-340); other hosts reject sandboxed

@@ -11,6 +11,7 @@ import { createProjectIconTarget } from "@/projects/icon-target";
 import { settingsStyles } from "@/styles/settings";
 import { openProjectSettings } from "@/navigation/settings-navigation";
 import type { ProjectHostEntry, ProjectSummary } from "@/utils/projects";
+import { isSuperWorkspaceProject } from "@/projects/workspace-structure";
 import { projectMonogram } from "@/utils/display-initial";
 
 interface ProjectsScreenProps {
@@ -27,11 +28,14 @@ export default function ProjectsScreen({ serverId }: ProjectsScreenProps) {
   const { projects, hostErrors, isLoading } = useProjects();
   const hostProjects = useMemo<HostProject[]>(
     () =>
-      projects.flatMap((project) =>
-        project.hosts
-          .filter((host) => host.serverId === serverId)
-          .map((host) => ({ project, host })),
-      ),
+      projects
+        // It only groups super workspaces, so there is nothing to manage.
+        .filter((project) => !isSuperWorkspaceProject(project))
+        .flatMap((project) =>
+          project.hosts
+            .filter((host) => host.serverId === serverId)
+            .map((host) => ({ project, host })),
+        ),
     [projects, serverId],
   );
   const scopedErrors = hostErrors.filter((error) => error.serverId === serverId);

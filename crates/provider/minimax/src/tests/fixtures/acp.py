@@ -42,6 +42,11 @@ awaiting_permission = False
 awaiting_questionnaire = False
 # Like native 0.7.7, a cancelled Turn keeps ending after its prompt answered `cancelled`.
 refusals = 0
+# A `/mcp` listing that `project-mcp-held` leaves unanswered until the prompt is cancelled.
+held = None
+commands = [{"name": "compact", "description": "Compact the conversation"}]
+if scenario.startswith("project-mcp") and scenario != "project-mcp-unlisted":
+    commands.append({"name": "mcp", "description": "List MCP servers"})
 
 
 def send(value):
@@ -71,7 +76,13 @@ def options():
         )
     if scenario == "variants":
         result[1]["options"] = VARIANTS
-    if model in ("minimax/flash", FLASH_THINKING):
+    if scenario == "direct-api-key":
+        # Native 0.9.2 offers only the levels of the Open Platform API on this route.
+        result.append({"id": "thinkingEffort", "category": "thought_level", "type": "select",
+                       "name": "Thinking effort", "options": [
+                           {"value": "low", "name": "Low"}, {"value": "high", "name": "High"}],
+                       "currentValue": "low" if thinking_effort == "low" else "high"})
+    elif model in ("minimax/flash", FLASH_THINKING):
         result.append({"id": "thinkingEffort", "category": "thought_level", "type": "select",
                        "name": "Thinking effort", "currentValue": thinking_effort, "options": [
                            {"value": "default", "name": "Default"},
@@ -114,6 +125,8 @@ for line in sys.stdin:
         elif scenario.startswith("steer"):
             initialized["_meta"] = {"minimax-code/extensions": {
                 "version": 1, "methods": ["mcode/session/steer"]}}
+        elif scenario.startswith("project-mcp"):
+            initialized["_meta"] = {"promptQueueing": {"supported": scenario != "project-mcp-unqueued"}}
         reply(identity, initialized)
     elif method in ("session/new", "session/resume"):
         if scenario == "auth":
@@ -122,6 +135,8 @@ for line in sys.stdin:
             if method == "session/resume":
                 assert params["sessionId"] == session_id
             reply(identity, {"sessionId": session_id, "configOptions": options(), "modes": {"currentModeId":mode,"availableModes":[{"id":"default","name":"Default"},{"id":"plan","name":"Plan"}]}})
+            if scenario.startswith("project-mcp"):
+                update({"sessionUpdate": "available_commands_update", "availableCommands": commands})
     elif method == "session/set_mode":
         mode = params["modeId"]
         reply(identity, {})
@@ -143,8 +158,19 @@ for line in sys.stdin:
             permission_mode = params["value"]
         update({"sessionUpdate": "config_option_update", "configOptions": options()})
         reply(identity, {"configOptions": options()})
+    elif method == "session/prompt" and params["prompt"][0].get("text") == "/mcp":
+        if scenario == "project-mcp-held":
+            held = identity
+        elif scenario == "project-mcp-refused":
+            send({"id": identity, "error": {"code": -32603, "message": "Internal error"}})
+        else:
+            state = "enabled" if (root / "approved").exists() else "pending approval"
+            update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text":
+                f"MCP servers \u00b7 2\n- docs \u2014 {state} \u00b7 stdio \u2014 {root}/.mcp.json\n"
+                "- ait \u2014 enabled \u00b7 http"}})
+            reply(identity, {"stopReason": "end_turn"})
     elif method == "session/prompt":
-        update({"sessionUpdate": "available_commands_update", "availableCommands": []})
+        update({"sessionUpdate": "available_commands_update", "availableCommands": commands})
         if refusals:
             refusals -= 1
             # The ending Turn still reports state before the refusal.
@@ -279,6 +305,9 @@ for line in sys.stdin:
         if scenario != "ignore-cancel" and not awaiting_permission and not awaiting_questionnaire:
             reply(active, {"stopReason": "cancelled"})
             refusals = {"ending-turn": 2, "stuck-turn": 1000}.get(scenario, 0)
+            if held is not None:
+                reply(held, {"stopReason": "cancelled"})
+                held = None
     elif method == "session/close":
         reply(identity, {})
     elif identity == "permission":

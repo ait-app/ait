@@ -4,9 +4,7 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
-use domain::workspace::provisioning::{
-    Checkout, DirectorySourceError, LEGACY_PROJECT_CONFIG_FILE_NAME, PROJECT_CONFIG_FILE_NAME,
-};
+use domain::workspace::provisioning::{Checkout, DirectorySourceError, PROJECT_CONFIG_FILE_NAME};
 use model::workspace::provisioning::DirectorySource;
 use serde_json::Value;
 
@@ -19,19 +17,9 @@ pub struct LocalDirectorySource;
 impl DirectorySource for LocalDirectorySource {
     fn uncommitted_worktree_setup(&self, root: &str, config: Option<&Value>) -> Option<bool> {
         let root = Path::new(root);
-        let entries = git_command::run(
-            root,
-            &[
-                "ls-tree",
-                "HEAD",
-                "--",
-                PROJECT_CONFIG_FILE_NAME,
-                LEGACY_PROJECT_CONFIG_FILE_NAME,
-            ],
-        )
-        .ok()?;
-        // Git sorts ait.json before the legacy paseo.json. Read the exact blob
-        // from this tree even if the branch advances during the comparison.
+        let entries =
+            git_command::run(root, &["ls-tree", "HEAD", "--", PROJECT_CONFIG_FILE_NAME]).ok()?;
+        // Read the exact blob from this tree even if HEAD moves during the comparison.
         let committed = match entries.lines().next() {
             None => None,
             Some(entry) => {
@@ -68,7 +56,7 @@ impl DirectorySource for LocalDirectorySource {
                 current_branch: None,
                 remote_url: None,
                 worktree_root: None,
-                is_paseo_owned_worktree: false,
+                is_managed_worktree: false,
                 main_repo_root: None,
             });
         }
@@ -94,7 +82,7 @@ impl DirectorySource for LocalDirectorySource {
             current_branch,
             remote_url,
             worktree_root: Some(path_text(&worktree_root)?),
-            is_paseo_owned_worktree: false,
+            is_managed_worktree: false,
             main_repo_root,
         })
     }

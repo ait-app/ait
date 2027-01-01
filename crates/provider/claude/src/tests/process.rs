@@ -429,6 +429,42 @@ async fn permission_and_question_roundtrips_are_scoped_and_stale_responses_rejec
 }
 
 #[tokio::test]
+async fn safety_checks_are_marked_only_while_the_session_bypasses_permissions() {
+    let (_root, client, spec) = fixture();
+    let mut session = client.create_session(&spec).await.unwrap();
+    for (mode, marked) in [
+        ("default", false),
+        ("bypassPermissions", true),
+        ("auto", false),
+    ] {
+        let mut config = spec.config.clone();
+        config.mode_id = Some(mode.to_owned());
+        session.start_turn("permission", &config).await.unwrap();
+        let request = loop {
+            if let AgentTurnEvent::PermissionRequested(request) =
+                next(session.as_mut()).await.unwrap()
+            {
+                break request;
+            }
+        };
+        assert_eq!(
+            request["metadata"]["decisionReason"],
+            "Fixture safety check"
+        );
+        assert_eq!(request["metadata"]["bypassSafetyCheck"] == true, marked);
+        session
+            .respond_permission(
+                request["id"].as_str().unwrap(),
+                &json!({"behavior":"allow"}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(finish(session.as_mut()).await, "Allowed");
+    }
+    session.close().await.unwrap();
+}
+
+#[tokio::test]
 async fn cancellation_reaps_query_and_next_turn_resumes_same_session() {
     let (root, client, spec) = fixture();
     let mut session = client.create_session(&spec).await.unwrap();
@@ -512,6 +548,23 @@ async fn native_result_errors_and_initialize_deadlines_are_not_successes() {
 }
 
 #[tokio::test]
+async fn discovery_reports_the_effort_the_cli_applies_by_default() {
+    let (root, client, spec) = fixture();
+    let default_efforts = async || {
+        let models = client.discover(&spec.cwd).await.unwrap().models;
+        models
+            .iter()
+            .map(|model| model["defaultThinkingOptionId"].clone())
+            .collect::<Vec<_>>()
+    };
+
+    // The second model lists no effort levels, so it has no default either.
+    assert_eq!(default_efforts().await, [json!("high"), Value::Null]);
+    std::fs::write(root.path().join("no-get-settings"), "").unwrap();
+    assert_eq!(default_efforts().await, [Value::Null, Value::Null]);
+}
+
+#[tokio::test]
 #[ignore = "requires a locally installed Claude Code CLI; sends no model request"]
 async fn installed_claude_control_protocol_discovers_models_without_inference() {
     let root = tempfile::tempdir().unwrap();
@@ -529,6 +582,16 @@ async fn installed_claude_control_protocol_discovers_models_without_inference() 
             .models
             .iter()
             .all(|model| model["provider"] == "claude")
+    );
+    let options = |model: &Value| model["thinkingOptions"].as_array().unwrap().clone();
+    assert!(
+        models
+            .models
+            .iter()
+            .filter(|model| !options(model).is_empty())
+            .all(|model| options(model)
+                .iter()
+                .any(|option| option["id"] == model["defaultThinkingOptionId"]))
     );
 }
 

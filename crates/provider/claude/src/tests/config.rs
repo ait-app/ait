@@ -210,3 +210,31 @@ fn model_controls_follow_what_the_cli_reports() {
         }
     }
 }
+
+/// The rows Claude Code 2.1.354 sends for its 5.6 models, whose efforts start at medium.
+#[test]
+fn claude_5_6_models_start_at_medium_and_cannot_turn_thinking_off() {
+    let efforts = ["low", "medium", "high", "xhigh", "max"];
+    let response = json!({"models":[
+        {"value":"default","resolvedModel":"claude-opus-5-6","displayName":"Default (recommended)",
+            "supportedEffortLevels":efforts,"supportsThinkingOff":false},
+        {"value":"sonnet","resolvedModel":"claude-sonnet-5-6","displayName":"Sonnet",
+            "supportedEffortLevels":efforts,"supportsThinkingOff":false}]});
+
+    for mut model in config::models(&response).unwrap() {
+        assert!(config::has_efforts(&model));
+        assert_eq!(model["thinkingOptions"][0]["id"], "low");
+
+        config::set_default_effort(&mut model, &json!({"applied":{"effort":"medium"}}));
+        assert_eq!(model["defaultThinkingOptionId"], "medium");
+        // An effort the model does not list, or none at all, changes nothing.
+        for settings in [
+            json!({"applied":{"effort":"extreme"}}),
+            json!({"applied":{"effort":null}}),
+            json!({}),
+        ] {
+            config::set_default_effort(&mut model, &settings);
+            assert_eq!(model["defaultThinkingOptionId"], "medium");
+        }
+    }
+}

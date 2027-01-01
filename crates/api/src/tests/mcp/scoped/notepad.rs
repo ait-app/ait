@@ -271,69 +271,40 @@ async fn a_conversation_restricted_to_its_own_work_may_not_use_the_shared_notepa
 }
 
 #[tokio::test]
-async fn retired_names_still_call_their_tools_but_are_not_listed() {
+async fn retired_tool_names_and_arguments_are_rejected() {
     let scoped = Scoped::start().await;
     let agent = scoped.agent(json!({})).await;
     let tools = scoped.tools(TOKEN).await;
-    for retired in [
-        "list_agents",
-        "update_agent",
-        "kill_agent",
-        "report_progress",
+    assert!(tools.contains("agent_list") && tools.contains("agent_archive"));
+    for (retired, arguments) in [
+        ("list_agents", json!({})),
+        ("update_agent", json!({"agentId":agent,"name":"Renamed"})),
+        ("kill_agent", json!({"agentId":agent})),
     ] {
         assert!(!tools.contains(retired), "{retired}");
+        rejected(
+            &scoped.call(TOKEN, None, retired, arguments).await,
+            "Unknown or unavailable tool",
+        );
     }
-    assert!(tools.contains("agent_list") && tools.contains("agent_archive"));
-
-    structured(&scoped.call(TOKEN, None, "list_agents", json!({})).await);
-    let renamed = scoped
-        .call(
-            TOKEN,
-            None,
-            "update_agent",
-            json!({"agentId":agent,"name":"Renamed"}),
-        )
-        .await;
-    structured(&renamed);
-    let status = scoped
-        .call(TOKEN, None, "get_agent_status", json!({"agentId":agent}))
-        .await;
-    assert_eq!(structured(&status)["snapshot"]["title"], "Renamed");
-    // The current name takes the current argument only.
-    rejected(
-        &scoped
-            .call(
-                TOKEN,
-                None,
-                "agent_update",
-                json!({"agentId":agent,"name":"Again"}),
-            )
-            .await,
-        "Arguments do not match the tool input schema",
-    );
-    let killed = scoped
-        .call(TOKEN, None, "kill_agent", json!({"agentId":agent}))
-        .await;
-    assert!(structured(&killed)["archivedAt"].is_string());
-
-    rejected(
-        &scoped.call(TOKEN, None, "no_such_tool", json!({})).await,
-        "Unknown or unavailable tool",
-    );
-    // A retired name grants nothing its tool does not: the Bot has no terminals group.
+    for (tool, arguments) in [
+        ("agent_update", json!({"agentId":agent,"name":"Again"})),
+        ("schedule_update", json!({"id":"s","mode":"default"})),
+    ] {
+        rejected(
+            &scoped.call(TOKEN, None, tool, arguments).await,
+            "Arguments do not match the tool input schema",
+        );
+    }
     scoped.setup(codex_modes(&["auto"])).await;
     let owner = scoped.owner_credential().await;
     rejected(
         &scoped
-            .call(&owner, None, "create_terminal", json!({}))
+            .call(&owner, None, "workspace_overview", json!({}))
             .await,
         "Unknown or unavailable tool",
     );
-    structured(
-        &scoped
-            .call(&owner, None, "workspace_overview", json!({}))
-            .await,
-    );
+    structured(&scoped.call(&owner, None, "bot_overview", json!({})).await);
     scoped.stop().await;
 }
 
@@ -389,13 +360,13 @@ async fn heartbeat_list_returns_only_the_callers_heartbeats() {
             .call(
                 TOKEN,
                 Some(&first),
-                "delete_heartbeat",
-                json!({"id":heartbeat}),
+                "heartbeat_delete",
+                json!({"heartbeatId":heartbeat}),
             )
             .await,
     );
     let another = scoped
-        .call(TOKEN, Some(&first), "create_heartbeat", create)
+        .call(TOKEN, Some(&first), "heartbeat_create", create)
         .await;
     let another = structured(&another)["schedule"]["id"]
         .as_str()

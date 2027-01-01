@@ -191,6 +191,26 @@ pub(super) fn models(response: &Value) -> Result<Vec<Value>, AgentSessionError> 
         .collect()
 }
 
+/// Whether the CLI listed effort levels for `model`, beyond the "off" that Ait adds.
+pub(super) fn has_efforts(model: &Value) -> bool {
+    model["thinkingOptions"]
+        .as_array()
+        .is_some_and(|options| options.iter().any(|option| option["id"] != "off"))
+}
+
+/// Mark the effort Claude Code would pick for `model` as its default. `settings` is the CLI's
+/// `get_settings` answer while that model is selected; an effort the model does not list is
+/// ignored.
+pub(super) fn set_default_effort(model: &mut Value, settings: &Value) {
+    let effort = &settings["applied"]["effort"];
+    if model["thinkingOptions"]
+        .as_array()
+        .is_some_and(|options| options.iter().any(|option| option["id"] == *effort))
+    {
+        model["defaultThinkingOptionId"] = effort.clone();
+    }
+}
+
 pub(super) fn commands(response: &Value) -> Result<Vec<Value>, AgentSessionError> {
     let mut commands = response["commands"].as_array().filter(|values| values.len() <= 4096)
         .ok_or(AgentSessionError::Failed)?.iter().map(|command| {

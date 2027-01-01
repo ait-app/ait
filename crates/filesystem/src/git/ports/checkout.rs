@@ -46,6 +46,7 @@ pub(crate) struct CheckoutBranchStatus {
 }
 
 /// Git/non-Git checkout status; the default is the status of a directory outside Git.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CheckoutStatus {
     /// Whether Git metadata was found.
@@ -76,6 +77,8 @@ pub struct CheckoutStatus {
     pub(crate) remote_url: Option<String>,
     /// Whether the checkout is below the server-managed worktree root.
     pub(crate) is_managed_worktree: bool,
+    /// Whether an isolated copy of this directory outside Git can be made; `false` in Git.
+    pub(crate) can_isolate_directory: bool,
 }
 
 /// Diff comparison mode.

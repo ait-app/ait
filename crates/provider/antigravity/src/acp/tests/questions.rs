@@ -231,3 +231,104 @@ async fn a_form_the_question_ui_cannot_show_is_refused_so_agy_asks_in_chat() {
     );
     session.close().await.unwrap();
 }
+
+#[tokio::test]
+async fn a_permission_check_on_the_question_step_is_followed_by_the_question() {
+    let (directory, client, spec) = fixture("");
+    let mut session = open(&client, &spec, None).await.unwrap();
+    session
+        .start_turn("question-permission", &spec.config)
+        .await
+        .unwrap();
+
+    let approval = permission(&mut session).await;
+    assert_eq!(approval["kind"], "tool");
+    assert_eq!(approval["metadata"]["toolCallId"], "ask");
+    session
+        .respond_permission(
+            approval["id"].as_str().unwrap(),
+            &json!({"behavior":"allow","selectedActionId":"allow"}),
+        )
+        .await
+        .unwrap();
+
+    let question = permission(&mut session).await;
+    assert_eq!(question["kind"], "question");
+    assert_eq!(question["metadata"]["toolCallId"], "ask");
+    assert_eq!(session.pending_permissions(), vec![question.clone()]);
+    session
+        .respond_permission(
+            question["id"].as_str().unwrap(),
+            &json!({"behavior":"allow","updatedInput":{"answers":{"Q1":"SQLite"}}}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        finish(&mut session).await.last(),
+        Some(&AgentTurnEvent::Completed(Some(
+            "question accept q1=opt-lite".to_owned()
+        )))
+    );
+    assert_eq!(
+        reply(&directory)[0]["result"],
+        json!({"action":"accept","content":{"q1":"opt-lite"}})
+    );
+    session.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_question_withdraws_the_unanswered_approval_of_its_own_step_only() {
+    let (directory, client, spec) = fixture("");
+    let mut session = open(&client, &spec, None).await.unwrap();
+    session
+        .start_turn("question-supersedes", &spec.config)
+        .await
+        .unwrap();
+    let approval = permission(&mut session).await;
+    let other = permission(&mut session).await;
+    assert_eq!(approval["metadata"]["toolCallId"], "ask");
+    assert_eq!(other["metadata"]["toolCallId"], "file");
+
+    // The withdrawal is published before the question that replaces the approval.
+    let mut withdrawn = Vec::new();
+    let question = loop {
+        match next(&mut session).await {
+            AgentTurnEvent::PermissionResolved(id) => withdrawn.push(id),
+            AgentTurnEvent::PermissionRequested(request) => break request,
+            event => assert!(!turn::terminal(&event), "{event:?}"),
+        }
+    };
+    let stale = approval["id"].as_str().unwrap();
+    assert_eq!(question["kind"], "question");
+    assert_eq!(withdrawn, [stale]);
+    let pending = session.pending_permissions();
+    assert_eq!(pending.len(), 2);
+    assert!(pending.contains(&other) && pending.contains(&question));
+
+    // A late choice is refused without a reply to AGY or a denial card for the running step.
+    assert_eq!(
+        session
+            .respond_permission(stale, &json!({"behavior":"deny"}))
+            .await,
+        Err(AgentSessionError::Rejected)
+    );
+    session
+        .respond_permission(
+            question["id"].as_str().unwrap(),
+            &json!({"behavior":"allow","updatedInput":{"answers":{"Q1":"SQLite"}}}),
+        )
+        .await
+        .unwrap();
+    let events = finish(&mut session).await;
+    assert!(matches!(events.last(), Some(AgentTurnEvent::Completed(_))));
+    assert!(!events.iter().any(|event| matches!(event,
+        AgentTurnEvent::Timeline(entry) if entry.item["type"] == "notification"
+    )));
+    assert!(
+        logs(&directory)
+            .iter()
+            .all(|frame| frame["rpc"]["id"] != 40)
+    );
+    session.close().await.unwrap();
+}

@@ -3,6 +3,7 @@
 mod catalog;
 mod config;
 mod file_changes;
+mod project_mcp;
 mod questions;
 mod quota;
 mod session;

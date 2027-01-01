@@ -15,6 +15,8 @@ paths:
 
 # ADR-150：所有 Provider 的上下文压缩生命周期提示
 
+- 修订说明（2026-12-27）：0.4.0 已移除 OpenCode 1.18 的 HTTP 与 SSE 补充观测。2.x 沿用 ACP，保留已验证归属的子会话终态核对。见[OpenCode 规格](../../architecture/providers/README.md#opencode)。
+
 ## 背景
 
 聊天已有压缩完成提示和加载样式，但 Provider 未统一投影开始事件。

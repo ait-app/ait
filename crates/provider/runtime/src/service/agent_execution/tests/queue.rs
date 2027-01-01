@@ -9,7 +9,7 @@ async fn send_queue_update_and_keep_queue_cancel_expose_host_queue_projection() 
 
     let started = execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId": id, "text": "hang", "messageId": "m-start"}),
         )
         .await
@@ -20,7 +20,7 @@ async fn send_queue_update_and_keep_queue_cancel_expose_host_queue_projection() 
 
     let queued = execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({
                 "agentId": id,
                 "text": "queued first",
@@ -35,7 +35,7 @@ async fn send_queue_update_and_keep_queue_cancel_expose_host_queue_projection() 
     assert_eq!(queued["placement"], "queued");
 
     let agent = execution
-        .execute("agent.get.request", json!({"agentId": id}))
+        .execute(Operation::Get, json!({"agentId": id}))
         .await
         .unwrap();
     assert_eq!(
@@ -56,7 +56,7 @@ async fn send_queue_update_and_keep_queue_cancel_expose_host_queue_projection() 
 
     let edited = execution
         .execute(
-            "agent.queue.update.request",
+            Operation::QueueUpdate,
             json!({
                 "agentId": id,
                 "messageId": "m-q1",
@@ -70,21 +70,18 @@ async fn send_queue_update_and_keep_queue_cancel_expose_host_queue_projection() 
     assert_eq!(edited["queue"]["nextTurn"][0]["text"], "edited first");
 
     execution
-        .execute(
-            "agent.cancel.request",
-            json!({"agentId": id, "keepQueue": true}),
-        )
+        .execute(Operation::Cancel, json!({"agentId": id, "keepQueue": true}))
         .await
         .unwrap();
     let finished = execution
-        .execute("agent.finish.wait.request", json!({"agentId": id}))
+        .execute(Operation::Wait, json!({"agentId": id}))
         .await
         .unwrap();
     assert_eq!(finished["lastMessage"], "Echo: edited first");
 
     let missing = execution
         .execute(
-            "agent.queue.update.request",
+            Operation::QueueUpdate,
             json!({"agentId": id, "messageId": "m-q1", "action": "remove"}),
         )
         .await

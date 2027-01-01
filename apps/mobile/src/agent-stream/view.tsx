@@ -5,6 +5,10 @@ import {
   formatOrchestrationPhaseFact,
   readOrchestrationRuntimeInfo,
 } from "@/agent-controls/orchestration";
+import {
+  formatWaitingBackgroundTasksFact,
+  readBackgroundTasks,
+} from "@/composer/background-tasks-model";
 import { PermissionRequestCard } from "@/components/permission-request-card";
 import { useRetainedPermissions } from "./use-retained-permissions";
 import { ChatFind, ChatFindExpansion } from "@/agent-stream/chat-find";
@@ -562,14 +566,25 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         return next;
       });
     }, []);
+    const checkpointWorkspaceId = readOnly ? undefined : context.workspaceId;
     const turnChangesActions = useMemo<TurnChangesActions>(
       () => ({
         cwd: context.cwd,
+        workspace: checkpointWorkspaceId
+          ? { serverId: resolvedServerId, workspaceId: checkpointWorkspaceId }
+          : null,
         expandedKeys: expandedTurnChangeKeys,
         onExpandedChange: setTurnChangesExpanded,
         onOpenFile: handleOpenTurnChangedFile,
       }),
-      [context.cwd, expandedTurnChangeKeys, handleOpenTurnChangedFile, setTurnChangesExpanded],
+      [
+        checkpointWorkspaceId,
+        context.cwd,
+        expandedTurnChangeKeys,
+        handleOpenTurnChangedFile,
+        resolvedServerId,
+        setTurnChangesExpanded,
+      ],
     );
 
     const handleForkAssistantTurn: AssistantTurnForkHandler = useStableEvent(
@@ -1128,6 +1143,10 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       () => readOrchestrationRuntimeInfo(rawRuntimeInfo),
       [rawRuntimeInfo],
     );
+    const backgroundTasks = useMemo(
+      () => readBackgroundTasks(rawRuntimeInfo?.extra?.backgroundTasks),
+      [rawRuntimeInfo],
+    );
     const orchestrationSelection = useSessionStore(
       useShallow((state) => {
         const session = serverId ? state.sessions[serverId] : undefined;
@@ -1152,6 +1171,10 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         }),
       [isHostDisconnected, orchestration, orchestrationSelection, t],
     );
+    const waitingStatusLabel = useMemo(
+      () => (isHostDisconnected ? null : formatWaitingBackgroundTasksFact(backgroundTasks, t)),
+      [backgroundTasks, isHostDisconnected, t],
+    );
     let bottomTurnChanges: TurnChanges | null = null;
     if (isTurnActive) {
       bottomTurnChanges = turnChangesIndex.latest;
@@ -1164,6 +1187,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
           <TurnFooter
             isRunning={isTurnActive}
             inFlightTurnStartedAt={baseRenderModel.turnTiming.runningStartedAt}
+            waitingStatusLabel={waitingStatusLabel}
             orchestrationPhaseLabel={orchestrationPhaseLabel}
             host={bottomTurnFooterHost}
             changes={bottomTurnChanges}
@@ -1179,6 +1203,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         readOnly,
         isTurnActive,
         baseRenderModel.turnTiming.runningStartedAt,
+        waitingStatusLabel,
         orchestrationPhaseLabel,
         bottomTurnFooterHost,
         bottomTurnChanges,

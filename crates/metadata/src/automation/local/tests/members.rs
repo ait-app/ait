@@ -247,3 +247,36 @@ fn closing_the_workspace_stops_setup_for_every_member() {
     assert!(!root.path().join("web/ran.txt").exists());
     assert!(automation.setup_snapshot("wks_closing").is_none());
 }
+
+#[test]
+fn whoever_sees_a_setup_finish_can_start_the_next_one() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let workspace = super_workspace(
+        root.path(),
+        "wks_next",
+        &[("api", r#"{"worktree":{"setup":["touch ran.txt"]}}"#)],
+    );
+    let mut automation = automation();
+    let runner = Arc::new(Mutex::new(None::<LocalWorkspaceAutomation>));
+    let (sender, finished) = std::sync::mpsc::channel();
+    let (next, taken) = (workspace.clone(), runner.clone());
+    // The sink runs inside the publication of the final snapshot, before the run returns.
+    automation.set_event_sink(Arc::new(move |event| {
+        if let AutomationEvent::Setup { snapshot, .. } = event
+            && snapshot.lifecycle == SetupLifecycle::Completed
+            && let Some(automation) = lock(&taken).take()
+        {
+            sender
+                .send((automation.start_setup(&next), automation))
+                .expect("the test waits");
+        }
+    }));
+    let mut held = lock(&runner);
+    let started = automation.start_setup(&workspace).expect("start");
+    *held = Some(automation);
+    drop(held);
+    assert!(started);
+    // The runtime comes back with the answer, so that it outlives the second run's start.
+    let (again, _automation) = finished.recv().expect("completion");
+    assert_eq!(again, Ok(true));
+}

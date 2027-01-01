@@ -9,11 +9,11 @@ async fn create_environment_reaches_only_its_codex_process_and_is_not_persisted_
     let (execution, registry) = worker_with_creations(&fixture, creations);
     let request = json!({"idempotencyKey":"environment-create","config":{"provider":"codex","cwd":fixture.cwd},"env":{"AIT_TEST_AGENT_ENV":"private-fixture-value"}});
     let created = execution
-        .execute("agent.create.request", request.clone())
+        .execute(Operation::Create, request.clone())
         .await
         .unwrap();
     let retried = execution
-        .execute("agent.create.request", request.clone())
+        .execute(Operation::Create, request.clone())
         .await
         .unwrap();
     assert_eq!(created["agentId"], retried["agentId"]);
@@ -36,12 +36,7 @@ async fn create_environment_reaches_only_its_codex_process_and_is_not_persisted_
     );
     let mut changed = request;
     changed["env"]["AIT_TEST_AGENT_ENV"] = json!("different");
-    assert!(
-        execution
-            .execute("agent.create.request", changed)
-            .await
-            .is_err()
-    );
+    assert!(execution.execute(Operation::Create, changed).await.is_err());
     std::fs::write(fixture.cwd.join("native-environment.jsonl"), "").unwrap();
     create(&execution, &fixture).await;
     assert!(environment_values(&fixture).iter().all(Value::is_null));
@@ -64,7 +59,7 @@ async fn invalid_environment_is_rejected_before_creation_receipts_or_native_laun
         assert_eq!(
             execution
                 .execute(
-                    "agent.create.request",
+                    Operation::Create,
                     json!({"config":{"provider":"codex","cwd":fixture.cwd},"env":env})
                 )
                 .await,

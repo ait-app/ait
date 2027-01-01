@@ -11,6 +11,8 @@ use chrono as _;
 use criterion as _;
 use domain as _;
 use filesystem as _;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use git_layerfs as _;
 use http as _;
 use http_body_util as _;
 #[cfg(unix)]

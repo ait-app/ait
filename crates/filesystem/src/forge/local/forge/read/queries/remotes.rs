@@ -2,9 +2,9 @@
 //! The base of a pull request and the remote that receives the branch may differ.
 use std::path::Path;
 
+use super::super::super::command::{git_command, run_command_with_codes};
 use super::super::super::{
-    CommandFamily, LocalForge, READ_TIMEOUT, git_command, git_optional, git_required, parse_remote,
-    resolver, run_command_with_codes,
+    CommandFamily, LocalForge, READ_TIMEOUT, git_optional, git_required, parse_remote, resolver,
 };
 
 fn rank(name: &str) -> usize {

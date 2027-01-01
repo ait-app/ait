@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use domain::workspace::records::PersistedWorkspaceRecord;
 use domain::workspace::worktrees::{DirectoryGit, WorktreeAction, WorktreeCreation};
 use model::workspace::worktrees::WorktreeProvisioning;
 
@@ -145,6 +146,11 @@ fn required(value: &str) -> Result<(), ErrorCode> {
     Ok(())
 }
 
+/// Whether `workspace` stays when the automatically archived Agent it was created for ends.
+fn outlives_agent(workspace: Option<&PersistedWorkspaceRecord>) -> bool {
+    workspace.is_some_and(PersistedWorkspaceRecord::is_isolated_directory)
+}
+
 impl ExecutionState {
     pub(super) async fn prepare_directory_git(
         &self,
@@ -236,6 +242,8 @@ impl ExecutionState {
         .map_err(|_| ErrorCode::RegistryIo)
     }
 
+    /// Archive the Agent `id` when its first turn ends, with the worktree Workspace created for
+    /// it. An isolated directory stays: its changes exist nowhere else until a user applies them.
     pub(super) fn arm_auto_archive(
         &mut self,
         id: &str,
@@ -243,7 +251,11 @@ impl ExecutionState {
         created_worktree: bool,
     ) -> Result<(), ErrorCode> {
         self.owners.arm_auto_archive(id);
-        if created_worktree {
+        let record = self
+            .workspaces
+            .get(workspace)
+            .map_err(|_| ErrorCode::RegistryIo)?;
+        if created_worktree && !outlives_agent(record.as_ref()) {
             let provisioning = self.shared_worktrees()?;
             self.manager.auto_archive_worktree_on_finish(
                 id.to_owned(),

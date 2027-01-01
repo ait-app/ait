@@ -312,6 +312,7 @@ export function useAgentInputDraft(input: UseAgentInputDraftInput): AgentInputDr
 
   const {
     features: draftFeatures,
+    cloudEnvironmentEditor,
     computerUseAvailable,
     featureValues: draftFeatureValues,
     setFeatureValue: setDraftFeatureValue,
@@ -564,6 +565,7 @@ export function useAgentInputDraft(input: UseAgentInputDraftInput): AgentInputDr
           }
         : null,
       agentControls: {
+        cloudEnvironmentEditor,
         ...buildDraftAgentControls({
           formState,
           features: draftFeatures,
@@ -612,6 +614,7 @@ export function useAgentInputDraft(input: UseAgentInputDraftInput): AgentInputDr
     effectiveModelId,
     effectiveThinkingOptionId,
     draftFeatures,
+    cloudEnvironmentEditor,
     computerUseAvailable,
     draftFeatureValues,
     draftPreset,

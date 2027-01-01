@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::data_layout;
 use anyhow::Context;
 use bot::mcp::Scopes;
 use bot::ports::{Credentials, GITHUB_KEY_BYTES};
@@ -131,30 +132,21 @@ pub(super) fn compose<
     scopes: Arc<Scopes>,
     worktrees: Arc<dyn WorktreeProvisioning>,
 ) -> anyhow::Result<Bots> {
-    let root = data.join("workspace-bots");
-    let bots = Bots::spawn(Dependencies {
+    let root = data_layout::workspace_bots(data);
+    Bots::spawn(Dependencies {
         store: Arc::new(FileStore::new(root.clone())),
         workspaces: Arc::new(workspaces.clone()),
         projects: Arc::new(projects.clone()),
-        executor: Arc::new(execution.clone()),
+        executor: Arc::new(execution),
         credentials: Arc::new(HostCredentials {
             secrets: SecretFiles::new(root.join("credentials")),
             github_keys: root.join("github-keys"),
         }),
         scopes,
-        image_directory: Some(data.join("agents/provider-images")),
+        image_directory: Some(data_layout::provider_images(data)),
         worktrees,
     })
-    .context("start Bot service")?;
-    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-        let legacy = data.join("bots");
-        runtime.spawn(async move {
-            bot::legacy::discard(&legacy, &execution).await;
-        });
-    } else {
-        tracing::warn!("no async runtime; skipped discarding the legacy Bot store");
-    }
-    Ok(bots)
+    .context("start Bot service")
 }
 
 #[cfg(test)]

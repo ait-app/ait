@@ -52,6 +52,7 @@ Skill 文件分发不注册 MCP 工具，也不提供连接凭证。MCP 服务�
 [ait-server](../../skills/ait-server/SKILL.md) 供 Gemini Apps、ChatGPT 等在线助手通过 Ait Hub 分派任务。
 它独立于内置技能，Desktop 和独立 daemon 均不随包分发。支持 Skill 导入的平台可使用整个
 `skills/ait-server/` 目录，插件也可以单独打包该目录。只支持自定义指令的平台可使用 `SKILL.md` 正文。
+ait-server 仓库的 `skills/ait-server/` 是该目录的副本，修改时两处一起更新。
 
 在平台中添加远程 MCP 服务 `https://hub.ait-app.com/mcp`，通过 OAuth 授予 `mcp:manage` 权限。
 目标主机需要用同一账号上线，并[允许同账号主机调用](mcp.md#跨主机调用)。这项设置会信任该账号下的所有主机。

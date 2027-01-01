@@ -2,7 +2,7 @@ use std::path::Path;
 use std::process::Command;
 
 use filesystem::git::rpc::METHODS as CHECKOUT_METHODS;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::transport::{Socket, connect, method_names, receive, request};
 use super::{ready, start, terminate};
@@ -111,22 +111,27 @@ async fn large_diff_snapshot_limits_stay_inline_and_recover() {
 
     std::fs::remove_file(repository.join("second.txt")).unwrap();
     std::fs::write(repository.join("first.txt"), "small\n").unwrap();
-    let recovered = receive(&mut client).await;
-    assert_eq!(recovered["method"], "checkout.diff.update");
-    assert!(
-        recovered["params"]["files"][0]["hunks"][0]["lines"]
+    // Each poll publishes the checkout as it found it, so a poll between the two edits, or
+    // during a long write, delivers an intermediate snapshot first.
+    let recovered = update_until(&mut client, |params| {
+        params["files"]
             .as_array()
-            .unwrap()
-            .iter()
-            .any(|line| line["type"] == "add" && line["content"] == "small")
-    );
-    assert!(recovered["params"].get("diffTooLarge").is_none());
+            .is_some_and(|files| files.len() == 1)
+            && params["files"][0]["hunks"][0]["lines"]
+                .as_array()
+                .is_some_and(|lines| {
+                    lines
+                        .iter()
+                        .any(|line| line["type"] == "add" && line["content"] == "small")
+                })
+    })
+    .await;
+    assert!(recovered.get("diffTooLarge").is_none());
 
     std::fs::write(repository.join("first.txt"), "a\n".repeat(1_500_000)).unwrap();
-    let oversized = receive(&mut client).await;
-    assert_eq!(oversized["method"], "checkout.diff.update");
-    assert_eq!(oversized["params"]["diffTooLarge"], true);
-    assert_eq!(oversized["params"]["files"], json!([]));
+    let oversized = update_until(&mut client, |params| params.get("diffTooLarge").is_some()).await;
+    assert_eq!(oversized["diffTooLarge"], true);
+    assert_eq!(oversized["files"], json!([]));
     let status = request(
         &mut client,
         "checkout.status.get.request",
@@ -389,6 +394,18 @@ fn create_repository(repository: &Path) {
     run(repository, &["commit", "--quiet", "-m", "feature"]);
     std::fs::write(repository.join("tracked.txt"), "feature\nworking\n").unwrap();
     std::fs::write(repository.join("new.txt"), "new\n").unwrap();
+}
+
+/// Parameters of the first `checkout.diff.update` that satisfies `done`, skipping snapshots
+/// of intermediate checkout states. Each wait is bounded by [`receive`].
+async fn update_until(client: &mut Socket, done: impl Fn(&Value) -> bool) -> Value {
+    loop {
+        let message = receive(client).await;
+        assert_eq!(message["method"], "checkout.diff.update", "{message}");
+        if done(&message["params"]) {
+            return message["params"].clone();
+        }
+    }
 }
 
 fn create_clean_repository(repository: &Path) {

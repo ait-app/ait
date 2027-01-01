@@ -117,20 +117,6 @@ describe("paseo config schema", () => {
     expect(parsed.metadataGeneration?.pullRequest).toBeUndefined();
   });
 
-  it("preserves legacy agentTitle metadata instructions as passthrough", () => {
-    expect(
-      PaseoConfigSchema.parse({
-        metadataGeneration: {
-          agentTitle: { instructions: "Use concise titles." },
-        },
-      }),
-    ).toEqual({
-      metadataGeneration: {
-        agentTitle: { instructions: "Use concise titles." },
-      },
-    });
-  });
-
   it("passes through unknown metadata generation fields", () => {
     expect(
       PaseoConfigSchema.parse({
@@ -179,7 +165,7 @@ describe("paseo config schema", () => {
     });
   });
 
-  it("raw schema preserves old-style config while accepting legacy agentTitle", () => {
+  it("raw schema preserves the project configuration", () => {
     const config = {
       worktree: {
         setup: "npm install",
@@ -192,7 +178,6 @@ describe("paseo config schema", () => {
         },
       },
       metadataGeneration: {
-        agentTitle: { instructions: "Use concise titles." },
         branchName: { instructions: "Use concise branches." },
       },
     };

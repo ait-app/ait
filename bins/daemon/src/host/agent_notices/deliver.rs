@@ -15,6 +15,7 @@ use super::inbox::{Kind, Notice};
 use super::text::{Detailed, permission_summary, render};
 use super::{Notices, now};
 use crate::host::follow::idle;
+use provider::service::agent_execution::Operation;
 
 /// Newest timeline entries searched for a finished target's final message.
 const TIMELINE_ENTRIES: u64 = 20;
@@ -53,12 +54,12 @@ enum Verdict {
 /// Agent execution as the notices use it.
 #[async_trait::async_trait]
 pub(super) trait Execution: Send + Sync + std::fmt::Debug {
-    /// Execute Agent RPC `method` with `params`.
+    /// Execute Agent `operation` with `params`.
     ///
     /// # Errors
     ///
     /// Returns the request's error code.
-    async fn execute(&self, method: &str, params: Value) -> Result<Value, ErrorCode>;
+    async fn execute(&self, operation: Operation, params: Value) -> Result<Value, ErrorCode>;
 
     /// Remove `waiter` from the waiters of Agent `target`; whether it was registered.
     ///
@@ -85,8 +86,8 @@ pub(super) trait Execution: Send + Sync + std::fmt::Debug {
 
 #[async_trait::async_trait]
 impl Execution for AgentExecution {
-    async fn execute(&self, method: &str, params: Value) -> Result<Value, ErrorCode> {
-        Self::execute(self, method, params).await
+    async fn execute(&self, operation: Operation, params: Value) -> Result<Value, ErrorCode> {
+        Self::execute(self, operation, params).await
     }
 
     async fn release_waiter(&self, target: &str, waiter: &str) -> Result<bool, ErrorCode> {
@@ -163,7 +164,7 @@ impl Notices {
         let sent = self
             .execution
             .execute(
-                "agent.message.send.request",
+                Operation::Send,
                 json!({"agentId":waiter,"text":text,
                     "messageId":format!("agent-notice:{}", uuid::Uuid::new_v4()),
                     "activeTurnBehavior":"idle"}),
@@ -371,10 +372,7 @@ impl Notices {
     async fn final_message(&self, target: &str) -> Option<String> {
         let finished = self
             .execution
-            .execute(
-                "agent.finish.wait.request",
-                json!({"agentId":target,"timeoutMs":1}),
-            )
+            .execute(Operation::Wait, json!({"agentId":target,"timeoutMs":1}))
             .await;
         if let Some(message) = finished
             .as_ref()
@@ -387,7 +385,7 @@ impl Notices {
         let page = self
             .execution
             .execute(
-                "agent.timeline.get.request",
+                Operation::Timeline,
                 json!({"agentId":target,"direction":"tail","limit":TIMELINE_ENTRIES}),
             )
             .await
@@ -406,7 +404,7 @@ impl Notices {
     async fn permission(&self, target: &str) -> Option<String> {
         let agent = self
             .execution
-            .execute("agent.get.request", json!({"agentId":target}))
+            .execute(Operation::Get, json!({"agentId":target}))
             .await
             .ok()?;
         permission_summary(agent["agent"]["pendingPermissions"].as_array()?.first()?)

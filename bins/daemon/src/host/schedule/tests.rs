@@ -1,3 +1,4 @@
+use provider::service::agent_execution::Operation as AgentOperation;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -81,9 +82,10 @@ impl AgentRpc for Recorded {
 
     async fn execute(
         &self,
-        method: &str,
+        operation: AgentOperation,
         params: Value,
     ) -> Result<Value, provider::rpc::ErrorCode> {
+        let method = operation.as_str();
         self.calls.lock().unwrap().push((method.to_owned(), params));
         Ok(match method {
             "agent.create.request" => json!({"agentId":AGENT}),

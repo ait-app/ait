@@ -1,5 +1,6 @@
 use super::*;
 use provider::service::agent_execution::AgentExecution;
+use provider::service::agent_execution::Operation;
 use provider::testing::{Workbench, request};
 
 fn worker(fixture: &Workbench, program: PathBuf) -> AgentExecution {
@@ -79,7 +80,7 @@ pub(super) async fn round_trip(fixture: &Workbench, program: PathBuf, live: bool
     .await;
     let finished = tokio::time::timeout(
         Duration::from_secs(180),
-        execution.execute("agent.finish.wait.request", json!({"agentId":id})),
+        execution.execute(Operation::Wait, json!({"agentId":id})),
     )
     .await
     .unwrap()
@@ -121,7 +122,7 @@ pub(super) async fn round_trip(fixture: &Workbench, program: PathBuf, live: bool
     .await;
     let finished = tokio::time::timeout(
         Duration::from_secs(180),
-        execution.execute("agent.finish.wait.request", json!({"agentId":id})),
+        execution.execute(Operation::Wait, json!({"agentId":id})),
     )
     .await
     .unwrap()

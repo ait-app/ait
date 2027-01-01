@@ -11,7 +11,7 @@ async fn unknown_native_handle_uses_metadata_and_overrides_without_creating_prov
     let created = create(&execution, &fixture).await;
     let old_id = created["agentId"].as_str().unwrap();
     execution
-        .execute("agent.delete.request", json!({"agentId":old_id}))
+        .execute(Operation::Delete, json!({"agentId":old_id}))
         .await
         .unwrap();
     let mut handle = created["agent"]["persistence"].clone();
@@ -19,7 +19,7 @@ async fn unknown_native_handle_uses_metadata_and_overrides_without_creating_prov
         json!({"cwd":fixture.cwd,"model":"metadata-model","systemPrompt":"metadata prompt"});
     let response = execution
         .execute(
-            "agent.resume.request",
+            Operation::Resume,
             json!({"handle":handle,
         "overrides":{"model":"offline-model","title":"Native restore"}}),
         )
@@ -53,13 +53,13 @@ async fn unknown_native_handle_uses_metadata_and_overrides_without_creating_prov
     );
     execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"restored native history"}),
         )
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     execution.shutdown().await.unwrap();
@@ -75,12 +75,12 @@ async fn invalid_unknown_resume_does_not_create_agent_records_or_native_writers(
         json!({"handle":{"provider":"codex","sessionId":"external","metadata":{"cwd":"/missing"}}}),
     ] {
         assert_eq!(
-            execution.execute("agent.resume.request", params).await,
+            execution.execute(Operation::Resume, params).await,
             Err(ErrorCode::InvalidMessage)
         );
     }
     fixture.mode("missing-thread");
-    assert!(execution.execute("agent.resume.request", json!({"handle":{"provider":"codex","sessionId":"external"},"overrides":{"cwd":fixture.cwd}})).await.is_err());
+    assert!(execution.execute(Operation::Resume, json!({"handle":{"provider":"codex","sessionId":"external"},"overrides":{"cwd":fixture.cwd}})).await.is_err());
     assert_eq!(
         registry.list().unwrap(),
         [] as [domain::agent_runtime::PersistedAgentRuntimeRecord; 0]
@@ -103,7 +103,7 @@ async fn explicit_cwd_override_keeps_workspace_identity_and_remains_sendable() {
     let original = registry.get(id).unwrap().unwrap();
     execution
         .execute(
-            "agent.resume.request",
+            Operation::Resume,
             json!({"handle":created["agent"]["persistence"],"overrides":{"cwd":child.join(".")}}),
         )
         .await
@@ -113,14 +113,14 @@ async fn explicit_cwd_override_keeps_workspace_identity_and_remains_sendable() {
     assert_eq!(record.cwd, child.canonicalize().unwrap().to_str().unwrap());
     let sent = execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"from changed cwd"}),
         )
         .await
         .unwrap();
     assert_eq!(sent["accepted"], true, "{sent}");
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     execution.shutdown().await.unwrap();
@@ -134,13 +134,13 @@ async fn resume_overrides_reach_the_native_session_and_survive_restart() {
     let id = created["agentId"].as_str().unwrap();
     execution
         .execute(
-            "agent.config.apply.request",
+            Operation::Configure,
             json!({"agentId":id,
         "config":{"modelId":"initial-model","systemPrompt":"preserve prompt","thinkingOptionId":"high"}}),
         )
         .await
         .unwrap();
-    let response = execution.execute("agent.resume.request", json!({"handle":created["agent"]["persistence"],
+    let response = execution.execute(Operation::Resume, json!({"handle":created["agent"]["persistence"],
         "overrides":{"model":"offline-model","title":"  Restored title  ","featureValues":{"fast_mode":true}}})).await.unwrap();
     assert_eq!(response["status"], "agent_resumed");
     assert!(response["timelineSize"].is_number());
@@ -160,13 +160,13 @@ async fn resume_overrides_reach_the_native_session_and_survive_restart() {
     assert_eq!(native["params"]["config"]["model_reasoning_effort"], "high");
     execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"after restore"}),
         )
         .await
         .unwrap();
     execution
-        .execute("agent.finish.wait.request", json!({"agentId":id}))
+        .execute(Operation::Wait, json!({"agentId":id}))
         .await
         .unwrap();
     let requests = fixture.requests();
@@ -183,7 +183,7 @@ async fn resume_overrides_reach_the_native_session_and_survive_restart() {
     assert_eq!(reopened.title, record.title);
     restarted
         .execute(
-            "agent.resume.request",
+            Operation::Resume,
             json!({"handle":created["agent"]["persistence"],"overrides":{"title":null}}),
         )
         .await
@@ -202,7 +202,7 @@ async fn failed_native_restore_keeps_the_agent_archived_and_its_previous_setting
     let created = create(&execution, &fixture).await;
     let id = created["agentId"].as_str().unwrap();
     execution
-        .execute("agent.archive.request", json!({"agentId":id}))
+        .execute(Operation::Archive, json!({"agentId":id}))
         .await
         .unwrap();
     let before = registry.get(id).unwrap().unwrap();
@@ -210,7 +210,7 @@ async fn failed_native_restore_keeps_the_agent_archived_and_its_previous_setting
     assert!(
         execution
             .execute(
-                "agent.resume.request",
+                Operation::Resume,
                 json!({"handle":created["agent"]["persistence"],
         "overrides":{"title":"Do not persist","model":"next-model"}})
             )
@@ -241,7 +241,7 @@ async fn invalid_restore_does_not_close_the_live_session_or_discard_an_active_tu
         assert!(
             execution
                 .execute(
-                    "agent.resume.request",
+                    Operation::Resume,
                     json!({"handle":created["agent"]["persistence"],"overrides":overrides})
                 )
                 .await
@@ -250,16 +250,13 @@ async fn invalid_restore_does_not_close_the_live_session_or_discard_an_active_tu
         assert_eq!(registry.get(id).unwrap().unwrap(), before);
     }
     execution
-        .execute(
-            "agent.message.send.request",
-            json!({"agentId":id,"text":"hang"}),
-        )
+        .execute(Operation::Send, json!({"agentId":id,"text":"hang"}))
         .await
         .unwrap();
     assert!(
         execution
             .execute(
-                "agent.resume.request",
+                Operation::Resume,
                 json!({"handle":created["agent"]["persistence"],"overrides":{"model":"next-model"}})
             )
             .await
@@ -272,7 +269,7 @@ async fn invalid_restore_does_not_close_the_live_session_or_discard_an_active_tu
             .any(|request| request["method"] == "thread/resume")
     );
     execution
-        .execute("agent.cancel.request", json!({"agentId":id}))
+        .execute(Operation::Cancel, json!({"agentId":id}))
         .await
         .unwrap();
     execution.shutdown().await.unwrap();

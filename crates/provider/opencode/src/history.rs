@@ -30,6 +30,7 @@ pub(super) async fn replay(
     cwd: &str,
     images: provider_native::images::ImageStore,
     timeout: std::time::Duration,
+    watch: Option<&mut Watch<'_>>,
 ) -> Result<(Value, Stream, String), AgentSessionError> {
     let attachment = Attachment {
         id,
@@ -37,7 +38,48 @@ pub(super) async fn replay(
         servers: &[],
         scope: Scope::Full,
     };
-    attach(transport, &attachment, images, timeout).await
+    attach(transport, &attachment, images, timeout, watch).await
+}
+
+/// Bounded `config_option_update` frames for one session seen while replaying on a connection.
+#[derive(Debug)]
+pub(super) struct Watch<'a> {
+    session: &'a str,
+    updates: Vec<Value>,
+    bytes: usize,
+}
+
+const MAX_WATCHED_UPDATES: usize = 8;
+const MAX_WATCHED_UPDATE_BYTES: usize = 4 * 1024 * 1024;
+
+impl<'a> Watch<'a> {
+    pub(super) fn new(session: &'a str) -> Self {
+        Self {
+            session,
+            updates: Vec::new(),
+            bytes: 0,
+        }
+    }
+
+    pub(super) fn updates(&self) -> &[Value] {
+        &self.updates
+    }
+
+    fn capture(&mut self, message: &Value) {
+        if message["method"] != "session/update"
+            || message["params"]["sessionId"] != self.session
+            || message["params"]["update"]["sessionUpdate"] != "config_option_update"
+            || self.updates.len() >= MAX_WATCHED_UPDATES
+        {
+            return;
+        }
+        let size = serde_json::to_vec(message).map_or(usize::MAX, |bytes| bytes.len());
+        if self.bytes.saturating_add(size) > MAX_WATCHED_UPDATE_BYTES {
+            return;
+        }
+        self.bytes += size;
+        self.updates.push(message.clone());
+    }
 }
 
 /// One native session load: identity, requested directory and the session's MCP servers.
@@ -59,9 +101,18 @@ pub(super) async fn attach(
     attachment: &Attachment<'_>,
     images: provider_native::images::ImageStore,
     timeout: std::time::Duration,
+    mut watch: Option<&mut Watch<'_>>,
 ) -> Result<(Value, Stream, String), AgentSessionError> {
     let previous = transport.diagnostics.failure();
-    match load(transport, attachment, images.clone(), timeout).await {
+    match load(
+        transport,
+        attachment,
+        images.clone(),
+        timeout,
+        watch.as_deref_mut(),
+    )
+    .await
+    {
         Err(AgentSessionError::Rejected) => {
             let Some(location) = locate(transport, attachment.id)
                 .await?
@@ -73,7 +124,7 @@ pub(super) async fn attach(
                 cwd: &location,
                 ..*attachment
             };
-            let (options, stream) = load(transport, &moved, images, timeout).await?;
+            let (options, stream) = load(transport, &moved, images, timeout, watch).await?;
             transport.diagnostics.restore(previous);
             Ok((options, stream, location))
         }
@@ -105,6 +156,7 @@ async fn load(
     attachment: &Attachment<'_>,
     images: provider_native::images::ImageStore,
     timeout: std::time::Duration,
+    mut watch: Option<&mut Watch<'_>>,
 ) -> Result<(Value, Stream), AgentSessionError> {
     let Attachment {
         id,
@@ -118,7 +170,12 @@ async fn load(
     let result = transport
         .load_session(
             json!({"sessionId":id,"cwd":cwd,"mcpServers":servers}),
-            |message| replay.consume(id, message),
+            |message| {
+                if let Some(watch) = &mut watch {
+                    watch.capture(message);
+                }
+                replay.consume(id, message)
+            },
         )
         .await;
     transport.set_control_deadline(ordinary_timeout);
@@ -152,8 +209,7 @@ pub(super) async fn page(
     } else {
         None
     };
-    let (mut transport, _, source) =
-        launcher::observed(client, cwd, &StoredAgentConfig::default()).await?;
+    let (mut transport, _) = launcher::spawn(client, cwd, &StoredAgentConfig::default()).await?;
     let attachment = Attachment {
         id: &handle.session_id,
         cwd,
@@ -165,19 +221,13 @@ pub(super) async fn page(
         &attachment,
         client.images.clone(),
         client.startup_timeout,
+        None,
     )
     .await;
-    // The read-only observation endpoint belongs to the ACP process.
-    let observation = match (&result, source) {
-        (Ok((_, _, location)), Some(source)) => {
-            source.bind(&handle.session_id, location).await.ok()
-        }
-        _ => None,
-    };
     let closed = transport.close().await;
     let (_, mut stream, _) = result?;
     closed?;
-    let mut entries = entries(&mut stream, &clients);
+    let entries = entries(&mut stream, &clients);
     let older = if stream.partial {
         let first = entries.first().ok_or(AgentSessionError::Failed)?;
         Some(
@@ -187,9 +237,6 @@ pub(super) async fn page(
     } else {
         None
     };
-    if let Some(observation) = observation {
-        observation.history(&mut entries, &clients);
-    }
     Ok(provider_core::ports::native_history::HistoryPage { entries, older })
 }
 
@@ -321,7 +368,7 @@ pub(super) async fn inspect(
         workspace_id: None,
     };
     config::validate_spec(&spec)?;
-    let (mut transport, _, source) = launcher::observed(client, cwd, &spec.config).await?;
+    let (mut transport, _) = launcher::spawn(client, cwd, &spec.config).await?;
     let result = async {
         let child = super::subagents::history::verify(&mut transport, client, handle, cwd).await?;
         let (options, mut stream, location) = replay(
@@ -330,6 +377,7 @@ pub(super) async fn inspect(
             cwd,
             client.images.clone(),
             client.startup_timeout,
+            None,
         )
         .await?;
         let descriptors = list(
@@ -360,28 +408,16 @@ pub(super) async fn inspect(
             })
             .ok_or(AgentSessionError::Rejected)?;
         let clients = super::session::clients(handle)?;
-        let mut entries = entries(&mut stream, &clients);
-        let mut usage = None;
-        if let Some(source) = source {
-            if let Ok(observation) = source.bind(&handle.session_id, &location).await {
-                observation.history(&mut entries, &clients);
-                usage = observation.usage();
-            } else {
-                tracing::warn!("OpenCode native history metadata unavailable");
-            }
-        }
+        let entries = entries(&mut stream, &clients);
         (
             descriptor.first_prompt_preview,
             descriptor.last_prompt_preview,
         ) = previews::from_entries(&entries);
         let config = config::stored(&options);
-        let mut resume_metadata = BTreeMap::from([(
+        let resume_metadata = BTreeMap::from([(
             "opencode".into(),
             json!({"config":config,"model":config.model,"clients":clients}),
         )]);
-        if let Some(usage) = usage {
-            resume_metadata.insert("lastUsage".into(), json!(usage));
-        }
         Ok(SessionHistory {
             resume_metadata,
             parent_id: child.map(|child| child.parent_id),

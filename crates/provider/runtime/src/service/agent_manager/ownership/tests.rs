@@ -44,13 +44,13 @@ fn waiters_receive_completion_fields_without_republishing_an_unchanged_directory
     let owners = Owners::default().with_changes(Some(changes.clone()));
     let mut value = json!({"status":"idle","final":{"status":"idle"},
         "busy":true,"completionText":null});
-    owners.publish("agent", value.clone()).unwrap();
+    commit(&owners, "agent", value.clone());
     let notifications = changes.subscribe();
     let mut waiter = owners.observe("agent", Value::Null).unwrap();
 
     value["busy"] = json!(false);
     value["completionText"] = json!("Final response");
-    owners.publish("agent", value.clone()).unwrap();
+    commit(&owners, "agent", value.clone());
 
     assert!(waiter.has_changed().unwrap());
     assert_eq!(*waiter.borrow_and_update(), value);
@@ -62,28 +62,26 @@ fn waiters_receive_completion_fields_without_republishing_an_unchanged_directory
 fn runtime_overlay_clones_only_control_fields_without_losing_permissions() {
     let owners = Owners::default();
     let permissions = json!([{"id":"permission","input":{"path":"file"}}]);
-    owners
-        .publish(
-            "agent",
-            json!({"final":{
+    commit(
+        &owners,
+        "agent",
+        json!({"final":{
         "status":"running","requiresAttention":true,"attentionReason":"permission",
         "lastError":null,"activeTurn":{"turnId":"turn"},"providerUnavailable":false,
         "pendingPermissions":permissions,"runtimeInfo":{"extra":"x".repeat(1024*1024)},
         "config":{"opaque":"x".repeat(1024*1024)}}}),
-        )
-        .unwrap();
+    );
     let snapshot = owners.snapshot("agent").unwrap();
     assert_eq!(snapshot.as_object().unwrap().len(), 7);
     assert_eq!(snapshot["pendingPermissions"], permissions);
     assert_eq!(snapshot["activeTurn"]["turnId"], "turn");
     assert!(snapshot.get("runtimeInfo").is_none());
     assert!(snapshot.get("config").is_none());
-    owners
-        .publish(
-            "agent",
-            json!({"final":{"status":"idle","activeTurn":null}}),
-        )
-        .unwrap();
+    commit(
+        &owners,
+        "agent",
+        json!({"final":{"status":"idle","activeTurn":null}}),
+    );
     assert_eq!(
         owners.snapshot("agent").unwrap(),
         json!({"status":"idle","activeTurn":null})
@@ -185,6 +183,78 @@ fn controls_are_reused_only_for_the_same_agent_native_identity_and_configuration
 }
 
 #[test]
+fn controls_survive_mid_turn_usage_telemetry_and_handle_metadata_updates() {
+    let owners = Owners::default();
+    let record: PersistedAgentRuntimeRecord = serde_json::from_value(json!({
+        "id":"agent-1", "provider":"contract", "cwd":"/repo",
+        "createdAt":"2026-10-31T00:00:00Z", "updatedAt":"2026-10-31T00:00:00Z",
+        "config":{"model":"first"},
+        "persistence":{"provider":"contract","sessionId":"native-1","metadata":{"transport":"acp"}},
+        "runtimeInfo":{"provider":"contract","sessionId":"native-1","model":"first","modeId":"default"}
+    }))
+    .unwrap();
+    let controls = json!({
+        "features":[],
+        "availableModes":[{"id":"default","label":"Default"}],
+        "capabilities":{"supportsSteer":true,"supportsChildGuide":true}
+    });
+    owners.publish_controls(&record, &controls);
+
+    let fallback = json!({
+        "features":[],
+        "availableModes":[],
+        "capabilities":{"supportsSteer":false,"supportsChildGuide":false}
+    });
+
+    // Mid-turn usage, orchestration telemetry, prompt suggestions and handle metadata checkpoints
+    // must not drop live capabilities on concurrent non-owner reads.
+    let mut updated = record.clone();
+    updated
+        .persistence
+        .as_mut()
+        .unwrap()
+        .metadata
+        .get_or_insert_default()
+        .insert("acpUsage".into(), json!({"inputTokens": 420}));
+    updated
+        .runtime_info
+        .as_mut()
+        .unwrap()
+        .extra
+        .get_or_insert_default()
+        .extend([
+            ("lastUsage".into(), json!({"inputTokens": 420})),
+            (
+                "orchestration".into(),
+                json!({"execution": {"state": "current"}}),
+            ),
+            ("promptSuggestion".into(), json!({"text": "next"})),
+        ]);
+    let mut projected = fallback.clone();
+    owners.restore_controls(&updated, &mut projected);
+    assert_eq!(projected, controls);
+
+    // Changing control-relevant runtime facts still invalidates the cached controls.
+    let mut reconfigured_modes = updated.clone();
+    reconfigured_modes
+        .runtime_info
+        .as_mut()
+        .unwrap()
+        .extra
+        .get_or_insert_default()
+        .insert("availableModes".into(), json!([{"id":"plan"}]));
+    let mut projected = fallback.clone();
+    owners.restore_controls(&reconfigured_modes, &mut projected);
+    assert_eq!(projected, fallback);
+
+    let mut switched_model = updated;
+    switched_model.runtime_info.as_mut().unwrap().model = Some("second".into());
+    let mut projected = fallback.clone();
+    owners.restore_controls(&switched_model, &mut projected);
+    assert_eq!(projected, fallback);
+}
+
+#[test]
 fn committed_runtime_publication_wakes_directory_readers_only_after_the_overlay_changes() {
     let changes = model::changes::Changes::default();
     let owners = Owners::default().with_changes(Some(changes.clone()));
@@ -194,21 +264,20 @@ fn committed_runtime_publication_wakes_directory_readers_only_after_the_overlay_
 
     owners.pending(&["agent-1".into()]).unwrap();
     assert!(!notifications.has_changed().unwrap());
-    owners.publish("agent-1", running.clone()).unwrap();
+    commit(&owners, "agent-1", running.clone());
     assert!(notifications.has_changed().unwrap());
     assert_eq!(
         owners.snapshot("agent-1").unwrap()["activeTurn"]["turnId"],
         "turn-1"
     );
     notifications.borrow_and_update();
-    owners.publish("agent-1", running).unwrap();
+    commit(&owners, "agent-1", running);
     assert!(!notifications.has_changed().unwrap());
-    owners
-        .publish(
-            "agent-1",
-            json!({"status":"idle","final":{"status":"idle","activeTurn":null}}),
-        )
-        .unwrap();
+    commit(
+        &owners,
+        "agent-1",
+        json!({"status":"idle","final":{"status":"idle","activeTurn":null}}),
+    );
     assert!(notifications.has_changed().unwrap());
     assert!(owners.snapshot("agent-1").unwrap()["activeTurn"].is_null());
 }
@@ -275,12 +344,11 @@ fn pending_admission_blocks_a_watch_before_the_native_writer_exists() {
         .unwrap();
     assert!(watch.has_changed().unwrap());
     assert_eq!(watch.borrow_and_update()["live"], true);
-    owners
-        .publish(
-            "agent-1",
-            json!({"status":"idle","busy":false,"final":{"status":"idle"}}),
-        )
-        .unwrap();
+    commit(
+        &owners,
+        "agent-1",
+        json!({"status":"idle","busy":false,"final":{"status":"idle"}}),
+    );
     assert_eq!(watch.borrow()["busy"], false);
     assert_eq!(owners.snapshot("agent-1").unwrap()["status"], "idle");
 }
@@ -291,7 +359,7 @@ fn released_and_forgotten_observations_are_dropped_once_no_waiter_remains() {
     let committed = json!({"status":"idle","final":{"status":"idle"},"completionText":"done"});
     for id in ["agent-1", "agent-2"] {
         let lane = owners.agent(id).unwrap();
-        owners.publish(id, committed.clone()).unwrap();
+        commit(&owners, id, committed.clone());
         assert_eq!(lane, format!("agent:{id}"));
     }
     let waiter = owners.observe("agent-1", Value::Null).unwrap();
@@ -310,4 +378,34 @@ fn released_and_forgotten_observations_are_dropped_once_no_waiter_remains() {
     drop(waiter);
     owners.forget("agent-2");
     assert!(owners.snapshot("agent-2").is_none());
+}
+
+/// Store `value` as the committed observation of `id` and wake its waiters, as a lane does.
+fn commit(owners: &Owners, id: &str, value: Value) {
+    let published = owners.publish(id, value).unwrap();
+    owners.wake(published.as_slice());
+}
+
+#[test]
+fn a_stored_observation_is_readable_before_its_waiters_and_directory_observers_wake() {
+    let changes = model::changes::Changes::default();
+    let owners = Owners::default().with_changes(Some(changes.clone()));
+    let notifications = changes.subscribe();
+    let mut waiter = owners.observe("agent", Value::Null).unwrap();
+    let value = json!({"status":"running","final":{"status":"running",
+        "pendingPermissions":[{"id":"permission"}]}});
+
+    let published = owners.publish("agent", value.clone()).unwrap();
+    assert_eq!(
+        owners.snapshot("agent").unwrap()["pendingPermissions"][0]["id"],
+        "permission"
+    );
+    assert!(!waiter.has_changed().unwrap());
+    assert!(!notifications.has_changed().unwrap());
+
+    owners.wake(published.as_slice());
+    assert!(waiter.has_changed().unwrap());
+    assert_eq!(*waiter.borrow_and_update(), value);
+    assert!(notifications.has_changed().unwrap());
+    assert!(owners.publish("agent", value).unwrap().is_none());
 }

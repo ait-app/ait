@@ -187,13 +187,19 @@ async fn mcp_native_agent_calls_preserve_parentage_and_input_admission() {
     let client = Client::new(&address);
     let listed = client.tool("provider_list", json!({}), None).await;
     let providers = listed["providers"].as_array().unwrap();
-    assert_eq!(providers.len(), 9);
-    assert!(
-        providers
-            .iter()
-            .any(|entry| entry["provider"] == "ait-agent" && entry["available"] == false),
-        "{listed}"
-    );
+    assert_eq!(providers.len(), 10);
+    for (id, available) in [
+        ("ait-agent", false),
+        ("codex", true),
+        ("codex-cloud", false),
+    ] {
+        assert!(
+            providers
+                .iter()
+                .any(|entry| entry["provider"] == id && entry["available"] == available),
+            "unexpected availability for {id}: {listed}"
+        );
+    }
     assert!(
         !client
             .tool(

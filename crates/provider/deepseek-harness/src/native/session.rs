@@ -9,6 +9,7 @@ use tokio::task::JoinSet;
 use super::super::{DeepSeekHarnessClient, PROVIDER};
 use super::{
     config::{self, Selection},
+    input::{Input, Withdrawal},
     interactions::Pending,
     presets,
     runtime::Runtime,
@@ -32,6 +33,8 @@ pub(crate) struct Session {
     cursor: i64,
     active: Option<String>,
     native_turn: Option<u64>,
+    /// The prompt `active` stands for; `None` while a turn the Host opened by itself is active.
+    input: Option<Input>,
     permissions: BTreeMap<String, Pending>,
     tools: BTreeMap<String, Value>,
     waiting_approvals: BTreeMap<String, Value>,
@@ -49,7 +52,7 @@ pub(crate) async fn open(
     handle: Option<&AgentPersistenceHandle>,
 ) -> Result<Session, AgentSessionError> {
     validate_identity(spec, handle)?;
-    let client = client.pinned()?;
+    let client = client.pinned().await?;
     let account = super::quota::credentials::Context::capture(&client, &spec.cwd).await;
     let overlay = super::mcp::Overlay::write(&spec.config)?;
     let mut runtime =
@@ -72,16 +75,25 @@ pub(crate) async fn open(
         }
         request["agentPreset"] = json!(mode.strip_prefix(presets::PREFIX));
     }
+    let mut started = false;
     if let Some(handle) = handle {
-        // Validate the durable root identity read-only before the existing writer adopt path.
-        super::history::root_summary(&runtime, &handle.session_id, &spec.cwd).await?;
+        // Validate the durable root identity read-only before addressing it as a writer.
+        let summary = super::history::root_summary(&runtime, &handle.session_id, &spec.cwd).await?;
+        started = summary["blank"] == false;
         request["sessionId"] = json!(handle.session_id);
     }
-    let created = runtime
-        .api
-        .call("session/create", json!({"request":request}))
-        .await?;
-    let id = text(&created, "sessionId")?.to_owned();
+    let id = match handle {
+        // Since DSH 0.2.1 `session/create` reuses only blank sessions and answers a started
+        // one with a new, unrelated session. The activating follow below resumes it instead.
+        Some(handle) if started => handle.session_id.clone(),
+        _ => {
+            let created = runtime
+                .api
+                .call("session/create", json!({"request":request}))
+                .await?;
+            text(&created, "sessionId")?.to_owned()
+        }
+    };
     if handle.is_some_and(|handle| handle.session_id != id) {
         return Err(AgentSessionError::Failed);
     }
@@ -114,6 +126,7 @@ pub(crate) async fn open(
             .ok_or(AgentSessionError::Failed)?,
         active: None,
         native_turn: None,
+        input: None,
         permissions: BTreeMap::new(),
         tools: BTreeMap::new(),
         waiting_approvals: BTreeMap::new(),
@@ -135,7 +148,7 @@ async fn follow_snapshot(
         .subscribe(
             "history",
             "session/follow",
-            json!({"request":{"address":{"kind":"session","sessionId":id},"maxMessages":1}}),
+            json!({"request":{"address":{"kind":"session","sessionId":id},"maxMessages":1,"activate":true}}),
         )
         .await?;
     let snapshot = loop {
@@ -220,6 +233,7 @@ impl Session {
         self.tools.clear();
         self.native_turn = None;
         self.active = Some(turn.clone());
+        self.input = Some(Input::new(request_id));
         let result=self.runtime.api.call("session/prompt",json!({"request":{"sessionId":self.id,"requestId":request_id,"mode":"queue","content":content}})).await;
         if result.as_ref().is_err() || result.as_ref().is_ok_and(|value| value["accepted"] != true)
         {
@@ -268,6 +282,9 @@ impl Session {
                     return Err(AgentSessionError::Failed);
                 }
                 self.cursor = seq;
+                if self.active.is_none() && event["type"] == "turn/start" {
+                    self.adopt_autonomous();
+                }
                 if self.active.is_some()
                     || matches!(
                         event["type"].as_str(),
@@ -318,8 +335,7 @@ impl Session {
                         .spawn(async move { api.call("$events/result", args).await });
                     return Ok(());
                 }
-                if self.active.is_none()
-                    || self.permissions.len() + self.waiting_approvals.len() >= 128
+                if self.permissions.len() + self.waiting_approvals.len() >= 128
                     || self.waiting_approvals.contains_key(text(frame, "eventId")?)
                     || self
                         .permissions
@@ -339,6 +355,9 @@ impl Session {
                         .insert(text(frame, "eventId")?.into(), frame.clone());
                     return Ok(());
                 }
+                if self.active.is_none() {
+                    return Err(AgentSessionError::Failed);
+                }
                 let pending = Pending::capture(frame, tool)?;
                 let id = text(&pending.request, "id")?.to_owned();
                 self.stream
@@ -351,6 +370,17 @@ impl Session {
         }
     }
 
+    /// Report a turn the Host opened while Ait had none, such as the follow-up to a background
+    /// subagent, so its output, approvals and result reach the user.
+    fn adopt_autonomous(&mut self) {
+        let turn = format!("autonomous:{}", uuid::Uuid::new_v4());
+        self.runtime.diagnostics.clear();
+        self.native_turn = None;
+        self.input = None;
+        self.active = Some(turn.clone());
+        self.stream.events.push_back(AgentTurnEvent::Started(turn));
+    }
+
     fn history(&mut self, event: &Value) -> Result<(), AgentSessionError> {
         super::projection::apply(&mut self.stream, &mut self.tools, event, &self.id)?;
         let data = &event["data"];
@@ -360,6 +390,26 @@ impl Session {
                     return Err(AgentSessionError::Failed);
                 }
                 self.native_turn = Some(data["turn"].as_u64().ok_or(AgentSessionError::Failed)?);
+                if let Some(input) = &mut self.input {
+                    input.turn_started();
+                }
+            }
+            Some("user/message") => {
+                if let Some(input) = &mut self.input {
+                    input.admitted(data);
+                }
+            }
+            Some("agent/inbox/spliced") => {
+                if let Some(input) = &mut self.input
+                    && input.spliced(data)?
+                    && self.native_turn.is_none()
+                {
+                    let event = match input.withdrawal() {
+                        Withdrawal::Cancelled => AgentTurnEvent::Cancelled,
+                        Withdrawal::Failed => AgentTurnEvent::Failed,
+                    };
+                    self.finish(event);
+                }
             }
             Some("tool/call") => {
                 let id = text(data, "callId")?;
@@ -375,40 +425,79 @@ impl Session {
                     }
                 }
             }
-            Some("turn/end") => {
-                if data["turn"].as_u64() != self.native_turn || self.native_turn.is_none() {
-                    return Err(AgentSessionError::Failed);
-                }
-                self.stream.flush();
-                self.waiting_approvals.clear();
-                for id in std::mem::take(&mut self.permissions).into_keys() {
-                    self.stream
-                        .events
-                        .push_back(AgentTurnEvent::PermissionResolved(id));
-                }
-                if !matches!(
-                    data["reason"]["kind"].as_str(),
-                    Some("completed" | "max-tokens" | "aborted" | "interrupted")
-                ) {
-                    self.runtime
-                        .diagnostics
-                        .observe_native(&data["reason"], "result", "turn");
-                }
-                self.stream
-                    .events
-                    .push_back(match data["reason"]["kind"].as_str() {
-                        Some("completed" | "max-tokens") => {
-                            AgentTurnEvent::Completed(self.stream.last_message.clone())
-                        }
-                        Some("aborted" | "interrupted") => AgentTurnEvent::Cancelled,
-                        _ => AgentTurnEvent::Failed,
-                    });
-                self.active = None;
-                self.native_turn = None;
-            }
+            Some("turn/end") => self.turn_ended(data)?,
             _ => {}
         }
         Ok(())
+    }
+
+    fn turn_ended(&mut self, data: &Value) -> Result<(), AgentSessionError> {
+        if data["turn"].as_u64() != self.native_turn || self.native_turn.is_none() {
+            return Err(AgentSessionError::Failed);
+        }
+        self.stream.flush();
+        self.waiting_approvals.clear();
+        for id in std::mem::take(&mut self.permissions).into_keys() {
+            self.stream
+                .events
+                .push_back(AgentTurnEvent::PermissionResolved(id));
+        }
+        let reason = data["reason"]["kind"].as_str();
+        if !matches!(
+            reason,
+            Some("completed" | "max-tokens" | "aborted" | "interrupted")
+        ) {
+            self.runtime
+                .diagnostics
+                .observe_native(&data["reason"], "result", "turn");
+        }
+        if self.input.as_ref().is_some_and(Input::is_foreign_turn) {
+            self.native_turn = None;
+            // The Host goes on to the waiting prompt only after a turn that ended normally.
+            match reason {
+                Some("completed" | "max-tokens") => {}
+                Some("aborted" | "interrupted") => self.withdraw(Withdrawal::Cancelled),
+                _ => self.withdraw(Withdrawal::Failed),
+            }
+            return Ok(());
+        }
+        let event = match reason {
+            Some("completed" | "max-tokens") => {
+                AgentTurnEvent::Completed(self.stream.last_message.clone())
+            }
+            Some("aborted" | "interrupted") => AgentTurnEvent::Cancelled,
+            _ => AgentTurnEvent::Failed,
+        };
+        self.finish(event);
+        Ok(())
+    }
+
+    /// Report the terminal event of the active turn.
+    fn finish(&mut self, event: AgentTurnEvent) {
+        self.stream.events.push_back(event);
+        self.active = None;
+        self.native_turn = None;
+        self.input = None;
+    }
+
+    /// Remove a prompt the Host left waiting, so it neither hangs nor runs with a later one.
+    /// The inbox event that confirms the removal ends the turn.
+    fn withdraw(&mut self, withdrawal: Withdrawal) {
+        let Some(item) = self
+            .input
+            .as_mut()
+            .and_then(|input| input.withdraw(withdrawal))
+        else {
+            return;
+        };
+        let request =
+            json!({"request":{"sessionId":self.id,"itemId":item,"action":{"kind":"remove"}}});
+        let api = self.runtime.api.clone();
+        self.delegations.spawn(async move {
+            // The Host refuses when a turn has just taken the prompt; that turn then ends it.
+            let _ = api.call("session/updateQueue", request).await;
+            Ok(Value::Null)
+        });
     }
 }
 

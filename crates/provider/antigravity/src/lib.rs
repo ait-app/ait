@@ -35,8 +35,6 @@ pub struct AntigravityClient {
     deadline: Duration,
     environment: AgentEnvironment,
     images: provider_native::images::ImageStore,
-    /// Shared by clones, so session and host quota reads skip a login check already made.
-    verified_login: quota::VerifiedLogin,
     capabilities: Arc<RwLock<Option<acp::history::Capabilities>>>,
 }
 
@@ -51,7 +49,6 @@ impl AntigravityClient {
             deadline: Duration::from_secs(30),
             environment: AgentEnvironment::default(),
             images: provider_native::images::ImageStore::default(),
-            verified_login: quota::VerifiedLogin::default(),
             capabilities: Arc::new(RwLock::new(None)),
         }
     }

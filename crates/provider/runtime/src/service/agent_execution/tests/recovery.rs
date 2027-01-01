@@ -8,7 +8,7 @@ async fn interrupted_record(
     let id = created["agentId"].as_str().unwrap().to_owned();
     execution
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"hang","messageId":"original"}),
         )
         .await
@@ -32,10 +32,7 @@ async fn restart_continues_the_original_codex_session_without_replaying_its_prom
 
     let (restarted, registry) = worker(&fixture);
     let finished = restarted
-        .execute(
-            "agent.finish.wait.request",
-            json!({"agentId":id,"timeoutMs":10000}),
-        )
+        .execute(Operation::Wait, json!({"agentId":id,"timeoutMs":10000}))
         .await
         .unwrap();
 
@@ -75,10 +72,7 @@ async fn failed_continuation_preserves_the_native_error_and_allows_a_later_retry
     let (restarted, registry) = worker(&fixture);
 
     let failed = restarted
-        .execute(
-            "agent.finish.wait.request",
-            json!({"agentId":id,"timeoutMs":10000}),
-        )
+        .execute(Operation::Wait, json!({"agentId":id,"timeoutMs":10000}))
         .await
         .unwrap();
 
@@ -102,16 +96,13 @@ async fn failed_continuation_preserves_the_native_error_and_allows_a_later_retry
     let (retried, registry) = worker(&fixture);
     retried
         .execute(
-            "agent.message.send.request",
+            Operation::Send,
             json!({"agentId":id,"text":"Continue","messageId":"explicit-retry"}),
         )
         .await
         .unwrap();
     let finished = retried
-        .execute(
-            "agent.finish.wait.request",
-            json!({"agentId":id,"timeoutMs":10000}),
-        )
+        .execute(Operation::Wait, json!({"agentId":id,"timeoutMs":10000}))
         .await
         .unwrap();
     assert_eq!(finished["status"], "idle", "{finished}");
@@ -129,10 +120,7 @@ async fn unavailable_provider_finishes_recovery_with_a_durable_visible_error() {
     let (restarted, registry) = worker(&fixture);
 
     let failed = restarted
-        .execute(
-            "agent.finish.wait.request",
-            json!({"agentId":id,"timeoutMs":10000}),
-        )
+        .execute(Operation::Wait, json!({"agentId":id,"timeoutMs":10000}))
         .await
         .unwrap();
 
@@ -168,20 +156,14 @@ async fn completion_wait_stays_pending_while_restart_resume_is_being_admitted() 
     .unwrap();
 
     let pending = restarted
-        .execute(
-            "agent.finish.wait.request",
-            json!({"agentId":id,"timeoutMs":1}),
-        )
+        .execute(Operation::Wait, json!({"agentId":id,"timeoutMs":1}))
         .await
         .unwrap();
     std::fs::write(fixture.cwd.join("release-resume"), "release").unwrap();
     assert_eq!(pending["status"], "timeout", "{pending}");
     assert!(pending["error"].is_null());
     let completed = restarted
-        .execute(
-            "agent.finish.wait.request",
-            json!({"agentId":id,"timeoutMs":10000}),
-        )
+        .execute(Operation::Wait, json!({"agentId":id,"timeoutMs":10000}))
         .await
         .unwrap();
     assert_eq!(completed["status"], "idle", "{completed}");

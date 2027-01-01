@@ -3,8 +3,8 @@
 use domain::workspace::identity::SUPER_WORKSPACE_PROJECT_KEY;
 use domain::workspace::records::{SuperWorkspace, SuperWorkspaceMember};
 use domain::workspace::worktrees::{
-    CreatedWorktreeWorkspace, DirectoryGit, SuperWorkspaceCreation, WorktreeCreation,
-    WorktreeCreationError,
+    CreatedIsolatedDirectory, CreatedWorktreeWorkspace, DirectoryGit, SuperWorkspaceCreation,
+    WorktreeCreation, WorktreeCreationError,
 };
 use serde_json::json;
 
@@ -164,7 +164,11 @@ fn the_super_project_is_removed_only_once_its_workspaces_are_archived() {
 
 /// Provisioning that returns the recorded super workspace for any non-empty selection.
 #[derive(Debug, Default)]
-struct SuperProvisioning(Mutex<Vec<SuperWorkspaceCreation>>);
+struct SuperProvisioning {
+    created: Mutex<Vec<SuperWorkspaceCreation>>,
+    /// Workspaces asked of `reopen_super`, in order.
+    reopened: Mutex<Vec<String>>,
+}
 
 impl model::workspace::worktrees::WorktreeProvisioning for SuperProvisioning {
     fn prepare_directory(
@@ -190,12 +194,20 @@ impl model::workspace::worktrees::WorktreeProvisioning for SuperProvisioning {
         })
     }
 
+    fn isolated_directory(&self, cwd: &str) -> Option<CreatedIsolatedDirectory> {
+        cwd.starts_with("/copy").then(|| CreatedIsolatedDirectory {
+            source: "/notes".to_owned(),
+            root: "/copy/plain".to_owned(),
+            workspace_cwd: cwd.to_owned(),
+        })
+    }
+
     fn create_super(
         &self,
         input: &SuperWorkspaceCreation,
         _timestamp: &str,
     ) -> Result<CreatedWorktreeWorkspace, WorktreeCreationError> {
-        self.0.lock().unwrap().push(input.clone());
+        self.created.lock().unwrap().push(input.clone());
         if input.project_ids.is_empty() {
             return Err(WorktreeCreationError {
                 code: "invalid_request",
@@ -210,6 +222,39 @@ impl model::workspace::worktrees::WorktreeProvisioning for SuperProvisioning {
             project: super_project(),
         })
     }
+
+    fn reopen_super(
+        &self,
+        workspace_id: &str,
+        _timestamp: &str,
+    ) -> Result<CreatedWorktreeWorkspace, WorktreeCreationError> {
+        self.reopened.lock().unwrap().push(workspace_id.to_owned());
+        Ok(CreatedWorktreeWorkspace {
+            workspace: super_workspace(),
+            project: super_project(),
+        })
+    }
+}
+
+#[test]
+fn an_archived_super_workspace_reopens_through_the_service_that_owns_its_project() {
+    let provisioning = Arc::new(SuperProvisioning::default());
+    let directory = directory_with_super_workspace().with_worktrees(provisioning.clone());
+    // An open one needs nothing.
+    assert_eq!(
+        directory.open_workspace(DIRECTORY, "later").unwrap(),
+        super_workspace()
+    );
+    assert!(provisioning.reopened.lock().unwrap().is_empty());
+
+    directory
+        .archive_workspace("wks_super", "archived")
+        .unwrap();
+    assert_eq!(
+        directory.open_workspace(DIRECTORY, "restored").unwrap(),
+        super_workspace()
+    );
+    assert_eq!(*provisioning.reopened.lock().unwrap(), ["wks_super"]);
 }
 
 #[test]
@@ -249,7 +294,7 @@ fn a_super_workspace_source_is_provisioned_and_described_with_its_members() {
             "branch": "brave-otter",
         }]})
     );
-    let inputs = provisioning.0.lock().unwrap();
+    let inputs = provisioning.created.lock().unwrap();
     assert_eq!(
         inputs.as_slice(),
         [SuperWorkspaceCreation {
@@ -288,4 +333,49 @@ fn a_refused_super_workspace_reports_the_provisioning_error_code() {
         ),
         Err(crate::support::error::ErrorCode::InvalidMessage)
     );
+}
+
+#[test]
+fn opening_an_isolated_directory_keeps_its_placement() {
+    let isolated = PersistedWorkspaceRecord {
+        worktree_root: Some(DIRECTORY.to_owned()),
+        main_repo_root: Some("/tmp/alpha".to_owned()),
+        is_managed_worktree: true,
+        super_workspace: None,
+        ..super_workspace()
+    };
+    // Outside Git, and after `git init` in the copy.
+    for is_git in [false, true] {
+        let checkout = Checkout {
+            cwd: DIRECTORY.to_owned(),
+            is_git,
+            current_branch: is_git.then(|| "main".to_owned()),
+            remote_url: None,
+            worktree_root: is_git.then(|| DIRECTORY.to_owned()),
+            is_managed_worktree: false,
+            main_repo_root: None,
+        };
+        assert_eq!(
+            super::super::placement(isolated.clone(), &checkout, "later"),
+            isolated
+        );
+    }
+}
+
+#[test]
+fn a_workspace_opened_in_a_copy_is_an_isolated_directory_too() {
+    let directory = directory().with_worktrees(Arc::new(SuperProvisioning::default()));
+    let opened = directory
+        .open_workspace("/copy/plain/docs", "opened")
+        .unwrap();
+    assert!(opened.is_isolated_directory());
+    assert_eq!(opened.cwd, "/copy/plain/docs");
+    assert_eq!(opened.worktree_root.as_deref(), Some("/copy/plain"));
+    assert_eq!(opened.main_repo_root.as_deref(), Some("/notes"));
+
+    // A plain directory elsewhere, and a repository inside the copy.
+    for path in ["/plain/docs", "/copy/repository"] {
+        let opened = directory.open_workspace(path, "opened").unwrap();
+        assert!(!opened.is_isolated_directory(), "{path}");
+    }
 }

@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { CheckoutStatusResponse, CheckoutStatusUpdate } from "@ait/protocol/messages";
 import equal from "fast-deep-equal/es6";
+import { checkoutCacheDirectory } from "@/git/checkout-cache-directory";
 import {
   checkoutCommitsQueryKey,
   checkoutPrStatusQueryKey,
@@ -104,9 +105,11 @@ export function applyCheckoutStatusUpdateFromEvent({
   void queryClient.invalidateQueries({
     queryKey: checkoutCommitsQueryKey(serverId, payload.cwd),
   });
+  // The host spells the directory as it recorded it; a comparison was chosen under the
+  // spelling the screens use.
   expireWorkingDiffComparisons({
     serverId,
-    cwd: payload.cwd,
+    cwd: checkoutCacheDirectory(payload.cwd),
     isDirty: payload.isGit && payload.isDirty,
   });
 

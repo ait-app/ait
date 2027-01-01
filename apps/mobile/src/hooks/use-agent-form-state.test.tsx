@@ -313,6 +313,47 @@ describe("useAgentFormState resolution", () => {
 });
 
 describe("useAgentFormState user edits", () => {
+  it("keeps a Cloud model choice separate from local Codex mode and effort", async () => {
+    const provider = "codex-cloud";
+    const model = CODEX_MODELS[0]!.id;
+    setEntries([
+      codexEntry(),
+      {
+        provider,
+        label: "CodexCloud",
+        enabled: true,
+        status: "ready",
+        modes: [],
+        models: [
+          { provider, id: "default", label: "Cloud default", isDefault: true },
+          { provider, id: model, label: model },
+        ],
+      },
+    ]);
+    setPreferences({
+      provider: "codex",
+      providerPreferences: {
+        codex: { model, mode: "full-access", thinkingByModel: { [model]: "xhigh" } },
+      },
+    });
+    const view = mount();
+    expect(view.result.current).toMatchObject({
+      selectedMode: "full-access",
+      selectedThinkingOptionId: "xhigh",
+    });
+    act(() => view.result.current.setProviderAndModelFromUser(provider, model));
+    await settle(view);
+    expect(view.result.current).toMatchObject({
+      selectedProvider: provider,
+      selectedModel: model,
+      selectedMode: "",
+      selectedThinkingOptionId: "",
+    });
+    expect(currentPreferences().providerPreferences?.[provider]).toEqual({ model });
+    act(() => view.result.current.setModelFromUser("default"));
+    expect(view.result.current.selectedModel).toBe("default");
+  });
+
   it("switches provider and model, adopting that provider's default mode", async () => {
     setPreferences({ provider: "codex" });
     const view = mount();

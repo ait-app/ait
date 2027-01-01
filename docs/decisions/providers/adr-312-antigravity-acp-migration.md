@@ -21,6 +21,8 @@ paths:
 
 后续修订：[ADR-1174](adr-1174-agy-harness-root-steering.md) 允许活跃轮次中的纯文本插话经同一受管 AGY 进程的本地 harness `SendUserCascadeMessage` 提交，并在 `user_message_chunk` 接纳时落库；首条输入、图片、MCP、审批与结算仍由 ACP 负责。
 
+后续修订：[ADR-1282](adr-1282-idle-acp-transport-release.md) 支持 `session/resume` 的 ACP 会话在完全空闲且无活跃守护任务或后台子代理时发送 `session/close` 回收 `agy acp` 进程，下次输入透明按原 conversation UUID 重连。
+
 修订 ADR-311 的第 3、4 条：ACP 会话通过 `session/cancel` 请求取消，不再依赖向原生进程发送 SIGINT。
 创建、恢复与配置切换仍使用 ADR-311 的外层 OS 写入隔离；当前进程的终端沙箱覆盖改用 ACP 支持的
 `--sandbox=false`，不传入仅供 headless 使用的 `--settings`，权限边界保持不变。
@@ -29,6 +31,10 @@ paths:
 缺失功能和旧版收尾限制在相关操作提示升级。1.5.15 仅作为推荐修复版本，不再作为整个 Provider 的最低门槛。
 这是 adapter 内部可用性与提示策略的调整，现行行为见 [Provider 规格](../../architecture/provider.md)
 与 [操作说明](../../operations/antigravity.md)；下文记录最初的版本门槛决策。
+
+修订说明（2026-12-25）：“保留辅助命令边界”中的账号额度查询现改用只读子命令 `agy usage --output-format json`
+（agy 1.5.22 起提供，输出相同）。`agy --print /usage` 在静默刷新登录失败或超时时会打开浏览器登录，
+后台刷新不再使用它；额度查询仍是独立的只读辅助命令，边界不变。见[操作说明](../../operations/antigravity.md#账号额度)。
 
 ## 背景
 

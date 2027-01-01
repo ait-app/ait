@@ -15,8 +15,16 @@ export function buildWorkspaceArchiveRedirectRoute(input: {
     return buildHostRootRoute(input.serverId);
   }
 
+  const workspaces = Array.from(input.workspaces);
   const archivedWorkspace =
-    Array.from(input.workspaces).find((workspace) => workspace.id === archivedWorkspaceId) ?? null;
+    workspaces.find((workspace) => workspace.id === archivedWorkspaceId) ?? null;
+  // The group of super workspaces goes away with its last one, so the route must not name it.
+  if (
+    archivedWorkspace?.superWorkspace &&
+    !workspaces.some((workspace) => workspace !== archivedWorkspace && workspace.superWorkspace)
+  ) {
+    return buildNewWorkspaceRoute({ serverId: input.serverId });
+  }
   const sourceDirectory =
     archivedWorkspace?.projectRootPath || archivedWorkspace?.workspaceDirectory;
   if (!sourceDirectory) {

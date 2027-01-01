@@ -7,7 +7,8 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::file_changes::FileCalls;
-use super::{MiniMaxClient, PROVIDER, catalog, config, questions, quota};
+use super::project_mcp::Approvals;
+use super::{MiniMaxClient, PROVIDER, catalog, config, project_mcp, questions, quota};
 use provider_core::ports::account_usage::{PreparedUsage, UsageIdentity};
 use provider_core::ports::agent_session::{
     AgentSession, AgentSessionError, AgentSessionSpec, AgentTurnEvent,
@@ -20,13 +21,15 @@ use provider_native::{
     acp_config::{self, text},
     acp_permissions, acp_session,
     acp_transport::Transport,
+    diagnostics::Diagnostics,
     prompt_blocks,
 };
 
 /// One native ACP session with bounded control requests and a single active prompt.
 #[derive(Debug)]
 pub(super) struct Session {
-    transport: Transport,
+    transport: Option<Transport>,
+    diagnostics: Diagnostics,
     id: String,
     client: MiniMaxClient,
     spec: AgentSessionSpec,
@@ -36,6 +39,8 @@ pub(super) struct Session {
     pub(super) options: Value,
     capabilities: Value,
     supports_steer: bool,
+    /// Approval of the workspace's MCP servers, listed ahead of a prompt.
+    project_mcp: Approvals,
     active: Option<(String, String)>,
     stream: Stream,
     /// File-tool calls of the active prompt, for typed change rows.
@@ -57,6 +62,26 @@ const ADMISSION_WINDOW: Duration = Duration::from_secs(1);
 /// Native refusal of a prompt while another Turn of the session is still running.
 const BUSY_REFUSAL: &str = "Session already has an active Turn";
 const STEER: &str = "mcode/session/steer";
+/// Longest wait for the native command list, which follows the session response at once.
+const COMMANDS_WINDOW: Duration = Duration::from_secs(1);
+
+fn spawn_transport(
+    client: &MiniMaxClient,
+    spec: &AgentSessionSpec,
+) -> Result<Transport, AgentSessionError> {
+    let mut command = provider_native::sandbox::command(
+        &client.program,
+        spec.confinement.as_ref(),
+        provider_native::sandbox::MINIMAX_STATE,
+        &|name| client.environment.variable(name),
+    )?;
+    command.arg("acp").envs(client.environment.entries());
+    provider_native::workspace::export(&mut command, spec.workspace_id.as_deref());
+    if let Some(prompt) = &spec.config.system_prompt {
+        command.arg("--append-system-prompt").arg(prompt);
+    }
+    Transport::spawn(command, &spec.cwd, client.deadline, PROVIDER)
+}
 
 /// Create or resume a native ACP writer; rejects foreign handles and unsupported settings.
 /// Uses `client` launch settings and `spec`; `handle` selects native resume when present.
@@ -70,19 +95,8 @@ pub(super) async fn open(
     if handle.is_some_and(|handle| !acp_session::resumable(handle, PROVIDER, &spec.cwd)) {
         return Err(AgentSessionError::Rejected);
     }
-    let mut command = provider_native::sandbox::command(
-        &client.program,
-        spec.confinement.as_ref(),
-        provider_native::sandbox::MINIMAX_STATE,
-        &|name| client.environment.variable(name),
-    )?;
-    command.arg("acp").envs(client.environment.entries());
-    provider_native::workspace::export(&mut command, spec.workspace_id.as_deref());
-    if let Some(prompt) = &spec.config.system_prompt {
-        command.arg("--append-system-prompt").arg(prompt);
-    }
     let account = quota::login_key(client).await;
-    let mut transport = Transport::spawn(command, &spec.cwd, client.deadline, PROVIDER)?;
+    let mut transport = spawn_transport(client, spec)?;
     let acp_session::Opened {
         capabilities,
         initialize_meta,
@@ -96,8 +110,10 @@ pub(super) async fn open(
     )
     .await?;
     let observed = quota::login_key(client).await;
+    let diagnostics = transport.diagnostics.clone();
     let mut session = Session {
-        transport,
+        transport: Some(transport),
+        diagnostics,
         id,
         client: client.clone(),
         spec: spec.clone(),
@@ -107,6 +123,7 @@ pub(super) async fn open(
         supports_steer: initialize_meta["minimax-code/extensions"]["methods"]
             .as_array()
             .is_some_and(|methods| methods.iter().any(|method| method == STEER)),
+        project_mcp: Approvals::new(&initialize_meta),
         active: None,
         stream: Stream::new(client.images.clone()),
         files: FileCalls::default(),
@@ -145,7 +162,7 @@ impl Session {
             });
             // Configuration notifications belong to this disposable session. Drain them
             // between probes so a large catalog cannot fill the transport's bounded queue.
-            while let Some(message) = self.transport.poll()? {
+            while let Some(message) = self.transport()?.poll()? {
                 self.consume(&message)?;
             }
             self.stream.events.clear();
@@ -191,14 +208,52 @@ impl Session {
         }
     }
 
+    fn transport(&mut self) -> Result<&mut Transport, AgentSessionError> {
+        self.transport.as_mut().ok_or(AgentSessionError::Failed)
+    }
+
+    async fn reconnect(&mut self) -> Result<(), AgentSessionError> {
+        if !self.capabilities["sessionCapabilities"]["resume"].is_object() {
+            return Err(AgentSessionError::Rejected);
+        }
+        let account = quota::login_key(&self.client).await;
+        let mut transport = spawn_transport(&self.client, &self.spec)?;
+        self.diagnostics = transport.diagnostics.clone();
+        let handle = acp_session::persistence(PROVIDER, &self.id, &self.spec.cwd);
+        let acp_session::Opened {
+            capabilities,
+            initialize_meta,
+            result,
+            ..
+        } = acp_session::open(
+            &mut transport,
+            json!({"elicitation":{"form":{}}}),
+            &self.spec,
+            Some(&handle),
+        )
+        .await?;
+        let observed = quota::login_key(&self.client).await;
+        self.account = account.filter(|identity| Some(identity) == observed.as_ref());
+        self.options = config::state(&result, None)?;
+        self.capabilities = capabilities;
+        self.supports_steer = initialize_meta["minimax-code/extensions"]["methods"]
+            .as_array()
+            .is_some_and(|methods| methods.iter().any(|method| method == STEER));
+        self.project_mcp = self.project_mcp.reconnected(&initialize_meta);
+        self.cancelled = false;
+        self.transport = Some(transport);
+        Ok(())
+    }
+
     /// Apply `config` to the native session as [`config::apply`] does.
     async fn apply(
         &mut self,
         config: &StoredAgentConfig,
         apply_defaults: bool,
     ) -> Result<(), AgentSessionError> {
+        let transport = self.transport.as_mut().ok_or(AgentSessionError::Failed)?;
         let native = config::Native {
-            transport: &mut self.transport,
+            transport,
             id: &self.id,
             options: &mut self.options,
             outcomes: &self.client.outcomes,
@@ -232,7 +287,10 @@ impl Session {
                     .map(Cow::into_owned)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        self.transport.diagnostics.clear();
+        self.diagnostics.clear();
+        if self.transport.is_none() {
+            self.reconnect().await?;
+        }
         self.apply(config, false).await?;
         let user_text = prompt_blocks::text(&blocks);
         let turn = Uuid::new_v4().to_string();
@@ -240,7 +298,11 @@ impl Session {
         let (rpc_id, first) = if std::mem::take(&mut self.cancelled) {
             self.admit(&params).await?
         } else {
-            (self.transport.begin("session/prompt", params).await?, None)
+            self.list_mcp().await?;
+            (
+                self.transport()?.begin("session/prompt", params).await?,
+                None,
+            )
         };
         self.stream.begin(turn.clone());
         self.stream.events.push_back(user_message(
@@ -263,6 +325,50 @@ impl Session {
         Ok(turn)
     }
 
+    /// Ask the agent which workspace MCP servers await approval, once per `.mcp.json` state.
+    ///
+    /// The command is queued ahead of the prompt that follows and [`Self::consume`] takes its
+    /// answer. Awaiting it here could exceed the control deadline and close the session: the
+    /// agent first lets background work of the previous Turn end, for up to ten minutes.
+    ///
+    /// # Errors
+    ///
+    /// Returns transport failures and invalid session state updates.
+    async fn list_mcp(&mut self) -> Result<(), AgentSessionError> {
+        let Some(stamp) = self.project_mcp.unlisted(&self.spec.cwd).await else {
+            return Ok(());
+        };
+        let deadline = tokio::time::Instant::now() + COMMANDS_WINDOW;
+        while self.project_mcp.offered().is_none() {
+            match tokio::time::timeout_at(deadline, self.transport()?.receive()).await {
+                Ok(message) => self.consume(&message?)?,
+                Err(_) => self.project_mcp.stop_waiting(),
+            }
+        }
+        // An unknown command would start inference, so only an advertised one is sent.
+        if self.project_mcp.offered() == Some(true) {
+            let params = project_mcp::prompt(&self.id);
+            let id = self.transport()?.begin("session/prompt", params).await?;
+            self.project_mcp.submitted(id, stamp);
+        }
+        Ok(())
+    }
+
+    /// Report what the listing answered by `message` says about the active turn's servers.
+    /// Returns false when `message` answers another request.
+    fn settle_mcp(&mut self, message: &Value) -> bool {
+        let Some(listing) = self.project_mcp.settle(message) else {
+            return false;
+        };
+        if let Some((turn, _)) = &self.active
+            && let Some(item) = listing.notice()
+        {
+            let key = format!("native:{turn}:mcp-approval");
+            self.stream.events.push_back(timeline(turn, key, item));
+        }
+        true
+    }
+
     /// A failed exchange leaves admission uncertain. Close the writer before any later input.
     async fn send_steer(&mut self, prompt: &AgentPrompt) -> Result<(), AgentSessionError> {
         let mut params = json!({"sessionId":self.id,"text":prompt.text});
@@ -273,16 +379,17 @@ impl Session {
         {
             params["clientRequestId"] = json!(id);
         }
-        let id = self.transport.begin(STEER, params).await?;
-        let deadline = self.transport.control_deadline();
+        let id = self.transport()?.begin(STEER, params).await?;
+        let deadline = self.transport()?.control_deadline();
         let reply = tokio::time::timeout(deadline, self.confirm_steer(&id)).await;
-        let result =
-            self.transport
-                .diagnostics
-                .settle(reply, STEER, &[AgentSessionError::Rejected]);
+        let result = self
+            .diagnostics
+            .settle(reply, STEER, &[AgentSessionError::Rejected]);
         if result == Err(AgentSessionError::Failed) {
             self.closed = true;
-            let _ = self.transport.close().await;
+            if let Some(mut transport) = self.transport.take() {
+                let _ = transport.close().await;
+            }
         }
         result
     }
@@ -291,7 +398,7 @@ impl Session {
     /// A transport control request would reject those callbacks and buffer the stream.
     async fn confirm_steer(&mut self, id: &str) -> Result<(), AgentSessionError> {
         loop {
-            let frame = self.transport.receive().await?;
+            let frame = self.transport()?.receive().await?;
             if frame.get("method").is_some() || frame["id"] != id {
                 self.consume(&frame)
                     .map_err(|_| AgentSessionError::Failed)?;
@@ -301,9 +408,7 @@ impl Session {
                 if frame.get("result").is_none() && steer_refused(error) {
                     return Err(AgentSessionError::Rejected);
                 }
-                self.transport
-                    .diagnostics
-                    .observe_native(error, "rpc", STEER);
+                self.diagnostics.observe_native(error, "rpc", STEER);
                 return Err(AgentSessionError::Failed);
             }
             let result = &frame["result"];
@@ -336,7 +441,7 @@ impl Session {
         let mut attempt = 1;
         loop {
             let id = self
-                .transport
+                .transport()?
                 .begin("session/prompt", params.clone())
                 .await?;
             let first = self.first_frame().await?;
@@ -366,7 +471,7 @@ impl Session {
     async fn first_frame(&mut self) -> Result<Option<Value>, AgentSessionError> {
         let deadline = tokio::time::Instant::now() + ADMISSION_WINDOW;
         loop {
-            let Ok(message) = tokio::time::timeout_at(deadline, self.transport.receive()).await
+            let Ok(message) = tokio::time::timeout_at(deadline, self.transport()?.receive()).await
             else {
                 return Ok(None);
             };
@@ -391,8 +496,9 @@ impl Session {
 
     /// Withdraw pending permissions, then ask the agent to cancel the running prompt.
     async fn cancel_prompt(&mut self) -> Result<(), AgentSessionError> {
+        let transport = self.transport.as_mut().ok_or(AgentSessionError::Failed)?;
         acp_session::cancel(
-            &mut self.transport,
+            transport,
             &self.id,
             &mut self.permissions,
             &mut self.stream.events,
@@ -410,6 +516,9 @@ impl Session {
                     return Err(AgentSessionError::Failed);
                 }
                 let update = &message["params"]["update"];
+                if self.project_mcp.observe(update) {
+                    return Ok(());
+                }
                 if update["sessionUpdate"] == "config_option_update" {
                     self.options = config::state(update, Some(&self.options))?;
                     self.stream
@@ -456,13 +565,16 @@ impl Session {
                     .push_back(AgentTurnEvent::PermissionRequested(request));
             }
             None => {
+                if self.settle_mcp(message) {
+                    return Ok(());
+                }
                 let (turn, id) = self.active.as_ref().ok_or(AgentSessionError::Failed)?;
                 if message["id"] != *id {
                     return Err(AgentSessionError::Failed);
                 }
-                let event =
-                    self.stream
-                        .settle(message, &mut self.permissions, &self.transport.diagnostics);
+                let event = self
+                    .stream
+                    .settle(message, &mut self.permissions, &self.diagnostics);
                 if let Some(usage) = message["result"].get("usage") {
                     let usage = provider_core::protocol::usage::AgentUsage {
                         input_tokens: usage["inputTokens"].as_u64(),
@@ -521,6 +633,11 @@ fn user_message(
     if let Some(id) = client_id {
         item["clientMessageId"] = json!(id);
     }
+    timeline(turn, key, item)
+}
+
+/// Timeline event that adds `item` to `turn` now.
+fn timeline(turn: &str, key: String, item: Value) -> AgentTurnEvent {
     AgentTurnEvent::Timeline(provider_core::protocol::timeline::NativeItem {
         key,
         turn_id: Some(turn.to_owned()),
@@ -612,11 +729,11 @@ impl AgentSession for Session {
     }
 
     fn failure_diagnostic(&self) -> Option<provider_core::ports::diagnostics::Diagnostic> {
-        self.transport.diagnostics.failure()
+        self.diagnostics.failure()
     }
 
     fn failure_message(&self) -> Option<Cow<'_, str>> {
-        self.transport.diagnostics.message().map(Cow::Owned)
+        self.diagnostics.message().map(Cow::Owned)
     }
 
     fn provider(&self) -> &'static str {
@@ -710,17 +827,16 @@ impl AgentSession for Session {
             return Err(AgentSessionError::Rejected);
         }
         self.cancel_prompt().await?;
-        let result = tokio::time::timeout(self.transport.control_deadline(), async {
-            while self.active.is_some() {
-                let message = self.transport.receive().await?;
+        let deadline = self.transport()?.control_deadline();
+        let result = tokio::time::timeout(deadline, async {
+            // The agent answers a queued listing as cancelled too; a later prompt must not see it.
+            while self.active.is_some() || self.project_mcp.awaiting() {
+                let message = self.transport()?.receive().await?;
                 self.consume(&message)?;
                 // Requests raced with the cancellation must not block the agent's settlement.
-                acp_session::withdraw(
-                    &mut self.transport,
-                    &mut self.permissions,
-                    &mut self.stream.events,
-                )
-                .await?;
+                let transport = self.transport.as_mut().ok_or(AgentSessionError::Failed)?;
+                acp_session::withdraw(transport, &mut self.permissions, &mut self.stream.events)
+                    .await?;
             }
             Ok(())
         })
@@ -728,7 +844,9 @@ impl AgentSession for Session {
         .unwrap_or(Err(AgentSessionError::Failed));
         if result.is_err() {
             self.closed = true;
-            let _ = self.transport.close().await;
+            if let Some(mut transport) = self.transport.take() {
+                let _ = transport.close().await;
+            }
         }
         result
     }
@@ -738,7 +856,10 @@ impl AgentSession for Session {
             return Ok(Some(event));
         }
         for _ in 0..128 {
-            let Some(message) = self.transport.poll()? else {
+            let Some(transport) = self.transport.as_mut() else {
+                return Ok(None);
+            };
+            let Some(message) = transport.poll()? else {
                 return Ok(None);
             };
             self.consume(&message)?;
@@ -767,8 +888,9 @@ impl AgentSession for Session {
             .map(|pending| questions::answer(pending, response))
             .transpose()?
             .flatten();
+        let transport = self.transport.as_mut().ok_or(AgentSessionError::Rejected)?;
         acp_session::respond(
-            &mut self.transport,
+            transport,
             &mut self.permissions,
             &mut self.stream.events,
             id,
@@ -781,12 +903,37 @@ impl AgentSession for Session {
         Ok(())
     }
 
+    async fn release_idle(&mut self) -> Result<(), AgentSessionError> {
+        if self.closed
+            || self.active.is_some()
+            || !self.permissions.is_empty()
+            || !self.stream.events.is_empty()
+            || self.project_mcp.awaiting()
+            || !self.capabilities["sessionCapabilities"]["resume"].is_object()
+        {
+            return Ok(());
+        }
+        let Some(mut transport) = self.transport.take() else {
+            return Ok(());
+        };
+        self.cancelled = false;
+        self.asked = None;
+        self.files.clear();
+        let closed = acp_session::close(&mut transport, &self.id, &self.capabilities).await;
+        if closed.is_err() {
+            self.diagnostics.clear();
+        }
+        closed
+    }
+
     async fn close(&mut self) -> Result<(), AgentSessionError> {
         if self.closed {
             return Ok(());
         }
-        let result = acp_session::close(&mut self.transport, &self.id, &self.capabilities).await;
         self.closed = true;
-        result
+        if let Some(mut transport) = self.transport.take() {
+            return acp_session::close(&mut transport, &self.id, &self.capabilities).await;
+        }
+        Ok(())
     }
 }

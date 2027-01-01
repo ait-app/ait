@@ -1,6 +1,7 @@
 //! Host publication application: bounded ingress, durable retry and directory projection.
 
 mod automation;
+mod backoff;
 mod events;
 mod markers;
 mod outbox;
@@ -20,6 +21,7 @@ use serde_json::Value;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
+use crate::data_layout;
 use events::Event;
 use markers::{Marker, Markers};
 use outbox::{DIRECTORY, EVENTS, Job, Outbox, OutboxFull};
@@ -129,7 +131,7 @@ pub(super) async fn start(
     native: bool,
 ) -> anyhow::Result<Worker> {
     let store = Arc::new(persistence::storage::hub::FileOutbox::new(
-        data.join("hub/publications.json"),
+        data_layout::hub_publications(data),
     ));
     let outbox = blocking(move || Outbox::open(store)).await?;
     let center = api.hub_center();
@@ -367,20 +369,19 @@ impl Application {
     async fn deliver(&self) {
         let mut state = self.center.state();
         let mut delay = Duration::ZERO;
-        let mut backoff = RETRY;
+        let mut backoff = backoff::Backoff::new();
         loop {
             let current = state.borrow().clone();
             if current.online && delay.is_zero() {
                 match self.attempt(current).await {
                     Ok(true) => {
-                        backoff = RETRY;
+                        backoff.reset();
                         continue;
                     }
                     Ok(false) => {}
                     Err(error) => {
                         tracing::warn!(%error, "Host publication delivery will retry");
-                        delay = backoff;
-                        backoff = backoff.saturating_mul(2).min(MAX_BACKOFF);
+                        delay = backoff.fail();
                     }
                 }
             }

@@ -20,7 +20,7 @@ function workspace(overrides: Partial<SidebarWorkspaceEntry> = {}): SidebarWorks
     workspaceDirectory: "/repo",
     workspaceDirectoryLabel: "/repo",
     projectKind: "git",
-    workspaceKind: "checkout",
+    workspaceKind: "local_checkout",
     name: "paseo",
     title: null,
     currentBranch: null,
@@ -68,8 +68,8 @@ describe("buildSidebarProjectRowModel", () => {
   it("renders a non-git single-workspace project as an expandable section", () => {
     const result = buildSidebarProjectRowModel({
       project: project({
-        projectKind: "directory",
-        workspaces: [workspace({ workspaceId: "ws-non-git", workspaceKind: "checkout" })],
+        projectKind: "non_git",
+        workspaces: [workspace({ workspaceId: "ws-non-git", workspaceKind: "directory" })],
       }),
       collapsed: false,
     });
@@ -85,7 +85,7 @@ describe("buildSidebarProjectRowModel", () => {
     const result = buildSidebarProjectRowModel({
       project: project({
         projectKind: "git",
-        workspaces: [workspace({ workspaceId: "ws-main", workspaceKind: "checkout" })],
+        workspaces: [workspace({ workspaceId: "ws-main", workspaceKind: "local_checkout" })],
       }),
       collapsed: true,
     });
@@ -102,7 +102,7 @@ describe("buildSidebarProjectRowModel", () => {
 
   it("shows the new workspace action for a non-git project when the host supports workspace multiplicity", () => {
     const result = buildSidebarProjectRowModel({
-      project: project({ projectKind: "directory", workspaces: [] }),
+      project: project({ projectKind: "non_git", workspaces: [] }),
       collapsed: false,
       supportsMultiplicityByServerId: new Map([["srv", true]]),
     });
@@ -115,7 +115,7 @@ describe("buildSidebarProjectRowModel", () => {
 
   it("hides the new workspace action for a non-git project when the host lacks workspace multiplicity", () => {
     const result = buildSidebarProjectRowModel({
-      project: project({ projectKind: "directory", workspaces: [] }),
+      project: project({ projectKind: "non_git", workspaces: [] }),
       collapsed: false,
       supportsMultiplicityByServerId: new Map([["srv", false]]),
     });
@@ -162,7 +162,7 @@ describe("buildSidebarProjectRowModel", () => {
   it("targets the first multiplicity-capable host for a non-git project", () => {
     const result = buildSidebarProjectRowModel({
       project: project({
-        projectKind: "directory",
+        projectKind: "non_git",
         hosts: [
           {
             serverId: "host-a",
@@ -193,7 +193,7 @@ describe("buildSidebarProjectRowModel", () => {
       project: project({
         projectKind: "git",
         workspaces: [
-          workspace({ workspaceId: "ws-main", workspaceKind: "checkout" }),
+          workspace({ workspaceId: "ws-main", workspaceKind: "local_checkout" }),
           workspace({ workspaceId: "ws-feature", workspaceKind: "worktree" }),
         ],
       }),

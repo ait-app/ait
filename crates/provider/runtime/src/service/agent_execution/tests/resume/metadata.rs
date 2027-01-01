@@ -96,7 +96,7 @@ async fn unknown_resume_replaces_metadata_before_opening_a_writer_and_preserves_
         );
         let response = execution
             .execute(
-                "agent.resume.request",
+                Operation::Resume,
                 json!({"handle":{"provider":"metadata-test","sessionId":"external",
                     "nativeHandle":"native-external","metadata":{"cwd":fixture.cwd,
                         "staleFact":true,"providerFact":"unverified","model":"metadata-model",

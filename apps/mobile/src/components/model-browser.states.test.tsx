@@ -80,6 +80,7 @@ function browserState(overrides: Partial<ModelBrowserState> = {}): ModelBrowserS
   return {
     serverId: "host",
     providers,
+    isLoading: false,
     selectedProvider: "omp",
     selectedModel: "large",
     profiles: null,
@@ -153,6 +154,20 @@ describe("ModelBrowser across all providers", () => {
     expect(screen.getByTestId("model-search-empty").textContent).toBe(
       'modelSelector.noMatchesForQuery:{"query":"zzzz"}',
     );
+  });
+
+  it("says why the list is empty when the host offers no provider", () => {
+    render(<ModelBrowser state={browserState({ providers: [] })} onSelect={vi.fn()} />);
+    expect(screen.getByTestId("model-browser-no-providers").textContent).toBe(
+      "modelSelector.noProvidersmodelSelector.noProvidersHint",
+    );
+  });
+
+  it("keeps the empty provider explanation hidden until the host has answered", () => {
+    render(
+      <ModelBrowser state={browserState({ providers: [], isLoading: true })} onSelect={vi.fn()} />,
+    );
+    expect(screen.queryByTestId("model-browser-no-providers")).toBeNull();
   });
 
   it("pins profiles above the providers and applies or edits them", () => {

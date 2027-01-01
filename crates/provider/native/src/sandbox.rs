@@ -144,11 +144,13 @@ pub const OPENCODE_STATE: &[StateLocation] = &[
 ];
 
 /// `MiniMax` Code configuration, sessions and runtime state.
+///
+/// `mcp` holds the approvals that let unconfined sessions start a workspace's MCP servers.
 pub const MINIMAX_STATE: &[StateLocation] = &[StateLocation::tree(
     None,
     "",
     ".minimax",
-    &["config.yaml", "bin", "plugins", "shims"],
+    &["config.yaml", "bin", "mcp", "plugins", "shims"],
 )];
 
 /// Antigravity CLI conversations, summaries, auth state, caches and logs.
@@ -250,6 +252,9 @@ fn policy(
 ) -> io::Result<WritePolicy> {
     let root = confinement.root().canonicalize()?;
     let mut policy = match confinement.level() {
+        WorkspaceSandbox::WorktreeWrites if confinement.is_isolated_directory() => {
+            WritePolicy::isolated_directory(&root)
+        }
         WorkspaceSandbox::WorktreeWrites => {
             let (git_dir, common_dir) = git_dirs(&root)?;
             WritePolicy::worktree(&root, &git_dir, &common_dir)

@@ -39,6 +39,7 @@ paths:
   映射。skills 删除整名常量，`Skills::execute` 接收未消费的 `&Method`，按 `agent.skills.<操作>`
   分段匹配。测试辅助接口仍按名称调用 catalog，内部经 `Operation::parse` 解码。
 - 宿主内部命令（`AgentExecution::execute(&str)`）维持 ADR-1144 的约定。
+- 后续修订：[ADR-1244](../providers/adr-1244-typed-in-process-agent-operations.md) 让 `AgentExecution::execute` 直接接收公开的 `Operation`。
 
 ## 后果与验证
 

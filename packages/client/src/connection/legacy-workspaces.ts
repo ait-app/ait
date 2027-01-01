@@ -153,8 +153,8 @@ function workspaceId(entry: AgentEntry): string {
 
 function workspaceKind(checkout: AgentEntry["project"]["checkout"]): Workspace["workspaceKind"] {
   if (!checkout.isGit) return "directory";
-  if (checkout.isPaseoOwnedWorktree) return "worktree";
-  return "checkout";
+  if (checkout.isManagedWorktree) return "worktree";
+  return "local_checkout";
 }
 
 function workspaceName(entry: AgentEntry, id: string): string {
@@ -170,7 +170,7 @@ function gitRuntime(checkout: AgentEntry["project"]["checkout"]): Workspace["git
   return {
     currentBranch: checkout.currentBranch,
     remoteUrl: checkout.remoteUrl,
-    isPaseoOwnedWorktree: checkout.isPaseoOwnedWorktree,
+    isManagedWorktree: checkout.isManagedWorktree,
     isDirty: null,
     aheadBehind: null,
     aheadOfOrigin: null,

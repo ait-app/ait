@@ -516,6 +516,16 @@ impl Directory {
             timestamp,
         );
         workspace.sandbox = sandbox;
+        // It then warns before archiving and can apply its changes, as the first one there does.
+        if !checkout.is_git
+            && let Some(isolated) = self
+                .worktrees()
+                .and_then(|worktrees| worktrees.isolated_directory(&checkout.cwd))
+        {
+            workspace.is_managed_worktree = true;
+            workspace.worktree_root = Some(isolated.root);
+            workspace.main_repo_root = Some(isolated.source);
+        }
         if workspace.title.is_none() {
             workspace.auto_name = Some(domain::workspace::records::PendingWorkspaceName {
                 placeholder_branch: None,
@@ -565,7 +575,22 @@ impl Directory {
         {
             return Ok(refreshed);
         }
-        if let Some(archived) = matching.iter().find(|workspace| workspace.is_archived())
+        let archived = matching.iter().find(|workspace| workspace.is_archived());
+        // The worktree service orders this with archiving the Project of the super workspaces.
+        if let Some(archived) = archived.filter(|workspace| workspace.super_workspace.is_some())
+            && let Some(worktrees) = self.worktrees()
+            && self
+                .projects
+                .get(&archived.project_id)
+                .map_err(map_error)?
+                .is_some()
+        {
+            return worktrees
+                .reopen_super(&archived.workspace_id, timestamp)
+                .map(|reopened| reopened.workspace)
+                .map_err(|_| DirectoryError::Registry);
+        }
+        if let Some(archived) = archived
             && self
                 .projects
                 .get(&archived.project_id)
@@ -1227,7 +1252,7 @@ fn workspace_record(
                 .unwrap_or_else(|| checkout.cwd.clone())
         }),
         base_branch: None,
-        is_paseo_owned_worktree: checkout.is_git && checkout.is_paseo_owned_worktree,
+        is_managed_worktree: checkout.is_git && checkout.is_managed_worktree,
         main_repo_root: checkout
             .is_git
             .then(|| checkout.main_repo_root.clone())
@@ -1252,13 +1277,14 @@ fn is_super_project(project: &PersistedProjectRecord) -> bool {
 }
 
 /// Apply the checkout placement to `workspace`. A super workspace is a plain directory
-/// wherever it lies, so its record is returned unchanged.
+/// wherever it lies, and an isolated directory stays one whatever is done inside it, so their
+/// records are returned unchanged.
 fn placement(
     mut workspace: PersistedWorkspaceRecord,
     checkout: &Checkout,
     timestamp: &str,
 ) -> PersistedWorkspaceRecord {
-    if workspace.super_workspace.is_some() {
+    if workspace.super_workspace.is_some() || workspace.is_isolated_directory() {
         return workspace;
     }
     let kind = workspace_kind(checkout);
@@ -1273,18 +1299,18 @@ fn placement(
         .is_git
         .then(|| checkout.main_repo_root.clone())
         .flatten();
-    let owned = checkout.is_git && checkout.is_paseo_owned_worktree;
+    let owned = checkout.is_git && checkout.is_managed_worktree;
     if workspace.kind != kind
         || workspace.branch != branch
         || workspace.worktree_root != worktree_root
         || workspace.main_repo_root != main_repo_root
-        || workspace.is_paseo_owned_worktree != owned
+        || workspace.is_managed_worktree != owned
     {
         workspace.kind = kind;
         workspace.branch = branch;
         workspace.worktree_root = worktree_root;
         workspace.main_repo_root = main_repo_root;
-        workspace.is_paseo_owned_worktree = owned;
+        workspace.is_managed_worktree = owned;
         timestamp.clone_into(&mut workspace.updated_at);
     }
     workspace

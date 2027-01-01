@@ -12,6 +12,10 @@ use domain::agent_runtime::{AgentPersistenceHandle, StoredAgentConfig, StoredAge
 use crate::ports::bot_session::{BotSessionSupport, InstructionDelivery};
 use crate::ports::native_history::CwdLookup;
 
+/// Explanation shown when the provider's own login is missing or unusable.
+pub const SIGN_IN_REQUIRED: &str =
+    "the provider is signed out on this host; sign in with its CLI there, then retry";
+
 /// Provider failure safe to expose at the application boundary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum AgentSessionError {
@@ -30,6 +34,9 @@ pub enum AgentSessionError {
     /// The native session is already owned by another interactive writer.
     #[error("provider session is in use")]
     Busy,
+    /// The provider's own login is missing or unusable, so no session can start.
+    #[error("{SIGN_IN_REQUIRED}")]
+    SignInRequired,
     /// A native history read failed with payload-free page and budget context.
     #[error(transparent)]
     History(super::native_history::HistoryError),
@@ -443,6 +450,20 @@ pub trait AgentSession: Debug + Send + Sync {
         Ok(None)
     }
 
+    /// Release any idle native process or transport without closing this session or deleting
+    /// durable history, when the session can transparently reconnect on later input.
+    ///
+    /// Called by the runtime once no foreground turn, queued input, or host-tracked pending
+    /// interaction remains. Adapters that still own active background work (such as detached
+    /// daemons or running native subagents) or cannot resume their native session must retain
+    /// their transport and return `Ok(())`.
+    ///
+    /// # Errors
+    /// Returns a provider error if releasing the idle transport left runtime ownership uncertain.
+    async fn release_idle(&mut self) -> Result<(), AgentSessionError> {
+        Ok(())
+    }
+
     /// Release the live native runtime without deleting its durable history.
     ///
     /// # Errors
@@ -755,6 +776,17 @@ pub trait AgentClient: Debug + Send + Sync {
         self.validate_config(&spec.config)
     }
 
+    /// Return whether `config` preserves the native session binding in `handle`.
+    /// Check the saved state without I/O or opening a writer. Most providers can apply
+    /// any otherwise valid selection when the session reopens.
+    fn accepts_saved_config(
+        &self,
+        _handle: &AgentPersistenceHandle,
+        _config: &StoredAgentConfig,
+    ) -> bool {
+        true
+    }
+
     /// Inspect launch and authentication availability without exposing credentials.
     /// Unavailable catalog snapshots may display this guidance; keep it within 4096 bytes.
     /// # Errors
@@ -909,6 +941,13 @@ pub trait AgentClient: Debug + Send + Sync {
         _cwd: &str,
     ) -> Result<crate::protocol::provider::Details, AgentSessionError> {
         Err(AgentSessionError::Unavailable)
+    }
+
+    /// Explain why [`Self::discover`] just failed, for example an unsupported native release.
+    /// The host shows this guidance to its clients, so it must hold no credentials or native
+    /// output; keep it within 4096 bytes. `None` leaves the host's generic message.
+    async fn discovery_failure(&self) -> Option<String> {
+        None
     }
 
     /// Read the newest display window of `handle` in `cwd`, or continue with its private

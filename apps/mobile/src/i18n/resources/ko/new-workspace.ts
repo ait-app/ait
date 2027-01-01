@@ -6,6 +6,8 @@ export const newWorkspace = {
     local: "로컬",
     worktree: "새 워크트리",
     sandboxedWorktree: "샌드박스 워크트리",
+    isolatedDirectory: "격리된 복사본",
+    sandboxedDirectory: "샌드박스 복사본",
     superWorkspace: "슈퍼 작업 공간",
     readOnly: "읽기 전용",
     label: "격리",

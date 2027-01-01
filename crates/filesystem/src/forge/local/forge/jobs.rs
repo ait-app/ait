@@ -1,8 +1,9 @@
 //! Independent Actions metadata and log reads. Only completed jobs may be reused.
 use super::{
-    CHECK_ANNOTATION_LIMIT, CHECK_JOB_LIMIT, CheckAnnotation, CheckDetails, ForgeContext,
-    ForgeRuntimeError, LocalForge, malformed, parse_annotations, parse_json, review, strings,
+    CHECK_ANNOTATION_LIMIT, CHECK_JOB_LIMIT, CheckDetails, ForgeContext, ForgeRuntimeError,
+    LocalForge, malformed, parse_annotations, parse_json, review, strings,
 };
+use crate::forge::ports::CheckAnnotation;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::path::Path;

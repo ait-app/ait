@@ -122,7 +122,7 @@ fn merged_archive_consumes_the_schedule_atomically_and_rejects_cancellation_race
     let path = temp.path().join("workspaces.json");
     let registry = FileBackedWorkspaceRegistry::new(path.clone());
     let mut record = workspace("one");
-    record.is_paseo_owned_worktree = true;
+    record.is_managed_worktree = true;
     let pending = record.github.get_or_insert_default();
     pending.archive_at = Some(1);
     pending.archive_url = Some("pr".into());

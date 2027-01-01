@@ -52,6 +52,7 @@ export interface SidebarWorkspaceEntry extends SidebarStatusWorkspacePlacement {
   archiveUnpushedCommitCount: number | null;
   github?: WorkspaceDescriptor["github"];
   superWorkspace?: WorkspaceDescriptor["superWorkspace"];
+  isolatedDirectory?: WorkspaceDescriptor["isolatedDirectory"];
   scripts: WorkspaceDescriptor["scripts"];
   hasRunningScripts: boolean;
 }
@@ -189,6 +190,7 @@ export function createSidebarWorkspaceEntry(input: {
     archiveUnpushedCommitCount: input.workspace.gitRuntime?.aheadOfOrigin ?? null,
     github: input.workspace.github,
     superWorkspace: input.workspace.superWorkspace,
+    isolatedDirectory: input.workspace.isolatedDirectory,
     scripts: input.workspace.scripts,
     hasRunningScripts: input.workspace.scripts.some((script) => script.lifecycle === "running"),
   };
@@ -337,7 +339,7 @@ function createStructuralWorkspaceEntry(input: {
     projectRootPath: input.project.iconWorkingDir,
     workspaceDirectory: undefined,
     projectKind: input.project.projectKind,
-    workspaceKind: "checkout",
+    workspaceKind: input.project.projectKind === "git" ? "local_checkout" : "directory",
     name: identity.workspaceId,
   };
 }

@@ -187,7 +187,7 @@ function managedWorkspacePayload(): WorkspaceDescriptorPayload {
     initialBranch: "feature/initial-branch",
     name: "Renamed workspace",
     title: "Renamed workspace",
-    gitRuntime: { currentBranch: "feature/renamed", isPaseoOwnedWorktree: true },
+    gitRuntime: { currentBranch: "feature/renamed", isManagedWorktree: true },
   };
 }
 
@@ -592,6 +592,20 @@ describe("ReplicaCache", () => {
     expect(restored?.workspace.superWorkspace).toEqual(superWorkspace);
   });
 
+  it("restores the original directory of an isolated one", async () => {
+    const storage = new MemoryStorage();
+    const writer = createCache(storage);
+    const isolatedDirectory = { sourceDirectory: "/work/notes" };
+    const workspace = normalizeWorkspaceDescriptor({ ...workspacePayload(), isolatedDirectory });
+    writer.commitDirectoryMutations(SERVER_ID, [
+      { kind: "workspace", type: "upsert", id: workspace.id, value: workspace },
+    ]);
+    await writer.flush();
+
+    const restored = await createCache(storage).readWorkspace(SERVER_ID, workspace.id);
+    expect(restored?.workspace.isolatedDirectory).toEqual(isolatedDirectory);
+  });
+
   it.each([
     { readMode: "directory", projectionVersion: undefined },
     { readMode: "workspace", projectionVersion: undefined },
@@ -599,8 +613,10 @@ describe("ReplicaCache", () => {
     { readMode: "workspace", projectionVersion: 1 },
     { readMode: "directory", projectionVersion: 2 },
     { readMode: "workspace", projectionVersion: 2 },
-    { readMode: "directory", projectionVersion: 4 },
-    { readMode: "workspace", projectionVersion: 4 },
+    { readMode: "directory", projectionVersion: 3 },
+    { readMode: "workspace", projectionVersion: 3 },
+    { readMode: "directory", projectionVersion: 5 },
+    { readMode: "workspace", projectionVersion: 5 },
   ] as const)(
     "refetches workspace projection $projectionVersion and its cursor through $readMode reads",
     async ({ readMode, projectionVersion }) => {
