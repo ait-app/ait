@@ -13,6 +13,7 @@ pub(super) fn intent(request: &CreateRequest) -> Result<Option<WorktreeCreation>
         return Err(ErrorCode::InvalidMessage);
     }
     let mut input = WorktreeCreation {
+        linked_work: None,
         cwd: Some(request.config.cwd.clone()),
         project_id: None,
         workspace_id: None,

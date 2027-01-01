@@ -229,6 +229,7 @@ impl Worktrees {
             created_at: timestamp.to_owned(),
             updated_at: timestamp.to_owned(),
             archived_at: None,
+            github: None,
             auto_archived_change_request_url: None,
             pinned_at: None,
             labels: None,

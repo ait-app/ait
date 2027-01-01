@@ -382,6 +382,9 @@ pub struct IsolatedDirectoryPayload {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceDescriptorPayload {
+    /// Linked work and follow preferences for this workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github: Option<crate::workspace::records::WorkspaceGithub>,
     /// Stable workspace identity on this host.
     pub id: String,
     /// Host-local project identity.

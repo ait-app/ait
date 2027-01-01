@@ -73,6 +73,9 @@ pub(in super::super) fn check_details(
     let reference = optional_string(&value, "ref");
     let url = optional_string(&value, "web_url");
     Ok(CheckDetails {
+        log_tail: None,
+        log_truncated: None,
+        steps: Vec::new(),
         check_run_id: id,
         workflow_run_id: None,
         name: reference.as_ref().map_or_else(

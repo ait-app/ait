@@ -45,7 +45,11 @@ impl Worktrees {
         let named_git = [&input.ref_name, &input.base_branch, &input.branch_name]
             .into_iter()
             .any(|name| normalize_ref(name.as_deref()).is_some());
-        if named_git || input.checkout_source.is_some() || input.action == CreateAction::Checkout {
+        if named_git
+            || input.linked_work.is_some()
+            || input.checkout_source.is_some()
+            || input.action == CreateAction::Checkout
+        {
             return Err(WorktreeError::NotGitRepository.into());
         }
         let project = match &input.project_id {
@@ -168,6 +172,7 @@ impl Worktrees {
             created_at: timestamp.to_owned(),
             updated_at: timestamp.to_owned(),
             archived_at: None,
+            github: None,
             auto_archived_change_request_url: None,
             pinned_at: None,
             labels: None,

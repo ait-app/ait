@@ -1,6 +1,6 @@
 //! Rewinding a Workspace to a checkpoint, and forking one from it.
 
-use domain::workspace::records::{SuperWorkspace, UntrustedWorkspaceSource};
+use domain::workspace::records::{SuperWorkspace, UntrustedWorkspaceSource, WorkspaceGithub};
 
 use super::super::turns::ForkWorkspace;
 use super::*;
@@ -125,9 +125,17 @@ fn a_fork_joins_the_project_and_keeps_the_limits_of_its_source() {
         number: 7,
         head_repository: "stranger/repo".to_owned(),
     };
-    workspaces.records.lock().expect("workspaces")[0].sandbox =
-        Some(WorkspaceSandbox::WorktreeWrites);
-    workspaces.records.lock().expect("workspaces")[0].untrusted_source = Some(untrusted.clone());
+    {
+        let mut records = workspaces.records.lock().expect("workspaces");
+        let source = &mut records[0];
+        source.sandbox = Some(WorkspaceSandbox::WorktreeWrites);
+        source.untrusted_source = Some(untrusted.clone());
+        source.github = Some(WorkspaceGithub {
+            archive_url: Some("https://github.com/acme/app/pull/7".to_owned()),
+            archive_at: Some(123),
+            ..Default::default()
+        });
+    }
 
     let created = service
         .fork(&fork(None, None), "created")
@@ -137,6 +145,7 @@ fn a_fork_joins_the_project_and_keeps_the_limits_of_its_source() {
     assert_eq!(created.project_id, "prj");
     assert_eq!(created.sandbox, Some(WorkspaceSandbox::WorktreeWrites));
     assert_eq!(created.untrusted_source, Some(untrusted));
+    assert!(created.github.is_none());
     assert_eq!(created.branch.as_deref(), Some("topic-fork"));
     assert!(created.is_managed_worktree);
     let named = created.auto_name.expect("named after its first prompt");

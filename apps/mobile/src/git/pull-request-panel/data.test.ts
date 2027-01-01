@@ -68,6 +68,31 @@ function timeline(overrides: Partial<PullRequestTimeline> = {}): PullRequestTime
 }
 
 describe("mapPrPaneData", () => {
+  it("only joins review metadata for the same repository, PR and head", () => {
+    const summary = {
+      url: baseStatus.url,
+      headSha: "a",
+      baseSha: "b",
+      body: "PR",
+      updatedAt: "2026-12-21",
+      author: "alice",
+      additions: 1,
+      deletions: 0,
+      changedFiles: 1,
+      reviewers: { alice: "PENDING" },
+      assignees: [],
+      labels: [],
+      issues: [],
+      bots: [],
+      threads: {},
+    };
+    const page = timeline({ summary });
+    expect(mapPrPaneData(status({ headSha: "a" }), page)?.awaitingReviewers).toEqual(["alice"]);
+    expect(mapPrPaneData(status({ headSha: "new" }), page)?.summary).toBeUndefined();
+    expect(
+      mapPrPaneData(status({ url: "https://github.com/another/repo/pull/42" }), page)?.summary,
+    ).toBeUndefined();
+  });
   it("returns null when no PR status exists", () => {
     expect(mapPrPaneData(null, baseTimeline)).toBeNull();
   });
@@ -336,6 +361,7 @@ describe("mapPrPaneData", () => {
         avatarUrl: "https://avatars.githubusercontent.com/u/3?v=4",
         body: "This should include line context.",
         age: "1h ago",
+        createdAt: Date.UTC(2026, 0, 1, 11, 0, 0),
         url: "https://github.com/getpaseo/paseo/pull/42#discussion_r1",
         location: {
           path: "packages/app/src/git/pull-request-panel/data.ts",
@@ -399,6 +425,59 @@ describe("mapPrPaneData", () => {
     expect(data?.activity[0].location).toBeUndefined();
   });
 
+  it("retains a message-less GitHub review that anchors an inline discussion", () => {
+    const items = timeline({
+      items: [
+        {
+          id: "review",
+          kind: "review",
+          author: "sam",
+          reviewState: "commented",
+          body: "",
+          createdAt: 1,
+          url: "https://example.com/r",
+        },
+        {
+          id: "comment",
+          kind: "comment",
+          author: "sam",
+          reviewId: "review",
+          location: { threadId: "thread", path: "a", line: 5 },
+          body: "Question",
+          createdAt: 2,
+          url: "https://example.com/c",
+        },
+        {
+          id: "reply-review",
+          kind: "review",
+          author: "ann",
+          reviewState: "commented",
+          body: "",
+          createdAt: 3,
+          url: "https://example.com/r2",
+        },
+        {
+          id: "reply",
+          kind: "comment",
+          author: "ann",
+          reviewId: "reply-review",
+          location: { threadId: "thread", path: "a", line: 5 },
+          body: "Done",
+          createdAt: 4,
+          url: "https://example.com/reply",
+        },
+      ],
+    });
+    expect(mapPrPaneData(baseStatus, items)?.activity.map((a) => a.id)).toEqual([
+      "review",
+      "comment",
+      "reply",
+    ]);
+    expect(mapPrPaneData(baseStatus, items, 3, "gitlab")?.activity.map((a) => a.id)).toEqual([
+      "comment",
+      "reply",
+    ]);
+  });
   it("filters empty commented reviews but keeps blocking review states", () => {
     const data = mapPrPaneData(
       baseStatus,

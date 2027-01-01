@@ -6,11 +6,13 @@ use anyhow::Context;
 mod agent_notices;
 mod bot;
 mod follow;
+mod github;
 mod hub;
 mod layerfs_upkeep;
 #[cfg(unix)]
 mod mcp_socket;
 mod notifications;
+mod pr_follow;
 mod push;
 mod schedule;
 mod voice;
@@ -181,40 +183,31 @@ impl Server {
             None => None,
         };
         let launch_instance = instance.clone();
-        let (services, sources, device, usage_ledger, agent_status, layerfs_upkeep) =
-            tokio::task::spawn_blocking(move || {
-                let device =
-                    crate::device::load_state(&config.data_dir, launch_instance.server_id)?;
-                let usage_ledger = open_usage_ledger(&config.data_dir);
-                let (mut services, sources, agent_status, layerfs_upkeep) = compose_services(
-                    &config,
-                    address,
-                    &launch_instance,
-                    launch_agent_tokens,
-                    usage_ledger.as_ref(),
-                )?;
-                if let Some(diagnostics) = diagnostics {
-                    let mut dependencies = services.metadata.into_dependencies();
-                    dependencies.daemon = dependencies.daemon.with_diagnostics(diagnostics);
-                    services.metadata = metadata::Service::new(dependencies);
-                }
-                Ok::<_, anyhow::Error>((
-                    services,
-                    sources,
-                    device,
-                    usage_ledger,
-                    agent_status,
-                    layerfs_upkeep,
-                ))
-            })
-            .await
-            .context("join server initialization")??;
+        let (composed, device, usage_ledger) = tokio::task::spawn_blocking(move || {
+            let device = crate::device::load_state(&config.data_dir, launch_instance.server_id)?;
+            let usage_ledger = open_usage_ledger(&config.data_dir);
+            let mut composed = compose_services(
+                &config,
+                address,
+                &launch_instance,
+                launch_agent_tokens,
+                usage_ledger.as_ref(),
+            )?;
+            if let Some(diagnostics) = diagnostics {
+                let mut dependencies = composed.services.metadata.into_dependencies();
+                dependencies.daemon = dependencies.daemon.with_diagnostics(diagnostics);
+                composed.services.metadata = metadata::Service::new(dependencies);
+            }
+            Ok::<_, anyhow::Error>((composed, device, usage_ledger))
+        })
+        .await
+        .context("join server initialization")??;
         let mut api = Api::new(
             address,
             instance.server_id.to_string(),
             instance.instance_id.to_string(),
             token,
-            services,
+            composed.services,
         )?
         .with_agent_tokens(agent_tokens)?
         .with_browser_origins(web_origins)?
@@ -234,12 +227,13 @@ impl Server {
         api.set_publication_control(managed.handle())?;
         let publication = hub::start(
             &api,
-            sources,
+            composed.sources,
             &data_dir,
             instance.clone(),
             hub_notifications,
         )
         .await?;
+        composed.follower.start(api.clone());
         Ok(Self {
             listener,
             #[cfg(unix)]
@@ -249,8 +243,8 @@ impl Server {
             managed,
             publication,
             usage_ledger,
-            agent_status,
-            layerfs_upkeep,
+            agent_status: composed.agent_status,
+            layerfs_upkeep: composed.layerfs_upkeep,
         })
     }
 
@@ -388,14 +382,15 @@ async fn persist_agent_status(agent_status: FileBackedAgentRuntimeRegistry, fini
         Err(_) => tracing::error!("Agent status write did not complete"),
     }
 }
-/// Installed services, Hub publication sources, the Agent registry the host closes on exit,
-/// and the background `LayerFS` upkeep handle.
-type ComposedServices = (
-    Services,
-    hub::sources::Sources,
-    FileBackedAgentRuntimeRegistry,
-    layerfs_upkeep::Handle,
-);
+
+/// Services and lifecycle handles assembled before the API starts accepting requests.
+struct ComposedServices {
+    services: Services,
+    sources: hub::sources::Sources,
+    agent_status: FileBackedAgentRuntimeRegistry,
+    layerfs_upkeep: layerfs_upkeep::Handle,
+    follower: pr_follow::Follower,
+}
 
 fn compose_services(
     config: &Config,
@@ -422,7 +417,7 @@ fn compose_services(
     let terminals = compose_terminals(&config.data_dir, &storage);
     let (agent_activity, terminal_activity, layerfs_upkeep) =
         compose_layerfs_upkeep(upkeep, &storage, &timeline, &terminals);
-    let (directory, forge) = compose_active_directory(
+    let (directory, runtime) = compose_active_directory(
         config,
         &adapters,
         &storage,
@@ -436,7 +431,7 @@ fn compose_services(
     let agent_execution = compose_provider(
         (
             storage.agents.clone(),
-            timeline,
+            timeline.clone(),
             agent_mcp,
             usage_ledger,
             adapters.turn_changes(),
@@ -458,7 +453,16 @@ fn compose_services(
         (&storage.workspaces, &storage.projects, &storage.agents),
         (&directory, &workspace.worktrees, scopes, &adapters),
     )?;
-    let filesystem = compose_filesystem(config, &storage, forge, &adapters);
+    let filesystem = compose_filesystem(config, &storage, &runtime, &adapters);
+    let follower = pr_follow::Follower {
+        config: adapters.config,
+        forge: adapters.forge,
+        workspaces: storage.workspaces.clone(),
+        agents: storage.agents.clone(),
+        execution: agent_execution.clone(),
+        timeline,
+        runtime,
+    };
     let metadata = compose_metadata(
         config,
         &storage,
@@ -484,12 +488,13 @@ fn compose_services(
         terminal: terminals,
         wait_observer,
     };
-    Ok((
+    Ok(ComposedServices {
         services,
-        storage.publication_sources(),
-        storage.agents,
+        sources: storage.publication_sources(),
+        agent_status: storage.agents,
         layerfs_upkeep,
-    ))
+        follower,
+    })
 }
 
 struct DirectoryHooks<'a> {
@@ -504,22 +509,15 @@ fn compose_active_directory(
     storage: &Registries,
     server_id: String,
     hooks: DirectoryHooks<'_>,
-) -> anyhow::Result<(Directory, Forge)> {
-    let (directory, forge) = compose_directory(
-        config,
-        adapters,
-        &storage.projects,
-        &storage.workspaces,
-        server_id,
-        (storage.changes.clone(), storage.checkout_changes.clone()),
-    )?;
+) -> anyhow::Result<(Directory, WorkspaceRuntime)> {
+    let (directory, runtime) = compose_directory(config, adapters, storage, server_id)?;
     let mut directory = directory
         .with_worktrees(Arc::new(WorkspaceWorktrees::new(hooks.worktrees.clone())))
         .with_workspace_names(hooks.workspace_names.clone());
     for activity in hooks.activities {
         directory = directory.with_activity_source(activity);
     }
-    Ok((directory, forge))
+    Ok((directory, runtime))
 }
 
 fn compose_metadata(
@@ -705,9 +703,13 @@ fn compose_agent_notices(
 fn compose_filesystem(
     config: &Config,
     storage: &Registries,
-    forge: Forge,
+    runtime: &WorkspaceRuntime,
     adapters: &LocalAdapters,
 ) -> filesystem::Service {
+    let forge = runtime
+        .forge_service(Box::new(adapters.forge.clone()))
+        .with_review_cache(&config.data_dir)
+        .with_workspaces(Arc::new(storage.workspaces.clone()));
     let (checkout, git_fetch) = compose_git(adapters, &storage.workspaces);
     let git_fetch = git_fetch
         .with_agent_turns(Arc::new(storage.agents.clone()))
@@ -812,7 +814,7 @@ impl LocalAdapters {
             checkout: LocalCheckout::new(worktrees.clone())
                 .with_daemon_config(Arc::new(config.clone())),
             config,
-            forge: LocalForge::new(),
+            forge: github::forge(),
             worktrees,
         }
     }
@@ -971,17 +973,15 @@ fn compose_providers(
 fn compose_directory(
     config: &Config,
     adapters: &LocalAdapters,
-    project_registry: &FileBackedProjectRegistry,
-    workspace_registry: &FileBackedWorkspaceRegistry,
+    storage: &Registries,
     server_id: String,
-    (changes, checkout_changes): (model::changes::Changes, CheckoutChanges),
-) -> anyhow::Result<(Directory, Forge)> {
+) -> anyhow::Result<(Directory, WorkspaceRuntime)> {
     let creations =
         persistence::storage::creation::open(&data_layout::creation_receipts(&config.data_dir))
             .map_err(|_| anyhow::anyhow!("initialize creation receipts"))?;
     let directory = Directory::new(DirectoryDependencies {
-        projects: Box::new(project_registry.clone()),
-        workspaces: Box::new(workspace_registry.clone()),
+        projects: Box::new(storage.projects.clone()),
+        workspaces: Box::new(storage.workspaces.clone()),
         source: Box::new(LocalDirectorySource),
         config_store: Box::new(LocalProjectConfigStore),
         icon_store: Box::new(LocalProjectIconStore::new(
@@ -990,20 +990,22 @@ fn compose_directory(
         )),
         server_id,
     })
-    .with_changes(changes)
+    .with_changes(storage.changes.clone())
     .with_creations(creations);
     // Checkout facts wake only Workspace directory observers, not Agent or Hub projections.
     let runtime = WorkspaceRuntime::new(
         Box::new(adapters.checkout.clone()),
         Box::new(adapters.forge.clone()),
     )
-    .with_checkout_changes(checkout_changes);
+    .with_checkout_changes(storage.checkout_changes.clone());
     let runtime = match directory.workspace_changes() {
         Some(workspace_changes) => runtime.with_changes(workspace_changes),
         None => runtime,
     };
-    let forge = runtime.forge_service(Box::new(adapters.forge.clone()));
-    Ok((directory.with_runtime_source(Arc::new(runtime)), forge))
+    Ok((
+        directory.with_runtime_source(Arc::new(runtime.clone())),
+        runtime,
+    ))
 }
 
 /// How long daemon startup waits for `LayerFS` worktrees to be mounted again.

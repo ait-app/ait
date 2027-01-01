@@ -5,8 +5,8 @@ import { installProviderUsageFixture } from "../support/helpers/provider-usage";
 
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
 
-async function openMockAgent(page: Page) {
-  await page.setViewportSize(MOBILE_VIEWPORT);
+async function openMockAgent(page: Page, viewport = MOBILE_VIEWPORT) {
+  await page.setViewportSize(viewport);
   const session = await seedMockAgentWorkspace({
     repoPrefix: "provider-usage-tooltip-",
     title: "Provider usage tooltip e2e",
@@ -19,7 +19,7 @@ async function openMockAgent(page: Page) {
 }
 
 test.describe("provider usage tooltip", () => {
-  test("fetches usage when the context tooltip opens and renders the active provider", async ({
+  test("fetches usage when the compact context sheet opens and renders the active provider", async ({
     page,
   }) => {
     test.setTimeout(180_000);
@@ -28,8 +28,8 @@ test.describe("provider usage tooltip", () => {
         fetchedAt: "2026-06-19T00:00:00.000Z",
         providers: [
           {
-            providerId: "mock",
-            displayName: "Mock provider",
+            providerId: "codex",
+            displayName: "Offline Codex",
             status: "available",
             planLabel: "Test plan",
             windows: [
@@ -47,17 +47,18 @@ test.describe("provider usage tooltip", () => {
     ]);
     const session = await openMockAgent(page);
     try {
-      expect(usageFixture.requestCount()).toBe(0);
+      expect(usageFixture.requestedAgents()).toEqual([]);
 
-      await page.getByTestId("context-window-meter").hover();
-      await usageFixture.waitForRequestCount(1);
+      await page.getByTestId("context-window-meter").click();
+      const details = page.getByRole("dialog");
+      await expect.poll(usageFixture.requestedAgents).toEqual([session.agentId]);
 
-      await expect(page.getByText("Mock provider", { exact: true })).toBeVisible({
+      await expect(details.getByText("Offline Codex", { exact: true })).toBeVisible({
         timeout: 10_000,
       });
-      await expect(page.getByText("Test plan")).toBeVisible();
-      await expect(page.getByText("Session", { exact: true })).toBeVisible();
-      await expect(page.getByText("42%")).toBeVisible();
+      await expect(details.getByText("Test plan")).toBeVisible();
+      await expect(details.getByText("Session", { exact: true })).toBeVisible();
+      await expect(details.getByText("42%")).toBeVisible();
     } finally {
       await session.cleanup();
     }
@@ -70,8 +71,8 @@ test.describe("provider usage tooltip", () => {
         fetchedAt: "2026-06-19T00:00:00.000Z",
         providers: [
           {
-            providerId: "mock",
-            displayName: "Mock provider",
+            providerId: "codex",
+            displayName: "Offline Codex",
             status: "available",
             planLabel: "Test plan",
             windows: [{ id: "session", label: "Session", usedPct: 41 }],
@@ -82,8 +83,8 @@ test.describe("provider usage tooltip", () => {
         fetchedAt: "2026-06-19T00:01:00.000Z",
         providers: [
           {
-            providerId: "mock",
-            displayName: "Mock provider",
+            providerId: "codex",
+            displayName: "Offline Codex",
             status: "available",
             planLabel: "Test plan",
             windows: [{ id: "session", label: "Session", usedPct: 64 }],
@@ -91,21 +92,21 @@ test.describe("provider usage tooltip", () => {
         ],
       },
     ]);
-    const session = await openMockAgent(page);
+    const session = await openMockAgent(page, { width: 1280, height: 900 });
     try {
+      const details = page.getByTestId("context-window-details");
       const meter = page.getByTestId("context-window-meter");
 
       await meter.hover();
-      await usageFixture.waitForRequestCount(1);
-      await expect(page.getByText("41%")).toBeVisible({ timeout: 10_000 });
+      await expect.poll(usageFixture.requestedAgents).toEqual([session.agentId]);
+      await expect(details.getByText("41%")).toBeVisible({ timeout: 10_000 });
 
       await page.mouse.move(0, 0);
-      await expect(page.getByText("Mock provider", { exact: true })).toHaveCount(0);
+      await expect(details.getByText("Offline Codex", { exact: true })).toHaveCount(0);
 
       await meter.hover();
-      await usageFixture.waitForRequestCount(2);
-      expect(usageFixture.requestCount()).toBe(2);
-      await expect(page.getByText("64%")).toBeVisible();
+      await expect.poll(usageFixture.requestedAgents).toEqual([session.agentId, session.agentId]);
+      await expect(details.getByText("64%")).toBeVisible();
     } finally {
       await session.cleanup();
     }

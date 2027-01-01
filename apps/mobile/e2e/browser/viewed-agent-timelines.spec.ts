@@ -33,11 +33,11 @@ async function seedViewedTimelineScenario(
   const workspace = await seedWorkspace({ repoPrefix: "viewed-timelines-" });
   const createAgent = (title: string, model = "ten-second-stream") =>
     workspace.client.createAgent({
-      provider: "mock",
+      provider: "codex",
       cwd: workspace.repoPath,
       workspaceId: workspace.workspaceId,
       title,
-      modeId: "load-test",
+      modeId: "auto",
       model,
     });
   const [firstAgent, secondAgent] = await Promise.all([
@@ -80,11 +80,11 @@ async function seedRestoredLayoutScenario(): Promise<RestoredLayoutScenario> {
         [1, 2].map(async (chatIndex): Promise<RestoredLayoutChat> => {
           const title = `Restored chat ${workspaceIndex + 1}-${chatIndex}`;
           const agent = await workspace.client.createAgent({
-            provider: "mock",
+            provider: "codex",
             cwd: workspace.repoPath,
             workspaceId: workspace.workspaceId,
             title,
-            modeId: "load-test",
+            modeId: "auto",
             model: "ten-second-stream",
           });
           return { workspaceId: workspace.workspaceId, agentId: agent.id, title };
@@ -228,11 +228,11 @@ async function openSevenChats(page: Page, scenario: ViewedTimelineScenario) {
   for (let index = 0; index < 5; index += 1) {
     additional.push(
       await scenario.client.createAgent({
-        provider: "mock",
+        provider: "codex",
         cwd: scenario.repoPath,
         workspaceId: scenario.workspaceId,
         title: `Additional chat ${index + 1}`,
-        modeId: "load-test",
+        modeId: "auto",
         model: "ten-second-stream",
       }),
     );
@@ -438,10 +438,19 @@ test.describe("Viewed agent timelines", () => {
     const gate = await installDaemonWebSocketGate(page);
     const scenario = await seedViewedTimelineScenario();
     try {
+      const first = "First retained message: emit 1 coalesced agent stream update";
+      const second = "Second retained message: emit 1 coalesced agent stream update";
+      await Promise.all([
+        commitMessage(scenario, scenario.firstAgentId, first),
+        commitMessage(scenario, scenario.secondAgentId, second),
+      ]);
       await openAgent(page, scenario, scenario.firstAgentId);
+      await expect(page.getByText(first, { exact: true })).toBeVisible();
       await selectAgent(page, "Second viewed chat");
       await expect(page.getByRole("textbox", { name: "Message agent..." })).toBeVisible();
+      await expect(page.getByText(second, { exact: true })).toBeVisible();
       await selectAgent(page, "First viewed chat");
+      await expect(page.getByText(first, { exact: true })).toBeVisible();
       await gate.drop();
       await gate.waitForBlockedConnection();
       await expectReconnectingToastVisible(page);

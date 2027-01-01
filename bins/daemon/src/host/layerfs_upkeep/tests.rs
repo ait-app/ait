@@ -137,6 +137,7 @@ fn workspace(
         untrusted_source: None,
         sandbox: None,
         super_workspace: None,
+        github: None,
         auto_archived_change_request_url: None,
         created_at: "2026-12-30T00:00:00.000Z".to_owned(),
         updated_at: "2026-12-30T00:00:00.000Z".to_owned(),

@@ -42,7 +42,9 @@ test.describe("Host agent skills", () => {
 
     await openSkillSelection(page);
     await chooseCustomSkills(page, custom);
+    const warning = answerNextRemovalWarning(page, "accept");
     await saveSkillSelection(page);
+    expect((await warning).message()).toContain(cancelledAddition);
     await expectInstalledSkills(skills, custom);
     await expectSavedSelection(skills, { mode: "custom", skills: custom });
 
@@ -106,12 +108,13 @@ test.describe("Host agent skills", () => {
   }) => {
     const retained = skills.available.slice(0, 2);
     const drift = skills.available[2]!;
-    await skills.install({ mode: "custom", skills: retained });
-    await skills.placeSkillOnDisk(drift, "claude", {
-      "SKILL.md": `# ${drift}\n`,
+    await skills.install({ mode: "all" });
+    const restore = await skills.backUpSkill(drift, "claude", {
       "notes/mine.md": "user notes",
     });
+    await skills.install({ mode: "custom", skills: retained });
     await openAgentSkillsSettings(page, skills);
+    await restore();
     await openSkillSelection(page);
 
     const warning = answerNextRemovalWarning(page, "dismiss");
@@ -124,8 +127,8 @@ test.describe("Host agent skills", () => {
   test("keeps the sheet open with an error when convergence fails", async ({ page, skills }) => {
     await openAgentSkillsSettings(page, skills);
     await openSkillSelection(page);
-    await skills.blockAgentsDirectory();
     await chooseCustomSkills(page, [skills.available[0]!]);
+    await skills.blockAgentsDirectory();
     await saveSkillSelection(page);
 
     await expect(
@@ -195,7 +198,7 @@ test.describe("Agent skills sheet inset", () => {
       expect({
         aboveLabel: await readVerticalGap(allSkillsCard(page), bundledSkillsLabel(page)),
         belowLabel: await readVerticalGap(bundledSkillsLabel(page), skillListCard(page)),
-      }).toEqual({ aboveLabel: 16, belowLabel: 12 });
+      }).toEqual({ aboveLabel: 16, belowLabel: 4 });
     });
   });
 
@@ -209,7 +212,7 @@ test.describe("Agent skills sheet inset", () => {
       expect({
         aboveLabel: await readVerticalGap(allSkillsCard(page), bundledSkillsLabel(page)),
         belowLabel: await readVerticalGap(bundledSkillsLabel(page), skillListCard(page)),
-      }).toEqual({ aboveLabel: 16, belowLabel: 12 });
+      }).toEqual({ aboveLabel: 16, belowLabel: 4 });
     });
   });
 });

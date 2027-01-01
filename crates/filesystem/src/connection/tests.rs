@@ -44,6 +44,40 @@ struct Harness {
     available: usize,
 }
 
+#[tokio::test]
+async fn github_identity_can_overtake_pending_network_reads_on_one_connection() {
+    let mut h = Harness::new();
+    let limits = h.state.forge.lock().unwrap().reads.clone();
+    let blocked = limits.network.try_acquire_many(2).unwrap();
+    let context = Context {
+        request: Payload {
+            id: "network".to_owned(),
+            // Missing cwd makes the RPC fail locally once released, without invoking gh.
+            params: json!({"kind":"pr","action":"list"}),
+        },
+        runtime: h.state.runtime.clone(),
+        outbound: h.outbound.clone(),
+        actor: model::share::Actor::Owner,
+        available_subscriptions: 0,
+    };
+    let method = "checkout.github.browse.request";
+    dispatch(Method::from(method), context, &h.state, &mut h.connection)
+        .await
+        .unwrap();
+    assert_eq!(limits.admitted.available_permits(), 7);
+    let result = h
+        .request(
+            method,
+            json!({"cwd":h.cwd(),"kind":"pr","action":"identity","cacheOnly":true}),
+        )
+        .await;
+    assert_eq!(result["type"], "response");
+    drop(blocked);
+    let reply = h.receive().await;
+    assert_eq!(reply["request_id"], "network");
+    assert_eq!(reply["type"], "error");
+}
+
 impl Harness {
     fn new() -> Self {
         let root = Arc::new(tempfile::tempdir().unwrap());

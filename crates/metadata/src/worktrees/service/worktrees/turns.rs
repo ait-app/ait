@@ -134,6 +134,7 @@ impl Worktrees {
             ref_name: None,
             action: CreateAction::BranchOff,
             checkout_source: None,
+            linked_work: None,
             first_agent_prompt: None,
             expects_initial_agent: false,
             sandbox: source.sandbox,

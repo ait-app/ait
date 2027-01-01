@@ -2,25 +2,10 @@ import { expect, type Page } from "@playwright/test";
 import { scrollAgentChatToBottom } from "./agent-bottom-anchor";
 import { getE2EDaemonPort } from "./daemon-port";
 
-type WebSocketMessage = string | Buffer;
-
-interface SessionMessage {
-  type?: unknown;
-  payload?: unknown;
-}
+import { createFrameReaders } from "./ait-frames";
 
 interface ForkContextResponsePayload {
   attachment?: { text?: unknown } | null;
-}
-
-function readSessionMessage(message: WebSocketMessage): SessionMessage | null {
-  if (typeof message !== "string") return null;
-  try {
-    const envelope = JSON.parse(message) as { type?: unknown; message?: SessionMessage };
-    return envelope.type === "session" ? (envelope.message ?? null) : envelope;
-  } catch {
-    return null;
-  }
 }
 
 export function observeForkAttachment(page: Page): {
@@ -31,8 +16,12 @@ export function observeForkAttachment(page: Page): {
 
   page.on("websocket", (socket) => {
     if (!socket.url().includes(daemonPortMarker)) return;
+    const frames = createFrameReaders();
+    socket.on("framesent", ({ payload }) => {
+      frames.client(payload);
+    });
     socket.on("framereceived", ({ payload }) => {
-      const message = readSessionMessage(payload);
+      const message = frames.server(payload);
       if (message?.type === "agent.fork_context.response") {
         const response = (message.payload ?? {}) as ForkContextResponsePayload;
         attachmentTexts.push(String(response.attachment?.text ?? ""));

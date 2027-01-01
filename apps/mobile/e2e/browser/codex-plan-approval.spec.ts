@@ -11,6 +11,7 @@ test.describe("Codex plan approval", () => {
     const session = await seedMockAgentWorkspace({
       repoPrefix: "codex-plan-approval-",
       title: "Codex plan approval e2e",
+      planMode: true,
       initialPrompt: "Emit synthetic plan approval.",
     });
 
@@ -27,7 +28,12 @@ test.describe("Codex plan approval", () => {
       await expect(page.getByTestId("permission-plan-card")).toHaveCount(0, {
         timeout: 30_000,
       });
-      await expect(page.getByTestId("timeline-plan-card")).toHaveCount(0);
+      // The host retains the approved plan in history, without an approval panel.
+      const history = page.getByTestId("timeline-plan-card");
+      await expect(history).toHaveCount(1);
+      await expect(history).toContainText("Approved plan");
+      await expect(history).toContainText("Verify ---buzz");
+      await expect(page.getByTestId("permission-request-accept")).toHaveCount(0);
     } finally {
       await session.cleanup();
     }

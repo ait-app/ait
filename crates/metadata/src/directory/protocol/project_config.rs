@@ -98,6 +98,8 @@ pub(crate) enum ProjectConfigResult<Config, Revision> {
         config: Config,
         /// Revision of the file on disk.
         revision: Revision,
+        /// Whether worktree setup differs from HEAD, if known.
+        uncommitted_setup: Option<bool>,
     },
     /// The request was rejected without a transport failure.
     Failure {
@@ -124,6 +126,8 @@ impl<Config: Serialize, Revision: Serialize> Serialize for ProjectConfigResult<C
             repo_root: &'a str,
             config: &'a Config,
             revision: &'a Revision,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            has_uncommitted_worktree_setup_changes: Option<bool>,
         }
         #[derive(Serialize)]
         #[serde(rename_all = "camelCase")]
@@ -137,11 +141,13 @@ impl<Config: Serialize, Revision: Serialize> Serialize for ProjectConfigResult<C
                 repo_root,
                 config,
                 revision,
+                uncommitted_setup,
             } => Success {
                 ok: true,
                 repo_root,
                 config,
                 revision,
+                has_uncommitted_worktree_setup_changes: *uncommitted_setup,
             }
             .serialize(serializer),
             Self::Failure { repo_root, error } => Failure {

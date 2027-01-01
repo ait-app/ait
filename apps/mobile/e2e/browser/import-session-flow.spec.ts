@@ -1,10 +1,13 @@
 import type { TestInfo } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test, type Page } from "../support/fixtures";
+import { expect, test, type Page } from "../support/fixtures";
+import { repoRoot } from "../support/helpers/ait-daemon";
+import { readClientRequest } from "../support/helpers/ait-frames";
+import { daemonWsRoutePattern } from "../support/helpers/daemon-port";
 import { ImportSessionFlow } from "../support/helpers/import-session";
 import {
   connectNewWorkspaceDaemonClient,
@@ -17,29 +20,49 @@ const SCREENSHOT_DIRECTORY = path.join(
   process.env.HOME ?? tmpdir(),
   ".ait-server/plans/import-session-ux",
 );
-const claudeConfigDirectory = mkdtempSync(path.join(tmpdir(), "paseo-import-flow-claude-"));
-const brokenProvider = "broken-acp";
+const claudeConfigDirectory = path.join(tmpdir(), "ait-import-flow-" + randomUUID());
+const worktreeSessionId = randomUUID();
+const unrelatedSessionId = randomUUID();
+const rootSessionIds = Array.from({ length: 20 }, () => randomUUID());
 
 test.use({
-  e2eDaemonConfig: {
-    version: 1,
-    agents: {
-      providers: {
-        codex: { enabled: false },
-        copilot: { enabled: false },
-        omp: { enabled: false },
-        opencode: { enabled: false },
-        pi: { enabled: false },
-        [brokenProvider]: {
-          extends: "acp",
-          label: "Broken ACP",
-          command: ["missing-agent-command", "acp"],
-        },
-      },
-    },
+  e2eDaemonEnvironment: {
+    AIT_SERVER_CLAUDE_BIN: path.join(
+      repoRoot,
+      "crates/provider/claude/tests/fixtures/claude_code.py",
+    ),
+    CLAUDE_CONFIG_DIR: claudeConfigDirectory,
   },
-  e2eDaemonEnvironment: { CLAUDE_CONFIG_DIR: claudeConfigDirectory },
 });
+
+// Only the Codex list request fails. The host still discovers and imports real Claude records.
+async function failCodexListing(page: Page) {
+  let attempts = 0;
+  await page.routeWebSocket(daemonWsRoutePattern(), (browser) => {
+    const server = browser.connectToServer();
+    browser.onMessage((frame) => {
+      const request = readClientRequest(frame);
+      if (
+        request?.type === "provider.sessions.recent.list.request" &&
+        request.providers?.[0] === "codex"
+      ) {
+        attempts++;
+        browser.send(
+          JSON.stringify({
+            type: "error",
+            request_id: request.requestId,
+            code: "operation_failed",
+            message: "Injected Codex listing failure",
+          }),
+        );
+        return;
+      }
+      server.send(frame);
+    });
+    server.onMessage((frame) => browser.send(frame));
+  });
+  return () => attempts;
+}
 
 interface ImportFlowScenario {
   project: OpenedProject;
@@ -93,7 +116,7 @@ test.beforeAll(async () => {
     workspaceDirectory: project.workspace.workspaceDirectory,
   };
   const reuseTarget = await openProjectViaDaemon(client, unrelated.path);
-  const importSessionId = "fixture-custom-title";
+  const importSessionId = randomUUID();
   await seedClaudeSessions({
     projectRoot: repo.path,
     worktreeDirectory,
@@ -123,6 +146,7 @@ test.afterAll(async () => {
 });
 
 test("captures the compact import-session journey", async ({ page }, testInfo) => {
+  const attempts = await failCodexListing(page);
   const flow = new ImportSessionFlow(page);
   await flow.openWorkspace(scenario.project.workspaceId, { width: 390, height: 844 });
 
@@ -135,16 +159,16 @@ test("captures the compact import-session journey", async ({ page }, testInfo) =
     await flow.openGlobally();
     await flow.expectScope("Sessions on", false);
     await flow.expectRows({
-      first: [scenario.importSessionId, "fixture-worktree", "fixture-unrelated"],
+      first: [scenario.importSessionId, worktreeSessionId, unrelatedSessionId],
       folders: [
         [scenario.importSessionId, scenario.projectName],
-        ["fixture-worktree", `${scenario.projectName} · worktrees/review-fix`],
-        ["fixture-unrelated", scenario.reuseTarget.projectDisplayName],
+        [worktreeSessionId, `${scenario.projectName} · worktrees/review-fix`],
+        [unrelatedSessionId, scenario.reuseTarget.projectDisplayName],
       ],
     });
-    await flow.expectProviderError("Broken ACP");
+    await flow.expectProviderError("Codex");
     await flow.expectProviderFilterFits(390);
-    await flow.revealSession("fixture-unrelated");
+    await flow.revealSession(unrelatedSessionId);
     await capture(page, testInfo, "02-mobile-sheet-unscoped.png");
   });
 
@@ -161,7 +185,9 @@ test("captures the compact import-session journey", async ({ page }, testInfo) =
   });
 
   await test.step("one provider fails inline and Retry settles", async () => {
-    await flow.retryProvider(brokenProvider, "Broken ACP");
+    const before = attempts();
+    await flow.retryProvider("codex", "Codex");
+    await expect.poll(attempts).toBe(before + 1);
     await capture(page, testInfo, "06-mobile-provider-error-retry.png");
   });
 
@@ -176,11 +202,11 @@ test("captures the compact import-session journey", async ({ page }, testInfo) =
     await capture(page, testInfo, "09-mobile-workspace-scoped.png");
     await flow.showAll();
     await flow.expectRows({
-      folders: [["fixture-unrelated", scenario.reuseTarget.projectDisplayName]],
+      folders: [[unrelatedSessionId, scenario.reuseTarget.projectDisplayName]],
     });
     await capture(page, testInfo, "10-mobile-workspace-show-all.png");
 
-    await flow.importSession("fixture-root-03");
+    await flow.importSession(rootSessionIds[2]!);
     await flow.expectImportedIntoWorkspace(
       scenario.reuseTarget.workspaceId,
       "Review fixture item 3",
@@ -200,10 +226,10 @@ test("captures the desktop import sheet and command-center entry", async ({ page
     // The compact test may already have imported the newest fixture row, so this
     // asserts recency as an ordering between two rows nothing imports.
     await flow.expectRows({
-      before: ["fixture-worktree", "fixture-unrelated"],
-      folders: [["fixture-worktree", `${scenario.projectName} · worktrees/review-fix`]],
+      before: [worktreeSessionId, unrelatedSessionId],
+      folders: [[worktreeSessionId, `${scenario.projectName} · worktrees/review-fix`]],
     });
-    await flow.revealSession("fixture-unrelated");
+    await flow.revealSession(unrelatedSessionId);
     await capture(page, testInfo, "11-desktop-sheet-unscoped.png");
     await flow.close();
   });
@@ -232,23 +258,22 @@ async function seedClaudeSessions(input: {
       id: input.importSessionId,
       title: "Invoice migration plan",
       prompt: "Review the invoice migration",
-      answer: "The fixture transcript is ready.",
     },
     {
       cwd: input.worktreeDirectory,
-      id: "fixture-worktree",
+      id: worktreeSessionId,
       title: "Review worktree fix",
       prompt: "Check the worktree import flow",
     },
     {
       cwd: input.unrelatedDirectory,
-      id: "fixture-unrelated",
+      id: unrelatedSessionId,
       title: "Unrelated directory notes",
       prompt: "Review the unrelated directory",
     },
     ...Array.from({ length: 20 }, (_, index) => ({
       cwd: [input.projectRoot, input.worktreeDirectory, input.unrelatedDirectory][index % 3]!,
-      id: `fixture-root-${String(index + 1).padStart(2, "0")}`,
+      id: rootSessionIds[index]!,
       title: `Root session ${String(index + 1).padStart(2, "0")}`,
       prompt: index === 7 ? "Investigate invoice rendering" : `Review fixture item ${index + 1}`,
     })),
@@ -262,32 +287,32 @@ async function seedClaudeSessions(input: {
     );
     await mkdir(projectDirectory, { recursive: true });
     const sessionPath = path.join(projectDirectory, `${session.id}.jsonl`);
+    const timestamp = new Date(newest - index * 60_000);
     const records = [
       {
         type: "user",
-        uuid: `${session.id}-user`,
+        uuid: randomUUID(),
+        timestamp: timestamp.toISOString(),
         message: { role: "user", content: session.prompt },
         cwd: session.cwd,
         sessionId: session.id,
       },
-      ...(session.answer
-        ? [
-            {
-              type: "assistant",
-              uuid: `${session.id}-assistant`,
-              message: {
-                role: "assistant",
-                content: [{ type: "text", text: session.answer }],
-              },
-              cwd: session.cwd,
-              sessionId: session.id,
-            },
-          ]
-        : []),
+      // A user-only history is a turn in progress, which the host will not import.
+      {
+        type: "assistant",
+        uuid: randomUUID(),
+        timestamp: timestamp.toISOString(),
+        message: {
+          id: randomUUID(),
+          role: "assistant",
+          content: [{ type: "text", text: "The fixture transcript is ready." }],
+        },
+        cwd: session.cwd,
+        sessionId: session.id,
+      },
       { type: "custom-title", customTitle: session.title, sessionId: session.id },
     ];
     await writeFile(sessionPath, `${records.map((record) => JSON.stringify(record)).join("\n")}\n`);
-    const timestamp = new Date(newest - index * 60_000);
     await utimes(sessionPath, timestamp, timestamp);
   }
 }

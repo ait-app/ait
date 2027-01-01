@@ -138,8 +138,10 @@ function makeClient() {
       script: { scriptName, terminalId: `terminal-${scriptName}` } as {
         scriptName: string;
         terminalId: string | null;
+        runId?: string;
       } | null,
     })),
+    stopWorkspaceScript: vi.fn(async () => ({ error: null })),
     killTerminal: vi.fn(async (terminalId: string) => ({ terminalId, success: true })),
   };
 }
@@ -347,6 +349,27 @@ describe("useWorkspaceScriptsMenuPages", () => {
       expect(client?.startWorkspaceScript).toHaveBeenCalledWith(WORKSPACE_ID, "web");
     });
     expect(h.toast.show).not.toHaveBeenCalled();
+  });
+
+  it("manages a script run without attaching to or killing a logical terminal id", async () => {
+    const client = makeClient();
+    const run = web({ runId: "run-web" });
+    client.startWorkspaceScript.mockResolvedValue({
+      error: null,
+      script: { ...run, terminalId: "terminal-web", runId: "run-web" },
+    });
+    const { handlers, rerender } = renderMenu([web({ lifecycle: "stopped", terminalId: null })], {
+      client,
+    });
+    fireEvent.click(page("web").getByTestId("workspace-script-web-run"));
+    await waitFor(() => expect(client.startWorkspaceScript).toHaveBeenCalledOnce());
+    rerender([run]);
+    fireEvent.click(page("web").getByTestId("workspace-script-web-stop"));
+    await waitFor(() =>
+      expect(client.stopWorkspaceScript).toHaveBeenCalledWith(WORKSPACE_ID, "web"),
+    );
+    expect(handlers.onScriptTerminalStarted).not.toHaveBeenCalled();
+    expect(client.killTerminal).not.toHaveBeenCalled();
   });
 
   it("stops a running script without starting it again", async () => {

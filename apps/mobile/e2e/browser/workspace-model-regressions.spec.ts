@@ -1,3 +1,5 @@
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
 import { test, expect } from "../support/fixtures";
 import { expectWorkspaceTabVisible } from "../support/helpers/archive-tab";
 import {
@@ -167,11 +169,11 @@ test.describe("Workspace model regressions", () => {
 
     try {
       const ownedAgent = await seeded.client.createAgent({
-        provider: "mock",
+        provider: "codex",
         cwd: seeded.repoPath,
         workspaceId: seeded.workspaceId,
         title: "Agent owned by original workspace",
-        modeId: "load-test",
+        modeId: "auto",
         model: "ten-second-stream",
       });
       const secondWorkspace = await seeded.client.createWorkspace({
@@ -218,9 +220,9 @@ test.describe("Workspace model regressions", () => {
         localStorage.setItem(
           "@paseo:create-agent-preferences",
           JSON.stringify({
-            provider: "mock",
+            provider: "codex",
             providerPreferences: {
-              mock: { mode: "load-test" },
+              codex: { mode: "auto" },
             },
           }),
         );
@@ -241,10 +243,10 @@ test.describe("Workspace model regressions", () => {
         })
         .toEqual({
           workspaceId: workspace.id,
-          provider: "mock",
+          provider: "codex",
           cwd: seeded.repoPath,
-          modeId: "load-test",
-          model: "five-minute-stream",
+          modeId: "auto",
+          model: "offline-model",
         });
     } finally {
       await seeded.cleanup();
@@ -261,9 +263,13 @@ test.describe("Workspace model regressions", () => {
     const previousConfig = await client.getDaemonConfig();
 
     try {
+      await writeFile(
+        path.join(seeded.workspaceDirectory, "metadata-response.json"),
+        JSON.stringify({ title: "Fix login bug", branch: "fix-login" }),
+      );
       await client.patchDaemonConfig({
         metadataGeneration: {
-          providers: [{ provider: "mock", model: "ten-second-stream" }],
+          providers: [{ provider: "codex", model: "ten-second-stream" }],
         },
       });
 
@@ -326,11 +332,11 @@ test.describe("Workspace model regressions", () => {
       const secondWorkspaceId = secondWorkspace.workspace.id;
 
       const runningAgent = await seeded.client.createAgent({
-        provider: "mock",
+        provider: "codex",
         cwd: seeded.repoPath,
         workspaceId: seeded.workspaceId,
         title: "Running agent",
-        modeId: "load-test",
+        modeId: "auto",
         model: "five-minute-stream",
         initialPrompt: "stay running",
       });
@@ -445,14 +451,14 @@ test.describe("Workspace model regressions", () => {
       const secondWorkspaceId = secondWorkspace.workspace.id;
 
       const agent = await seeded.client.createAgent({
-        provider: "mock",
+        provider: "codex",
         cwd: seeded.repoPath,
         workspaceId: seeded.workspaceId,
         title: "Permission agent",
-        modeId: "load-test",
-        model: "ten-second-stream",
+        modeId: "auto",
+        model: "offline-model",
       });
-      await seeded.client.sendAgentMessage(agent.id, "Emit synthetic plan approval.");
+      await seeded.client.sendAgentMessage(agent.id, "permit-command");
       const parked = await seeded.client.waitForFinish(agent.id, 15_000);
       expect(parked.status).toBe("permission");
 

@@ -9,7 +9,7 @@ use super::workspace::{
 use crate::workspace::activity::WorkspaceStateBucket;
 use crate::workspace::records::{
     PersistedProjectKind, PersistedProjectRecord, PersistedWorkspaceKind, PersistedWorkspaceRecord,
-    SuperWorkspace,
+    SuperWorkspace, WorkspaceGithub,
 };
 
 /// Project a stored Project into its public descriptor.
@@ -47,6 +47,14 @@ pub fn workspace_descriptor(
         |project| project.root_path.clone(),
     );
     WorkspaceDescriptorPayload {
+        github: workspace.github.as_ref().map(|work| WorkspaceGithub {
+            linked_work: work.linked_work.clone(),
+            pr_follow: work.pr_follow,
+            agent_id: work.agent_id.clone(),
+            archive_at: work.archive_at,
+            archive_url: work.archive_url.clone(),
+            ..WorkspaceGithub::default()
+        }),
         id: workspace.workspace_id.clone(),
         project_id: workspace.project_id.clone(),
         project_display_name: project_display_name.to_owned(),

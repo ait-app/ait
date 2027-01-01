@@ -1,7 +1,6 @@
+import { createFrameReaders, readClientRequest } from "./ait-frames";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { daemonWsRoutePattern } from "./daemon-port";
-
-type WebSocketMessage = string | Buffer;
 
 interface SurfaceRect {
   height: number;
@@ -32,24 +31,16 @@ const SURFACE_SELECTORS = {
   fileLine: '[data-testid="command-center-file-line"]',
 } as const;
 
-function parseSessionMessage(message: WebSocketMessage): Record<string, unknown> | null {
-  const raw = typeof message === "string" ? message : message.toString("utf8");
-  try {
-    const envelope = JSON.parse(raw) as { type?: unknown; message?: unknown };
-    return envelope.type === "session" && envelope.message && typeof envelope.message === "object"
-      ? (envelope.message as Record<string, unknown>)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
 export async function delayDirectorySuggestionResponses(page: Page, delayMs = 400): Promise<void> {
   await page.routeWebSocket(daemonWsRoutePattern(), (ws) => {
     const server = ws.connectToServer();
-    ws.onMessage((message) => server.send(message));
+    const frames = createFrameReaders();
+    ws.onMessage((message) => {
+      frames.client(message);
+      server.send(message);
+    });
     server.onMessage((message) => {
-      const sessionMessage = parseSessionMessage(message);
+      const sessionMessage = frames.server(message);
       if (sessionMessage?.type === "directory.suggestions.response") {
         setTimeout(() => ws.send(message), delayMs);
         return;
@@ -63,22 +54,16 @@ export async function failDirectorySuggestionRequests(page: Page): Promise<void>
   await page.routeWebSocket(daemonWsRoutePattern(), (ws) => {
     const server = ws.connectToServer();
     ws.onMessage((message) => {
-      const sessionMessage = parseSessionMessage(message);
+      const sessionMessage = readClientRequest(message);
       if (sessionMessage?.type === "directory.suggestions.request") {
         const requestId = sessionMessage.requestId;
         if (typeof requestId === "string") {
           ws.send(
             JSON.stringify({
-              type: "session",
-              message: {
-                type: "rpc_error",
-                payload: {
-                  requestId,
-                  requestType: "directory.suggestions.request",
-                  error: "Test file search transport failure.",
-                  code: "transport",
-                },
-              },
+              type: "error",
+              request_id: requestId,
+              code: "transport",
+              message: "Test file search transport failure.",
             }),
           );
         }
@@ -147,7 +132,13 @@ export async function startCommandCenterLayoutObservation(page: Page): Promise<v
       try {
         const performanceObserver = new PerformanceObserver((list) => {
           for (const entry of list.getEntries()) {
-            observation.layoutShift += (entry as PerformanceEntry & { value?: number }).value ?? 0;
+            const shift = entry as PerformanceEntry & {
+              sources?: Array<{ node?: Node }>;
+              value?: number;
+            };
+            const panel = document.querySelector(selectors.panel);
+            if (panel && shift.sources?.some(({ node }) => node && panel.contains(node)))
+              observation.layoutShift += shift.value ?? 0;
           }
         });
         performanceObserver.observe({ type: "layout-shift", buffered: false });
@@ -207,7 +198,7 @@ export async function expectOneLineTruncatedFileResult(
   expect(lineBox).not.toBeNull();
   expect(filenameBox).not.toBeNull();
   expect(pathBox).not.toBeNull();
-  expect(rowBox?.height).toBe(36);
+  expect(rowBox?.height).toBe(32);
   expect(Math.abs((filenameBox?.y ?? 0) - (pathBox?.y ?? 0))).toBeLessThanOrEqual(1);
   expect(overflow.scrollWidth).toBeGreaterThan(overflow.clientWidth);
   expect(overflow.overflow).toBe("hidden");

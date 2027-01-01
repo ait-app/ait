@@ -141,6 +141,60 @@ fn archive_cleanup_failure_retains_checkout_and_retries_the_archived_workspace()
 }
 
 #[test]
+fn merged_archive_rechecks_deadline_and_keeps_the_checkout_until_host_cleanup() {
+    let workspaces = Workspaces::default();
+    let mut record = workspace("one", "/managed/hash/topic", "/managed/hash/topic", "prj");
+    let github = record.github.get_or_insert_default();
+    github.archive_at = Some(300_000);
+    github.archive_url = Some("pr".into());
+    workspaces.records.lock().unwrap().push(record);
+    let managed = Managed::default();
+    let mut service = service(&Projects::default(), &workspaces, &managed);
+    let cleanup = Cleanup::default();
+    service.set_archive_cleanup(Box::new(cleanup.clone()));
+    let due = chrono::DateTime::from_timestamp_millis(300_000).unwrap();
+    assert!(
+        service
+            .begin_merged_archive("one", "pr", due - chrono::Duration::milliseconds(1))
+            .is_err()
+    );
+    assert!(service.begin_merged_archive("one", "other", due).is_err());
+    assert!(!workspaces.get("one").unwrap().unwrap().is_archived());
+    let pending = service.begin_merged_archive("one", "pr", due).unwrap();
+    assert_eq!(pending.workspace_ids, ["one"]);
+    let target = service.teardown_workspace(&pending).unwrap().unwrap();
+    assert_eq!(target.workspace_id, "one");
+    assert!(target.is_archived());
+    assert!(managed.state.lock().unwrap().removed.is_empty());
+    service.finish_archive(pending).unwrap();
+    assert_eq!(*cleanup.calls.lock().unwrap(), vec![vec!["one"]]);
+    assert_eq!(managed.state.lock().unwrap().removed.len(), 1);
+}
+
+#[test]
+fn merged_archive_skips_cancelled_and_restored_workspaces() {
+    let workspaces = Workspaces::default();
+    let mut record = workspace("one", "/managed/hash/topic", "/managed/hash/topic", "prj");
+    let github = record.github.get_or_insert_default();
+    github.archive_at = Some(1);
+    github.archive_url = Some("pr".into());
+    record.auto_archived_change_request_url = Some("pr".into());
+    workspaces.records.lock().unwrap().push(record);
+    let managed = Managed::default();
+    let service = service(&Projects::default(), &workspaces, &managed);
+    let now = chrono::DateTime::from_timestamp_millis(2).unwrap();
+    assert!(service.begin_merged_archive("one", "pr", now).is_err());
+    {
+        let mut records = workspaces.records.lock().unwrap();
+        records[0].github = None;
+        records[0].auto_archived_change_request_url = None;
+    }
+    assert!(service.begin_merged_archive("one", "pr", now).is_err());
+    assert!(!workspaces.get("one").unwrap().unwrap().is_archived());
+    assert!(managed.state.lock().unwrap().removed.is_empty());
+}
+
+#[test]
 fn prepared_archive_retains_checkout_until_resource_cleanup_and_retries_archived_ids() {
     let workspaces = Workspaces::default();
     workspaces.records.lock().unwrap().push(workspace(

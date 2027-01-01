@@ -1,4 +1,5 @@
 import type { Page, WebSocketRoute } from "@playwright/test";
+import { readClientRequest } from "./ait-frames";
 import { daemonWsRoutePattern } from "./daemon-port";
 
 type WebSocketMessage = string | Buffer;
@@ -12,48 +13,37 @@ interface SendAgentMessageRequest {
 }
 
 function readSendRequest(message: WebSocketMessage): SendAgentMessageRequest | null {
-  if (typeof message !== "string") return null;
-  try {
-    const envelope = JSON.parse(message) as {
-      type?: unknown;
-      message?: Record<string, unknown>;
-    };
-    const request = envelope.type === "session" ? envelope.message : null;
-    if (
-      request?.type !== "agent.message.send.request" ||
-      typeof request.requestId !== "string" ||
-      typeof request.agentId !== "string"
-    ) {
-      return null;
-    }
-    return {
-      type: "agent.message.send.request",
-      requestId: request.requestId,
-      agentId: request.agentId,
-      activeTurnBehavior:
-        typeof request.activeTurnBehavior === "string" ? request.activeTurnBehavior : undefined,
-    };
-  } catch {
-    return null;
-  }
+  const request = readClientRequest(message);
+  if (request?.type !== "agent.message.send.request") return null;
+  return request;
 }
 
-export async function gateNextAgentMessage(page: Page) {
-  let serverSocket: WebSocketRoute | null = null;
-  let browserSocket: WebSocketRoute | null = null;
-  const heldMessages: Array<WebSocketMessage | null> = [];
+// The local queue and a host-owned queue use different RPCs. Exercise the
+// local fallback on a host that advertises send, but no queue mutation.
+export function withoutHostQueue(message: WebSocketMessage): WebSocketMessage {
+  if (typeof message !== "string" || !message.includes("implemented_capabilities")) return message;
+  const handshake = JSON.parse(message);
+  if (handshake.type !== "server_info") return message;
+  handshake.info.implemented_capabilities = handshake.info.implemented_capabilities.filter(
+    (method: string) => method !== "agent.queue.update.request",
+  );
+  return JSON.stringify(handshake);
+}
+
+export async function gateNextAgentMessage(page: Page, options: { localQueue?: boolean } = {}) {
+  const pendingSockets = new Set<WebSocketRoute>();
+  const heldMessages: Array<(() => void) | null> = [];
   const requests: SendAgentMessageRequest[] = [];
   const requestWaiters = new Set<() => void>();
 
   await page.routeWebSocket(daemonWsRoutePattern(), (ws) => {
-    browserSocket = ws;
     const server = ws.connectToServer();
-    serverSocket = server;
 
     ws.onMessage((message) => {
       const request = readSendRequest(message);
       if (request) {
-        heldMessages.push(message);
+        heldMessages.push(() => server.send(message));
+        pendingSockets.add(ws);
         requests.push(request);
         for (const resolve of requestWaiters) resolve();
         requestWaiters.clear();
@@ -62,7 +52,9 @@ export async function gateNextAgentMessage(page: Page) {
       server.send(message);
     });
 
-    server.onMessage((message) => ws.send(message));
+    server.onMessage((message) =>
+      ws.send(options.localQueue ? withoutHostQueue(message) : message),
+    );
   });
 
   const waitForRequest = async (count = 1): Promise<SendAgentMessageRequest> => {
@@ -76,15 +68,19 @@ export async function gateNextAgentMessage(page: Page) {
     waitForRequest,
     accept(index = 0) {
       const heldMessage = heldMessages[index];
-      if (!serverSocket || !heldMessage) {
+      if (!heldMessage) {
         throw new Error("No held send-agent-message request to accept");
       }
-      serverSocket.send(heldMessage);
+      heldMessage();
       heldMessages[index] = null;
     },
     async disconnect(): Promise<void> {
-      if (!browserSocket) throw new Error("No browser daemon socket to disconnect");
-      await browserSocket.close({ code: 1008, reason: "Dropped by submission test." });
+      if (!pendingSockets.size) throw new Error("No browser daemon socket to disconnect");
+      await Promise.all(
+        [...pendingSockets].map((socket) =>
+          socket.close({ code: 1008, reason: "Dropped by submission test." }),
+        ),
+      );
     },
   };
 }
