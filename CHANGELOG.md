@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.4.6 - 2027-01-03
 
 - **MiniMax Code** plan reviews now show the plan you are asked to approve, above the Approve choice
   and the field for feedback. Before, Ait showed only the question. This needs MiniMax Code 0.9.3
