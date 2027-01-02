@@ -1,9 +1,51 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Duration;
 
+use domain::agent_runtime::PersistedAgentRuntimeRecord;
 use serde_json::{Value, json};
+use tokio::time::Instant;
 
 use super::{ErrorCode, ExecutionState};
 use crate::service::agent_manager::ownership::{Owner, Published};
+
+/// Longest a streaming lane goes without comparing complete observations, matching the cadence
+/// of idle lanes. It bounds changes that no event reports, such as refreshed provider settings.
+const OBSERVE_WITHIN: Duration = Duration::from_millis(250);
+
+/// The cheap facts behind a complete publication of a lane's observations.
+#[derive(Debug)]
+pub(crate) struct Observed {
+    at: Instant,
+    agents: Vec<Facts>,
+}
+
+/// Facts of one owned Agent that can change without a native event.
+#[derive(Debug)]
+struct Facts {
+    id: String,
+    /// Registry records are immutable, so the same allocation means an unchanged record.
+    record: Option<Arc<PersistedAgentRuntimeRecord>>,
+    turn: Option<String>,
+    live: bool,
+    interrupting: bool,
+    retiring: bool,
+}
+
+impl PartialEq for Facts {
+    fn eq(&self, other: &Self) -> bool {
+        let same_record = match (&self.record, &other.record) {
+            (Some(record), Some(other)) => Arc::ptr_eq(record, other),
+            (None, None) => true,
+            _ => false,
+        };
+        same_record
+            && self.id == other.id
+            && self.turn == other.turn
+            && (self.live, self.interrupting, self.retiring)
+                == (other.live, other.interrupting, other.retiring)
+    }
+}
 
 impl ExecutionState {
     /// Clone shared services while allocating no native session or per-Agent thread.
@@ -16,6 +58,7 @@ impl ExecutionState {
             pending_preparations: Vec::new(),
             // A forked lane owns its own dispatches; answers never cross lane boundaries.
             child_controls: BTreeMap::new(),
+            observed: None,
             owners: self.owners.clone(),
             message_observers: BTreeMap::new(),
             directory: self.directory.clone(),
@@ -48,6 +91,56 @@ impl ExecutionState {
         self.manager.release_events();
         self.owners.wake(&published);
         stored
+    }
+
+    /// [Commit](Self::commit) a background drain, rebuilding the observations only when they can
+    /// have changed: streamed text and tool progress alone do not change them. `fenced` reports
+    /// an Agent whose queued input marked its observation busy, which only a publication clears.
+    /// # Errors
+    /// Returns registry, timeline or shared observation failures.
+    pub(crate) fn commit_drain(&mut self, fenced: bool) -> Result<(), ErrorCode> {
+        let unobserved = self.manager.take_unobserved();
+        // Unreadable facts force a publication, which reports the failure and releases the events.
+        let agents = self.facts().ok();
+        if !fenced
+            && !unobserved
+            && let (Some(observed), Some(agents)) = (&self.observed, &agents)
+            && observed.at.elapsed() < OBSERVE_WITHIN
+            && observed.agents == *agents
+        {
+            self.manager.release_events();
+            return Ok(());
+        }
+        self.observed = None;
+        self.commit()?;
+        self.observed = agents.map(|agents| Observed {
+            at: Instant::now(),
+            agents,
+        });
+        Ok(())
+    }
+
+    /// Read the facts of every owned Agent.
+    /// # Errors
+    /// Returns registry failures.
+    fn facts(&self) -> Result<Vec<Facts>, ErrorCode> {
+        self.manager
+            .owned_agents()
+            .into_iter()
+            .map(|id| {
+                Ok(Facts {
+                    record: self
+                        .registry
+                        .get_shared(&id)
+                        .map_err(|_| ErrorCode::AgentIo)?,
+                    turn: self.manager.active_turn(&id).map(str::to_owned),
+                    live: self.manager.live_snapshot(&id).is_some(),
+                    interrupting: self.manager.interruption_pending(&id),
+                    retiring: self.owners.retiring(&id),
+                    id,
+                })
+            })
+            .collect()
     }
 
     /// Publish only state that has passed the manager's durable commit boundary.

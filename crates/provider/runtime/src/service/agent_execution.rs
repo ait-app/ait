@@ -184,6 +184,7 @@ impl AgentExecution {
             pending_preparations: Vec::new(),
             message_observers: std::collections::BTreeMap::new(),
             child_controls: std::collections::BTreeMap::new(),
+            observed: None,
             owners: crate::service::agent_manager::ownership::Owners::default().with_changes(
                 dependencies
                     .import_directory

@@ -49,6 +49,8 @@ pub(crate) struct ExecutionState {
     pub(crate) child_controls: std::collections::BTreeMap<(String, String), DeferredChildControl>,
     pub(crate) message_observers:
         std::collections::BTreeMap<String, tokio::sync::watch::Receiver<Option<String>>>,
+    /// What the last complete publication was based on; `None` forces the next one.
+    pub(crate) observed: Option<scheduling::Observed>,
     pub(crate) owners: crate::service::agent_manager::ownership::Owners,
     pub(crate) directory: AgentRuntimeDirectory,
     pub(crate) registry: std::sync::Arc<dyn AgentRuntimeRegistry>,
