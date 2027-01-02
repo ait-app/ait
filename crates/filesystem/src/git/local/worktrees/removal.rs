@@ -16,8 +16,12 @@ const TRASH_DIRECTORY: &str = ".trash";
 ///
 /// # Returns
 /// The checkout's location in the trash, or none when it cannot be renamed there (it is
-/// absent, on another volume, or held open on Windows) and must be deleted in place.
+/// absent, holds an active mount, is on another volume, or is held open on Windows) and must
+/// be removed in place.
 pub(super) fn move_aside(root: &Path, checkout: &Path) -> Option<PathBuf> {
+    if contains_mount(checkout) {
+        return None;
+    }
     let trash = root.join(TRASH_DIRECTORY);
     create_private_directory(&trash).ok()?;
     let name = checkout.file_name()?.to_string_lossy();
@@ -48,7 +52,24 @@ pub(super) fn purge(root: &Path) {
     }
 }
 
+/// Report whether `path` is a mountpoint or contains an active mount beneath it.
+///
+/// Delegates to the cross-platform mount table inspection in [`super::layerfs`] so a managed
+/// worktree or super workspace backed by a mounted filesystem (`LayerFS` FUSE on Linux or
+/// loopback `NFSv3` on macOS) is never renamed into `.trash/` or wiped with `remove_dir_all`.
+/// An unreadable mount table counts as an active mount.
+pub(super) fn contains_mount(path: &Path) -> bool {
+    super::layerfs::contains_mount(path)
+}
+
 fn delete(trashed: &Path) {
+    if contains_mount(trashed) {
+        tracing::warn!(
+            path = %trashed.display(),
+            "refused to delete trashed worktree containing an active mount"
+        );
+        return;
+    }
     match std::fs::remove_dir_all(trashed) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

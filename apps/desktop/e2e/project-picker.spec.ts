@@ -4,7 +4,7 @@ import {
   expectNewWorkspaceForAddedProject,
   openAddProjectFlow,
 } from "../../mobile/e2e/support/helpers/add-project-flow";
-import { getE2EDaemonPort } from "../../mobile/e2e/support/helpers/daemon-port";
+import { TEST_HOST_LABEL } from "../../mobile/e2e/support/helpers/daemon-registry";
 import { waitForConnectedHost } from "../../mobile/e2e/support/helpers/hosts";
 import { expectOpenedProject } from "../../mobile/e2e/support/helpers/project-picker-ui";
 import { getServerId } from "../../mobile/e2e/support/helpers/server-id";
@@ -23,7 +23,7 @@ test("Browse opens the folder selected by the desktop dialog", async ({
   await gotoAppShell(page);
   await waitForConnectedHost(page, {
     serverId: getServerId(),
-    endpoint: `localhost:${getE2EDaemonPort()}`,
+    endpoint: TEST_HOST_LABEL,
   });
 
   await openAddProjectFlow(page);
@@ -65,7 +65,7 @@ test("canceling Browse returns to the Add Project methods", async ({
   await gotoAppShell(page);
   await waitForConnectedHost(page, {
     serverId: getServerId(),
-    endpoint: `localhost:${getE2EDaemonPort()}`,
+    endpoint: TEST_HOST_LABEL,
   });
 
   await openAddProjectFlow(page);

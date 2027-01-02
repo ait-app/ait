@@ -529,3 +529,23 @@ fn turn_changes_follow_their_native_turn_across_history_replacement() {
     timeline.reconcile("a", "codex", &[second]).unwrap();
     assert_eq!(timeline.read("a").unwrap().1.len(), 1);
 }
+
+#[test]
+fn pull_request_notification_survives_replay_without_duplication() {
+    let timeline = Timeline::memory().unwrap();
+    for _ in 0..2 {
+        timeline
+            .notify_pull_request(
+                "agent",
+                "codex",
+                "head",
+                "2026-02-01T01:00:00Z",
+                "CI failed",
+            )
+            .unwrap();
+    }
+    let (_, rows) = timeline.read("agent").unwrap();
+    assert_eq!(rows.len(), 1);
+    let entries = retain_host_entries(Vec::new(), &rows);
+    assert_eq!(entries[0].item["message"], "CI failed");
+}

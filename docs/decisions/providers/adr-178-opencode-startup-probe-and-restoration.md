@@ -12,6 +12,8 @@ paths:
 
 # ADR-178：OpenCode 轻量可用性探测与冷恢复预算
 
+- 修订说明（2026-12-27）：0.4.0 仅支持 OpenCode 2.x（最低 2.0.25），已删除 1.x 的启动、发现与认证兼容逻辑。见[OpenCode 规格](../../architecture/providers/README.md#opencode)。
+
 - 范围：OpenCode 私有适配器；细化 [ADR-153](adr-153-opencode-acp-cold-start-budget.md)，扩展
   [ADR-159](adr-159-opencode-acp-native-observation.md) 的只读目录来源；ACP 仍是唯一写入通道。
 

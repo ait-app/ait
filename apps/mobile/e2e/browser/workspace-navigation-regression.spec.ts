@@ -125,7 +125,7 @@ test.describe("Workspace navigation regression", () => {
       buildHostWorkspaceOpenRoute(target.serverId, target.workspaceId, `agent:${target.agentId}`),
       { timeout: 30_000 },
     );
-    await expect(page.getByText("Connecting", { exact: true })).toBeVisible();
+    await expect(page.getByText("Cannot reach Notification Host", { exact: true })).toBeVisible();
     await expect(page.getByText("Notification Host", { exact: true })).toBeVisible();
     await expect(page.getByText("Add a project", { exact: true })).toHaveCount(0);
   });
@@ -216,7 +216,9 @@ test.describe("Workspace navigation regression", () => {
   });
 
   test("does not show reconnecting for an inactive host workspace", async ({ page }) => {
-    const secondaryHost = await startIsolatedHostDaemon("inactive-reconnecting-host");
+    const secondaryHost = await startIsolatedHostDaemon("inactive-reconnecting-host", {
+      environment: { AIT_SERVER_CODEX_BIN: process.env.E2E_OFFLINE_CODEX_BIN },
+    });
     const primaryWorkspace = await seedWorkspace({ repoPrefix: "active-reconnecting-host-" });
     const secondaryWorkspace = await seedWorkspace({
       repoPrefix: "inactive-reconnecting-host-",

@@ -49,7 +49,7 @@ use crate::service::bot_execution::TimelineCursor;
 use crate::support::time::now_timestamp;
 use provider_core::ports::agent_session::{
     AgentClient, AgentResumePurpose, AgentSession, AgentSessionError, AgentSessionSpec,
-    AgentTurnEvent,
+    AgentTurnEvent, SIGN_IN_REQUIRED,
 };
 use provider_core::ports::native_history::CwdLookup;
 use provider_core::protocol::agent_config::ConfigPatch;
@@ -101,6 +101,9 @@ pub enum AgentManagerError {
     /// The provider rejected the requested session operation or configuration.
     #[error("provider rejected the Agent session operation or configuration")]
     SessionRejected,
+    /// The provider's own login is missing or unusable on this host.
+    #[error("{SIGN_IN_REQUIRED}")]
+    SignInRequired,
     /// Durable Agent state could not be read or written.
     #[error("Agent runtime registry failed")]
     Registry,
@@ -147,6 +150,8 @@ struct LiveAgent {
     record: PersistedAgentRuntimeRecord,
     registered: bool,
     baseline: Option<turn_changes::Observation>,
+    /// The files must be saved: an approval is waited for, or a turn ended without saving them.
+    checkpoint: turn_changes::CheckpointState,
     turn: Option<String>,
     last_message: Option<String>,
     last_message_observer: Option<tokio::sync::watch::Sender<Option<String>>>,
@@ -187,6 +192,7 @@ impl LiveAgent {
             record,
             registered,
             baseline: None,
+            checkpoint: turn_changes::CheckpointState::Idle,
             turn: None,
             last_message: None,
             last_message_observer: None,
@@ -525,16 +531,22 @@ impl AgentManager {
             record.model_preset.as_ref(),
             patch,
         );
+        let client = self
+            .clients
+            .get(&record.provider)
+            .ok_or_else(|| AgentManagerError::ProviderUnavailable(record.provider.clone()))?;
         if let Some(agent) = self.live.get(&record.id) {
             agent.overlay.apply(&mut effective);
             agent
                 .session
                 .validate_config_update(&effective)
                 .map_err(|_| AgentManagerError::InvalidRequest)?;
+        } else if let Some(handle) = &record.persistence
+            && !client.accepts_saved_config(handle, &effective)
+        {
+            return Err(AgentManagerError::InvalidRequest);
         }
-        self.clients
-            .get(&record.provider)
-            .ok_or_else(|| AgentManagerError::ProviderUnavailable(record.provider.clone()))?
+        client
             .validate_selection(&AgentSessionSpec {
                 provider: record.provider.clone(),
                 cwd: record.cwd.clone(),
@@ -544,7 +556,7 @@ impl AgentManager {
                 workspace_id: None,
             })
             .await
-            .map_err(|_| AgentManagerError::InvalidRequest)
+            .map_err(map_selection)
     }
 
     /// Create a native session and persist its initial Agent snapshot.
@@ -848,6 +860,7 @@ impl AgentManager {
                 agent,
             )
             .await?;
+            turn_changes::checkpoint_due(self.turn_changes.as_ref(), agent);
             let Some(event) = &agent.pending else {
                 continue;
             };
@@ -922,6 +935,65 @@ impl AgentManager {
         self.archive_finished().await
     }
 
+    /// Release idle native transports for registered sessions with no active turn, queued input,
+    /// or pending host-tracked interaction, while preserving their live manager registration.
+    ///
+    /// Adapters decide whether their underlying process can be closed and later reconnected.
+    ///
+    /// # Errors
+    /// Returns registry failures when pending input or durable handles cannot be checked.
+    pub(crate) async fn release_idle_sessions(&mut self) -> Result<(), AgentManagerError> {
+        let ids = self.live.keys().cloned().collect::<Vec<_>>();
+        for id in ids {
+            if self.preset_refreshes.contains_key(&id) {
+                continue;
+            }
+            if self
+                .has_pending_input(&id)
+                .map_err(|_| AgentManagerError::Registry)?
+            {
+                continue;
+            }
+            let Some(agent) = self.live.get_mut(&id) else {
+                continue;
+            };
+            if !agent.registered
+                || agent.turn.is_some()
+                || agent.pending.is_some()
+                || agent.pending_runtime.is_some()
+                || agent.pending_input_at.is_some()
+                || agent.exclusive
+                || agent.session.pending_foreground()
+                || agent.session.realtime_active()
+                || !agent.session.pending_permissions().is_empty()
+                || !agent.child_controls.values().all(Option::is_some)
+            {
+                continue;
+            }
+            match streaming::persist_handle(self.registry.as_ref(), &id, agent) {
+                Err(error @ (AgentManagerError::Session | AgentManagerError::NotFound(_))) => {
+                    tracing::warn!(
+                        provider = %agent.record.provider,
+                        agent_id = %id,
+                        error_kind = %error,
+                        "Native provider handle could not be recorded before idle release"
+                    );
+                    continue;
+                }
+                result => result?,
+            }
+            if let Err(error) = agent.session.release_idle().await {
+                tracing::warn!(
+                    provider = %agent.record.provider,
+                    agent_id = %id,
+                    error_kind = %error,
+                    "Idle native provider transport release failed"
+                );
+            }
+        }
+        Ok(())
+    }
+
     /// Close writers whose durable records were archived or removed by metadata operations.
     ///
     /// # Errors
@@ -957,6 +1029,37 @@ impl AgentManager {
             self.close(&id).await?;
         }
         Ok(())
+    }
+
+    /// Close the live sessions of Agents placed in `workspaces`; their next input resumes them.
+    ///
+    /// # Errors
+    /// Returns the first provider or registry failure after attempting every close.
+    pub(crate) async fn close_workspaces(
+        &mut self,
+        workspaces: &[String],
+    ) -> Result<(), AgentManagerError> {
+        if workspaces.is_empty() {
+            return Ok(());
+        }
+        let mut close = std::collections::BTreeSet::new();
+        for id in self.live.keys().chain(self.side_runners.keys()) {
+            let record = self.registry.get_shared(id).map_err(map_registry)?;
+            let placed = record
+                .as_deref()
+                .or_else(|| self.live.get(id).map(|agent| &agent.record))
+                .and_then(|record| record.workspace_id.as_ref());
+            if placed.is_some_and(|workspace| workspaces.contains(workspace)) {
+                close.insert(id.clone());
+            }
+        }
+        let mut first_error = None;
+        for id in close {
+            if let Err(error) = self.close(&id).await {
+                first_error.get_or_insert(error);
+            }
+        }
+        first_error.map_or(Ok(()), Err)
     }
 
     /// Close every live session. Failed closes retain ownership for retry.
@@ -1346,10 +1449,19 @@ const fn map_timeline(error: &AgentManagerError) -> model::ErrorCode {
     }
 }
 
+/// A failed selection check refuses the request, unless the provider could not be asked at all.
+fn map_selection(error: AgentSessionError) -> AgentManagerError {
+    match error {
+        AgentSessionError::SignInRequired => AgentManagerError::SignInRequired,
+        _ => AgentManagerError::InvalidRequest,
+    }
+}
+
 fn map_session(error: AgentSessionError) -> AgentManagerError {
     match error {
         AgentSessionError::Busy => AgentManagerError::Busy,
         AgentSessionError::Rejected => AgentManagerError::SessionRejected,
+        AgentSessionError::SignInRequired => AgentManagerError::SignInRequired,
         AgentSessionError::CommandCatalogChanged => AgentManagerError::CommandCatalogChanged,
         AgentSessionError::Unavailable | AgentSessionError::Failed => AgentManagerError::Session,
         AgentSessionError::History(error) => AgentManagerError::History(error.to_string()),

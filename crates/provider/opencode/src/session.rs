@@ -15,12 +15,7 @@ use tokio::{
 use tokio_util::task::AbortOnDropHandle;
 
 use super::{
-    PROVIDER,
-    client::OpenCodeClient,
-    config, history, launcher,
-    observation::{Observation, Source},
-    quota,
-    streaming::Stream,
+    PROVIDER, client::OpenCodeClient, config, history, launcher, quota, streaming::Stream,
     subagents::live::Live,
 };
 use provider_core::ports::account_usage::PreparedUsage;
@@ -51,10 +46,48 @@ struct Connection {
     capabilities: Value,
     clients: BTreeMap<String, String>,
     identities: BTreeSet<String>,
-    observation: Option<Observation>,
     reported_usage: bool,
     /// ACP MCP launch descriptions attached whenever this process loads the session.
     servers: Vec<Value>,
+}
+
+/// Non-transport session state retained while an idle ACP process is released.
+#[derive(Debug)]
+struct Parked {
+    location: String,
+    clients: BTreeMap<String, String>,
+    identities: BTreeSet<String>,
+    reported_usage: bool,
+}
+
+impl Parked {
+    fn from_connection(connection: Connection) -> Self {
+        Self {
+            location: connection.location,
+            clients: connection.clients,
+            identities: connection.identities,
+            reported_usage: connection.reported_usage,
+        }
+    }
+
+    fn into_connection(
+        self,
+        transport: Transport,
+        capabilities: Value,
+        options: Value,
+        servers: Vec<Value>,
+    ) -> Connection {
+        Connection {
+            transport,
+            location: self.location,
+            options,
+            capabilities,
+            clients: self.clients,
+            identities: self.identities,
+            reported_usage: self.reported_usage,
+            servers,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -78,6 +111,7 @@ pub(super) struct Session {
     spec: AgentSessionSpec,
     id: String,
     connection: Option<Connection>,
+    parked: Option<Parked>,
     /// ACP `promptCapabilities` of `connection`, kept here because a running turn holds the
     /// connection while input queued behind that turn still asks about pictures.
     prompt_capabilities: Value,
@@ -193,9 +227,9 @@ pub(super) async fn open(
     } else {
         &spec.config
     };
-    let (mut transport, capabilities, source) = launcher::session(client, spec, selected).await?;
+    let (mut transport, capabilities) = launcher::session(client, spec, selected).await?;
     let servers = servers(&capabilities, selected)?;
-    let (id, mut options, mut identities, clients, location, children) =
+    let (id, mut options, identities, clients, location, children) =
         if let Some((handle, _)) = binding {
             if capabilities["loadSession"] != true {
                 return Err(AgentSessionError::Unavailable);
@@ -224,7 +258,8 @@ pub(super) async fn open(
             )
         };
     if !history_only
-        && let Err(error) = config::apply(&mut transport, &id, &mut options, &spec.config).await
+        && let Err(error) =
+            config::apply_on_open(&mut transport, &id, &mut options, &spec.config).await
     {
         if binding.is_none() && capabilities["sessionCapabilities"]["delete"].is_object() {
             // A rejected initial selection must not leave an empty native session behind.
@@ -236,11 +271,6 @@ pub(super) async fn open(
         return Err(error);
     }
     let info = config::runtime(&id, &options);
-    let mut observation = observe(source, &id, &location).await;
-    let initial = initial_usage(client, &mut observation)?;
-    if let Some(observation) = &observation {
-        identities.extend(observation.users().iter().cloned());
-    }
     let (_, events) = mpsc::channel(1);
     let mut live = Live::new(id.clone(), location.clone(), client.images.clone());
     live.restore(children)?;
@@ -259,10 +289,10 @@ pub(super) async fn open(
             capabilities,
             clients,
             identities,
-            observation,
             reported_usage: false,
             servers,
         }),
+        parked: None,
         pending: Arc::default(),
         children: Arc::new(Mutex::new(live)),
         commands: None,
@@ -271,7 +301,7 @@ pub(super) async fn open(
         finished: None,
         task: None,
         queued: VecDeque::new(),
-        initial,
+        initial: VecDeque::new(),
         turn: None,
         history_only,
         closed: false,
@@ -340,11 +370,13 @@ async fn reload(
         servers,
         scope: history::Scope::Writer,
     };
+    let mut watch = history::Watch::new(&handle.session_id);
     let (options, stream, location) = history::attach(
         transport,
         &attachment,
         client.images.clone(),
         client.startup_timeout,
+        Some(&mut watch),
     )
     .await?;
     let descriptors = stream.links.descriptors(&handle.session_id, &location)?;
@@ -352,7 +384,13 @@ async fn reload(
     // must not prevent the user's own session from opening.
     let children = match tokio::time::timeout(
         client.startup_timeout,
-        super::subagents::history::restore(transport, client, &handle.session_id, descriptors),
+        super::subagents::history::restore(
+            transport,
+            client,
+            &handle.session_id,
+            descriptors,
+            Some(&mut watch),
+        ),
     )
     .await
     {
@@ -366,39 +404,48 @@ async fn reload(
             Vec::new()
         }
     };
+    // Child replay on this connection can consume the parent's asynchronous configuration
+    // refresh, so apply every captured parent update before selecting configuration.
+    let mut options = options;
+    for update in watch.updates() {
+        config::captured_update(&mut options, &handle.session_id, update)?;
+    }
     Ok((options, history::identities(&stream), location, children))
 }
 
-fn initial_usage(
-    client: &OpenCodeClient,
-    observation: &mut Option<Observation>,
-) -> Result<VecDeque<AgentTurnEvent>, AgentSessionError> {
-    let mut stream = Stream::new(client.images.clone());
-    if let Some(observation) = observation {
-        for update in observation.initial.drain(..) {
-            stream.update(&update)?;
+impl Session {
+    async fn acquire_connection(
+        &mut self,
+        selected: &StoredAgentConfig,
+    ) -> Result<Connection, AgentSessionError> {
+        if let Some(mut connection) = self.connection.take() {
+            let prepared = self.prepare(&mut connection, selected).await;
+            // Preparation can replace the native process, even when it then fails.
+            self.prompt_capabilities
+                .clone_from(&connection.capabilities["promptCapabilities"]);
+            if let Err(error) = prepared {
+                self.info = config::runtime(&self.id, &connection.options);
+                self.connection = Some(connection);
+                return Err(error);
+            }
+            return Ok(connection);
         }
-    }
-    Ok(stream.events)
-}
-
-async fn observe(source: Option<Source>, id: &str, cwd: &str) -> Option<Observation> {
-    match source {
-        Some(source) => {
-            if let Ok(observation) = source.bind(id, cwd).await {
-                Some(observation)
-            } else {
-                tracing::warn!(
-                    "OpenCode native observation unavailable; ACP execution is unchanged"
-                );
-                None
+        let Some(parked) = self.parked.take() else {
+            return Err(AgentSessionError::Failed);
+        };
+        match self.relaunch(&parked.location, selected).await {
+            Ok((transport, capabilities, options, servers)) => {
+                self.prompt_capabilities
+                    .clone_from(&capabilities["promptCapabilities"]);
+                Ok(parked.into_connection(transport, capabilities, options, servers))
+            }
+            Err(error) => {
+                self.parked = Some(parked);
+                Err(error)
             }
         }
-        None => None,
     }
-}
 
-impl Session {
     async fn start(
         &mut self,
         prompt: &AgentPrompt,
@@ -421,21 +468,9 @@ impl Session {
             .clone()
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let submitted = Stream::submitted(self.client.images.clone(), &turn, &blocks)?;
-        let mut connection = self.connection.take().ok_or(AgentSessionError::Failed)?;
-        let prepared = self.prepare(&mut connection, selected).await;
-        // Preparation can replace the native process, even when it then fails.
-        self.prompt_capabilities
-            .clone_from(&connection.capabilities["promptCapabilities"]);
-        if let Err(error) = prepared {
-            self.info = config::runtime(&self.id, &connection.options);
-            self.connection = Some(connection);
-            return Err(error);
-        }
+        let mut connection = self.acquire_connection(selected).await?;
         self.diagnostics = connection.transport.diagnostics.clone();
         self.diagnostics.clear();
-        if let Some(observation) = &mut connection.observation {
-            observation.begin();
-        }
         let rpc_id = match connection
             .transport
             .begin(
@@ -497,18 +532,15 @@ impl Session {
         Ok(turn)
     }
 
-    async fn prepare(
-        &self,
-        connection: &mut Connection,
+    async fn relaunch(
+        &mut self,
+        location: &str,
         selected: &StoredAgentConfig,
-    ) -> Result<(), AgentSessionError> {
-        if config::permission(selected) != config::permission(&self.spec.config)
-            || selected.system_prompt != self.spec.config.system_prompt
-            || (selected.system_prompt.is_some() && selected.mode_id != self.spec.config.mode_id)
-        {
-            let (mut transport, capabilities, source) =
-                launcher::session(&self.client, &self.spec, selected).await?;
-            let location = &connection.location;
+    ) -> Result<(Transport, Value, Value, Vec<Value>), AgentSessionError> {
+        let (mut transport, capabilities) =
+            launcher::session(&self.client, &self.spec, selected).await?;
+        self.diagnostics = transport.diagnostics.clone();
+        let opened = async {
             let servers = servers(&capabilities, selected)?;
             let mut options = if capabilities["sessionCapabilities"]["resume"].is_object() {
                 let result = transport
@@ -531,6 +563,7 @@ impl Session {
                     &attachment,
                     self.client.images.clone(),
                     self.client.startup_timeout,
+                    None,
                 )
                 .await?
                 .0
@@ -538,6 +571,29 @@ impl Session {
                 return Err(AgentSessionError::Unavailable);
             };
             config::apply(&mut transport, &self.id, &mut options, selected).await?;
+            Ok((options, servers))
+        }
+        .await;
+        match opened {
+            Ok((options, servers)) => Ok((transport, capabilities, options, servers)),
+            Err(error) => {
+                let _ = transport.close().await;
+                Err(error)
+            }
+        }
+    }
+
+    async fn prepare(
+        &mut self,
+        connection: &mut Connection,
+        selected: &StoredAgentConfig,
+    ) -> Result<(), AgentSessionError> {
+        if config::permission(selected) != config::permission(&self.spec.config)
+            || selected.system_prompt != self.spec.config.system_prompt
+            || (selected.system_prompt.is_some() && selected.mode_id != self.spec.config.mode_id)
+        {
+            let (transport, capabilities, options, servers) =
+                self.relaunch(&connection.location, selected).await?;
             connection.transport.close().await?;
             self.children
                 .lock()
@@ -547,12 +603,6 @@ impl Session {
             connection.capabilities = capabilities;
             connection.transport = transport;
             connection.servers = servers;
-            connection.observation = observe(source, &self.id, &connection.location).await;
-            if let Some(observation) = &connection.observation {
-                connection
-                    .identities
-                    .extend(observation.users().iter().cloned());
-            }
             return Ok(());
         }
         config::apply(
@@ -735,17 +785,6 @@ impl Execution {
             .map_err(|_| AgentSessionError::Failed)
     }
 
-    async fn observed(
-        &self,
-        stream: &mut Stream,
-        updates: Vec<Value>,
-    ) -> Result<(), AgentSessionError> {
-        for update in updates {
-            stream.update(&update)?;
-        }
-        self.publish(stream).await
-    }
-
     async fn publish(&self, stream: &mut Stream) -> Result<(), AgentSessionError> {
         for event in stream.events.drain(..) {
             // Completion is published only after native replay confirms the prompt.
@@ -785,13 +824,7 @@ impl Execution {
         }
         let update = &message["params"]["update"];
         if update["sessionUpdate"] == "usage_update" {
-            if update["used"] == 0
-                && (connection.reported_usage
-                    || connection
-                        .observation
-                        .as_ref()
-                        .is_some_and(Observation::has_usage))
-            {
+            if update["used"] == 0 && connection.reported_usage {
                 return Ok(());
             }
             connection.reported_usage |= update["used"].as_u64().is_some_and(|used| used > 0);
@@ -810,11 +843,7 @@ impl Execution {
         Ok(())
     }
 
-    async fn receive(
-        &mut self,
-        connection: &mut Connection,
-        stream: &mut Stream,
-    ) -> Result<Value, AgentSessionError> {
+    async fn receive(&mut self, connection: &mut Connection) -> Result<Value, AgentSessionError> {
         loop {
             if self
                 .cancelled
@@ -832,18 +861,6 @@ impl Execution {
                     let command = command.ok_or(AgentSessionError::Failed)?;
                     self.respond(&mut connection.transport, command).await;
                 }
-                updates = async {
-                    match &mut connection.observation {
-                        Some(observation) => observation.next().await,
-                        None => std::future::pending().await,
-                    }
-                } => {
-                    if let Ok(updates) = updates {
-                        self.observed(stream, updates).await?;
-                    } else {
-                        tracing::warn!("OpenCode observation refresh failed; ACP remains active");
-                    }
-                },
                 message = connection.transport.receive() => return message,
             }
         }
@@ -858,22 +875,6 @@ impl Execution {
             .send(&json!({"jsonrpc":"2.0","method":"session/cancel",
             "params":{"sessionId":self.id}}))
             .await
-    }
-
-    async fn refresh(
-        &self,
-        connection: &mut Connection,
-        stream: &mut Stream,
-    ) -> Result<(), AgentSessionError> {
-        if let Some(observation) = &mut connection.observation {
-            if let Ok(updates) = observation.refresh(false).await {
-                self.observed(stream, updates).await?;
-            } else {
-                tracing::warn!("OpenCode final observation refresh failed");
-            }
-            self.observed(stream, observation.finish()?).await?;
-        }
-        Ok(())
     }
 
     fn failure(connection: &Connection, error: &Value) -> String {
@@ -921,12 +922,8 @@ impl Execution {
             stream.provisional.insert(entry.key.clone());
             self.emit(AgentTurnEvent::Timeline(entry)).await?;
         }
-        if let Some(observation) = &mut connection.observation {
-            let updates = std::mem::take(&mut observation.initial);
-            self.observed(&mut stream, updates).await?;
-        }
-        let (mut terminal, mut failure) = loop {
-            let message = self.receive(&mut connection, &mut stream).await?;
+        let (terminal, failure) = loop {
+            let message = self.receive(&mut connection).await?;
             if self.child_frame(&message).await? {
                 continue;
             }
@@ -974,18 +971,6 @@ impl Execution {
                 _ => {}
             }
         };
-        self.refresh(&mut connection, &mut stream).await?;
-        if matches!(terminal, AgentTurnEvent::Completed(_))
-            && connection
-                .observation
-                .as_ref()
-                .is_some_and(Observation::unknown_finish)
-        {
-            terminal = AgentTurnEvent::Failed;
-            failure = Some(
-                "OpenCode ended without a valid finish reason. Send Continue to resume.".into(),
-            );
-        }
         stream.finish_compactions();
         self.publish(&mut stream).await?;
         self.settle(connection, terminal, failure, stream.provisional)
@@ -1014,6 +999,7 @@ impl Execution {
             },
             self.client.images.clone(),
             self.client.deadline,
+            None,
         )
         .await;
         let closed = transport.close().await;
@@ -1061,6 +1047,7 @@ impl Execution {
                 &attachment,
                 self.client.images.clone(),
                 self.client.deadline,
+                None,
             )
             .await?
         };
@@ -1072,10 +1059,7 @@ impl Execution {
             .users
             .iter()
             .any(|id| !connection.identities.contains(id));
-        let mut identities = history::identities(&replay);
-        if let Some(observation) = &connection.observation {
-            identities.extend(observation.users().iter().cloned());
-        }
+        let identities = history::identities(&replay);
         let new = identities
             .difference(&connection.identities)
             .collect::<Vec<_>>();
@@ -1092,10 +1076,7 @@ impl Execution {
             None
         };
         connection.identities = identities;
-        let mut entries = history::entries(&mut replay, &connection.clients);
-        if let Some(observation) = &connection.observation {
-            observation.history(&mut entries, &connection.clients);
-        }
+        let entries = history::entries(&mut replay, &connection.clients);
         retain_clients(&mut connection.clients, &replay.replay_ids, &self.turn);
         if replay.partial {
             // Reconcile just this accepted turn. A partial History event would erase
@@ -1364,11 +1345,57 @@ impl AgentSession for Session {
         }
         Ok(event)
     }
+    async fn release_idle(&mut self) -> Result<(), AgentSessionError> {
+        if self.closed
+            || self.failed
+            || self.history_only
+            || self.turn.is_some()
+            || self.finished.is_some()
+            || self.task.is_some()
+            || !self.initial.is_empty()
+            || !self.queued.is_empty()
+        {
+            return Ok(());
+        }
+        if !self
+            .pending
+            .lock()
+            .map_err(|_| AgentSessionError::Failed)?
+            .is_empty()
+            || self
+                .children
+                .lock()
+                .map_err(|_| AgentSessionError::Failed)?
+                .running()
+        {
+            return Ok(());
+        }
+        let Some(connection) = &self.connection else {
+            return Ok(());
+        };
+        let resumable = connection.capabilities["sessionCapabilities"]["resume"].is_object()
+            || connection.capabilities["loadSession"] == true;
+        if !resumable {
+            return Ok(());
+        }
+        let mut connection = self.connection.take().ok_or(AgentSessionError::Failed)?;
+        let capabilities = connection.capabilities.clone();
+        let closed =
+            provider_native::acp_session::close(&mut connection.transport, &self.id, &capabilities)
+                .await;
+        self.parked = Some(Parked::from_connection(connection));
+        if closed.is_err() {
+            self.diagnostics.clear();
+        }
+        closed
+    }
+
     async fn close(&mut self) -> Result<(), AgentSessionError> {
         if self.closed {
             return Ok(());
         }
         self.closed = true;
+        self.parked = None;
         let failed_cancellation = self.failed
             && self
                 .cancellation

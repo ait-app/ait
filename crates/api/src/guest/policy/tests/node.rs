@@ -50,7 +50,7 @@ async fn management_requires_a_whole_node_grant() {
             "share.remove.request",
             "publication.authorize.request",
             "publication.stop.request",
-            "relay.start.request",
+            "publication.status.request",
             "provider.usage.get.request",
             "unknown.method",
             "daemon.unknown.request",

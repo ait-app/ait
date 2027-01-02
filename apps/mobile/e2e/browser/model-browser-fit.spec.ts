@@ -9,6 +9,8 @@ function measureScroll(list: Locator) {
   return list.evaluate((node) => ({ content: node.scrollHeight, viewport: node.clientHeight }));
 }
 
+test.use({ e2eDaemonEnvironment: { AIT_E2E_SHORT_MODELS: "1", AIT_E2E_PI: "1" } });
+
 test.describe("Desktop model browser height", () => {
   let workspace: SeededWorkspace;
 

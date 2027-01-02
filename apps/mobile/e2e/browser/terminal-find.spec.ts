@@ -251,6 +251,9 @@ test("opens Find with Control+f on Linux without sending ^F to cat", async ({ pa
 test("searches retained output without sending Find input to the shell", async ({
   page,
 }, testInfo) => {
+  // Keep all 94 fixture lines inside the daemon's 12,000-cell restore budget.
+  // The first match must be above the viewport and still in retained history.
+  await page.setViewportSize({ width: 960, height: 640 });
   const received = path.join(harness.tempRepo.path, "received.txt");
   const trigger = path.join(harness.tempRepo.path, "output.trigger");
   const bottomTrigger = path.join(harness.tempRepo.path, "bottom.trigger");
@@ -263,6 +266,7 @@ test("searches retained output without sending Find input to the shell", async (
   });
   await harness.openTerminal(page, { terminalId: terminal.id });
   await expect.poll(() => getTerminalBufferText(page)).toContain("READY");
+  await expect.poll(() => getTerminalBufferText(page)).toContain("first a.b");
   await openFind(page, "a.b");
   await expect(status(page)).toHaveText("2 of 2");
   await query(page).press("Shift+Enter");

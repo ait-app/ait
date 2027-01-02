@@ -397,7 +397,7 @@ function project(
     viewKey: `view-${projectId}`,
     projectKey: null,
     projectName,
-    projectKind: worktreeSupport === "supported" ? "git" : "directory",
+    projectKind: worktreeSupport === "supported" ? "git" : "non_git",
     iconWorkingDir: `/work/${projectId}`,
     hosts: [{ serverId, projectId, iconWorkingDir: `/work/${projectId}`, worktreeSupport }],
     workspaceKeys: [],
@@ -850,6 +850,27 @@ describe("NewWorkspaceScreen form", () => {
       "workspace-create-isolation-worktree",
       "workspace-create-isolation-readonly",
     ]);
+  });
+
+  it.each([
+    ["worktree", "Isolated copy", undefined],
+    ["sandboxed-worktree", "Sandboxed copy", "worktree_writes"],
+  ])("copies a directory outside Git for %s, without a base ref", async (level, label, sandbox) => {
+    h.projects = [project("p1", "Plain", "local", "unsupported")];
+    h.checkoutStatus.current = { ...notGitStatus(), canIsolateDirectory: true };
+    h.ensureCheckoutStatus.mockResolvedValue(h.checkoutStatus.current);
+    const view = renderScreen();
+    const trigger = () => view.getByTestId("workspace-create-isolation-trigger");
+    fireEvent.click(trigger());
+    fireEvent.click(view.getByTestId(`workspace-create-isolation-${level}`));
+    expect(within(trigger()).getByText(label)).toBeTruthy();
+    expect(view.queryByTestId("new-workspace-ref-picker-trigger")).toBeNull();
+    await submit();
+    const { source } = local.createWorkspace.mock.calls[0][0];
+    expect(source).toMatchObject({ kind: "worktree", cwd: "/work/p1", projectId: "p1" });
+    expect(source.sandbox).toBe(sandbox);
+    expect(source.refName).toBeUndefined();
+    expect(source.action).toBeUndefined();
   });
 
   it("reads the directory again when the selected project is picked again", () => {

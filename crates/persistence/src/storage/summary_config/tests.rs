@@ -5,7 +5,7 @@ use super::*;
 use crate::storage::daemon_config::FileDaemonConfigStore;
 
 #[test]
-fn configuration_reads_live_preferences_and_repository_styles_with_legacy_fallback() {
+fn configuration_reads_live_preferences_and_repository_styles() {
     let root = tempfile::tempdir().unwrap();
     let store = Arc::new(FileDaemonConfigStore::with_defaults(
         root.path().join("config.json"),
@@ -30,15 +30,6 @@ fn configuration_reads_live_preferences_and_repository_styles_with_legacy_fallba
     std::fs::create_dir(&nested).unwrap();
     let cwd = nested.to_str().unwrap();
     assert_eq!(configuration.project(cwd), Value::Null);
-    std::fs::write(
-        root.path().join("paseo.json"),
-        json!({"metadataGeneration":{"title":{"instructions":"Legacy style"}}}).to_string(),
-    )
-    .unwrap();
-    assert_eq!(
-        configuration.project(cwd)["metadataGeneration"]["title"]["instructions"],
-        "Legacy style"
-    );
     std::fs::write(
         root.path().join("ait.json"),
         json!({"metadataGeneration":{"title":{"instructions":"Current style"}}}).to_string(),

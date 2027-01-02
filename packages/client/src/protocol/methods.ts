@@ -7,7 +7,6 @@ import {
 } from "@ait/protocol/bot/rpc-schemas";
 // Ait names declared by Rust capability components.
 // Verify with scripts/check-paseo-client-methods.py.
-import { RELAY_METHODS } from "./relay-methods.js";
 export interface MethodSpec {
   method: string;
   kind: "request" | "event" | "response";
@@ -29,7 +28,6 @@ const BOT_CONFIGURATION_METHODS: readonly string[] = [
 const EXTERNAL_PLATFORM_BOT_METHOD = /^bot\.channel\.(feishu|lark|telegram|weixin|qq|imessage)\./;
 
 export const METHODS: Readonly<Record<string, MethodSpec>> = {
-  ...RELAY_METHODS,
   "publication.status.request": {
     method: "publication.status.request",
     kind: "request",
@@ -149,6 +147,19 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     channel: 4,
     response: "workspace.storage.scan.response",
   },
+  "workspace.storage.compact.request": {
+    method: "workspace.storage.compact.request",
+    kind: "request",
+    channel: 4,
+    response: "workspace.storage.compact.response",
+    retryAdmission: false,
+  },
+  "workspace.storage.doctor.request": {
+    method: "workspace.storage.doctor.request",
+    kind: "request",
+    channel: 4,
+    response: "workspace.storage.doctor.response",
+  },
   // Separate from the workspace connection for the same reason.
   "workspace.member.add.request": {
     method: "workspace.member.add.request",
@@ -161,6 +172,24 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     kind: "request",
     channel: 4,
     response: "workspace.member.remove.response",
+  },
+  "workspace.directory.apply.request": {
+    method: "workspace.directory.apply.request",
+    kind: "request",
+    channel: 4,
+    response: "workspace.directory.apply.response",
+  },
+  "workspace.turn.rewind.request": {
+    method: "workspace.turn.rewind.request",
+    kind: "request",
+    channel: 4,
+    response: "workspace.turn.rewind.response",
+  },
+  "workspace.turn.fork.request": {
+    method: "workspace.turn.fork.request",
+    kind: "request",
+    channel: 4,
+    response: "workspace.turn.fork.response",
   },
   "daemon.get_status.request": {
     method: "daemon.get_status.request",
@@ -1015,6 +1044,42 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     channel: 2,
     response: "checkout.pr.status.response",
   },
+  "checkout.github.browse.request": {
+    method: "checkout.github.browse.request",
+    kind: "request",
+    channel: 4,
+    response: "checkout.github.browse.response",
+  },
+  "checkout.github.change.request": {
+    method: "checkout.github.change.request",
+    kind: "request",
+    channel: 4,
+    response: "checkout.github.change.response",
+  },
+  "github.account.request": {
+    method: "github.account.request",
+    kind: "request",
+    channel: 4,
+    response: "github.account.response",
+  },
+  "workspace.pr_follow.set.request": {
+    method: "workspace.pr_follow.set.request",
+    kind: "request",
+    channel: 4,
+    response: "workspace.pr_follow.set.response",
+  },
+  "checkout.pr.diff.request": {
+    method: "checkout.pr.diff.request",
+    kind: "request",
+    channel: 4,
+    response: "checkout.pr.diff.response",
+  },
+  "checkout.pr.rerun.request": {
+    method: "checkout.pr.rerun.request",
+    kind: "request",
+    channel: 4,
+    response: "checkout.pr.rerun.response",
+  },
   "checkout.pr.timeline.request": {
     method: "checkout.pr.timeline.request",
     kind: "request",
@@ -1360,17 +1425,5 @@ export const METHODS: Readonly<Record<string, MethodSpec>> = {
     kind: "response",
     channel: 3,
     response: null,
-  },
-  "editor.available.list.request": {
-    method: "editor.available.list.request",
-    kind: "request",
-    channel: 1,
-    response: "editor.available.list.response",
-  },
-  "editor.open.request": {
-    method: "editor.open.request",
-    kind: "request",
-    channel: 1,
-    response: "editor.open.response",
   },
 };

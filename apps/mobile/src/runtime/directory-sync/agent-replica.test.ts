@@ -49,7 +49,7 @@ function entry(agent: AgentSnapshotPayload): FetchAgentsEntry {
         currentBranch: null,
         remoteUrl: null,
         worktreeRoot: null,
-        isPaseoOwnedWorktree: false,
+        isManagedWorktree: false,
         mainRepoRoot: null,
       },
     },
@@ -57,6 +57,42 @@ function entry(agent: AgentSnapshotPayload): FetchAgentsEntry {
 }
 
 describe("AgentDirectoryReplica", () => {
+  it("publishes a large directory's input queues once, preserving unrelated queues", () => {
+    const serverId = "agent-replica-bulk";
+    const store = useSessionStore.getState();
+    store.initializeSession(serverId, null);
+    const replica = new AgentDirectoryReplica(
+      serverId,
+      () => undefined,
+      () => undefined,
+    );
+    const queue = { nextTurn: [], nextStep: [] };
+    store.setAgentInputQueue(serverId, "other", queue);
+    const entries = Array.from({ length: 618 }, (_, index) =>
+      entry({ ...payload("task"), id: String(index), inputQueue: { nextTurn: [], nextStep: [] } }),
+    );
+    let publications = 0;
+    const unsubscribe = useSessionStore.subscribe((state, previous) => {
+      if (
+        state.sessions[serverId]?.agentInputQueues !== previous.sessions[serverId]?.agentInputQueues
+      )
+        publications++;
+    });
+    try {
+      replica.commitSnapshot(entries, []);
+      const queues = useSessionStore.getState().sessions[serverId]?.agentInputQueues;
+      expect(queues?.size).toBe(619);
+      expect(queues?.get("other")).toBe(queue);
+      expect(publications).toBe(1);
+      replica.commitSnapshot(entries, []);
+      expect(publications).toBe(1);
+      expect(useSessionStore.getState().sessions[serverId]?.agentInputQueues).toBe(queues);
+    } finally {
+      unsubscribe();
+      store.clearSession(serverId);
+    }
+  });
+
   it.each([false, true])("does not republish unchanged permissions (pending: %s)", (pending) => {
     const serverId = "agent-replica-stable-permissions";
     const store = useSessionStore.getState();

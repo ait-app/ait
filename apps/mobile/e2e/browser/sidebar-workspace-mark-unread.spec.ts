@@ -166,14 +166,18 @@ async function expectSelectedAgent(page: Page, agentId: string) {
 }
 
 async function addFinishedAgent(workspace: MockAgentWorkspace) {
-  return workspace.client.createAgent({
-    provider: "mock",
+  const agent = await workspace.client.createAgent({
+    provider: "codex",
     cwd: workspace.cwd,
     workspaceId: workspace.workspaceId,
     title: "Newest agent",
-    modeId: "load-test",
+    modeId: "auto",
     model: "e2e-fast-stream",
+    initialPrompt: "Finish this turn.",
   });
+  await workspace.client.waitForFinish(agent.id, 20_000);
+  await workspace.client.clearWorkspaceAttention(workspace.workspaceId);
+  return agent;
 }
 
 async function openCompactWorkspace(page: Page, workspace: MockAgentWorkspace) {

@@ -1,4 +1,5 @@
-import path from "node:path";
+import { rm, writeFile } from "node:fs/promises";
+import { daemonWsRoutePattern } from "../support/helpers/daemon-port";
 import type { DaemonClient } from "@ait/client/internal/daemon-client";
 import { test, expect, type Page } from "../support/fixtures";
 import { connectDaemonClient } from "../support/helpers/daemon-client-loader";
@@ -21,13 +22,14 @@ import { expectComposerVisible } from "../support/helpers/composer";
 import { clickNewChat, clickNewTerminal, gotoWorkspace } from "../support/helpers/launcher";
 import { seedWorkspace } from "../support/helpers/seed-client";
 
-const MOCK_PROVIDER_LABEL = "Mock Load Test";
+test.use({ e2eDaemonEnvironment: { AIT_E2E_PI: "1" } });
+const CODEX_PROVIDER_LABEL = "Codex";
 
-// Its fast model deliberately carries the same label as the mock provider's, so
+// Its fast model deliberately carries the same label as the Codex provider's, so
 // the only thing telling the two result rows apart is the provider name.
 const STUDIO = {
-  id: "mock-studio",
-  label: "Mock Studio",
+  id: "pi",
+  label: "pi",
   models: [
     { id: "studio-fast", label: "Ten second stream", description: "Studio quick pass" },
     { id: "studio-deep", label: "Studio deep think", description: "Studio long pass" },
@@ -39,13 +41,13 @@ const STUDIO = {
 const ROOT_VIEW_PROFILE = {
   id: "agent_profile_e2e_search_root",
   name: "Search anchor",
-  provider: "mock",
+  provider: "codex",
 };
 
 const LARGE_CATALOG_SIZE = 200;
 const LARGE_CATALOG = {
-  id: "mock-bulk",
-  label: "Mock Bulk",
+  id: "pi",
+  label: "pi",
   models: Array.from({ length: LARGE_CATALOG_SIZE }, (_, index) => ({
     id: `bulk-${index}`,
     label: `Bulk model ${index}`,
@@ -73,14 +75,14 @@ test.describe("Cross-provider model search", () => {
       await test.step("one query returns the same model label from two providers", async () => {
         await searchAllModels(page, "ten second stream");
         await expectModelSearchResult(page, {
-          provider: "mock",
+          provider: "codex",
           modelId: "ten-second-stream",
           modelLabel: "Ten second stream",
-          providerLabel: MOCK_PROVIDER_LABEL,
+          providerLabel: CODEX_PROVIDER_LABEL,
         });
         await expectModelSearchResult(page, {
           provider: STUDIO.id,
-          modelId: "studio-fast",
+          modelId: "e2e/studio-fast",
           modelLabel: "Ten second stream",
           providerLabel: STUDIO.label,
         });
@@ -91,7 +93,7 @@ test.describe("Cross-provider model search", () => {
         await searchAllModels(page, "studio deep");
         await expectModelSearchResult(page, {
           provider: STUDIO.id,
-          modelId: "studio-deep",
+          modelId: "e2e/studio-deep",
           modelLabel: "Studio deep think",
           providerLabel: STUDIO.label,
         });
@@ -130,6 +132,13 @@ test.describe("Cross-provider model search", () => {
         await openModelPicker(page);
       });
 
+      // The provider root fits its short list. Once search starts, the picker
+      // uses the full catalog height through subsequent edits.
+      await searchAllModels(page, "bulk");
+      await expectSearchResultsVirtualized(page, {
+        provider: LARGE_CATALOG.id,
+        total: LARGE_CATALOG_SIZE,
+      });
       const restingHeight = await readModelPickerHeight(page);
       const restingWidth = await readModelPickerWidth(page);
 
@@ -147,7 +156,7 @@ test.describe("Cross-provider model search", () => {
         await searchAllModels(page, "bulk model 199");
         await expectModelSearchResult(page, {
           provider: LARGE_CATALOG.id,
-          modelId: "bulk-199",
+          modelId: "e2e/bulk-199",
           modelLabel: "Bulk model 199",
           providerLabel: LARGE_CATALOG.label,
         });
@@ -162,30 +171,65 @@ test.describe("Cross-provider model search", () => {
   });
 });
 
-async function setRuntimeCatalog(client: DaemonClient, count: number, cwd: string) {
-  await client.patchDaemonConfig({
-    providers: {
-      gemini: {
-        extends: "acp",
-        label: "Catalog provider",
-        enabled: true,
-        command: [
-          process.execPath,
-          path.resolve(__dirname, "../support/fixtures/catalog-acp.cjs"),
-          String(count),
-        ],
-      },
-    },
+function piCatalog() {
+  const binary = process.env.E2E_OFFLINE_PI_BIN;
+  if (!binary) throw new Error("Missing worker Pi fixture");
+  return binary + ".models";
+}
+
+const repeatedModel = "Gemini 3.5 Flash";
+const configuredModel = "Configured model";
+const catalogId = "e2e/pi-profile-model";
+
+// Modern Pi rejects duplicate IDs during discovery. Replay a legacy duplicate on
+// the wire after discovery so the actual client, saved draft and UI all see it.
+async function repeatCatalogRows(page: Page) {
+  const injected = new Set<string>();
+  await page.routeWebSocket(daemonWsRoutePattern(), (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((message) => {
+      if (typeof message === "string" && message.startsWith("{")) {
+        const frame = JSON.parse(message);
+        const payload =
+          frame.type === "response"
+            ? frame.result
+            : frame.method === "providers_snapshot_update" ||
+                frame.method === "provider.snapshot.update"
+              ? frame.params
+              : null;
+        if (Array.isArray(payload?.entries)) {
+          const models = payload.entries.find(
+            (entry: { provider?: string }) => entry.provider === "pi",
+          )?.models;
+          const model = models?.find((row: { id: string }) => row.id === catalogId);
+          if (model?.label === repeatedModel || model?.label === configuredModel) {
+            // A configured row takes precedence over a native row with the same ID.
+            models.push({ ...model, label: repeatedModel, isDefault: false });
+            if (model.label === configuredModel) model.isDefault = true;
+            injected.add(model.label);
+            ws.send(JSON.stringify(frame));
+            return;
+          }
+        }
+      }
+      ws.send(message);
+    });
   });
+  return injected;
+}
+
+async function setRuntimeCatalog(client: DaemonClient, name: string, cwd: string) {
+  await writeFile(piCatalog(), JSON.stringify([{ provider: "e2e", id: "pi-profile-model", name }]));
+  await client.refreshProvidersSnapshot({ providers: ["pi"], cwd });
   await expect
     .poll(
       async () =>
         (await client.getProvidersSnapshot({ cwd })).entries.find(
-          (entry) => entry.provider === "gemini",
-        )?.status,
+          (entry) => entry.provider === "pi",
+        )?.models,
       { timeout: 30_000 },
     )
-    .toBe("ready");
+    .toMatchObject([{ id: catalogId, label: name }]);
 }
 async function reloadSavedDraft(page: Page) {
   await page.evaluate(() =>
@@ -199,29 +243,14 @@ async function reloadSavedDraft(page: Page) {
 }
 async function expectOneCatalogChoice(page: Page, label: string) {
   await openModelPicker(page);
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  if (!(await page.getByTestId("model-search-all-input").isVisible())) {
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+  }
   await searchAllModels(page, label);
-  await expect(page.getByTestId("model-row-gemini-gemini-3.5-flash")).toHaveCount(1);
+  const row = page.getByTestId("model-row-pi-" + catalogId);
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText(label);
   await closeModelPicker(page);
-}
-
-async function configureModelOverride(client: DaemonClient, cwd: string) {
-  await client.patchDaemonConfig({
-    providers: {
-      gemini: {
-        additionalModels: [{ id: "gemini-3.5-flash", label: "Configured model", isDefault: true }],
-      },
-    },
-  });
-  await expect
-    .poll(
-      async () =>
-        (await client.getProvidersSnapshot({ cwd: cwd })).entries.find(
-          (entry) => entry.provider === "gemini",
-        )?.models,
-      { timeout: 30_000 },
-    )
-    .toMatchObject([{ id: "gemini-3.5-flash", label: "Configured model", isDefault: true }]);
 }
 
 const catalogTest = test.extend<{ catalogClient: DaemonClient }>({
@@ -232,7 +261,7 @@ const catalogTest = test.extend<{ catalogClient: DaemonClient }>({
       await provide(client);
     } finally {
       try {
-        await client.patchDaemonConfig({ removeProviders: ["gemini"] });
+        await rm(piCatalog(), { force: true });
       } finally {
         await client.close();
       }
@@ -244,28 +273,32 @@ catalogTest(
   "New Agent and saved drafts stay usable with repeated runtime model rows",
   async ({ page, withWorkspace, catalogClient: client }, testInfo) => {
     const workspace = await withWorkspace({ prefix: "catalog-models-" });
+    const injected = await repeatCatalogRows(page);
     await test.step("open a draft with a one-row runtime catalog", async () => {
-      await setRuntimeCatalog(client, 1, workspace.repoPath);
+      await setRuntimeCatalog(client, "Pi profile model", workspace.repoPath);
       await gotoWorkspace(page, workspace.workspaceId);
       await clickNewChat(page);
       await expectComposerVisible(page);
     });
     await test.step("open New Agent after the provider publishes repeated model rows", async () => {
       await clickNewTerminal(page);
-      await setRuntimeCatalog(client, 2, workspace.repoPath);
+      await setRuntimeCatalog(client, repeatedModel, workspace.repoPath);
       await clickNewChat(page);
       await expectComposerVisible(page);
-      await expectOneCatalogChoice(page, "Gemini 3.5 Flash");
+      await expectOneCatalogChoice(page, repeatedModel);
+      expect(injected.has(repeatedModel)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath("duplicate-catalog-draft.png") });
     });
     await test.step("reopen the saved draft with the same catalog", async () => {
       await reloadSavedDraft(page);
-      await expectOneCatalogChoice(page, "Gemini 3.5 Flash");
+      await expectOneCatalogChoice(page, repeatedModel);
+      expect(injected.has(repeatedModel)).toBe(true);
     });
     await test.step("retain configured model overrides when runtime IDs repeat", async () => {
-      await configureModelOverride(client, workspace.repoPath);
+      await setRuntimeCatalog(client, configuredModel, workspace.repoPath);
       await reloadSavedDraft(page);
-      await expectOneCatalogChoice(page, "Configured model");
+      await expectOneCatalogChoice(page, configuredModel);
+      expect(injected.has(configuredModel)).toBe(true);
     });
   },
 );

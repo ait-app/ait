@@ -24,6 +24,7 @@ export const agentStream = {
     accept: "Accept",
     implement: "Implement",
     question: "How would you like to proceed?",
+    bypassSafetyCheck: "Claude Code safety check: this still needs your approval in {{mode}} mode.",
     proposedPlan: "Proposed plan",
   },
 };

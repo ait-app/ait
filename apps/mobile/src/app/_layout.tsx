@@ -711,7 +711,7 @@ function ProvidersWrapper({ children }: { children: ReactNode }) {
         <DesktopWindowControlsSync />
 
         <HostSessionManager />
-        <FaviconStatusSync />
+        {isWeb ? <FaviconStatusSync /> : null}
         {children}
       </VoiceProvider>
     </AppearanceProvider>

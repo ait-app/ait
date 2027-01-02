@@ -42,11 +42,11 @@ export async function expandStatusProject(page: Page, project: StatusProject): P
 
 export async function startWorkingWorkspace(project: StatusProject): Promise<void> {
   await project.seed.client.createAgent({
-    provider: "mock",
+    provider: "codex",
     cwd: project.seed.repoPath,
     workspaceId: project.seed.workspaceId,
     title: "Working agent",
-    modeId: "load-test",
+    modeId: "auto",
     model: "thirty-minute-stream",
     initialPrompt: "keep streaming for the test",
   });
@@ -54,13 +54,14 @@ export async function startWorkingWorkspace(project: StatusProject): Promise<voi
 
 export async function startNeedsInputWorkspace(project: StatusProject): Promise<void> {
   await project.seed.client.createAgent({
-    provider: "mock",
+    provider: "codex",
     cwd: project.seed.repoPath,
     workspaceId: project.needsInputWorkspaceId,
     title: "Needs input agent",
-    modeId: "load-test",
+    modeId: "auto",
     model: "thirty-minute-stream",
-    initialPrompt: "emit a synthetic plan approval",
+    featureValues: { plan_mode: true },
+    initialPrompt: "Emit synthetic plan approval.",
   });
 }
 

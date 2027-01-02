@@ -299,7 +299,7 @@ fn status_projection_preserves_managed_checkout_facts() {
     )
     .unwrap();
     assert_eq!(result["isGit"], true);
-    assert_eq!(result["isPaseoOwnedWorktree"], true);
+    assert_eq!(result["isManagedWorktree"], true);
     assert_eq!(result["mainRepoRoot"], "/main");
     assert_eq!(result["aheadBehind"], json!({"ahead":2,"behind":1}));
 }
@@ -592,6 +592,7 @@ impl CheckoutRuntime for FakeCheckout {
             has_remote: true,
             remote_url: Some("git@example.test:org/repo.git".to_owned()),
             is_managed_worktree: true,
+            can_isolate_directory: false,
         })
     }
 

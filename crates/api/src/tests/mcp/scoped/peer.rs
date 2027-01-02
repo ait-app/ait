@@ -332,26 +332,20 @@ async fn nobody_else_writes_the_parent_labels() {
     let scoped = Scoped::start().await;
     let agent = scoped.agent(json!({})).await;
     let created = scoped.agent_count().await;
-    // Current and retired names alike; `update_agent` also renames `name` to `title`.
-    for (create_tool, update_tool) in [
-        ("agent_create", "agent_update"),
-        ("create_agent", "update_agent"),
-    ] {
-        for label in [PARENT_SERVER_LABEL, PARENT_AGENT_LABEL] {
-            let mut create = create_in(&scoped.workspace);
-            create["labels"] = json!({label:"x"});
-            reserved(&scoped.call(TOKEN, None, create_tool, create).await);
-            reserved(
-                &scoped
-                    .call(
-                        TOKEN,
-                        None,
-                        update_tool,
-                        json!({"agentId":agent,"labels":{label:"x"}}),
-                    )
-                    .await,
-            );
-        }
+    for label in [PARENT_SERVER_LABEL, PARENT_AGENT_LABEL] {
+        let mut create = create_in(&scoped.workspace);
+        create["labels"] = json!({label:"x"});
+        reserved(&scoped.call(TOKEN, None, "agent_create", create).await);
+        reserved(
+            &scoped
+                .call(
+                    TOKEN,
+                    None,
+                    "agent_update",
+                    json!({"agentId":agent,"labels":{label:"x"}}),
+                )
+                .await,
+        );
     }
     assert_eq!(scoped.agent_count().await, created, "nothing was created");
     assert!(

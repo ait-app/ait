@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
 import {
+  ProjectCheckoutLitePayloadSchema,
   RecentProviderSessionDescriptorPayloadSchema,
   SessionInboundMessageSchema,
   SessionOutboundMessageSchema,
@@ -9,6 +10,7 @@ import {
   WorkspaceScriptPayloadSchema,
 } from "./messages.js";
 import { SUPER_WORKSPACE_MAX_PROJECTS } from "./super-workspace.js";
+import { validateWSOutboundMessage } from "./validation/ws-outbound.js";
 
 describe("workspace message schemas", () => {
   test("parses mark-unread request and response", () => {
@@ -620,52 +622,6 @@ describe("workspace message schemas", () => {
     expect(response.success).toBe(false);
   });
 
-  test("parses legacy editor RPC messages for compatibility", () => {
-    const listRequest = SessionInboundMessageSchema.parse({
-      type: "editor.available.list.request",
-      requestId: "req-editors",
-    });
-    const openRequest = SessionInboundMessageSchema.parse({
-      type: "editor.open.request",
-      requestId: "req-open-editor",
-      editorId: "unknown-editor",
-      path: "/tmp/repo",
-      mode: "reveal",
-      cwd: "/tmp",
-    });
-    const listResponse = SessionOutboundMessageSchema.parse({
-      type: "editor.available.list.response",
-      payload: {
-        requestId: "req-editors",
-        editors: [{ id: "unknown-editor", label: "Unknown Editor" }],
-        error: null,
-      },
-    });
-    const openResponse = SessionOutboundMessageSchema.parse({
-      type: "editor.open.response",
-      payload: {
-        requestId: "req-open-editor",
-        error: "Editor opening moved to the desktop app",
-      },
-    });
-
-    expect(listRequest.type).toBe("editor.available.list.request");
-    expect(openRequest.type).toBe("editor.open.request");
-    expect(listResponse.type).toBe("editor.available.list.response");
-    expect(openResponse.type).toBe("editor.open.response");
-  });
-
-  test("rejects empty legacy editor ids", () => {
-    const result = SessionInboundMessageSchema.safeParse({
-      type: "editor.open.request",
-      requestId: "req-open-empty",
-      editorId: "",
-      path: "/tmp/repo",
-    });
-
-    expect(result.success).toBe(false);
-  });
-
   test("rejects invalid workspace update payload", () => {
     const result = SessionOutboundMessageSchema.safeParse({
       type: "workspace.update",
@@ -674,10 +630,11 @@ describe("workspace message schemas", () => {
         workspace: {
           id: "ws-invalid",
           projectId: "proj-invalid",
+          workspaceDirectory: "/repo",
           projectDisplayName: "repo",
           projectRootPath: "/repo",
-          projectKind: "directory",
-          workspaceKind: "checkout",
+          projectKind: "non_git",
+          workspaceKind: "directory",
           name: "",
           status: "not-a-bucket",
           activityAt: null,
@@ -700,8 +657,8 @@ describe("workspace message schemas", () => {
           projectDisplayName: "repo",
           projectRootPath: "/repo",
           workspaceDirectory: "/repo",
-          projectKind: "directory",
-          workspaceKind: "checkout",
+          projectKind: "non_git",
+          workspaceKind: "directory",
           name: "repo",
           status: "done",
           activityAt: null,
@@ -736,35 +693,89 @@ describe("workspace message schemas", () => {
     ]);
   });
 
-  test("parses legacy workspace descriptors without workspaceDirectory", () => {
-    const parsed = SessionOutboundMessageSchema.parse({
-      type: "workspace.update",
-      payload: {
-        kind: "upsert",
-        workspace: {
-          id: "legacy-workspace",
-          projectId: "legacy-project",
-          projectDisplayName: "repo",
-          projectRootPath: "/repo",
-          projectKind: "git",
-          workspaceKind: "local_checkout",
-          name: "repo",
-          status: "done",
-          activityAt: null,
-          scripts: [],
-        },
-      },
-    });
-
-    expect(parsed.type).toBe("workspace.update");
-    if (parsed.type !== "workspace.update" || parsed.payload.kind !== "upsert") {
-      throw new Error("Expected workspace.update upsert payload");
+  test("requires an explicit workspace directory and the current project and workspace kinds", () => {
+    const workspace = {
+      id: "w",
+      projectId: "p",
+      projectDisplayName: "repo",
+      projectRootPath: "/repo",
+      workspaceDirectory: "/repo/sub",
+      projectKind: "git",
+      workspaceKind: "local_checkout",
+      name: "repo",
+      status: "done",
+      activityAt: null,
+    };
+    expect(WorkspaceDescriptorPayloadSchema.parse(workspace)).toMatchObject(workspace);
+    for (const invalid of [
+      { projectKind: "directory" },
+      { workspaceKind: "checkout" },
+      { workspaceDirectory: undefined },
+    ]) {
+      expect(WorkspaceDescriptorPayloadSchema.safeParse({ ...workspace, ...invalid }).success).toBe(
+        false,
+      );
     }
-    expect(parsed.payload.workspace.workspaceDirectory).toBe("/repo");
-    expect(parsed.payload.workspace.worktreeSlug).toBeUndefined();
   });
 
-  test("preserves a Paseo-owned worktree slug", () => {
+  test("normalizes 0.3.x checkout ownership through the WebSocket validator", () => {
+    const payload = {
+      cwd: "/tree/sub",
+      requestId: "status",
+      error: null,
+      isGit: true,
+      repoRoot: "/tree",
+      mainRepoRoot: "/main",
+      currentBranch: "topic",
+      isDirty: false,
+      baseRef: "main",
+      aheadBehind: null,
+      aheadOfOrigin: null,
+      behindOfOrigin: null,
+      hasRemote: false,
+      remoteUrl: null,
+    };
+    const frame = (flags: Record<string, unknown>) => ({
+      type: "session",
+      message: { type: "checkout.status.get.response", payload: { ...payload, ...flags } },
+    });
+    const current = frame({ isManagedWorktree: true });
+    for (const input of [
+      current,
+      frame({ isPaseoOwnedWorktree: true }),
+      frame({ isManagedWorktree: true, isPaseoOwnedWorktree: false }),
+    ]) {
+      expect(validateWSOutboundMessage(input)).toEqual({ success: true, data: current });
+    }
+    expect(validateWSOutboundMessage(frame({})).success).toBe(false);
+  });
+
+  test("normalizes only the old host ownership key and keeps the explicit root", () => {
+    const checkout = {
+      cwd: "/tree/sub",
+      isGit: true,
+      currentBranch: "topic",
+      remoteUrl: null,
+      worktreeRoot: "/tree",
+      mainRepoRoot: "/main",
+      isPaseoOwnedWorktree: true,
+    };
+    const parsed = ProjectCheckoutLitePayloadSchema.parse(checkout);
+    expect(parsed).toMatchObject({ worktreeRoot: "/tree", isManagedWorktree: true });
+    expect(parsed).not.toHaveProperty("isPaseoOwnedWorktree");
+    expect(
+      ProjectCheckoutLitePayloadSchema.parse({ ...checkout, isManagedWorktree: false })
+        .isManagedWorktree,
+    ).toBe(false);
+    expect(
+      ProjectCheckoutLitePayloadSchema.safeParse({ ...checkout, mainRepoRoot: null }).success,
+    ).toBe(false);
+    expect(
+      ProjectCheckoutLitePayloadSchema.safeParse({ ...checkout, worktreeRoot: undefined }).success,
+    ).toBe(false);
+  });
+
+  test("preserves a managed worktree slug", () => {
     const parsed = WorkspaceDescriptorPayloadSchema.parse({
       id: "owned-worktree",
       projectId: "project",
@@ -923,6 +934,7 @@ describe("workspace message schemas", () => {
           scriptName: "web",
           script: {
             scriptName: "web",
+            runId: "run-1",
             type: "service",
             hostname: "web--repo.localhost",
             port: 3000,
@@ -935,7 +947,7 @@ describe("workspace message schemas", () => {
       }),
     ).toMatchObject({
       type: "workspace.script.start.response",
-      payload: { script: { terminalId: "terminal-1", lifecycle: "running" } },
+      payload: { script: { runId: "run-1", terminalId: "terminal-1", lifecycle: "running" } },
     });
   });
 
@@ -1085,7 +1097,7 @@ describe("workspace message schemas", () => {
             gitRuntime: {
               currentBranch: "main",
               remoteUrl: "https://github.com/acme/repo.git",
-              isPaseoOwnedWorktree: false,
+              isManagedWorktree: false,
               isDirty: true,
               aheadBehind: {
                 ahead: 2,
@@ -1148,7 +1160,7 @@ describe("workspace message schemas", () => {
             gitRuntime: {
               currentBranch: "main",
               remoteUrl: "https://github.com/acme/repo.git",
-              isPaseoOwnedWorktree: false,
+              isManagedWorktree: false,
               isDirty: false,
               aheadBehind: {
                 ahead: 0,
@@ -1218,73 +1230,6 @@ describe("workspace message schemas", () => {
       activityAt: null,
       diffStat: null,
     });
-  });
-
-  test("parses legacy agent.list.response checkout payloads without worktreeRoot", () => {
-    const result = SessionOutboundMessageSchema.safeParse({
-      type: "agent.list.response",
-      payload: {
-        requestId: "req-1",
-        entries: [
-          {
-            agent: {
-              id: "agent-1",
-              provider: "codex",
-              cwd: "C:\\repo",
-              model: null,
-              features: [],
-              thinkingOptionId: null,
-              effectiveThinkingOptionId: null,
-              createdAt: "2026-04-04T00:00:00.000Z",
-              updatedAt: "2026-04-04T00:00:00.000Z",
-              lastUserMessageAt: null,
-              status: "running",
-              capabilities: {
-                supportsStreaming: true,
-                supportsSessionPersistence: true,
-                supportsDynamicModes: true,
-                supportsMcpServers: true,
-                supportsReasoningStream: true,
-                supportsToolInvocations: true,
-              },
-              currentModeId: null,
-              availableModes: [],
-              pendingPermissions: [],
-              persistence: null,
-              title: "Agent 1",
-              labels: {},
-              requiresAttention: false,
-              attentionReason: null,
-            },
-            project: {
-              projectKey: "remote:github.com/acme/repo",
-              projectName: "acme/repo",
-              checkout: {
-                cwd: "C:\\repo",
-                isGit: true,
-                currentBranch: "main",
-                remoteUrl: "https://github.com/acme/repo.git",
-                isPaseoOwnedWorktree: false,
-                mainRepoRoot: null,
-              },
-            },
-          },
-        ],
-        pageInfo: {
-          nextCursor: null,
-          prevCursor: null,
-          hasMore: false,
-        },
-      },
-    });
-
-    expect(result.success).toBe(true);
-    if (!result.success) {
-      return;
-    }
-
-    const checkout = result.data.payload.entries[0]?.project.checkout;
-    expect(checkout?.worktreeRoot).toBe("C:\\repo");
   });
 
   test("workspace summary parses without forge and round-trips forge when present", () => {
@@ -1447,6 +1392,88 @@ describe("workspace message schemas", () => {
     const parsed = WorkspaceDescriptorPayloadSchema.parse({ ...base, superWorkspace });
     expect(parsed.superWorkspace).toEqual(superWorkspace);
     expect(parsed.workspaceKind).toBe("directory");
+  });
+
+  test("parses an isolated directory and the RPC that applies it", () => {
+    const isolatedDirectory = { sourceDirectory: "/work/notes" };
+    const parsed = WorkspaceDescriptorPayloadSchema.parse({
+      id: "ws-copy",
+      projectId: "proj-notes",
+      projectDisplayName: "notes",
+      projectRootPath: "/work/notes",
+      workspaceDirectory: "/data/worktrees/hash/brave-otter",
+      projectKind: "non_git",
+      workspaceKind: "directory",
+      name: "brave-otter",
+      status: "done",
+      activityAt: null,
+      scripts: [],
+      isolatedDirectory,
+    });
+    expect(parsed.isolatedDirectory).toEqual(isolatedDirectory);
+
+    const request = {
+      type: "workspace.directory.apply.request",
+      requestId: "req-apply",
+      workspaceId: "ws-copy",
+    };
+    expect(SessionInboundMessageSchema.parse(request)).toEqual(request);
+    expect(SessionInboundMessageSchema.parse({ ...request, force: true })).toMatchObject({
+      force: true,
+    });
+    expect(SessionInboundMessageSchema.safeParse({ ...request, workspaceId: "" }).success).toBe(
+      false,
+    );
+
+    const payload = {
+      requestId: "req-apply",
+      workspaceId: "ws-copy",
+      written: 0,
+      deleted: 0,
+      conflicts: ["notes.md"],
+    };
+    const type = "workspace.directory.apply.response";
+    expect(SessionOutboundMessageSchema.parse({ type, payload })).toEqual({
+      type,
+      payload: { ...payload, error: null },
+    });
+  });
+
+  test("parses turn checkpoint rewinds and forks", () => {
+    const rewind = {
+      type: "workspace.turn.rewind.request",
+      requestId: "req-turn",
+      workspaceId: "ws-1",
+      commit: "c0ffee",
+    };
+    const fork = {
+      type: "workspace.turn.fork.request",
+      requestId: "req-turn",
+      sourceWorkspaceId: "ws-1",
+      commit: "c0ffee",
+    };
+    for (const request of [rewind, fork, { ...fork, branchName: "again", title: "Again" }]) {
+      expect(SessionInboundMessageSchema.parse(request)).toEqual(request);
+      expect(SessionInboundMessageSchema.safeParse({ ...request, commit: "" }).success).toBe(false);
+    }
+
+    const requestId = "req-turn";
+    for (const response of [
+      {
+        type: "workspace.turn.rewind.response",
+        payload: { requestId, commit: "c0ffee", error: null },
+      },
+      {
+        type: "workspace.turn.rewind.response",
+        payload: { requestId, commit: null, error: "Busy", errorCode: "workspace_busy" },
+      },
+      {
+        type: "workspace.turn.fork.response",
+        payload: { requestId, workspace: null, error: "Unknown", errorCode: "unknown_workspace" },
+      },
+    ]) {
+      expect(SessionOutboundMessageSchema.parse(response)).toEqual(response);
+    }
   });
 
   test.each(["add", "remove"])("parses the super workspace member %s RPC", (operation) => {

@@ -31,6 +31,7 @@ export const agentControls = {
     roleModelDetail: "{{role}}: {{model}}",
   },
   cloud: {
+    modelLocked: "다른 모델을 선택하려면 새 CodexCloud 에이전트를 만드세요.",
     label: "클라우드 환경",
     auto: "GitHub 자동 감지",
     enter: "환경 ID 입력…",
@@ -161,6 +162,22 @@ export const agentControls = {
     thinking: "사고 모드",
     model: "모델 변경",
     mode: "모드 변경",
+  },
+  backgroundTasks: {
+    title: "백그라운드 작업",
+    waitingPill_one: "{{count}}개 작업 대기 중",
+    waitingPill_other: "{{count}}개 작업 대기 중",
+    activePill_one: "백그라운드 작업 {{count}}개",
+    activePill_other: "백그라운드 작업 {{count}}개",
+    waitingSingle: "대기 중 · {{summary}}",
+    waitingMultiple: "{{count}}개 작업 대기 중 · {{summary}}",
+    daemon: "상주",
+    steerHint: "Esc로 중단하지 않고 바로 메시지를 보내 방향을 조정할 수 있습니다",
+    kind: {
+      schedule: "예약",
+      shell: "명령",
+      task: "작업",
+    },
   },
   configResultUnknown:
     "설정 결과를 알 수 없으며 나중에 적용될 수 있습니다. 다시 변경하기 전에 세션을 확인하세요.",

@@ -56,8 +56,11 @@ async fn bot_denies_native_tools_and_questions() {
 }
 
 fn request(name: &str, input: &Value) -> permissions::Pending {
-    permissions::capture(&json!({"type":"control_request","request_id":"native",
-        "request":{"subtype":"can_use_tool","tool_name":name,"input":input}}))
+    permissions::capture(
+        &json!({"type":"control_request","request_id":"native",
+        "request":{"subtype":"can_use_tool","tool_name":name,"input":input}}),
+        false,
+    )
     .unwrap()
 }
 
@@ -89,8 +92,11 @@ fn approvals_do_not_expand_permissions_without_explicit_valid_updates() {
         );
     }
     assert!(
-        permissions::capture(&json!({"request_id":"native","request":{"subtype":"unknown"}}))
-            .is_err()
+        permissions::capture(
+            &json!({"request_id":"native","request":{"subtype":"unknown"}}),
+            false
+        )
+        .is_err()
     );
 }
 
@@ -138,9 +144,12 @@ fn questions_normalize_header_answers_without_leaking_ui_metadata() {
 fn explicit_native_rule_selection_preserves_destination_and_exact_rule() {
     let update = json!({"type":"addRules","behavior":"allow","destination":"session",
         "rules":[{"toolName":"Bash","ruleContent":"git status"}]});
-    let pending = permissions::capture(&json!({"request_id":"native","request":{
+    let pending = permissions::capture(
+        &json!({"request_id":"native","request":{
         "subtype":"can_use_tool","tool_name":"Bash","input":{"command":"git status"},
-        "permission_suggestions":[update, {"type":"unknown"}]}}))
+        "permission_suggestions":[update, {"type":"unknown"}]}}),
+        false,
+    )
     .unwrap();
     assert_eq!(pending.request["suggestions"], json!([update]));
     let response = permissions::resolve(
@@ -227,4 +236,44 @@ fn large_tool_inputs_show_bounded_previews_and_approve_the_complete_native_input
     let reply =
         permissions::resolve(&small, &json!({"behavior":"allow","updatedInput":edited})).unwrap();
     assert_eq!(reply["response"]["response"]["updatedInput"], edited);
+}
+
+#[test]
+fn tool_requests_explain_why_claude_code_asked() {
+    let reason = "This shell -c script runs rm and could not be checked";
+    let capture = |name: &str, reason: Value, kind: &str, bypass| {
+        permissions::capture(
+            &json!({"request_id":"native","request":{"subtype":"can_use_tool","tool_name":name,
+                "input":{},"decision_reason":reason,"decision_reason_type":kind}}),
+            bypass,
+        )
+        .unwrap()
+        .request
+    };
+
+    assert_eq!(
+        capture("Bash", json!(reason), "safetyCheck", true)["metadata"],
+        json!({"decisionReason":reason,"bypassSafetyCheck":true})
+    );
+    for (kind, bypass) in [("safetyCheck", false), ("rule", true)] {
+        let request = capture("Bash", json!(reason), kind, bypass);
+        assert_eq!(request["metadata"], json!({"decisionReason":reason}));
+        // Clients show a description in place of the input where space is short.
+        assert!(request.get("description").is_none());
+    }
+    for (name, reason) in [
+        ("Bash", Value::Null),
+        ("Bash", json!(" \n")),
+        ("ExitPlanMode", json!(reason)),
+    ] {
+        assert!(
+            capture(name, reason, "other", true)
+                .get("metadata")
+                .is_none()
+        );
+    }
+
+    let long = capture("Bash", json!("é".repeat(4096)), "other", false);
+    let shown = long["metadata"]["decisionReason"].as_str().unwrap();
+    assert!(shown.ends_with('…') && shown.len() <= 2 * 1024);
 }

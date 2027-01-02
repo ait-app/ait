@@ -93,7 +93,7 @@ pub(crate) enum DeviceType {
     Mobile,
 }
 
-/// Paseo-compatible activity heartbeat. Receipt has no acknowledgement and does not renew a Run.
+/// Client activity heartbeat. Receipt has no acknowledgement and does not renew a Run.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Heartbeat {
@@ -105,7 +105,8 @@ pub struct Heartbeat {
     pub(crate) device_type: DeviceType,
     /// Currently focused Agent, or null.
     pub focused_agent_id: Option<String>,
-    /// Currently focused terminal, or null for older clients.
+    /// Explicitly null when no terminal is focused.
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub focused_terminal_id: Option<String>,
     /// RFC3339 timestamp of the client's latest activity.
     pub last_activity_at: String,

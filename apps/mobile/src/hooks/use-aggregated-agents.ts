@@ -17,40 +17,65 @@ interface AggregatedAgentsResult {
   refreshAll: () => void;
 }
 
-export function useAggregatedAgents(options?: {
-  includeArchived?: boolean;
-  demand?: boolean;
-}): AggregatedAgentsResult {
-  const daemons = useHosts();
+/** The board needs directory freshness and errors, not a second sorted list of every agent. */
+export function useAgentDirectoryDemand(
+  serverIds: readonly string[],
+  demand = true,
+  enabled = true,
+) {
+  "use no memo"; // Directory snapshots change without changing the runtime reference.
   const runtime = getHostRuntimeStore();
-  const includeArchived = options?.includeArchived ?? false;
-  const demand = options?.demand ?? true;
-  const serverIds = useMemo(() => daemons.map((daemon) => daemon.serverId), [daemons]);
   useEffect(() => {
     if (!demand) return;
     const releases = serverIds.map((serverId) => runtime.acquireDirectoryDemand(serverId));
     return () => releases.forEach((release) => release());
   }, [demand, runtime, serverIds]);
-  const runtimeVersion = useSyncExternalStore(
-    (onStoreChange) => runtime.subscribeAll(onStoreChange),
-    () => runtime.getVersion(),
-    () => runtime.getVersion(),
+  // A directory error can change while a host stays online. Keep the version
+  // subscription separate from the expensive row projection below.
+  useSyncExternalStore(
+    useCallback(
+      (notify: () => void) => (enabled ? runtime.subscribeAll(notify) : () => {}),
+      [enabled, runtime],
+    ),
+    () => (enabled ? runtime.getVersion() : 0),
+    () => 0,
   );
+  const loading =
+    enabled &&
+    serverIds.some((id) => {
+      const status = runtime.getSnapshot(id)?.agentDirectoryStatus ?? "initial_loading";
+      return status === "initial_loading" || status === "revalidating";
+    });
+  const refreshAll = useCallback(() => {
+    if (!demand) return;
+    for (const serverId of serverIds) void runtime.refreshDirectories(serverId);
+  }, [demand, runtime, serverIds]);
 
+  return { loading, refreshAll };
+}
+
+export function useAggregatedAgents(options?: {
+  includeArchived?: boolean;
+  demand?: boolean;
+  /** A closed picker has no consumer, even for cached rows. */
+  enabled?: boolean;
+}): AggregatedAgentsResult {
+  const daemons = useHosts();
+  const includeArchived = options?.includeArchived ?? false;
+  const enabled = options?.enabled ?? true;
+  const demand = enabled && (options?.demand ?? true);
+  const serverIds = useMemo(() => daemons.map((daemon) => daemon.serverId), [daemons]);
+  const { loading, refreshAll } = useAgentDirectoryDemand(serverIds, demand, enabled);
   const sessionAgents = useSessionStore(
     useShallow((state) => {
       const result: Record<string, Map<string, Agent> | undefined> = {};
+      if (!enabled) return result;
       for (const [serverId, session] of Object.entries(state.sessions)) {
         result[serverId] = session.agents;
       }
       return result;
     }),
   );
-
-  const refreshAll = useCallback(() => {
-    if (!demand) return;
-    for (const serverId of serverIds) void runtime.refreshDirectories(serverId);
-  }, [demand, runtime, serverIds]);
 
   // Keyed by "serverId:agentId" — reuse the previous AggregatedAgent object when
   // none of its fields changed, so downstream memo/shallow comparisons can bail early.
@@ -59,9 +84,7 @@ export function useAggregatedAgents(options?: {
   // and order, so callers using reference equality skip re-renders entirely.
   const prevSortedRef = useRef<AggregatedAgent[]>([]);
 
-  const result = useMemo(() => {
-    // runtimeVersion is referenced so the memo recomputes when runtime state changes.
-    void runtimeVersion;
+  const agents = useMemo(() => {
     const allAgents: AggregatedAgent[] = [];
     const serverLabelById = new Map(
       daemons.map((daemon) => [daemon.serverId, daemon.label] as const),
@@ -138,25 +161,12 @@ export function useAggregatedAgents(options?: {
         : allAgents;
     prevSortedRef.current = stableAgents;
 
-    // Check if we have any cached data
-    const hasAnyData = stableAgents.length > 0;
-
-    // Align list loading with the runtime directory-sync machine.
-    const isLoading = daemons.some((daemon) => {
-      const status =
-        runtime.getSnapshot(daemon.serverId)?.agentDirectoryStatus ?? "initial_loading";
-      return status === "initial_loading" || status === "revalidating";
-    });
-    const isInitialLoad = isLoading && !hasAnyData;
-
-    return {
-      agents: stableAgents,
-      isInitialLoad,
-    };
-  }, [daemons, includeArchived, runtime, runtimeVersion, sessionAgents]);
+    return stableAgents;
+  }, [daemons, includeArchived, sessionAgents]);
 
   return {
-    ...result,
+    agents,
+    isInitialLoad: loading && agents.length === 0,
     refreshAll,
   };
 }

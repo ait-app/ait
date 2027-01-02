@@ -1,12 +1,11 @@
 //! Read `OpenCode Go` subscription usage from the native `OpenCode` authentication context.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Value, json};
-use tokio::io::AsyncReadExt;
 
 use super::{PROVIDER, client::OpenCodeClient, launcher};
 use provider_core::ports::account_usage::{PreparedUsage, UsageIdentity};
@@ -17,7 +16,6 @@ const DEFAULT_USAGE_ENDPOINT: &str = "https://opencode.ai/zen/go/v1/usage";
 const AUTH_EXPORT_TIMEOUT: Duration = Duration::from_secs(10);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_AUTH_EXPORT_BYTES: u64 = 256 * 1024;
-const MAX_AUTH_FILE_BYTES: u64 = 64 * 1024;
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 const MAX_TOKEN_LEN: usize = 4096;
 const MAX_LABEL_LEN: usize = 128;
@@ -121,20 +119,7 @@ async fn resolve_credential(
             .to_string_lossy()
             .into_owned(),
     };
-    let version = launcher::version(client, &resolved_cwd).await?;
-    // Removed with OpenCode 1.x support in 0.4.0 (docs/plans/README.md, compatibility cleanup).
-    if version.starts_with("1.") {
-        // Re-verify the live binary before trusting legacy `auth.json`, so an in-place upgrade
-        // from 1.x to 2.x immediately switches to `opencode auth export` on the next refresh.
-        let confirmed = launcher::refresh_version(client, &resolved_cwd).await?;
-        if confirmed.starts_with("1.") {
-            return credential_from_auth_file(client)
-                .await
-                .ok_or(AgentSessionError::Unavailable);
-        }
-    }
-    // OpenCode 2.x owns credentials via `opencode auth export`. Never fall back to a
-    // potentially stale legacy `auth.json` when export fails or returns no active entry.
+    launcher::version(client, &resolved_cwd).await?;
     credential_from_auth_export(client, &resolved_cwd).await
 }
 
@@ -199,49 +184,6 @@ fn parse_auth_export(
         }
     }
     Err(AgentSessionError::Unavailable)
-}
-
-async fn credential_from_auth_file(client: &OpenCodeClient) -> Option<ResolvedCredential> {
-    let path = auth_file_path(client)?;
-    let metadata = tokio::fs::metadata(&path).await.ok()?;
-    if !metadata.is_file() || metadata.len() > MAX_AUTH_FILE_BYTES {
-        return None;
-    }
-    let file = tokio::fs::File::open(&path).await.ok()?;
-    let mut bytes = Vec::new();
-    file.take(MAX_AUTH_FILE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .await
-        .ok()?;
-    if bytes.len() as u64 > MAX_AUTH_FILE_BYTES {
-        return None;
-    }
-    parse_auth_file(&bytes, Utc::now())
-}
-
-fn auth_file_path(client: &OpenCodeClient) -> Option<PathBuf> {
-    if let Some(xdg_data) = env_var(client, "XDG_DATA_HOME") {
-        let path = PathBuf::from(xdg_data);
-        if path.is_absolute() {
-            return Some(path.join("opencode/auth.json"));
-        }
-    }
-    let home = PathBuf::from(env_var(client, "HOME")?);
-    home.is_absolute()
-        .then(|| home.join(".local/share/opencode/auth.json"))
-}
-
-fn parse_auth_file(bytes: &[u8], now: DateTime<Utc>) -> Option<ResolvedCredential> {
-    let root: Value = serde_json::from_slice(bytes).ok()?;
-    let object = root.as_object()?;
-    for target in ["opencode-go", "opencode"] {
-        if let Some(entry) = object.get(target)
-            && let Some(cred) = extract_credential_value(entry, now)
-        {
-            return Some(cred);
-        }
-    }
-    None
 }
 
 fn extract_credential_value(value: &Value, now: DateTime<Utc>) -> Option<ResolvedCredential> {

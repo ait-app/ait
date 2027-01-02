@@ -147,7 +147,7 @@ async fn foreground_devices_are_local_only_and_unregistered_devices_are_removed(
     let (_root, state, transport, _) = fixture();
     let connection = state.session_events.connect();
     connection.set_push_token(Some("device".to_owned()));
-    connection.heartbeat(serde_json::from_value(json!({"deviceType":"mobile","focusedAgentId":null,"appVisible":true,"lastActivityAt":chrono::Utc::now().to_rfc3339()})).unwrap()).unwrap();
+    connection.heartbeat(serde_json::from_value(json!({"deviceType":"mobile","focusedAgentId":null,"focusedTerminalId":null,"appVisible":true,"lastActivityAt":chrono::Utc::now().to_rfc3339()})).unwrap()).unwrap();
     let dependencies = state.push_tokens.lock().unwrap().delivery.take().unwrap();
     let payload = json!({"agentId":"agent","reason":"finished","timestamp":"now"});
     deliver(

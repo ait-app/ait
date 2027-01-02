@@ -66,7 +66,7 @@ impl DirectorySource for Source {
             current_branch: Some("main".to_owned()),
             remote_url: Some("git@github.com:example/repo.git".to_owned()),
             worktree_root: Some(path.to_owned()),
-            is_paseo_owned_worktree: false,
+            is_managed_worktree: false,
             main_repo_root: None,
         })
     }

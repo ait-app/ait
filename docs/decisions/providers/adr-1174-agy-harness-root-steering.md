@@ -22,13 +22,23 @@ paths:
   活跃轮次中的纯文本插话（`steer_input` / `steer_turn`）经同一受管 AGY 进程的本地 harness
   `SendUserCascadeMessage` 提交给主会话。
 
-修订说明（2026-12-26）：实测 AGY 1.6.4 的 `SendUserCascadeMessage` 在省略 `cascadeConfig`
+修订说明（2026-12-28）：实测 AGY 1.6.4 的 `SendUserCascadeMessage` 在省略 `cascadeConfig`
 时不会沿用 ACP 会话配置，会回退为默认权限策略并丢失 `--dangerously-skip-permissions`、
-`--sandbox=false`、会话级 HTTP MCP 与工作区路径。`harness::bridge::Bridge` 现按轮次记录基线并锁存
-本轮首个 ACP 执行的 `cascadeConfig`，仅在已捕获有效配置时携带它调用 `SendUserCascadeMessage`
-（未就绪时返回 `Busy` 退回排队，绝不裸发）；子代理 `guide` 同样携带目标子代理自身的 `cascadeConfig`。
-见 [harness.rs](../../../crates/provider/antigravity/src/harness.rs) 与
-[bridge.rs](../../../crates/provider/antigravity/src/harness/bridge.rs)。
+`--sandbox=false`、会话级 HTTP MCP 与工作区路径。`harness::bridge::Bridge` 现按轮次记录
+执行与步骤基线并锁存本轮首个 ACP 执行配置（优先从流式 `stepsUpdate` 或分页
+`GetCascadeTrajectorySteps` 捕获本轮首个 `CORTEX_STEP_TYPE_USER_INPUT` 的
+`userInput.userConfig`，同时兼容 `executorMetadatas` 中的 `cascadeConfig`，避免 AGY 1.6.4
+在工具执行期间尚未写入 `executorMetadatas` 时一直返回 `Busy`），仅在已捕获有效配置时携带它调用
+`SendUserCascadeMessage`（未就绪时返回 `Busy` 退回排队，绝不裸发）；子代理 `guide` 同样携带目标
+子代理自身的 `cascadeConfig`。见 [harness.rs](../../../crates/provider/antigravity/src/harness.rs)
+与 [bridge.rs](../../../crates/provider/antigravity/src/harness/bridge.rs)。
+
+补充修订（2026-12-28）：实测 AGY 1.6.4 的 `SendUserCascadeMessage` 在携带 `media: [{mimeType, inlineData}]`
+与合并附件后的 `items` 时支持完整富输入插话（包括在等待非 daemon `schedule` / 后台命令期间立即唤醒，
+以及纯图片插话）；`Session::steer_input` 现支持文本、文本附件与图片，并持久化 `imageSources`。
+受管进程干净确认 `session/cancel` 后复用同一 ACP 连接与 harness（吸收迟到取消工具更新，
+将取消工具投影为 `canceled`），`daemons.rs` 同步支持 `IsDaemon: true` 的常驻 `schedule`，
+同进程 harness 将 `backgroundTasksUpdate` 投影到 `runtimeInfo.extra.backgroundTasks` 供前端展示等待状态。
 
 ## 背景
 

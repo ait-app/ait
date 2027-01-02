@@ -24,7 +24,7 @@ pub(crate) struct Registries {
 
 impl Default for Registries {
     fn default() -> Self {
-        let workspace = serde_json::from_value(json!({"workspaceId":"w","projectId":"p","cwd":"/repo","kind":"directory","displayName":"repo","isPaseoOwnedWorktree":false,"createdAt":"now","updatedAt":"now","archivedAt":null})).unwrap();
+        let workspace = serde_json::from_value(json!({"workspaceId":"w","projectId":"p","cwd":"/repo","kind":"directory","displayName":"repo","isManagedWorktree":false,"createdAt":"now","updatedAt":"now","archivedAt":null})).unwrap();
         let project = serde_json::from_value(json!({"projectId":"p","rootPath":"/repo","kind":"non_git","displayName":"repo","createdAt":"now","updatedAt":"now","archivedAt":null})).unwrap();
         Self {
             workspaces: Arc::new(Mutex::new(vec![workspace])),

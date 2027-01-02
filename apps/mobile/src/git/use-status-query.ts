@@ -3,7 +3,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useHostRuntimeClient, useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import { checkoutStatusQueryKey } from "@/git/query-keys";
-import { fetchCheckoutStatus, refreshCheckoutStatus } from "./checkout-status-cache";
+import {
+  fetchCheckoutStatus,
+  refreshCheckoutStatus,
+  type CheckoutStatusPayload,
+} from "./checkout-status-cache";
 
 export type { CheckoutStatusPayload } from "./checkout-status-cache";
 
@@ -38,10 +42,9 @@ export function useCheckoutStatusQuery({
       return await fetchCheckoutStatus({ client, serverId, cwd });
     },
     enabled,
-    staleTime: Infinity,
-    // Freshness is push-driven (checkout.status.update applied globally); with
-    // staleTime: Infinity, refetchOnMount only fires after an explicit invalidation
-    // (e.g. reconnect), which is exactly when the push stream may have been missed.
+    // Valid statuses stay fresh via pushes. A read while the worktree was
+    // archived may have returned a missing-directory error as a successful RPC.
+    staleTime: (query) => (query.state.data?.error ? 0 : Infinity),
     refetchOnMount: true,
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
@@ -57,8 +60,11 @@ export function useCheckoutStatusQuery({
 
   useEffect(() => {
     if (!refreshOnWatch) return;
-    // The query reads a directory that has no status yet.
-    if (queryClient.getQueryData(checkoutStatusQueryKey(serverId, cwd)) === undefined) return;
+    // The query itself reads when there is no usable status yet.
+    const cached = queryClient.getQueryData<CheckoutStatusPayload>(
+      checkoutStatusQueryKey(serverId, cwd),
+    );
+    if (!cached || cached.error) return;
     void refresh();
   }, [cwd, queryClient, refresh, refreshOnWatch, serverId]);
 

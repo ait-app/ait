@@ -18,12 +18,15 @@
   由各组件以 `model::methods::MethodSpec` 声明，API 汇总并拒绝重复声明，不存在中心方法目录
   （[ADR-111](../decisions/daemon/adr-111-domain-values-and-server-protocol.md)、
   [ADR-095](../decisions/daemon/adr-095-component-method-declarations.md)）。
-- 每条物理连接的首条消息必须是 `hello`，当前限时 10 秒；否则 daemon 发送无 `request_id` 的
-  `invalid_message` 后关闭。协议主版本须为 1，缺少任一 `required_capabilities` 时拒绝握手；
+- `session.heartbeat` 必须显式给出 `focusedTerminalId`，没有聚焦的终端时传 `null`。
+  编辑器枚举与打开由桌面桥接负责，daemon 不再公布编辑器占位方法。
+- 每条物理连接须在 10 秒内以文本消息发送 `hello`。超时或首条消息无效时，
+  [daemon](../../crates/api/src/connection.rs) 尝试发送无 `request_id` 的 `invalid_message` 后关闭连接。
+  写入失败或服务取消时，客户端可能只观察到断开。协议主版本须为 1，缺少任一 `required_capabilities` 时拒绝握手；
   成功后返回 `server_info`，包含新的 `connection_id` 与本连接协商结果
   （[daemon 手册](../operations/daemon.md#websocket-与能力)）。
 - `info.capabilities` 是全部组件声明的方法加 `connection.single.v1`，`implemented_capabilities`
-  含全部功能 crate 声明的方法、基础连接方法及 relay、publication、shares 方法，不随宿主组装变化；行为差异用 `features`
+  含全部功能 crate 声明的方法、基础连接方法及 publication、shares 方法，不随宿主组装变化；行为差异用 `features`
   表达，不新增方法名（[ADR-100](../decisions/daemon/adr-100-crate-level-service-installation.md)、
   [ADR-108](../decisions/daemon/adr-108-relay-rpc-and-metadata-connection-methods.md)）。
 - 单连接模式的 hello 通常回显整份 `info.capabilities`，因此能力提议预算
@@ -184,12 +187,11 @@
 - 访问端从 Hub `hosts` 帧取得 Host 列表与在线状态，不再连接 `/v1/relay/channel`
   （[ADR-218](../decisions/clients/adr-218-hub-feature-negotiation.md)，修订
   [ADR-154](../decisions/clients/adr-154-account-status-channel.md)）。
-- `relay.status/start/stop.request` 与 `/api/relay/control` 只为兼容保留：状态恒为离线，start 被拒绝
-  （托管时 `relay_managed`/409，否则 `not_implemented`/410），stop 在自主发布的 daemon 上执行完整断开
-  （[ADR-218](../decisions/clients/adr-218-hub-feature-negotiation.md)、
-  [ADR-201](../decisions/daemon/adr-201-daemon-owned-publication.md)）。
-  客户端只提议 `relay.status.request`，`onlineServiceSync` 也只看它；daemon 为仍要求三者齐全的
-  已发布客户端保留 start/stop，计划在 0.4.0 移除全部退役的 Relay control 方法。
+- 0.4.0 移除了 Relay control 的三个 RPC 和 `/api/relay/control`。`daemon.get_status` 不再返回恒为 `null` 的 `relay`。
+  客户端只在协商到
+  `publication.status.request`、`publication.authorize.request` 和 `publication.stop.request` 三者后启用
+  `onlineServiceSync`。连接状态来自 `hub.status`。为了让 0.3.x 客户端能解析响应，daemon 暂时额外返回
+  恒离线的 `relay` 字段，移除条件见[0.5.0 清理计划](../plans/compatibility-0.5.md)。
 
 ## 跨主机 peer 会话
 
@@ -224,8 +226,8 @@
   授权，也不覆盖显式断开；客户端只交接 device code，不持有机器 refresh 凭据
   （[ADR-201](../decisions/daemon/adr-201-daemon-owned-publication.md)、
   [无人值守 daemon](../operations/headless-daemon.md#运行中的授权与统一断开)）。
-- `DELETE /api/device/authorization`、兼容的 Hub/Relay control `DELETE`、`publication.stop.request`
-  与 `relay.stop.request` 都是完整断开：先停链路与续租，再清除内存和持久化机器凭据，只保留
+- `DELETE /api/device/authorization`、`DELETE /api/hub/control` 和 `publication.stop.request`
+  都执行完整断开。先停链路与续租，再清除内存和持久化机器凭据，只保留
   `disconnected` 标记；中心撤销最多等 5 秒，失败不阻止本地清除。重启后不自动发布
   （[ADR-201](../decisions/daemon/adr-201-daemon-owned-publication.md)，修订
   [ADR-140](../decisions/daemon/adr-140-headless-local-api-token.md)、

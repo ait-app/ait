@@ -98,7 +98,7 @@ function entry(id: string, updatedAt: string): FetchAgentHistoryEntry {
         currentBranch: null,
         remoteUrl: null,
         worktreeRoot: null,
-        isPaseoOwnedWorktree: false,
+        isManagedWorktree: false,
         mainRepoRoot: null,
       },
     },

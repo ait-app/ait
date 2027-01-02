@@ -247,6 +247,21 @@ describe("tool-call presentation", () => {
     });
   });
 
+  it.each([
+    ["approved", "approved"],
+    ["dismissed", "rejected"],
+  ])("shows a resolved Codex plan as %s", (resolution, outcome) => {
+    const presentation = buildToolCallPresentation({
+      toolName: "plan_approval",
+      status: "completed",
+      error: null,
+      detail: { type: "plan", text: "Ship it" },
+      metadata: { resolution },
+      resolveIcon: fakeResolveIcon,
+    });
+    expect(presentation.planOutcome).toBe(outcome);
+  });
+
   it("keeps plan calls out of the expandable badge path", () => {
     const presentation = buildToolCallPresentation({
       toolName: "ExitPlanMode",

@@ -65,6 +65,32 @@ it("coalesces connection notices while preserving explicit operation errors", ()
   expect(screen.getByTestId("notice").textContent).toBe("Provider operation failed");
 });
 
+it("only waits out the remaining outage delay when a retained chat becomes visible", () => {
+  const start = Date.now();
+  act(() => vi.advanceTimersByTime(1_900)); // virtual time
+  const view = render(
+    <TimelineSyncStatus
+      sync={{ status: "reconnecting" }}
+      disconnectedAt={start}
+      toast={null}
+      onDismiss={() => {}}
+    />,
+  );
+  expect(screen.queryByTestId("notice")).toBeNull();
+  act(() => vi.advanceTimersByTime(100)); // virtual time
+  expect(screen.getByTestId("notice").textContent).toBe("Reconnecting to host");
+  view.unmount();
+  render(
+    <TimelineSyncStatus
+      sync={{ status: "reconnecting" }}
+      disconnectedAt={start}
+      toast={null}
+      onDismiss={() => {}}
+    />,
+  );
+  expect(screen.getByTestId("notice").textContent).toBe("Reconnecting to host");
+});
+
 it("cancels obsolete delayed notices on unmount", () => {
   const view = render(
     <TimelineSyncStatus sync={{ status: "reconnecting" }} toast={null} onDismiss={() => {}} />,

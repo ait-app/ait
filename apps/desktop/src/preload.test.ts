@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   bridge: null as null | {
+    windowChromeMode: string | null;
     invoke(command: string, args?: Record<string, unknown>): Promise<unknown>;
     window: {
       openNew(options?: { workspace?: { serverId: string; workspaceId: string } }): Promise<void>;
@@ -27,6 +28,17 @@ beforeEach(() => {
 });
 
 describe("desktop command bridge", () => {
+  it("reports only the chrome mode explicitly chosen by the main process", async () => {
+    const argv = process.argv;
+    try {
+      process.argv = [...argv, "--ait-window-chrome-mode=custom-linux"];
+      await import("./preload.js");
+      expect(mocks.bridge?.windowChromeMode).toBe("custom-linux");
+    } finally {
+      process.argv = argv;
+    }
+  });
+
   it("sends host synchronization through the Ait IPC channel", async () => {
     await import("./preload.js");
     const args = { serverId: "host", instanceId: "instance", needsGrant: true };

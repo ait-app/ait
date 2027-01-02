@@ -9,6 +9,8 @@ paths:
 
 # ADR-281：可分享的 Workspace 记事本标签页
 
+- 修订说明（2026-12-27）：0.4.0 新记事本在数据目录中创建为空文件，不再导入检出目录的 `.ait-notebook.md`。见[Workspace 记事本](../../architecture/workspace.md#workspace-记事本)。
+
 ## 背景
 
 Workspace 已经支持按 Workspace 分享和文件实时订阅。需要一个能记录协作笔记与 TODO 的标签页，且不为这项能力增加新的 daemon 协议或独立存储服务。

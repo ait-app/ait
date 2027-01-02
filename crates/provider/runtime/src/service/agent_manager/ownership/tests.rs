@@ -183,6 +183,78 @@ fn controls_are_reused_only_for_the_same_agent_native_identity_and_configuration
 }
 
 #[test]
+fn controls_survive_mid_turn_usage_telemetry_and_handle_metadata_updates() {
+    let owners = Owners::default();
+    let record: PersistedAgentRuntimeRecord = serde_json::from_value(json!({
+        "id":"agent-1", "provider":"contract", "cwd":"/repo",
+        "createdAt":"2026-10-31T00:00:00Z", "updatedAt":"2026-10-31T00:00:00Z",
+        "config":{"model":"first"},
+        "persistence":{"provider":"contract","sessionId":"native-1","metadata":{"transport":"acp"}},
+        "runtimeInfo":{"provider":"contract","sessionId":"native-1","model":"first","modeId":"default"}
+    }))
+    .unwrap();
+    let controls = json!({
+        "features":[],
+        "availableModes":[{"id":"default","label":"Default"}],
+        "capabilities":{"supportsSteer":true,"supportsChildGuide":true}
+    });
+    owners.publish_controls(&record, &controls);
+
+    let fallback = json!({
+        "features":[],
+        "availableModes":[],
+        "capabilities":{"supportsSteer":false,"supportsChildGuide":false}
+    });
+
+    // Mid-turn usage, orchestration telemetry, prompt suggestions and handle metadata checkpoints
+    // must not drop live capabilities on concurrent non-owner reads.
+    let mut updated = record.clone();
+    updated
+        .persistence
+        .as_mut()
+        .unwrap()
+        .metadata
+        .get_or_insert_default()
+        .insert("acpUsage".into(), json!({"inputTokens": 420}));
+    updated
+        .runtime_info
+        .as_mut()
+        .unwrap()
+        .extra
+        .get_or_insert_default()
+        .extend([
+            ("lastUsage".into(), json!({"inputTokens": 420})),
+            (
+                "orchestration".into(),
+                json!({"execution": {"state": "current"}}),
+            ),
+            ("promptSuggestion".into(), json!({"text": "next"})),
+        ]);
+    let mut projected = fallback.clone();
+    owners.restore_controls(&updated, &mut projected);
+    assert_eq!(projected, controls);
+
+    // Changing control-relevant runtime facts still invalidates the cached controls.
+    let mut reconfigured_modes = updated.clone();
+    reconfigured_modes
+        .runtime_info
+        .as_mut()
+        .unwrap()
+        .extra
+        .get_or_insert_default()
+        .insert("availableModes".into(), json!([{"id":"plan"}]));
+    let mut projected = fallback.clone();
+    owners.restore_controls(&reconfigured_modes, &mut projected);
+    assert_eq!(projected, fallback);
+
+    let mut switched_model = updated;
+    switched_model.runtime_info.as_mut().unwrap().model = Some("second".into());
+    let mut projected = fallback.clone();
+    owners.restore_controls(&switched_model, &mut projected);
+    assert_eq!(projected, fallback);
+}
+
+#[test]
 fn committed_runtime_publication_wakes_directory_readers_only_after_the_overlay_changes() {
     let changes = model::changes::Changes::default();
     let owners = Owners::default().with_changes(Some(changes.clone()));

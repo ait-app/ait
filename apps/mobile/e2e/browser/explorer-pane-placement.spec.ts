@@ -25,13 +25,15 @@ function draftTabChip(page: Page): Locator {
   return page.locator('[data-testid^="workspace-tab-draft_"]').filter({ visible: true });
 }
 
-/** The Explorer has its own fixed tab rail, separate from workspace pane rows. */
+/** The supporting Explorer pane also uses the shared workspace tab row. */
 function explorerTabRow(page: Page): Locator {
-  return visible(page, "explorer-sidebar-tab-rail");
+  return visible(page, "workspace-explorer-sidebar").getByTestId("workspace-tabs-row");
 }
 
 function mainTabRow(page: Page): Locator {
-  return visible(page, "workspace-tabs-row");
+  return visible(page, "workspace-tabs-row").filter({
+    hasNot: page.getByTestId("workspace-tab-files"),
+  });
 }
 
 async function selectExplorerChanges(page: Page): Promise<void> {
@@ -126,11 +128,11 @@ test.describe("explorer pane tab placement", () => {
 
     await test.step("an agent appearing now opens in the main pane, not the explorer pane", async () => {
       const agent = await e2eWorkerClient.createAgent({
-        provider: "mock",
+        provider: "codex",
         cwd: workspace.repoPath,
         workspaceId: workspace.workspaceId,
         title: "Explorer Placement Agent",
-        modeId: "load-test",
+        modeId: "auto",
         model: "ten-second-stream",
         // Keep the agent streaming through the drag so pane contents are live,
         // matching the reporter's "spinners were still going" environment.
@@ -173,7 +175,7 @@ test.describe("explorer pane tab placement", () => {
         contentType: "image/png",
       });
       // The split must have taken: agent pane + New main. Explorer keeps its own rail.
-      await expect(visible(page, "workspace-tabs-row")).toHaveCount(2, { timeout: 10_000 });
+      await expect(mainTabRow(page)).toHaveCount(2, { timeout: 10_000 });
       await expect(explorerTabRow(page)).toHaveCount(1);
       await expect(page.getByTestId("workspace-new-tab-panel")).toBeVisible();
     });
@@ -188,10 +190,11 @@ test.describe("explorer pane tab placement", () => {
       await chip.click({ position: { x: 12, y: 13 }, timeout: 5_000 });
       await expect(chip).toHaveAttribute("aria-selected", "true", { timeout: 5_000 });
 
-      // Clicking inside the New tab pane (focuses it) must not lock anything. Aim
-      // above the vertically centred launcher, which would open a tab instead.
-      const emptyPane = newTabPaneChild(page);
-      await emptyPane.click({ position: { x: 40, y: 120 }, timeout: 5_000 });
+      // Click the launcher's empty padding to focus it, outside its action buttons.
+      await page.getByTestId("workspace-new-tab-panel").click({
+        position: { x: 10, y: 10 },
+        timeout: 5_000,
+      });
 
       // A second drag must work: center-drop the agent tab back into the New pane.
       const target = await emptyPaneBox(page);
@@ -240,7 +243,7 @@ async function moveOnlyDraftIntoRightSplit(page: Page): Promise<void> {
     x: target.x + target.width / 2,
     y: target.y + target.height / 2,
   });
-  await expect(visible(page, "workspace-tabs-row")).toHaveCount(1);
+  await expect(mainTabRow(page)).toHaveCount(1);
 }
 
 async function expectNewLauncher(page: Page): Promise<void> {

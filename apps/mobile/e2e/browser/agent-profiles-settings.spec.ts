@@ -20,7 +20,7 @@ import { expectAppRoute } from "../support/helpers/route-assertions";
 import { getServerId } from "../support/helpers/server-id";
 import { buildSettingsHostSectionRoute } from "@/utils/host-routes";
 
-const MOCK_PROVIDER_LABEL = "Mock Load Test";
+const CODEX_PROVIDER_LABEL = "Codex";
 
 test.describe("Agent profiles settings", () => {
   test("legacy model favourites migrate into provider-and-model-only host profiles", async ({
@@ -28,22 +28,22 @@ test.describe("Agent profiles settings", () => {
   }) => {
     const seed = await seedAgentProfiles([]);
     const migratedProfile = {
-      id: "legacy_favorite:mock:one-minute-stream",
+      id: "legacy_favorite:codex:one-minute-stream",
       name: "One minute stream",
-      provider: "mock",
+      provider: "codex",
       model: "one-minute-stream",
     };
 
     try {
       await stageLegacyFavoritesForHostMigration(page, [
-        { provider: "mock", modelId: "one-minute-stream" },
+        { provider: "codex", modelId: "one-minute-stream" },
       ]);
 
       await expectHostAgentProfiles([migratedProfile]);
       await openAgentProfileSettings(page);
       await expectAgentProfile(page, {
         name: migratedProfile.name,
-        tags: [MOCK_PROVIDER_LABEL, "One minute stream"],
+        tags: [CODEX_PROVIDER_LABEL, "One minute stream"],
       });
     } finally {
       await seed.restore();
@@ -64,15 +64,15 @@ test.describe("Agent profiles settings", () => {
       await test.step("create a profile from the modal", async () => {
         await createAgentProfileFromEmptyState(page, {
           name: "UI work",
-          provider: MOCK_PROVIDER_LABEL,
+          provider: CODEX_PROVIDER_LABEL,
           model: "Ten second stream",
           thinking: "High",
-          mode: "Approval test",
+          mode: "Full access",
           notes: "Use for UI work — components, layout and design tokens.",
         });
         await expectAgentProfile(page, {
           name: "UI work",
-          tags: [MOCK_PROVIDER_LABEL, "Ten second stream", "Approval test", "High"],
+          tags: [CODEX_PROVIDER_LABEL, "Ten second stream", "Full access", "High"],
           notes: "Use for UI work — components, layout and design tokens.",
         });
       });
@@ -84,7 +84,7 @@ test.describe("Agent profiles settings", () => {
         });
         await expectAgentProfile(page, {
           name: "UI work",
-          tags: [MOCK_PROVIDER_LABEL, "One minute stream", "Approval test"],
+          tags: [CODEX_PROVIDER_LABEL, "One minute stream", "Full access"],
           notes: "Now for quick checks.",
         });
         await expectAgentProfileTagsGone(page, {
@@ -95,9 +95,9 @@ test.describe("Agent profiles settings", () => {
 
       await test.step("the edit form reopens on what was stored", async () => {
         await expectAgentProfileForm(page, "UI work", {
-          provider: MOCK_PROVIDER_LABEL,
+          provider: CODEX_PROVIDER_LABEL,
           model: "One minute stream",
-          mode: "Approval test",
+          mode: "Full access",
           notes: "Now for quick checks.",
         });
       });
@@ -105,7 +105,7 @@ test.describe("Agent profiles settings", () => {
       await test.step("a second profile lands below the first", async () => {
         await createAgentProfile(page, {
           name: "Deep review",
-          provider: MOCK_PROVIDER_LABEL,
+          provider: CODEX_PROVIDER_LABEL,
           model: "Five minute stream",
         });
         await expectAgentProfileOrder(page, ["UI work", "Deep review"]);
@@ -144,7 +144,7 @@ test.describe("Agent profiles settings", () => {
     try {
       await openAgentProfileSettings(page);
       const row = agentProfileRow(page, stored.name);
-      await expect(row.getByTestId("agent-profile-tag-unresolved-model")).toHaveText(
+      await expect(row.getByTestId("agent-profile-tag-unresolved-model")).toContainText(
         "retired-model-e2e",
       );
       await expect(row.getByTestId(`agent-profile-unresolved-${stored.id}`)).toBeVisible();
@@ -237,7 +237,7 @@ test.describe("Agent profiles settings", () => {
         await expectAppRoute(page, buildSettingsHostSectionRoute(getServerId(), "agents"), {
           timeout: 30_000,
         });
-        await expectAgentProfile(page, { name: "Compact work", tags: ["codex"] });
+        await expectAgentProfile(page, { name: "Compact work", tags: ["Codex"] });
 
         // Reopen through the row, then leave with the header Back button.
         await agentProfileRow(page, "Compact work")

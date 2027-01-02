@@ -1,4 +1,5 @@
 import { WorkspaceDiffStatPill } from "@/composer/diff-stat-pill";
+import { AgentBackgroundTasksTrack, useAgentBackgroundTasks } from "@/composer/background-tasks";
 import { AgentTaskList } from "@/composer/task-list";
 import { ComposerTrackBar } from "@/composer/tracks";
 import { AgentVibeTrack, useAgentVibe } from "@/composer/vibe";
@@ -49,6 +50,7 @@ export const AgentTracks = memo(function AgentTracks({
   onArchiveFinished: () => void;
 }): ReactElement | null {
   const { tabId } = usePaneContext();
+  const backgroundTasks = useAgentBackgroundTasks(serverId, agentId);
   const goal = useAgentGoal(serverId, agentId);
   const vibe = useAgentVibe(serverId, agentId);
   const hasWorkspaceDiffStat = useWorkspaceHasDiffStat(serverId, workspaceId);
@@ -115,6 +117,7 @@ export const AgentTracks = memo(function AgentTracks({
       subagentRows,
       tasks,
       archiveFinishedStatus,
+      hasBackgroundTasks: backgroundTasks !== null,
       hasGoal: goal !== null,
       hasVibe: vibe !== null,
     })
@@ -142,6 +145,11 @@ export const AgentTracks = memo(function AgentTracks({
         workspaceId={workspaceId}
         onPress={handleOpenChanges}
       />
+      <AgentBackgroundTasksTrack
+        serverId={serverId}
+        agentId={agentId}
+        backgroundTasks={backgroundTasks}
+      />
       <AgentGoalTrack serverId={serverId} agentId={agentId} goal={goal} />
       <AgentVibeTrack
         serverId={serverId}
@@ -157,12 +165,14 @@ export const AgentTracks = memo(function AgentTracks({
 });
 
 export function hasAgentTracks({
+  hasBackgroundTasks = false,
   hasGoal = false,
   hasVibe = false,
   subagentRows,
   tasks,
   archiveFinishedStatus,
 }: {
+  hasBackgroundTasks?: boolean;
   hasGoal?: boolean;
   hasVibe?: boolean;
   subagentRows: readonly SubagentRow[];
@@ -170,6 +180,7 @@ export function hasAgentTracks({
   archiveFinishedStatus: ArchiveFinishedStatus;
 }): boolean {
   return (
+    hasBackgroundTasks ||
     hasGoal ||
     hasVibe ||
     subagentRows.length > 0 ||

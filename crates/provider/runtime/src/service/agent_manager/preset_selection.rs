@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use domain::agent_runtime::{ModelPresetReference, ModelPresetState, StoredAgentConfig};
+use provider_core::ports::agent_session::AgentSessionError;
 use provider_core::ports::preset::Preset;
 use provider_core::protocol::agent_config::{ConfigPatch, NullableSetting};
 use serde_json::Value;
@@ -247,6 +248,11 @@ impl super::AgentManager {
                 );
                 let (effective, _) =
                     select(&effective, record.model_preset.as_ref(), reference, &preset);
+                if let Some(handle) = &record.persistence
+                    && !client.accepts_saved_config(handle, &effective)
+                {
+                    return Err(ErrorCode::InvalidMessage);
+                }
                 client
                     .validate_selection(&provider_core::ports::agent_session::AgentSessionSpec {
                         provider: record.provider.clone(),
@@ -257,7 +263,10 @@ impl super::AgentManager {
                         workspace_id: None,
                     })
                     .await
-                    .map_err(|_| ErrorCode::InvalidMessage)?;
+                    .map_err(|error| match error {
+                        AgentSessionError::SignInRequired => ErrorCode::ProviderSignInRequired,
+                        _ => ErrorCode::InvalidMessage,
+                    })?;
                 Ok(PreparedPreset {
                     id: record.id,
                     expected_revision: record.config_revision,

@@ -24,6 +24,7 @@ use model::workspace::registry::{MutationSubscription, ProjectRegistry, Workspac
 use crate::support::random::random_hyphenated_id;
 
 mod activity;
+pub(crate) use activity::InitialAgent;
 
 /// Safe application error for registry-backed directory operations.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -146,6 +147,8 @@ pub(crate) struct ProjectConfigRead {
     pub(crate) config: Option<serde_json::Value>,
     /// Matching file revision, or none when absent.
     pub(crate) revision: Option<ProjectConfigRevision>,
+    /// Whether worktree setup differs from HEAD, if known.
+    pub(crate) uncommitted_setup: Option<bool>,
 }
 
 /// Successful project configuration write.
@@ -157,6 +160,8 @@ pub(crate) struct ProjectConfigWritten {
     pub(crate) config: serde_json::Value,
     /// Revision after installation.
     pub(crate) revision: ProjectConfigRevision,
+    /// Whether worktree setup differs from HEAD, if known.
+    pub(crate) uncommitted_setup: Option<bool>,
 }
 
 /// Effective project icon bytes and MIME type.
@@ -511,6 +516,16 @@ impl Directory {
             timestamp,
         );
         workspace.sandbox = sandbox;
+        // It then warns before archiving and can apply its changes, as the first one there does.
+        if !checkout.is_git
+            && let Some(isolated) = self
+                .worktrees()
+                .and_then(|worktrees| worktrees.isolated_directory(&checkout.cwd))
+        {
+            workspace.is_managed_worktree = true;
+            workspace.worktree_root = Some(isolated.root);
+            workspace.main_repo_root = Some(isolated.source);
+        }
         if workspace.title.is_none() {
             workspace.auto_name = Some(domain::workspace::records::PendingWorkspaceName {
                 placeholder_branch: None,
@@ -678,6 +693,9 @@ impl Directory {
             .read(&repo_root)
             .map_err(map_config_read_error)?;
         Ok(ProjectConfigRead {
+            uncommitted_setup: self
+                .source
+                .uncommitted_worktree_setup(&repo_root, document.config.as_ref()),
             repo_root,
             config: document.config,
             revision: document.revision.map(application_config_revision),
@@ -705,6 +723,9 @@ impl Directory {
             .map_err(map_config_write_error)?
         {
             ProjectConfigWrite::Written { config, revision } => Ok(ProjectConfigWritten {
+                uncommitted_setup: self
+                    .source
+                    .uncommitted_worktree_setup(&repo_root, Some(&config)),
                 repo_root,
                 config,
                 revision: application_config_revision(revision),
@@ -891,6 +912,34 @@ impl Directory {
                 workspace.auto_name = None;
                 updated_at.clone_into(&mut workspace.updated_at);
                 workspace
+            })
+            .map_err(map_error)
+    }
+
+    /// Set the workspace follow override or consume its pending archive.
+    /// # Errors
+    /// Returns registry failures.
+    pub(crate) fn set_pr_follow(
+        &self,
+        id: &str,
+        mode: Option<domain::workspace::records::PrFollow>,
+        agent: Option<&str>,
+        cancel: bool,
+    ) -> Result<Option<PersistedWorkspaceRecord>, DirectoryError> {
+        self.workspaces
+            .update(id, &|old| {
+                let mut record = old.clone();
+                let github = record.github.get_or_insert_default();
+                if cancel {
+                    if let Some(url) = github.archive_url.take() {
+                        record.auto_archived_change_request_url = Some(url);
+                    }
+                    github.archive_at = None;
+                } else {
+                    github.pr_follow = mode;
+                    github.agent_id = agent.map(str::to_owned);
+                }
+                record
             })
             .map_err(map_error)
     }
@@ -1203,7 +1252,7 @@ fn workspace_record(
                 .unwrap_or_else(|| checkout.cwd.clone())
         }),
         base_branch: None,
-        is_paseo_owned_worktree: checkout.is_git && checkout.is_paseo_owned_worktree,
+        is_managed_worktree: checkout.is_git && checkout.is_managed_worktree,
         main_repo_root: checkout
             .is_git
             .then(|| checkout.main_repo_root.clone())
@@ -1211,6 +1260,7 @@ fn workspace_record(
         created_at: timestamp.to_owned(),
         updated_at: timestamp.to_owned(),
         archived_at: None,
+        github: None,
         auto_archived_change_request_url: None,
         pinned_at: None,
         labels: None,
@@ -1227,13 +1277,14 @@ fn is_super_project(project: &PersistedProjectRecord) -> bool {
 }
 
 /// Apply the checkout placement to `workspace`. A super workspace is a plain directory
-/// wherever it lies, so its record is returned unchanged.
+/// wherever it lies, and an isolated directory stays one whatever is done inside it, so their
+/// records are returned unchanged.
 fn placement(
     mut workspace: PersistedWorkspaceRecord,
     checkout: &Checkout,
     timestamp: &str,
 ) -> PersistedWorkspaceRecord {
-    if workspace.super_workspace.is_some() {
+    if workspace.super_workspace.is_some() || workspace.is_isolated_directory() {
         return workspace;
     }
     let kind = workspace_kind(checkout);
@@ -1248,18 +1299,18 @@ fn placement(
         .is_git
         .then(|| checkout.main_repo_root.clone())
         .flatten();
-    let owned = checkout.is_git && checkout.is_paseo_owned_worktree;
+    let owned = checkout.is_git && checkout.is_managed_worktree;
     if workspace.kind != kind
         || workspace.branch != branch
         || workspace.worktree_root != worktree_root
         || workspace.main_repo_root != main_repo_root
-        || workspace.is_paseo_owned_worktree != owned
+        || workspace.is_managed_worktree != owned
     {
         workspace.kind = kind;
         workspace.branch = branch;
         workspace.worktree_root = worktree_root;
         workspace.main_repo_root = main_repo_root;
-        workspace.is_paseo_owned_worktree = owned;
+        workspace.is_managed_worktree = owned;
         timestamp.clone_into(&mut workspace.updated_at);
     }
     workspace

@@ -14,17 +14,31 @@ import {
   WorkspaceNotepadWriteResponseSchema,
 } from "./workspace-notepad.js";
 import {
+  WorkspaceStorageCompactRequestSchema,
+  WorkspaceStorageCompactResponseSchema,
+  WorkspaceStorageDoctorRequestSchema,
+  WorkspaceStorageDoctorResponseSchema,
   WorkspaceStorageGetRequestSchema,
   WorkspaceStorageGetResponseSchema,
   WorkspaceStorageScanRequestSchema,
   WorkspaceStorageScanResponseSchema,
 } from "./workspace-storage.js";
 import {
+  IsolatedDirectorySchema,
+  WorkspaceDirectoryApplyRequestSchema,
+  WorkspaceDirectoryApplyResponseSchema,
+} from "./isolated-directory.js";
+import {
   SuperWorkspaceMemberAddRequestSchema,
   SuperWorkspaceMemberRemoveRequestSchema,
   SuperWorkspaceSchema,
   SuperWorkspaceSourceSchema,
 } from "./super-workspace.js";
+import {
+  WorkspaceTurnForkRequestSchema,
+  WorkspaceTurnRewindRequestSchema,
+  WorkspaceTurnRewindResponseSchema,
+} from "./workspace-turn.js";
 import { BOT_REQUEST_SCHEMAS, BOT_RESPONSE_SCHEMAS } from "./bot/rpc-schemas.js";
 import { AgentProfileSchema, AgentSkillSelectionSchema } from "./agent-profile.js";
 export {
@@ -36,7 +50,6 @@ export {
 import { TerminalProfileSchema } from "./terminal-profile.js";
 export { TerminalProfileSchema, type TerminalProfile } from "./terminal-profile.js";
 import { z } from "zod";
-import { RelayStatusRequestSchema, RelayStatusResponseSchema } from "./relay.js";
 import { TerminalActivitySchema } from "./terminal-activity.js";
 import { AGENT_LIFECYCLE_STATUSES } from "./agent-lifecycle.js";
 import { MAX_EXPLICIT_AGENT_TITLE_CHARS } from "./agent-title-limits.js";
@@ -245,6 +258,20 @@ const MutableRelayConfigSchema = z
 
 export const GitWorktreeSubcommandSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/);
 
+const PrFollowSchema = z.enum(["off", "notify", "autofix"]);
+const GithubSettingsSchema = z.object({
+  prFollow: PrFollowSchema.optional(),
+  maxAttempts: z.number().int().min(1).max(10).optional(),
+  templates: z.record(z.string(), z.string()).optional(),
+});
+const LinkedWorkSchema = z.object({
+  kind: z.enum(["issue", "pr"]),
+  number: z.number().int().positive(),
+  title: z.string(),
+  url: z.string(),
+  fixes: z.boolean(),
+});
+
 export const MutableDaemonConfigSchema = z
   .object({
     // COMPAT(relayConfig): added in v0.2.6, remove after 2027-01-31 when old daemons are unsupported.
@@ -279,6 +306,7 @@ export const MutableDaemonConfigSchema = z
     metadataGeneration: MutableMetadataGenerationConfigSchema.default({
       providers: [],
     }),
+    github: GithubSettingsSchema.optional(),
     autoArchiveAfterMerge: z.boolean().default(false),
     // Older Hosts omit this field and always run git worktree.
     gitWorktreeSubcommand: GitWorktreeSubcommandSchema.optional(),
@@ -310,6 +338,7 @@ export const MutableDaemonConfigPatchSchema = z
       .optional(),
     removeProviders: z.array(z.string().min(1)).optional(),
     metadataGeneration: MutableMetadataGenerationConfigSchema.partial().optional(),
+    github: GithubSettingsSchema.optional(),
     autoArchiveAfterMerge: z.boolean().optional(),
     gitWorktreeSubcommand: GitWorktreeSubcommandSchema.optional(),
     enableTerminalAgentHooks: z.boolean().optional(),
@@ -2977,6 +3006,7 @@ export const CheckoutCommitFileDiffRequestSchema = z.object({
 const GitHubRepoSegmentSchema = z.string().regex(/^[A-Za-z0-9._-]+$/);
 
 const CheckoutCheckDetailsRequestPayloadSchema = z.object({
+  part: z.enum(["overview", "log"]).optional(),
   cwd: z.string(),
   // GitHub addresses check runs by owner/name. GitLab resolves the project from
   // cwd and omits these GitHub-only single-segment fields.
@@ -3016,8 +3046,113 @@ export const CheckoutPrStatusRequestSchema = z.object({
   requestId: z.string(),
 });
 
+const ReviewTargetSchema = z.object({
+  prNumber: z.number().int().positive().optional(),
+  cwd: z.string(),
+  expectedUrl: z.string().min(1),
+  headSha: z.string().min(1),
+  requestId: z.string(),
+});
+
+export const CheckoutGithubBrowseRequestSchema = z.object({
+  type: z.literal("checkout.github.browse.request"),
+  requestId: z.string(),
+  cwd: z.string(),
+  cacheOnly: z.boolean().optional(),
+  action: z.enum(["list", "detail", "identity", "budget", "watch", "choices", "commits"]),
+  headSha: z.string().optional(),
+  field: z.enum(["reviewers", "assignees", "labels"]).optional(),
+  query: z.string().optional(),
+  cursor: z.string().optional(),
+  url: z.string().optional(),
+  watcher: z.string().optional(),
+  kind: z.enum(["issue", "pr"]),
+  filter: z.enum(["all", "assigned", "authored", "review"]).optional(),
+  label: z.string().optional(),
+  number: z.number().int().positive().optional(),
+});
+export const CheckoutGithubChangeRequestSchema = z.object({
+  prNumber: z.number().int().positive().optional(),
+  method: z.enum(["MERGE", "REBASE", "SQUASH"]).optional(),
+  headline: z.string().optional(),
+  type: z.literal("checkout.github.change.request"),
+  requestId: z.string(),
+  cwd: z.string(),
+  expectedUrl: z.string(),
+  headSha: z.string().optional(),
+  baseSha: z.string().optional(),
+  action: z.enum([
+    "merge",
+    "ready",
+    "updateBranch",
+    "autoMerge",
+    "cancelAutoMerge",
+    "deleteHead",
+    "reopen",
+    "assignIssue",
+    "comment",
+    "description",
+    "labels",
+    "assignees",
+    "reviewers",
+    "reply",
+    "resolve",
+    "unresolve",
+    "react",
+    "viewed",
+    "unviewed",
+    "inline",
+    "review",
+  ]),
+  number: z.number().positive().int().optional(),
+  body: z.string().optional(),
+  names: z.array(z.string()).optional(),
+  addNames: z.array(z.string()).optional(),
+  removeNames: z.array(z.string()).optional(),
+  originalBody: z.string().optional(),
+  target: z.string().optional(),
+  reaction: z.string().optional(),
+  path: z.string().optional(),
+  event: z.enum(["APPROVE", "COMMENT", "REQUEST_CHANGES"]).optional(),
+  comments: z
+    .array(
+      z.object({
+        path: z.string(),
+        line: z.number().positive().int(),
+        side: z.enum(["LEFT", "RIGHT"]),
+        startLine: z.number().positive().int().optional(),
+        body: z.string(),
+      }),
+    )
+    .optional(),
+});
+export const GithubAccountRequestSchema = z.object({
+  type: z.literal("github.account.request"),
+  requestId: z.string(),
+});
+export const WorkspacePrFollowSetRequestSchema = z.object({
+  type: z.literal("workspace.pr_follow.set.request"),
+  requestId: z.string(),
+  workspaceId: z.string(),
+  mode: PrFollowSchema.nullable().optional(),
+  agentId: z.string().optional(),
+  cancelArchive: z.boolean().optional(),
+});
+export const CheckoutPrDiffRequestSchema = ReviewTargetSchema.extend({
+  type: z.literal("checkout.pr.diff.request"),
+  baseSha: z.string().min(1),
+  path: z.string().min(1).optional(),
+});
+
+export const CheckoutPrRerunRequestSchema = ReviewTargetSchema.extend({
+  type: z.literal("checkout.pr.rerun.request"),
+  runId: z.number().int().positive(),
+  jobId: z.number().int().positive().optional(),
+});
+
 export const PullRequestTimelineRequestSchema = z.object({
   type: z.literal("checkout.pr.timeline.request"),
+  cacheOnly: z.boolean().optional(),
   cwd: z.string(),
   prNumber: z.number(),
   repoOwner: z.string(),
@@ -3167,22 +3302,10 @@ export const PaseoWorktreeArchiveRequestSchema = z.object({
   worktreePath: z.string().optional(),
   repoRoot: z.string().optional(),
   branchName: z.string().optional(),
-  // COMPAT(worktreeArchiveWorkspaceId): added in v0.1.97, drop the optional gate when floor >= v0.1.97.
-  // Explicit workspace record to archive. A directory can back multiple workspaces
-  // (Model B), so resolving the target by cwd alone picks the wrong record. When
-  // present the daemon archives this exact workspace; when absent it falls back to
-  // resolving by worktreePath, preferring the worktree-kind record on a cwd tie.
+  // Several workspace records can share a directory. Use the ID to target an exact record.
   workspaceId: z.string().optional(),
-  // COMPAT(worktreeArchiveScope): added in v0.1.97, drop the gate when floor >= v0.1.97.
-  // Scope of the archive operation. "workspace" archives a single workspace record
-  // (today's default UI behavior). "worktree" archives every active workspace whose
-  // cwd resolves to the target directory, then removes the directory if it is
-  // Paseo-owned. Omitted/unknown values default to "workspace" for old-client safety.
+  // Deletion depends on ownership and active references after the requested archive.
   scope: z.enum(["workspace", "worktree"]).optional().default("workspace"),
-  // COMPAT(worktreeDiskDeletion): added in v0.1.97, ignored as of v0.1.97
-  // (disk removal derived from scope + last-reference + ownership); field
-  // retained for wire parse-compat, drop when floor >= v0.1.97.
-  deleteWorktreeFromDisk: z.boolean().optional().default(false),
   requestId: z.string(),
 });
 
@@ -3196,8 +3319,6 @@ export const CreatePaseoWorktreeRequestSchema = z.object({
   cwd: z.string(),
   projectId: z.string().optional(),
   worktreeSlug: z.string().optional(),
-  nameContext: z.string().optional(),
-  attachments: AgentAttachmentsSchema.optional(),
   firstAgentContext: FirstAgentContextSchema.optional(),
   refName: z.string().min(1).optional(),
   action: z.enum(["branch-off", "checkout"]).optional(),
@@ -3229,21 +3350,6 @@ export const WorkspaceSetupSummaryRequestSchema = z.object({
 export const WorkspaceSetupRunRequestSchema = z.object({
   type: z.literal("workspace.setup.run.request"),
   workspaceId: z.string(),
-  requestId: z.string(),
-});
-
-// COMPAT(desktopEditorBridge): added in v0.1.88, remove after 2026-12-03 once old clients no longer call daemon editor RPCs.
-export const LegacyListAvailableEditorsRequestSchema = z.object({
-  type: z.literal("editor.available.list.request"),
-  requestId: z.string(),
-});
-
-export const LegacyOpenInEditorRequestSchema = z.object({
-  type: z.literal("editor.open.request"),
-  path: z.string(),
-  editorId: z.string().trim().min(1),
-  mode: z.enum(["open", "reveal"]).optional(),
-  cwd: z.string().optional(),
   requestId: z.string(),
 });
 
@@ -3304,7 +3410,7 @@ export const ArchiveWorkspaceRequestSchema = z.object({
   requestId: z.string(),
 });
 
-// OS-enforced Agent write confinement layered on a Paseo-owned worktree (ADR-215).
+// OS-enforced Agent write confinement layered on a managed worktree (ADR-215).
 // `worktree_writes` limits every Agent process tree to the worktree, its Git
 // metadata, provider state and temporary directories.
 export const WorkspaceSandboxSchema = z.enum(["worktree_writes"]);
@@ -3317,7 +3423,7 @@ export const WorkspaceDirectorySandboxSchema = z.enum(["read_only"]);
 
 // Create a new workspace record. Unlike open_project, this never deduplicates by
 // directory: it always produces a fresh workspace. The source discriminates
-// between an existing local directory, a newly created paseo worktree, and a
+// between an existing local directory, a newly created managed worktree, and a
 // super workspace holding one new worktree per selected project.
 export const WorkspaceCreateRequestSchema = z.object({
   type: z.literal("workspace.create.request"),
@@ -3358,6 +3464,7 @@ export const WorkspaceCreateRequestSchema = z.object({
       // COMPAT(githubPrNumber): legacy GitHub checkout input retained when
       // checkoutSource shipped in v0.2.0-beta.1. Remove after 2027-01-17 once
       // the supported client floor is >= v0.2.0.
+      linkedWork: LinkedWorkSchema.optional(),
       githubPrNumber: z.number().int().positive().optional(),
       worktreeSlug: z.string().optional(),
       // Send only when the host advertises `workspaceSandbox`; older daemons
@@ -3556,8 +3663,7 @@ export const ClientHeartbeatMessageSchema = z.object({
   type: z.literal("session.heartbeat"),
   deviceType: z.enum(["web", "mobile"]),
   focusedAgentId: z.string().nullable(),
-  // COMPAT(terminalFocusHeartbeat): added in v0.1.97, remove optional default after 2026-12-13 once old clients no longer send heartbeats without terminal focus.
-  focusedTerminalId: z.string().nullable().optional().default(null),
+  focusedTerminalId: z.string().nullable(),
   lastActivityAt: z.string(),
   appVisible: z.boolean(),
   appVisibilityChangedAt: z.string().optional(),
@@ -3637,12 +3743,12 @@ export const UnsubscribeTerminalsRequestSchema = z.object({
   workspaceId: z.string().optional(),
 });
 
-export const CreateTerminalRequestSchema = z.object({
+// Reject retired ownership options before an unscoped command could reach the Host.
+export const CreateTerminalRequestSchema = z.strictObject({
   type: z.literal("terminal.create.request"),
   cwd: z.string(),
   workspaceId: z.string().optional(),
   name: z.string().optional(),
-  agentId: z.string().optional(),
   command: z.string().optional(),
   args: z.array(z.string()).optional(),
   // Initial PTY size. Added in v0.1.107; the app no longer sends it (the estimate cache that fed
@@ -3850,8 +3956,9 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   WorkspaceNotepadWriteRequestSchema,
   WorkspaceStorageGetRequestSchema,
   WorkspaceStorageScanRequestSchema,
+  WorkspaceStorageCompactRequestSchema,
+  WorkspaceStorageDoctorRequestSchema,
   DaemonGetStatusRequestSchema,
-  RelayStatusRequestSchema,
   PublicationStatusRequestSchema,
   PublicationAuthorizeRequestSchema,
   PublicationStopRequestSchema,
@@ -3944,6 +4051,12 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   CheckoutForgeGetCheckDetailsRequestSchema,
   CheckoutGithubGetCheckDetailsRequestSchema,
   CheckoutPrStatusRequestSchema,
+  CheckoutGithubBrowseRequestSchema,
+  CheckoutGithubChangeRequestSchema,
+  GithubAccountRequestSchema,
+  WorkspacePrFollowSetRequestSchema,
+  CheckoutPrDiffRequestSchema,
+  CheckoutPrRerunRequestSchema,
   PullRequestTimelineRequestSchema,
   CheckoutSwitchBranchRequestSchema,
   CheckoutRenameBranchRequestSchema,
@@ -3960,12 +4073,13 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   CreatePaseoWorktreeRequestSchema,
   SuperWorkspaceMemberAddRequestSchema,
   SuperWorkspaceMemberRemoveRequestSchema,
+  WorkspaceDirectoryApplyRequestSchema,
+  WorkspaceTurnRewindRequestSchema,
+  WorkspaceTurnForkRequestSchema,
   WorkspaceSetupStatusRequestSchema,
   WorkspaceSetupSubscribeRequestSchema,
   WorkspaceSetupSummaryRequestSchema,
   WorkspaceSetupRunRequestSchema,
-  LegacyListAvailableEditorsRequestSchema,
-  LegacyOpenInEditorRequestSchema,
   OpenProjectRequestSchema,
   ProjectAddRequestSchema,
   ProjectCreateDirectoryRequestSchema,
@@ -4230,6 +4344,7 @@ export const ServerInfoStatusPayloadSchema = z
         workspaceBotTicketAnswers: z.boolean().optional(),
         workspaceNotepad: z.boolean().optional(),
         workspaceStorage: z.boolean().optional(),
+        workspaceStorageMaintenance: z.boolean().optional(),
         workspaceBotFeishuSetup: z.boolean().optional(),
         workspaceBotLarkSetup: z.boolean().optional(),
         workspaceBotTelegramSetup: z.boolean().optional(),
@@ -4276,6 +4391,19 @@ export const ServerInfoStatusPayloadSchema = z
         // COMPAT(checkoutRebase): added in v0.2.26, remove gate after 2027-05-24.
         checkoutRebase: z.boolean().optional(),
         checkoutPrUpdate: z.boolean().optional(),
+        checkoutGithubBrowse: z.boolean().optional(),
+        checkoutGithubChange: z.boolean().optional(),
+        githubCache: z.boolean().optional(),
+        githubEditDeltas: z.boolean().optional(),
+        githubCheckParts: z.boolean().optional(),
+        githubEvents: z.boolean().optional(),
+        githubChoices: z.boolean().optional(),
+        githubCommits: z.boolean().optional(),
+        githubMerge: z.boolean().optional(),
+        githubAccount: z.boolean().optional(),
+        workspacePrFollowSet: z.boolean().optional(),
+        checkoutPrDiff: z.boolean().optional(),
+        checkoutPrRerun: z.boolean().optional(),
         // COMPAT(checkoutSetBase): added in v0.3.3, remove gate after 2027-06-01.
         checkoutSetBase: z.boolean().optional(),
         // COMPAT(checkoutGithubSetAutoMerge): added in v0.1.75 and retained as
@@ -4294,8 +4422,6 @@ export const ServerInfoStatusPayloadSchema = z
         // and github_search fallback after 2027-01-17 once the supported daemon
         // floor is >= v0.2.0.
         forgeSearch: z.boolean().optional(),
-        // COMPAT(daemonStatusRpc): added in v0.1.76, remove gate after 2026-11-18.
-        daemonStatusRpc: z.boolean().optional(),
         hostStats: z.boolean().optional(),
         onlineServiceSync: z.boolean().optional(),
         // COMPAT(daemonConfigReload): added in v0.4.0, remove gate after 2027-02-14.
@@ -4307,8 +4433,6 @@ export const ServerInfoStatusPayloadSchema = z
         pluginTimelineItems: z.boolean().optional(),
         // COMPAT(skillManagement): added in v0.4.0, remove gate after 2027-08-16.
         skillManagement: z.boolean().optional(),
-        // COMPAT(terminalRestoreModes): added in v0.1.81, remove gate after 2026-11-23.
-        "terminal-restore-modes": z.boolean().optional(),
         // COMPAT(terminalInputModeReplay): added in v0.2.6, remove gate after 2027-02-02.
         "terminal-input-mode-replay": z.boolean().optional(),
         // COMPAT(terminalSizeOwnership): added in v0.2.6, remove gate after 2027-02-02.
@@ -4319,7 +4443,6 @@ export const ServerInfoStatusPayloadSchema = z
         agentTimelinePromptIndex: z.boolean().optional(),
         // COMPAT(agentHistorySearch): added in v0.3.0, remove gate after 2027-02-07.
         agentHistorySearch: z.boolean().optional(),
-        // COMPAT(checkoutRefresh): added in v0.1.86, remove gate after 2026-11-29.
         checkoutRefresh: z.boolean().optional(),
         // COMPAT(workspaceMultiplicity): added in v0.1.97, drop the gate when floor >= v0.1.97
         workspaceMultiplicity: z.boolean().optional(),
@@ -4339,14 +4462,10 @@ export const ServerInfoStatusPayloadSchema = z
         // COMPAT(providerUsageLedger): added in v0.2.8, remove gate after 2027-02-11.
         providerUsageLedger: z.boolean().optional(),
         agentStatistics: z.boolean().optional(),
-        // COMPAT(agentDetach): added in v0.1.98, remove gate after 2026-12-19 once daemon floor >= v0.1.98.
         agentDetach: z.boolean().optional(),
         // COMPAT(agentThinkingUpdate): added in v0.2.4, remove gate after 2027-01-28.
         agentThinkingUpdate: z.boolean().optional(),
-        // COMPAT(daemonDiagnostics): added in v0.1.100, remove gate after 2026-12-25 once daemon floor >= v0.1.100.
         daemonDiagnostics: z.boolean().optional(),
-        // COMPAT(daemonSelfUpdate): added in v0.1.93, remove gate after 2026-12-13.
-        daemonSelfUpdate: z.boolean().optional(),
         // COMPAT(agentForkContext): added in v0.1.102, remove gate after 2026-12-28.
         agentForkContext: z.boolean().optional(),
         // COMPAT(agentForkContextCursor): added in v0.1.108, remove gate after 2027-01-14.
@@ -4398,6 +4517,11 @@ export const ServerInfoStatusPayloadSchema = z
         workspaceSuper: z.boolean().optional(),
         // Host can add and remove super workspace members (`workspace-super-members-v1`).
         workspaceSuperMembers: z.boolean().optional(),
+        // Host can write an isolated directory's changes to the original directory.
+        workspaceDirectoryApply: z.boolean().optional(),
+        // Turns in supported worktrees leave checkpoints that the host can rewind to and fork
+        // (`workspace-turn-checkpoints-v1`).
+        workspaceTurnCheckpoints: z.boolean().optional(),
         // COMPAT(selectiveAgentTimeline): added in v0.1.106, remove after 2027-01-12.
         selectiveAgentTimeline: z.boolean().optional(),
         agentTimelineCachedReads: z.boolean().optional(),
@@ -4556,56 +4680,52 @@ export const ArtifactMessageSchema = z.object({
   }),
 });
 
-export const ProjectCheckoutLiteNotGitPayloadSchema = z
-  .object({
-    cwd: z.string(),
-    isGit: z.literal(false),
-    currentBranch: z.null(),
-    remoteUrl: z.null(),
-    worktreeRoot: z.null().optional(),
-    isPaseoOwnedWorktree: z.literal(false),
-    mainRepoRoot: z.null(),
-  })
-  .transform((value) => ({
-    ...value,
-    worktreeRoot: null,
-  }));
+// COMPAT(0.5.0): accept the 0.3.x host's ownership key on inbound observations.
+// The compiled WebSocket validator keeps unknown keys, so strip the alias here.
+function readWorktreeOwnership(value: unknown): unknown {
+  if (!value || typeof value !== "object" || !("isPaseoOwnedWorktree" in value)) {
+    return value;
+  }
+  const { isPaseoOwnedWorktree, ...current } = value;
+  return "isManagedWorktree" in current
+    ? current
+    : { ...current, isManagedWorktree: isPaseoOwnedWorktree };
+}
 
-export const ProjectCheckoutLiteGitNonPaseoPayloadSchema = z
-  .object({
-    cwd: z.string(),
-    isGit: z.literal(true),
-    currentBranch: z.string().nullable(),
-    remoteUrl: z.string().nullable(),
-    worktreeRoot: z.string().optional(),
-    isPaseoOwnedWorktree: z.literal(false),
-    mainRepoRoot: z.string().nullable().optional().default(null),
-  })
-  .transform((value) => ({
-    ...value,
-    worktreeRoot: value.worktreeRoot ?? value.cwd,
-  }));
+export const ProjectCheckoutLiteNotGitPayloadSchema = z.object({
+  cwd: z.string(),
+  isGit: z.literal(false),
+  currentBranch: z.null(),
+  remoteUrl: z.null(),
+  worktreeRoot: z.null(),
+  isManagedWorktree: z.literal(false),
+  mainRepoRoot: z.null(),
+});
 
-export const ProjectCheckoutLiteGitPaseoPayloadSchema = z
-  .object({
-    cwd: z.string(),
-    isGit: z.literal(true),
-    currentBranch: z.string().nullable(),
-    remoteUrl: z.string().nullable(),
-    worktreeRoot: z.string().optional(),
-    isPaseoOwnedWorktree: z.literal(true),
+export const ProjectCheckoutLiteUnmanagedGitPayloadSchema = z.object({
+  cwd: z.string(),
+  isGit: z.literal(true),
+  currentBranch: z.string().nullable(),
+  remoteUrl: z.string().nullable(),
+  worktreeRoot: z.string(),
+  isManagedWorktree: z.literal(false),
+  mainRepoRoot: z.string().nullable(),
+});
+
+export const ProjectCheckoutLiteManagedGitPayloadSchema =
+  ProjectCheckoutLiteUnmanagedGitPayloadSchema.extend({
+    isManagedWorktree: z.literal(true),
     mainRepoRoot: z.string(),
-  })
-  .transform((value) => ({
-    ...value,
-    worktreeRoot: value.worktreeRoot ?? value.cwd,
-  }));
+  });
 
-export const ProjectCheckoutLitePayloadSchema = z.union([
-  ProjectCheckoutLiteNotGitPayloadSchema,
-  ProjectCheckoutLiteGitNonPaseoPayloadSchema,
-  ProjectCheckoutLiteGitPaseoPayloadSchema,
-]);
+export const ProjectCheckoutLitePayloadSchema = z.preprocess(
+  readWorktreeOwnership,
+  z.union([
+    ProjectCheckoutLiteNotGitPayloadSchema,
+    ProjectCheckoutLiteUnmanagedGitPayloadSchema,
+    ProjectCheckoutLiteManagedGitPayloadSchema,
+  ]),
+);
 
 export const ProjectPlacementPayloadSchema = z.object({
   projectKey: z.string(),
@@ -4619,6 +4739,7 @@ export const WorkspaceScriptHealthSchema = z.enum(["healthy", "unhealthy"]);
 
 export const WorkspaceScriptPayloadSchema = z.object({
   scriptName: z.string(),
+  runId: z.string().nullable().optional(),
   type: z.enum(["script", "service"]).optional().default("service"),
   hostname: z.string(),
   port: z.number().int().positive().nullable(),
@@ -4629,21 +4750,24 @@ export const WorkspaceScriptPayloadSchema = z.object({
 });
 
 const WorkspaceGitRuntimePayloadSchema = z
-  .object({
-    currentBranch: z.string().nullable().optional(),
-    remoteUrl: z.string().nullable().optional(),
-    isPaseoOwnedWorktree: z.boolean().optional(),
-    isDirty: z.boolean().nullable().optional(),
-    aheadBehind: z
-      .object({
-        ahead: z.number(),
-        behind: z.number(),
-      })
-      .nullable()
-      .optional(),
-    aheadOfOrigin: z.number().nullable().optional(),
-    behindOfOrigin: z.number().nullable().optional(),
-  })
+  .preprocess(
+    readWorktreeOwnership,
+    z.object({
+      currentBranch: z.string().nullable().optional(),
+      remoteUrl: z.string().nullable().optional(),
+      isManagedWorktree: z.boolean().optional(),
+      isDirty: z.boolean().nullable().optional(),
+      aheadBehind: z
+        .object({
+          ahead: z.number(),
+          behind: z.number(),
+        })
+        .nullable()
+        .optional(),
+      aheadOfOrigin: z.number().nullable().optional(),
+      behindOfOrigin: z.number().nullable().optional(),
+    }),
+  )
   .optional()
   .nullable();
 
@@ -4693,84 +4817,89 @@ export const WorkspaceGitHubRuntimePayloadSchema = z
   .optional()
   .nullable();
 
-export const WorkspaceDescriptorPayloadSchema = z
-  .object({
-    id: z.string(),
-    projectId: z.string(),
-    projectDisplayName: z.string(),
-    // COMPAT(projectCustomName): added in v0.1.76, drop the optional gate when floor >= v0.1.76.
-    // When the user has renamed a project, projectDisplayName carries the resolved
-    // value (customName) and projectCustomName mirrors the raw override so the
-    // settings UI can prefill its input and offer a "reset" action.
-    projectCustomName: z.string().nullable().optional(),
-    // Identifies the project's stored custom icon; null means automatic.
-    // COMPAT(projectCustomIcon): added in v0.2.0, remove after 2027-01-20.
-    projectCustomIconRevision: z.string().nullable().optional(),
-    projectRootPath: z.string(),
-    workspaceDirectory: z.string().optional(),
-    // COMPAT(worktreeSlug): added in v0.2.6, remove optional after 2027-01-31.
-    // Present only for Paseo-owned worktrees; this is the basename of their root directory.
-    worktreeSlug: z.string().optional(),
-    initialBranch: z.string().optional(),
-    projectKind: z.enum(["git", "non_git", "directory"]),
-    // COMPAT(workspaces): keep legacy directory workspace kind parseable.
-    workspaceKind: z.enum(["directory", "local_checkout", "checkout", "worktree"]),
-    // Present only for sandboxed worktrees; absent means Agents write unconfined.
-    sandbox: WorkspaceSandboxSchema.optional(),
-    // Present (true) only for read-only workspaces, whose Agents cannot write
-    // the project directory or the rest of the user's files.
-    readOnly: z.boolean().optional(),
-    // Present only for super workspaces, whose workspaceKind stays "directory":
-    // shipped clients parse that enum as closed.
-    superWorkspace: SuperWorkspaceSchema.optional(),
-    name: z.string(),
-    // COMPAT(workspaceTitles): added in v0.1.97, drop the optional gate when floor >= v0.1.97.
-    // When the user has titled a workspace, `name` carries the resolved value
-    // (title) and `title` mirrors the raw override so the rename UI can prefill
-    // its input and offer a "reset to branch name" action. Null means the name
-    // is derived from the branch/directory.
-    title: z.string().nullable().optional(),
-    // COMPAT(workspacePinning): added in v0.1.107, remove optional after 2027-01-12.
-    pinnedAt: z.string().nullable().optional(),
-    // COMPAT(workspaceLabels): added in v0.5.0, remove optional after 2027-08-14.
-    labels: z.array(z.string()).optional(),
-    archivingAt: z.string().nullable().optional().default(null),
-    status: WorkspaceStateBucketSchema,
-    // Best-effort workspace status entry timestamp. Old daemons omit the
-    // field; old clients treat missing and null equivalently. The transform
-    // coerces a missing field to `null` so downstream code never has to
-    // handle `undefined`.
-    statusEnteredAt: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? null),
-    activityAt: z.string().nullable(),
-    diffStat: z
-      .object({
-        additions: z.number(),
-        deletions: z.number(),
-      })
-      .nullable()
-      .optional(),
-    scripts: z.array(WorkspaceScriptPayloadSchema).default([]),
-    gitRuntime: WorkspaceGitRuntimePayloadSchema,
-    // COMPAT(githubRuntimeName): legacy wire-field name now carries
-    // forge-neutral runtime data. Introduce and migrate to a neutral
-    // forgeRuntime field before consumers stop using this name. Target cleanup
-    // after 2027-01-17 once the supported client floor is >= v0.2.0.
-    githubRuntime: WorkspaceGitHubRuntimePayloadSchema,
-    // COMPAT(forge): added in v0.2.0-beta.1. Treat an absent forge as GitHub
-    // until 2027-01-17; remove the consumer fallback once the supported daemon
-    // floor is >= v0.2.0.
-    forge: z.string().optional(),
-    project: ProjectPlacementPayloadSchema.optional(),
-    // COMPAT(directorySync): sequence of this latest directory projection.
-    syncSeq: z.number().int().positive().optional(),
-  })
-  .transform((workspace) => ({
-    ...workspace,
-    workspaceDirectory: workspace.workspaceDirectory ?? workspace.projectRootPath,
-  }));
+export const WorkspaceGithubSchema = z.object({
+  linkedWork: LinkedWorkSchema.nullish(),
+  prFollow: PrFollowSchema.nullish(),
+  agentId: z.string().nullish(),
+  archiveAt: z.number().nullish(),
+  archiveUrl: z.string().nullish(),
+});
+
+export const WorkspaceDescriptorPayloadSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  projectDisplayName: z.string(),
+  // COMPAT(projectCustomName): added in v0.1.76, drop the optional gate when floor >= v0.1.76.
+  // When the user has renamed a project, projectDisplayName carries the resolved
+  // value (customName) and projectCustomName mirrors the raw override so the
+  // settings UI can prefill its input and offer a "reset" action.
+  projectCustomName: z.string().nullable().optional(),
+  // Identifies the project's stored custom icon; null means automatic.
+  // COMPAT(projectCustomIcon): added in v0.2.0, remove after 2027-01-20.
+  projectCustomIconRevision: z.string().nullable().optional(),
+  projectRootPath: z.string(),
+  workspaceDirectory: z.string(),
+  github: WorkspaceGithubSchema.optional(),
+  // COMPAT(worktreeSlug): added in v0.2.6, remove optional after 2027-01-31.
+  // Present only for managed worktrees; this is the basename of their root directory.
+  worktreeSlug: z.string().optional(),
+  initialBranch: z.string().optional(),
+  projectKind: z.enum(["git", "non_git"]),
+  workspaceKind: z.enum(["directory", "local_checkout", "worktree"]),
+  // Present only for sandboxed worktrees; absent means Agents write unconfined.
+  sandbox: WorkspaceSandboxSchema.optional(),
+  // Present (true) only for read-only workspaces, whose Agents cannot write
+  // the project directory or the rest of the user's files.
+  readOnly: z.boolean().optional(),
+  // Present only for super workspaces, whose workspaceKind stays "directory":
+  // shipped clients parse that enum as closed.
+  superWorkspace: SuperWorkspaceSchema.optional(),
+  // Present only on an isolated copy of a directory outside Git.
+  isolatedDirectory: IsolatedDirectorySchema.optional(),
+  name: z.string(),
+  // COMPAT(workspaceTitles): added in v0.1.97, drop the optional gate when floor >= v0.1.97.
+  // When the user has titled a workspace, `name` carries the resolved value
+  // (title) and `title` mirrors the raw override so the rename UI can prefill
+  // its input and offer a "reset to branch name" action. Null means the name
+  // is derived from the branch/directory.
+  title: z.string().nullable().optional(),
+  // COMPAT(workspacePinning): added in v0.1.107, remove optional after 2027-01-12.
+  pinnedAt: z.string().nullable().optional(),
+  // COMPAT(workspaceLabels): added in v0.5.0, remove optional after 2027-08-14.
+  labels: z.array(z.string()).optional(),
+  archivingAt: z.string().nullable().optional().default(null),
+  status: WorkspaceStateBucketSchema,
+  // Best-effort workspace status entry timestamp. Old daemons omit the
+  // field; old clients treat missing and null equivalently. The transform
+  // coerces a missing field to `null` so downstream code never has to
+  // handle `undefined`.
+  statusEnteredAt: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? null),
+  activityAt: z.string().nullable(),
+  diffStat: z
+    .object({
+      additions: z.number(),
+      deletions: z.number(),
+    })
+    .nullable()
+    .optional(),
+  scripts: z.array(WorkspaceScriptPayloadSchema).default([]),
+  gitRuntime: WorkspaceGitRuntimePayloadSchema,
+  // COMPAT(githubRuntimeName): legacy wire-field name now carries
+  // forge-neutral runtime data. Introduce and migrate to a neutral
+  // forgeRuntime field before consumers stop using this name. Target cleanup
+  // after 2027-01-17 once the supported client floor is >= v0.2.0.
+  githubRuntime: WorkspaceGitHubRuntimePayloadSchema,
+  // COMPAT(forge): added in v0.2.0-beta.1. Treat an absent forge as GitHub
+  // until 2027-01-17; remove the consumer fallback once the supported daemon
+  // floor is >= v0.2.0.
+  forge: z.string().optional(),
+  project: ProjectPlacementPayloadSchema.optional(),
+  // COMPAT(directorySync): sequence of this latest directory projection.
+  syncSeq: z.number().int().positive().optional(),
+});
 
 export const AgentUpdateMessageSchema = z.object({
   type: z.literal("agent.update"),
@@ -4926,7 +5055,7 @@ export const WorkspaceProjectDescriptorPayloadSchema = z.object({
   // COMPAT(projectIconCache): added in v0.2.7, remove optional after 2027-02-12.
   projectIconRevision: z.string().optional(),
   projectRootPath: z.string(),
-  projectKind: z.enum(["git", "non_git", "directory"]),
+  projectKind: z.enum(["git", "non_git"]),
   // COMPAT(directorySync): sequence of this latest directory projection.
   syncSeq: z.number().int().positive().optional(),
 });
@@ -5365,29 +5494,6 @@ export const WorkspaceScriptStartResponseMessageSchema = z.object({
 export const WorkspaceScriptStopResponseMessageSchema = z.object({
   type: z.literal("workspace.script.stop.response"),
   payload: WorkspaceScriptOperationPayloadSchema,
-});
-
-// COMPAT(desktopEditorBridge): added in v0.1.88, remove after 2026-12-03 once old clients no longer parse daemon editor RPC responses.
-export const LegacyListAvailableEditorsResponseMessageSchema = z.object({
-  type: z.literal("editor.available.list.response"),
-  payload: z.object({
-    requestId: z.string(),
-    editors: z.array(
-      z.object({
-        id: z.string().trim().min(1),
-        label: z.string(),
-      }),
-    ),
-    error: z.string().nullable(),
-  }),
-});
-
-export const LegacyOpenInEditorResponseMessageSchema = z.object({
-  type: z.literal("editor.open.response"),
-  payload: z.object({
-    requestId: z.string(),
-    error: z.string().nullable(),
-  }),
 });
 
 export const ArchiveWorkspaceResponseMessageSchema = z.object({
@@ -5901,16 +6007,6 @@ export const DaemonGetStatusResponseSchema = z.object({
       nodePath: z.string(),
       startedAt: z.string().nullable().optional(),
       listen: z.string().nullable(),
-      relay: z
-        .object({
-          enabled: z.boolean(),
-          endpoint: z.string(),
-          publicEndpoint: z.string(),
-          useTls: z.boolean(),
-          publicUseTls: z.boolean(),
-        })
-        .nullable()
-        .optional(),
       providers: z.array(
         z.object({
           provider: z.string(),
@@ -6083,7 +6179,7 @@ const CheckoutStatusCommonSchema = z.object({
 
 const CheckoutStatusNotGitSchema = CheckoutStatusCommonSchema.extend({
   isGit: z.literal(false),
-  isPaseoOwnedWorktree: z.literal(false),
+  isManagedWorktree: z.literal(false),
   repoRoot: z.null(),
   currentBranch: z.null(),
   isDirty: z.null(),
@@ -6093,11 +6189,13 @@ const CheckoutStatusNotGitSchema = CheckoutStatusCommonSchema.extend({
   behindOfOrigin: z.null(),
   hasRemote: z.boolean(),
   remoteUrl: z.null(),
+  // Whether the host can make an isolated copy of this directory. Absent on older hosts.
+  canIsolateDirectory: z.boolean().optional(),
 });
 
-const CheckoutStatusGitNonPaseoSchema = CheckoutStatusCommonSchema.extend({
+const CheckoutStatusUnmanagedGitSchema = CheckoutStatusCommonSchema.extend({
   isGit: z.literal(true),
-  isPaseoOwnedWorktree: z.literal(false),
+  isManagedWorktree: z.literal(false),
   repoRoot: z.string(),
   mainRepoRoot: z.string().nullable().optional().default(null),
   currentBranch: z.string().nullable(),
@@ -6110,9 +6208,9 @@ const CheckoutStatusGitNonPaseoSchema = CheckoutStatusCommonSchema.extend({
   remoteUrl: z.string().nullable(),
 });
 
-const CheckoutStatusGitPaseoSchema = CheckoutStatusCommonSchema.extend({
+const CheckoutStatusManagedGitSchema = CheckoutStatusCommonSchema.extend({
   isGit: z.literal(true),
-  isPaseoOwnedWorktree: z.literal(true),
+  isManagedWorktree: z.literal(true),
   repoRoot: z.string(),
   mainRepoRoot: z.string(),
   currentBranch: z.string().nullable(),
@@ -6125,13 +6223,18 @@ const CheckoutStatusGitPaseoSchema = CheckoutStatusCommonSchema.extend({
   remoteUrl: z.string().nullable(),
 });
 
+const CheckoutStatusPayloadSchema = z.preprocess(
+  readWorktreeOwnership,
+  z.union([
+    CheckoutStatusNotGitSchema,
+    CheckoutStatusUnmanagedGitSchema,
+    CheckoutStatusManagedGitSchema,
+  ]),
+);
+
 export const CheckoutStatusResponseSchema = z.object({
   type: z.literal("checkout.status.get.response"),
-  payload: z.union([
-    CheckoutStatusNotGitSchema,
-    CheckoutStatusGitNonPaseoSchema,
-    CheckoutStatusGitPaseoSchema,
-  ]),
+  payload: CheckoutStatusPayloadSchema,
 });
 
 const CheckoutPrGithubAutoMergeRequestSchema = z
@@ -6268,13 +6371,7 @@ const CheckoutStatusUpdateMetadataSchema = z.object({
 
 export const CheckoutStatusUpdateSchema = z.object({
   type: z.literal("checkout.status.update"),
-  payload: z
-    .union([
-      CheckoutStatusNotGitSchema,
-      CheckoutStatusGitNonPaseoSchema,
-      CheckoutStatusGitPaseoSchema,
-    ])
-    .and(CheckoutStatusUpdateMetadataSchema),
+  payload: CheckoutStatusPayloadSchema.and(CheckoutStatusUpdateMetadataSchema),
 });
 
 const CheckoutDiffSubscriptionPayloadSchema = z.object({
@@ -6536,6 +6633,8 @@ const CheckoutPipelineSchema = z.object({
 });
 
 export const CheckoutGithubCheckDetailsSchema = z.object({
+  logTail: z.string().optional(),
+  logTruncated: z.boolean().optional(),
   checkRunId: z.number(),
   workflowRunId: z.number().nullable().optional(),
   name: z.string(),
@@ -6550,6 +6649,9 @@ export const CheckoutGithubCheckDetailsSchema = z.object({
       text: z.string().nullable().optional(),
     })
     .nullable()
+    .optional(),
+  steps: z
+    .array(z.object({ name: z.string(), status: z.string(), duration: z.string().nullable() }))
     .optional(),
   annotations: z.array(CheckoutGithubCheckAnnotationSchema).optional().default([]),
   failedJobs: z.array(CheckoutGithubCheckJobSchema).optional().default([]),
@@ -6683,12 +6785,122 @@ export const PullRequestTimelineItemSchema = z.preprocess(
   ]),
 );
 
+export const CheckoutGithubBrowseResponseSchema = z.object({
+  type: z.literal("checkout.github.browse.response"),
+  payload: z.object({
+    cachedAt: z.number().optional(),
+    requestId: z.string(),
+    data: z.unknown(),
+    error: CheckoutErrorSchema.nullable(),
+  }),
+});
+export const CheckoutGithubChangeResponseSchema = z.object({
+  type: z.literal("checkout.github.change.response"),
+  payload: z.object({
+    requestId: z.string(),
+    data: z.unknown(),
+    error: CheckoutErrorSchema.nullable(),
+  }),
+});
+export const GithubAccountResponseSchema = z.object({
+  type: z.literal("github.account.response"),
+  payload: z.object({
+    requestId: z.string(),
+    data: z.unknown(),
+    error: CheckoutErrorSchema.nullable(),
+  }),
+});
+export const WorkspacePrFollowSetResponseSchema = z.object({
+  type: z.literal("workspace.pr_follow.set.response"),
+  payload: z.object({ requestId: z.string(), accepted: z.boolean() }),
+});
+export const CheckoutPrDiffResponseSchema = z.object({
+  type: z.literal("checkout.pr.diff.response"),
+  payload: CheckoutDiffGetResponseSchema.shape.payload.extend({
+    source: z.string().optional(),
+  }),
+});
+export const CheckoutPrRerunResponseSchema = CheckoutPrMergeResponseSchema.extend({
+  type: z.literal("checkout.pr.rerun.response"),
+});
+
+const MergeMethod = z.enum(["MERGE", "REBASE", "SQUASH"]);
+const ReviewSummarySchema = z.object({
+  events: z
+    .array(
+      z.object({
+        id: z.string(),
+        kind: z.string(),
+        at: z.string(),
+        actor: z.string().nullish(),
+        text: z.string(),
+        url: z.string().nullish(),
+        color: z.string().nullish(),
+      }),
+    )
+    .optional()
+    .catch(undefined),
+  earlierEvents: z.boolean().optional(),
+  createdAt: z.string().nullish(),
+  commitCount: z.number().int().nonnegative().nullish(),
+  headOwner: z.string().nullish(),
+  baseOwner: z.string().nullish(),
+  authorAssociation: z.string().nullish(),
+  associations: z.record(z.string(), z.string()).optional(),
+  quota: z.object({ remaining: z.number(), limit: z.number() }).optional(),
+  merge: z
+    .object({
+      allowed: z.array(MergeMethod),
+      preferred: MergeMethod.nullish(),
+      state: z.string(),
+      write: z.boolean(),
+      canReady: z.boolean(),
+      canUpdate: z.boolean(),
+      canReopen: z.boolean(),
+      canDelete: z.boolean(),
+      canEnableAuto: z.boolean(),
+      canDisableAuto: z.boolean(),
+      autoBy: z.string().nullish(),
+      autoMethod: MergeMethod.nullish(),
+      by: z.string().nullish(),
+      at: z.string().nullish(),
+      oid: z.string().nullish(),
+      squashTitle: z.string().nullish(),
+      squashBody: z.string().nullish(),
+      mergeTitle: z.string().nullish(),
+      mergeBody: z.string().nullish(),
+    })
+    .optional()
+    .catch(undefined),
+  viewed: z.array(z.string()).optional(),
+  url: z.string(),
+  headSha: z.string(),
+  baseSha: z.string(),
+  body: z.string().nullable(),
+  author: z.string().nullable(),
+  updatedAt: z.string(),
+  additions: z.number(),
+  deletions: z.number(),
+  changedFiles: z.number(),
+  reviewers: z.record(z.string(), z.string()),
+  assignees: z.array(z.string()),
+  labels: z.array(z.object({ name: z.string(), color: z.string() })),
+  issues: z.array(z.object({ number: z.number(), title: z.string(), url: z.string() })),
+  bots: z.array(z.string()),
+  threads: z.record(
+    z.string(),
+    z.object({ side: z.enum(["LEFT", "RIGHT"]).nullish(), patch: z.string() }),
+  ),
+});
+
 export const PullRequestTimelineResponseSchema = z.object({
   type: z.literal("checkout.pr.timeline.response"),
   payload: z
     .object({
       cwd: z.string().optional().default(""),
       prNumber: z.number().nullable().optional().default(null),
+      cachedAt: z.number().optional(),
+      summary: ReviewSummarySchema.optional().catch(undefined),
       items: z.array(PullRequestTimelineItemSchema).optional().default([]),
       truncated: z.boolean().optional().default(false),
       error: PullRequestTimelineErrorSchema.nullable().optional().default(null),
@@ -6868,8 +7080,8 @@ export const PaseoWorktreeArchiveResponseSchema = z.object({
   }),
 });
 
-const SuperWorkspaceMemberResultSchema = z.object({
-  // The updated workspace, or null when the edit failed.
+const WorkspaceResultSchema = z.object({
+  // The changed or created workspace, or null after a failure.
   workspace: WorkspaceDescriptorPayloadSchema.nullable(),
   error: z.string().nullable(),
   errorCode: z.string().optional(),
@@ -6878,12 +7090,17 @@ const SuperWorkspaceMemberResultSchema = z.object({
 
 export const SuperWorkspaceMemberAddResponseSchema = z.object({
   type: z.literal("workspace.member.add.response"),
-  payload: SuperWorkspaceMemberResultSchema,
+  payload: WorkspaceResultSchema,
 });
 
 export const SuperWorkspaceMemberRemoveResponseSchema = z.object({
   type: z.literal("workspace.member.remove.response"),
-  payload: SuperWorkspaceMemberResultSchema,
+  payload: WorkspaceResultSchema,
+});
+
+export const WorkspaceTurnForkResponseSchema = z.object({
+  type: z.literal("workspace.turn.fork.response"),
+  payload: WorkspaceResultSchema,
 });
 
 export const CreatePaseoWorktreeResponseSchema = z.object({
@@ -7770,8 +7987,6 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   WorkspaceScriptListResponseMessageSchema,
   WorkspaceScriptStartResponseMessageSchema,
   WorkspaceScriptStopResponseMessageSchema,
-  LegacyListAvailableEditorsResponseMessageSchema,
-  LegacyOpenInEditorResponseMessageSchema,
   ArchiveWorkspaceResponseMessageSchema,
   FetchAgentResponseMessageSchema,
   AgentTimelineExportResponseMessageSchema,
@@ -7807,8 +8022,9 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   WorkspaceNotepadWriteResponseSchema,
   WorkspaceStorageGetResponseSchema,
   WorkspaceStorageScanResponseSchema,
+  WorkspaceStorageCompactResponseSchema,
+  WorkspaceStorageDoctorResponseSchema,
   DaemonGetStatusResponseSchema,
-  RelayStatusResponseSchema,
   PublicationStatusResponseSchema,
   PublicationAuthorizeResponseSchema,
   PublicationStopResponseSchema,
@@ -7847,6 +8063,10 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   CloseItemsResponseSchema,
   CheckoutStatusResponseSchema,
   CheckoutStatusUpdateSchema,
+  z.object({
+    type: z.literal("checkout.github.changed"),
+    payload: z.object({ url: z.string(), changes: z.number().int() }),
+  }),
   CheckoutDiffGetResponseSchema,
   SubscribeCheckoutDiffResponseSchema,
   CheckoutDiffUpdateSchema,
@@ -7870,6 +8090,12 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   CheckoutForgeGetCheckDetailsResponseSchema,
   CheckoutGithubGetCheckDetailsResponseSchema,
   CheckoutPrStatusResponseSchema,
+  CheckoutGithubBrowseResponseSchema,
+  CheckoutGithubChangeResponseSchema,
+  GithubAccountResponseSchema,
+  WorkspacePrFollowSetResponseSchema,
+  CheckoutPrDiffResponseSchema,
+  CheckoutPrRerunResponseSchema,
   PullRequestTimelineResponseSchema,
   CheckoutSwitchBranchResponseSchema,
   CheckoutRenameBranchResponseSchema,
@@ -7886,6 +8112,9 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   CreatePaseoWorktreeResponseSchema,
   SuperWorkspaceMemberAddResponseSchema,
   SuperWorkspaceMemberRemoveResponseSchema,
+  WorkspaceDirectoryApplyResponseSchema,
+  WorkspaceTurnRewindResponseSchema,
+  WorkspaceTurnForkResponseSchema,
   FileExplorerResponseSchema,
   FileSubscribeResponseSchema,
   FileUnsubscribeResponseSchema,
@@ -8082,6 +8311,18 @@ export type CheckoutGithubGetCheckDetailsResponse = z.infer<
 export type PullRequestMergeable = z.infer<typeof CheckoutPrStatusSchema>["mergeable"];
 export type CheckoutPrStatusResponse = z.infer<typeof CheckoutPrStatusResponseSchema>;
 export type PullRequestTimelineItem = z.infer<typeof PullRequestTimelineItemSchema>;
+export type CheckoutGithubBrowseRequest = z.infer<typeof CheckoutGithubBrowseRequestSchema>;
+export type CheckoutGithubBrowseResponse = z.infer<typeof CheckoutGithubBrowseResponseSchema>;
+export type CheckoutGithubChangeRequest = z.infer<typeof CheckoutGithubChangeRequestSchema>;
+export type CheckoutGithubChangeResponse = z.infer<typeof CheckoutGithubChangeResponseSchema>;
+export type GithubAccountRequest = z.infer<typeof GithubAccountRequestSchema>;
+export type GithubAccountResponse = z.infer<typeof GithubAccountResponseSchema>;
+export type WorkspacePrFollowSetRequest = z.infer<typeof WorkspacePrFollowSetRequestSchema>;
+export type WorkspacePrFollowSetResponse = z.infer<typeof WorkspacePrFollowSetResponseSchema>;
+export type CheckoutPrDiffRequest = z.infer<typeof CheckoutPrDiffRequestSchema>;
+export type CheckoutPrDiffResponse = z.infer<typeof CheckoutPrDiffResponseSchema>;
+export type CheckoutPrRerunRequest = z.infer<typeof CheckoutPrRerunRequestSchema>;
+export type CheckoutPrRerunResponse = z.infer<typeof CheckoutPrRerunResponseSchema>;
 export type PullRequestTimelineResponse = z.infer<typeof PullRequestTimelineResponseSchema>;
 export type CheckoutSwitchBranchResponse = z.infer<typeof CheckoutSwitchBranchResponseSchema>;
 export type StashSaveResponse = z.infer<typeof StashSaveResponseSchema>;

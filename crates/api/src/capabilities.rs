@@ -20,7 +20,6 @@ pub(super) fn implemented_methods() -> impl Iterator<Item = model::methods::Meth
         .chain(filesystem::implemented_methods())
         .chain(provider::implemented_methods())
         .chain(terminal::implemented_methods())
-        .chain(relay::rpc::METHODS.iter().copied())
         .chain(crate::publication::METHODS.iter().copied())
         .chain(crate::shares::rpc::METHODS.iter().copied())
 }
@@ -32,6 +31,13 @@ const FEATURES: &[&str] = &[
     "workspace-browser-tools-v1",
     "workspace-bots-v2",
     "github-app-slug-discovery-v1",
+    "github-merge-v1",
+    "github-cache-v1",
+    "github-check-parts-v1",
+    "github-edit-deltas-v1",
+    "github-events-v1",
+    "github-choices-v1",
+    "github-commits-v1",
     // Separate agent creation and management groups, and Workspace creation (ADR-1046).
     "workspace-bot-permission-groups-v1",
     // `manageScope` in Bot permissions limits management to the Bot's own Agents (ADR-1075).
@@ -58,6 +64,9 @@ const FEATURES: &[&str] = &[
     // `workspace.member.add` and `workspace.member.remove` edit the projects of a super
     // workspace (ADR-1236).
     "workspace-super-members-v1",
+    // `workspace.turn.rewind` and `workspace.turn.fork` use the checkpoints that turns in
+    // LayerFS worktrees leave in the Timeline (ADR-1278).
+    "workspace-turn-checkpoints-v1",
 ];
 
 /// macOS and Linux can confine Agent writes (ADR-215, ADR-340); other hosts reject sandboxed

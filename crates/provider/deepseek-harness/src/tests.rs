@@ -1,5 +1,7 @@
 #[cfg(unix)]
 mod execution;
+#[cfg(unix)]
+mod idle_release;
 
 use std::collections::BTreeMap;
 use std::time::Duration;

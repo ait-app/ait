@@ -231,6 +231,9 @@ pub(in super::super) fn check_details(
         })
         .collect();
     Ok(CheckDetails {
+        log_tail: None,
+        log_truncated: None,
+        steps: Vec::new(),
         check_run_id: numeric_id(&serial),
         workflow_run_id: None,
         name: format!("Build {serial}"),

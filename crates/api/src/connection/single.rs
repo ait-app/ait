@@ -463,9 +463,10 @@ fn lane(message: &Incoming) -> usize {
 /// Owner-declared methods that run long checkout, clone or skill installation work keep the
 /// file-operation lane, so they cannot block ordinary directory reads or native Agent requests.
 fn file_operation(method: &str) -> bool {
-    const PREFIXES: [&str; 5] = [
+    const PREFIXES: [&str; 6] = [
         "agent.skills.",
         "workspace.worktree.",
+        "workspace.directory.",
         "workspace.recovery.",
         "workspace.github.",
         "project.github.",

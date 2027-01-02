@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   archiveOptimistically: vi.fn(),
   toastError: vi.fn(),
   scan: vi.fn(),
+  compact: vi.fn(),
+  doctor: vi.fn(),
 }));
 
 vi.mock("./queries", () => ({ useWorkspaceStorage: () => mocks.hook }));
@@ -86,11 +88,20 @@ function show(storage: WorkspaceStorage | null, hook: Record<string, unknown> = 
     storage,
     connected: true,
     supported: true,
+    maintenanceSupported: true,
     restricted: false,
     loading: false,
     scanning: storage?.state === "scanning",
     error: null,
     scan: mocks.scan,
+    compacting: false,
+    compactResult: null,
+    compactError: null,
+    compact: mocks.compact,
+    checking: false,
+    doctorResult: null,
+    doctorError: null,
+    doctor: mocks.doctor,
     ...hook,
   };
 }
@@ -140,6 +151,8 @@ beforeEach(async () => {
   mocks.workspaces = new Map();
   mocks.hydrated = true;
   mocks.scan.mockReset();
+  mocks.compact.mockReset();
+  mocks.doctor.mockReset();
   mocks.confirmDialog.mockReset().mockResolvedValue(true);
   mocks.archiveOptimistically.mockReset().mockImplementation(async ({ workspace: target }) => {
     mocks.workspaces.delete(target.workspaceId);
@@ -433,6 +446,33 @@ describe("archiving one workspace", () => {
         "This workspace has uncommitted changes. They are deleted with the folder.",
         COMMITS_STAY,
       ].join("\n\n"),
+    );
+  });
+
+  it("warns that an isolated directory's changes may not be in the original", async () => {
+    const isolatedDirectory = { sourceDirectory: "/work/notes" };
+    known(workspace("copy", { workspaceKind: "directory", isolatedDirectory }));
+    show(complete([entry("copy", 6 * GIB)]));
+    page();
+    expect(await archiveRow("copy")).toBe(
+      [
+        CLOSES,
+        "Archiving deletes /worktrees/copy and frees 6 GiB.",
+        "This isolated copy is removed from disk. Changes that were not applied to /work/notes are lost.",
+      ].join("\n\n"),
+    );
+  });
+
+  it("warns about the changes of selected isolated directories", async () => {
+    const isolatedDirectory = { sourceDirectory: "/work/notes" };
+    known(workspace("copy", { workspaceKind: "directory", isolatedDirectory }));
+    show(complete([entry("copy", 6 * GIB)]));
+    page();
+    fireEvent.click(screen.getByTestId("workspace-storage-select-copy"));
+    fireEvent.click(screen.getByTestId("workspace-storage-archive-selected"));
+    await waitFor(() => expect(mocks.confirmDialog).toHaveBeenCalledOnce());
+    expect(mocks.confirmDialog.mock.calls[0]?.[0].message).toContain(
+      "Changes that were not applied to the original folders are lost: copy",
     );
   });
 
@@ -902,5 +942,121 @@ describe("archiving the selected workspaces", () => {
     expect(message).toContain(`${EVERYTHING_IN_THEM}: combo`);
     expect(message).not.toContain("repositories of their own");
     expect(message).toContain(COMMITS_STAY);
+  });
+});
+
+describe("shared storage card and row hints", () => {
+  const pool = {
+    pool: "repo-pool-1",
+    physicalBytes: 2 * GIB,
+    logicalBytes: 10 * GIB,
+    storedBytes: 1.5 * GIB,
+    reusableBytes: 0.5 * GIB,
+    activeWorkspaces: 2,
+    needsCompact: true,
+  };
+
+  it("shows deduplicated metrics, actions, feedback, and shared storage hints on rows", () => {
+    known(workspace("wt-a"), workspace("wt-b"));
+    show(
+      {
+        ...complete([
+          entry("wt-a", 5 * GIB, { sharedPool: "repo-pool-1" }),
+          entry("wt-b", 5 * GIB, { sharedPool: "repo-pool-1" }),
+        ]),
+        sharedPools: [pool],
+      },
+      {
+        compactResult: [
+          {
+            pool: "repo-pool-1",
+            freedBytes: 0.5 * GIB,
+            physicalBytesBefore: 2 * GIB,
+            physicalBytesAfter: 1.5 * GIB,
+            busyWorkspaces: 0,
+          },
+        ],
+        doctorResult: [{ pool: "repo-pool-1", ok: true }],
+      },
+    );
+    page();
+
+    expect(text("workspace-storage-shared-logical")).toBe("10 GiB");
+    expect(text("workspace-storage-shared-physical")).toBe("2 GiB");
+    expect(text("workspace-storage-shared-saved")).toBe("8 GiB (80%)");
+    expect(text("workspace-storage-shared-reclaimable")).toBe("512 MiB");
+    expect(text("workspace-storage-shared-needs-compact")).toContain("Compaction is recommended");
+    expect(text("workspace-storage-shared-compact-result")).toBe(
+      "Compaction complete: freed 512 MiB (2 GiB → 1.5 GiB).",
+    );
+    expect(text("workspace-storage-shared-doctor-result")).toBe("Health check passed.");
+    expect(text("workspace-storage-shared-hint-wt-a")).toContain("Shares deduplicated storage");
+
+    // The pool's id is internal to the host.
+    expect(document.body.textContent).not.toContain("repo-pool-1");
+
+    fireEvent.click(screen.getByTestId("workspace-storage-shared-compact"));
+    expect(mocks.compact).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByTestId("workspace-storage-shared-doctor"));
+    expect(mocks.doctor).toHaveBeenCalledOnce();
+  });
+
+  it("reports unhealthy doctor issues and hides maintenance buttons on older daemons", () => {
+    known(workspace("wt-a"));
+    show(
+      {
+        ...complete([entry("wt-a", 5 * GIB, { sharedPool: "repo-pool-1" })]),
+        sharedPools: [pool],
+      },
+      {
+        maintenanceSupported: false,
+        doctorResult: [{ pool: "repo-pool-1", ok: false, message: "corrupt pack" }],
+      },
+    );
+    page();
+
+    expect(screen.queryByTestId("workspace-storage-shared-compact")).toBeNull();
+    expect(screen.queryByTestId("workspace-storage-shared-doctor")).toBeNull();
+    expect(text("workspace-storage-shared-doctor-result")).toBe(
+      "Health check found issues: corrupt pack",
+    );
+  });
+
+  it("lists each doctor message once and never the id of a failed pool", () => {
+    const failed = (id: string, message?: string) => ({ pool: id, ok: false, message });
+    const result = (...doctorResult: ReturnType<typeof failed>[]) => {
+      show({ ...complete([]), sharedPools: [pool] }, { doctorResult });
+      const { unmount } = page();
+      const shown = text("workspace-storage-shared-doctor-result");
+      unmount();
+      return shown;
+    };
+
+    expect(
+      result(
+        failed("p1", "corrupt pack"),
+        failed("p2", " corrupt pack "),
+        failed("p3", "disk full"),
+      ),
+    ).toBe("Health check found issues: corrupt pack; disk full");
+    expect(result(failed("p1"), failed("p2", "disk full"))).toBe(
+      "Health check found issues: disk full",
+    );
+    expect(result(failed("p1"), failed("p2", " "))).toBe(
+      "Health check found issues. See the host's log for details.",
+    );
+  });
+
+  it("counts the workspaces that use shared storage", () => {
+    const subtitle = (activeWorkspaces: number) => {
+      show({ ...complete([]), sharedPools: [{ ...pool, activeWorkspaces }] });
+      const { unmount } = page();
+      const shown = text("workspace-storage-shared-card");
+      unmount();
+      return shown;
+    };
+
+    expect(subtitle(1)).toContain("1 workspace using deduplicated storage");
+    expect(subtitle(2)).toContain("2 workspaces using deduplicated storage");
   });
 });

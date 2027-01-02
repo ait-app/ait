@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import { Platform } from "react-native";
 import { create } from "zustand";
-import type { RelayStatus } from "@ait/protocol/relay";
 import type { DeviceAuthorization, PublicationStatus } from "@ait/protocol/publication";
 import { getDesktopHost } from "@/desktop/host";
 import { getDesktopDaemonStatus } from "@/desktop/daemon/desktop-daemon";
@@ -12,11 +11,10 @@ import { serializeNativeAccountCommand, useAccountState } from "./account-state"
 export interface HostSyncState {
   enabled: boolean;
   busy: boolean;
-  status: RelayStatus | null;
   publication?: PublicationStatus;
   error: string | null;
 }
-const EMPTY_STATE: HostSyncState = { enabled: false, busy: false, status: null, error: null };
+const EMPTY_STATE: HostSyncState = { enabled: false, busy: false, error: null };
 export const useOnlineServiceHostSync = create<{ hosts: Record<string, HostSyncState> }>(() => ({
   hosts: {},
 }));
@@ -101,13 +99,6 @@ function publicationState(publication: PublicationStatus): Partial<HostSyncState
       "protocol_error",
       "storage_error",
     ].includes(publication.management?.phase ?? ""),
-    status: {
-      serverId: publication.serverId,
-      instanceId: publication.instanceId,
-      platform: publication.platform,
-      management: publication.management,
-      status: { ...publication.hub.status, epoch: null },
-    },
   };
 }
 
@@ -122,18 +113,17 @@ export async function synchronizeOnlineServiceHost(
   if (!client?.isConnected) return;
   const previous = useOnlineServiceHostSync.getState().hosts[serverId] ?? EMPTY_STATE;
   // Explicit actions and the first status load show progress; later refreshes stay quiet.
-  const visible = (enable && !options?.automatic) || (!previous.status && !previous.error);
+  const visible = (enable && !options?.automatic) || (!previous.publication && !previous.error);
   await exclusive(serverId, visible, async (current) => {
-    const status = await client.getOnlineServiceStatus();
-    if (status.serverId !== serverId)
+    let publication = await client.getPublicationStatus();
+    if (publication.serverId !== serverId)
       throw new Error("The host identity has changed. Reconnect first.");
     if (current !== generation) return;
-    if (!status.management?.autonomous) {
-      update(serverId, { status, enabled: false, publication: undefined, error: null });
+    if (!publication.management?.autonomous) {
+      update(serverId, { publication, enabled: false, error: null });
       if (enable) throw new Error("Update the host to use daemon-owned publication.");
       return;
     }
-    let publication = await client.getPublicationStatus();
     const phase = publication.management?.phase;
     if (phase === "disconnected") handoffs.delete(serverId);
     const needsAuthorization = [
@@ -155,8 +145,8 @@ export async function synchronizeOnlineServiceHost(
       }
       const approved = await hostCommand("account_host_sync", {
         serverId,
-        instanceId: status.instanceId,
-        platform: status.platform,
+        instanceId: publication.instanceId,
+        platform: publication.platform,
         name,
         needsAuthorization: needsAuthorization && !authorization,
         ...(!options?.automatic ? { enableBuiltInDaemon: true } : {}),
@@ -180,7 +170,8 @@ export async function disconnectOnlineServiceHost(serverId: string): Promise<voi
   const client = getHostRuntimeStore().getClient(serverId);
   if (!client?.isConnected) return;
   await exclusive(serverId, true, async (current) => {
-    const currentStatus = await client.getOnlineServiceStatus();
+    const currentStatus = await client.getPublicationStatus();
+    if (current !== generation) return;
     if (currentStatus.serverId !== serverId)
       throw new Error("The host identity has changed. Reconnect first.");
     if (!currentStatus.management?.autonomous)
@@ -259,7 +250,6 @@ export function reconcileOnlineServiceHostsAfterLogout(serverIds: readonly strin
           ...state,
           busy: false,
           enabled: state.publication ? state.enabled : serverIds.includes(serverId),
-          status: state.publication || serverIds.includes(serverId) ? state.status : null,
         },
       ]),
     ),

@@ -86,6 +86,16 @@ async fn settled(runner: &mut dyn SideQuestions) -> SideTopic {
 }
 
 #[tokio::test]
+async fn unsupported_cli_is_rejected_before_starting_a_side_server() {
+    let fixture = Fixture::new("old-cli");
+    assert!(matches!(
+        fixture.client.create_side_questions(&fixture.spec).await,
+        Err(AgentSessionError::Unavailable)
+    ));
+    assert!(!fixture.root.path().join("requests.jsonl").exists());
+}
+
+#[tokio::test]
 async fn native_transient_generation_reuses_fixed_context_and_never_opens_a_session() {
     let fixture = Fixture::new("");
     let mut runner = fixture

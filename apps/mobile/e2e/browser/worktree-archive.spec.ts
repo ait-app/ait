@@ -1,3 +1,4 @@
+import path from "node:path";
 import { existsSync } from "node:fs";
 import { expect, test } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
@@ -60,7 +61,7 @@ test.describe("Workspace archive with worktree backing", () => {
     }
     const sibling = siblingPayload.workspace;
     expect(sibling.workspaceKind).toBe("worktree");
-    expect(sibling.workspaceDirectory).toBe(first.workspaceDirectory);
+    expect(path.resolve(sibling.workspaceDirectory)).toBe(path.resolve(first.workspaceDirectory));
 
     await gotoAppShell(page);
     await waitForSidebarHydration(page);

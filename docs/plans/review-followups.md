@@ -111,5 +111,6 @@
       [bot](../architecture/bot.md) 与[连接](../architecture/connection.md)各约 30 条不变量，由 Agent 逐条对照源码写成，
       只抽查过少数常量。在被当作权威之前需要逐份审阅。
 - [ ] **ADR 元数据中的推断值。**
-      十篇 ADR 的日期取自 Git 历史；约 25 篇的所属路径把握不大（如 `daemon/adr-107`、`adr-116` 标为整个 `crates`）；
-      `clients/adr-172`、`daemon/adr-038` 由 Accepted 改标为 superseded。需要确认或修正。
+      仍需复核从 Git 历史推断的日期及所属路径。ADR-107 的导入规则与 ADR-116 的可见性规则适用于整个 crates 目录。
+      [ADR-175](../decisions/clients/adr-175-android-play-gradle-release.md) 与
+      [ADR-111](../decisions/daemon/adr-111-domain-values-and-server-protocol.md) 分别明确取代 ADR-172 和 ADR-038，保留这两项的 superseded 状态。

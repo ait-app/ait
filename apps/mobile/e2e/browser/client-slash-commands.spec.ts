@@ -69,7 +69,9 @@ async function expectReplacementDraftMatchesPreviousSetup(page: Page): Promise<v
   await expect(
     page.getByRole("button", { name: "Select model (Ten second stream)" }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Select agent mode (Load test)" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Select agent mode (Default permissions)" }),
+  ).toBeVisible();
 }
 
 async function createAgentFromReplacementDraft(page: Page): Promise<void> {
@@ -134,7 +136,7 @@ test.describe("Client slash commands", () => {
   test("slash clear replaces the active agent with a matching draft", async ({ page }) => {
     await withOpenReadyMockAgent(
       page,
-      { title: "Slash clear e2e", model: "ten-second-stream", modeId: "load-test" },
+      { title: "Slash clear e2e", model: "ten-second-stream", modeId: "auto" },
       async ({ agentId, title }) => {
         await runClientSlashCommand(page, "/clear");
         await expectWorkspaceTabHidden(page, agentId);

@@ -158,7 +158,7 @@ describe("sidebar navigation rows", () => {
   });
 
   it("keeps only the host when the active project cannot hold a second workspace", () => {
-    state.activeWorkspace = { ...gitWorkspace, projectKind: "directory" };
+    state.activeWorkspace = { ...gitWorkspace, projectKind: "non_git" };
     const target = newWorkspaceTarget();
     expect(Array.from(target.values())).toEqual(["host"]);
     cleanup();

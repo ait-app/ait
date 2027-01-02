@@ -11,6 +11,8 @@ paths:
 
 # ADR-159：OpenCode 优先使用 ACP，按缺失能力补充原生观测
 
+- 修订说明（2026-12-27）：0.4.0 已移除 OpenCode 1.18 的 HTTP 与 SSE 补充观测。2.x 沿用 ACP，保留已验证归属的子会话终态核对。见[OpenCode 规格](../../architecture/providers/README.md#opencode)。
+
 - 范围：`provider::local::opencode`，修订 [ADR-115](adr-115-opencode-acp-provider.md)
   的观测来源，保留 ACP 执行、配置、审批和权威历史边界。
 - 适配器现位于 `crates/provider-opencode`（[ADR-270](adr-270-provider-crate-family.md)）。

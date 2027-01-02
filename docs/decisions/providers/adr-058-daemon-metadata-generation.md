@@ -12,6 +12,8 @@ paths:
 
 # ADR-058：Server 的有界 metadata generation
 
+- 修订说明（2026-12-27）：0.4.0 项目配置只使用 `ait.json`，不再回退读取或复制 `paseo.json`。见[读取规则](../../operations/workspace-automation.md#文件位置与读取规则)。
+
 - 关联：ADR-001 v4、ADR-031、ADR-032、ADR-050、ADR-052
 
 生成接口归属及配置注入现由 [ADR-101](adr-101-provider-summary-generator.md) 修订；原有配置键和生成行为保留。

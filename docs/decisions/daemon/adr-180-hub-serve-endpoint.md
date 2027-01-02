@@ -9,6 +9,8 @@ paths:
 
 # ADR-180：消息 Hub 服务端点（ait-hub-v1）
 
+- 修订说明（2026-12-27）：0.4.0 已移除 Relay 控制 RPC 及 `/api/relay/control`，机器授权和断开使用 `publication.*` 或 `/api/device/authorization`。见[授权与发布](../../architecture/connection.md#授权与发布)。
+
 > 普通业务传输已由 [ADR-204](../clients/adr-204-hub-only-online-business-transport.md) 修订：仅使用 Hub，传统 Relay 仅保留独立下载与控制。
 
 > 启动与控制边界已由 [ADR-201](adr-201-daemon-owned-publication.md) 修订：所有 daemon 自主发布；外部断开会同时关闭 Hub/下载 Relay 并清除机器授权，不再支持单独暂停 Hub。

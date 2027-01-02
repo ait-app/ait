@@ -186,7 +186,7 @@ export interface DesktopHostBridge {
     publish: (snapshot: unknown) => Promise<unknown>;
   };
   platform?: string;
-  windowChromeMode?: string;
+  windowChromeMode?: string | null;
   invoke?: DesktopInvokeBridge["invoke"];
   getPendingOpenProject?: () => Promise<string | null>;
   agentNavigation?: DesktopAgentNavigationBridge;
@@ -240,8 +240,5 @@ export function getDesktopWindowChromeMode(): DesktopWindowChromeMode | null {
   if (mode === "native-mac" || mode === "custom-windows" || mode === "custom-linux") {
     return mode;
   }
-  // COMPAT(windowChromeMode): added in v0.5.3; remove after 2026-11-25.
-  if (isElectronRuntimeMac()) return "native-mac";
-  if (host.platform?.toLowerCase() === "linux") return "custom-linux";
-  return "custom-windows";
+  return null;
 }

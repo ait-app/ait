@@ -8,7 +8,7 @@ use provider_core::protocol::prompt::AgentPrompt;
 
 mod fixture;
 use crate::service::agent_execution::Operation;
-use fixture::{ChildOutput, CommandOwnership, Harness};
+use fixture::{ChildOutput, CommandOwnership, Harness, TurnSettlement};
 
 #[tokio::test]
 async fn child_control_wait_does_not_block_parent_permission_and_returns_native_outcome() {
@@ -305,4 +305,77 @@ async fn opening_live_child_before_first_output_does_not_read_native_history() {
         "live ownership also applies before the first event"
     );
     assert_eq!(snapshot["agent"]["activeTurn"]["turnId"], "native-turn");
+}
+
+#[tokio::test]
+async fn execution_lane_releases_idle_transport_after_completion_and_skips_queued_turns() {
+    let harness = Harness::new().await;
+    harness.state.lock().unwrap().turn_settlement = TurnSettlement::AutoComplete;
+
+    let sent = request(
+        &harness.execution,
+        "agent.message.send.request",
+        json!({"agentId": harness.id, "text": "first"}),
+    )
+    .await;
+    assert_eq!(sent["accepted"], true);
+    let finished = request(
+        &harness.execution,
+        "agent.finish.wait.request",
+        json!({"agentId": harness.id}),
+    )
+    .await;
+    assert_eq!(finished["status"], "idle");
+    assert_eq!(finished["lastMessage"], "Echo: first");
+    // By the time wait returns idle, the lane has already released the idle transport.
+    assert!(
+        harness.state.lock().unwrap().release_at_turns.contains(&1),
+        "idle release must run after turn 1 completes before committing idle"
+    );
+
+    // Start a hanging turn, queue a follow-up, then cancel with keepQueue=true.
+    // The transport must stay warm across the transition from turn 2 to queued turn 3.
+    let sent = request(
+        &harness.execution,
+        "agent.message.send.request",
+        json!({"agentId": harness.id, "text": "hang", "messageId": "m-hang"}),
+    )
+    .await;
+    assert_eq!(sent["accepted"], true);
+    let queued = request(
+        &harness.execution,
+        "agent.message.send.request",
+        json!({
+            "agentId": harness.id,
+            "text": "queued-followup",
+            "messageId": "m-queued",
+            "activeTurnBehavior": "queue"
+        }),
+    )
+    .await;
+    assert_eq!(queued["placement"], "queued");
+    request(
+        &harness.execution,
+        "agent.cancel.request",
+        json!({"agentId": harness.id, "keepQueue": true}),
+    )
+    .await;
+    let finished = request(
+        &harness.execution,
+        "agent.finish.wait.request",
+        json!({"agentId": harness.id}),
+    )
+    .await;
+    assert_eq!(finished["status"], "idle");
+    assert_eq!(finished["lastMessage"], "Echo: queued-followup");
+    let releases = harness.state.lock().unwrap().release_at_turns.clone();
+    assert!(
+        !releases.contains(&2),
+        "must not release between cancelled turn 2 and queued turn 3: {releases:?}"
+    );
+    assert!(
+        releases.contains(&3),
+        "must release after queued turn 3 finishes: {releases:?}"
+    );
+    harness.execution.shutdown().await.unwrap();
 }

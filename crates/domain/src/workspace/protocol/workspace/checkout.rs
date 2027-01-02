@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use super::serde_fields::{present, required_nullable};
+use super::serde_fields::required_nullable;
 
-/// Normalized Paseo checkout union; non-Git, external Git and managed Git remain distinct.
+/// Checkout placement for a non-Git directory, an external checkout or a managed worktree.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", try_from = "CheckoutInput")]
 pub struct ProjectCheckoutLitePayload {
@@ -14,20 +14,16 @@ pub struct ProjectCheckoutLitePayload {
     pub current_branch: Option<String>,
     /// Observed remote URL, if any.
     pub remote_url: Option<String>,
-    /// Git root defaults to cwd; always null for non-Git directories.
+    /// Explicit Git root, null for non-Git directories.
     pub worktree_root: Option<String>,
-    /// Original source field; managed Git requires a main repository root.
-    pub is_paseo_owned_worktree: bool,
+    /// Ait manages this worktree and knows its main repository root.
+    pub is_managed_worktree: bool,
     /// Main repository root, null when unavailable.
     pub main_repo_root: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::option_option,
-    reason = "Checkout validation distinguishes an omitted root from an explicit null"
-)]
 struct CheckoutInput {
     cwd: String,
     is_git: bool,
@@ -35,48 +31,39 @@ struct CheckoutInput {
     current_branch: Option<String>,
     #[serde(deserialize_with = "required_nullable")]
     remote_url: Option<String>,
-    #[serde(default, deserialize_with = "present")]
-    worktree_root: Option<Option<String>>,
-    is_paseo_owned_worktree: bool,
-    #[serde(default, deserialize_with = "present")]
-    main_repo_root: Option<Option<String>>,
+    #[serde(deserialize_with = "required_nullable")]
+    worktree_root: Option<String>,
+    is_managed_worktree: bool,
+    #[serde(deserialize_with = "required_nullable")]
+    main_repo_root: Option<String>,
 }
 
 impl TryFrom<CheckoutInput> for ProjectCheckoutLitePayload {
     type Error = &'static str;
 
     fn try_from(input: CheckoutInput) -> Result<Self, Self::Error> {
-        let worktree_root = if input.is_git {
-            if matches!(input.worktree_root, Some(None))
-                || (input.is_paseo_owned_worktree && !matches!(input.main_repo_root, Some(Some(_))))
+        if input.is_git {
+            if input.worktree_root.is_none()
+                || (input.is_managed_worktree && input.main_repo_root.is_none())
             {
                 return Err("invalid Git checkout placement");
             }
-            Some(
-                input
-                    .worktree_root
-                    .flatten()
-                    .unwrap_or_else(|| input.cwd.clone()),
-            )
-        } else {
-            if input.current_branch.is_some()
-                || input.remote_url.is_some()
-                || input.is_paseo_owned_worktree
-                || matches!(input.worktree_root, Some(Some(_)))
-                || input.main_repo_root != Some(None)
-            {
-                return Err("invalid non-Git checkout placement");
-            }
-            None
-        };
+        } else if input.current_branch.is_some()
+            || input.remote_url.is_some()
+            || input.is_managed_worktree
+            || input.worktree_root.is_some()
+            || input.main_repo_root.is_some()
+        {
+            return Err("invalid non-Git checkout placement");
+        }
         Ok(Self {
             cwd: input.cwd,
             is_git: input.is_git,
             current_branch: input.current_branch,
             remote_url: input.remote_url,
-            worktree_root,
-            is_paseo_owned_worktree: input.is_paseo_owned_worktree,
-            main_repo_root: input.main_repo_root.flatten(),
+            worktree_root: input.worktree_root,
+            is_managed_worktree: input.is_managed_worktree,
+            main_repo_root: input.main_repo_root,
         })
     }
 }

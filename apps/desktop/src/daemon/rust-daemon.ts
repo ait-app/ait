@@ -250,45 +250,6 @@ export class RustDaemonManager {
     return path.join(this.options.home, DAEMON_LOG_FILENAME);
   }
 
-  /** Restricted local relay API; the renderer never receives the local Bearer token. */
-  async relayRequest(method: "GET" | "PUT" | "DELETE", body?: unknown): Promise<unknown> {
-    if (this.state.status !== "running" || !this.state.connectAddress || !this.token)
-      throw new Error("The local runtime is not ready.");
-    if (method === "GET") {
-      const info = await fetch(`http://${this.state.connectAddress}/v1/server/info`, {
-        headers: { Authorization: `Bearer ${this.token}` },
-        redirect: "error",
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!info.ok) throw new Error("The local runtime is temporarily unavailable.");
-      const identity = (await info.json()) as {
-        server_id: string;
-        instance_id: string;
-        features: string[];
-      };
-      if (identity.server_id !== this.state.serverId)
-        throw new Error("The local runtime identity has changed.");
-      if (identity.instance_id !== this.state.instanceId) {
-        this.state = {
-          ...this.state,
-          instanceId: identity.instance_id,
-          features: identity.features,
-        };
-        throw new Error("The local runtime has restarted. Registering it again.");
-      }
-    }
-    const response = await fetch(`http://${this.state.connectAddress}/api/relay/control`, {
-      method,
-      redirect: "error",
-      signal: AbortSignal.timeout(5000),
-      headers: { Authorization: `Bearer ${this.token}`, "Content-Type": "application/json" },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    if (!response.ok)
-      throw new Error("The local relay API is unavailable. Check the runtime version.");
-    return response.status === 204 || response.status === 202 ? null : response.json();
-  }
-
   /** Restricted local hub serve control; rejections carry the HTTP status (404: older daemon). */
   async hubRequest(method: "GET" | "PUT" | "DELETE", body?: unknown): Promise<unknown> {
     if (this.state.status !== "running" || !this.state.connectAddress || !this.token)

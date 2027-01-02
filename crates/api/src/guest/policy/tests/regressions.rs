@@ -154,33 +154,32 @@ async fn scoped_file_mutations_cannot_replace_project_configuration() {
     for kind in [ResourceKind::Workspace, ResourceKind::Project] {
         let guest = Guest::with(kind).await;
         std::fs::write(guest.fixture.shared_path().join("file.txt"), "content").unwrap();
-        // The config store falls back to `paseo.json` when `ait.json` is missing.
-        for config in ["ait.json", "paseo.json"] {
-            for (method, params) in [
-                (
-                    "fs.file.write.request",
-                    json!({"cwd": guest.root(), "path": config}),
-                ),
-                (
-                    "fs.entry.create.request",
-                    json!({"cwd": guest.root(), "parentPath": ".", "name": config}),
-                ),
-                (
-                    "fs.entry.rename.request",
-                    json!({"cwd": guest.root(), "path": "file.txt", "name": config}),
-                ),
-                (
-                    "fs.entry.delete.request",
-                    json!({"cwd": guest.root(), "path": config}),
-                ),
-            ] {
-                assert_eq!(
-                    guest.refused(method, params).await,
-                    ErrorCode::Forbidden,
-                    "{method} {config}"
-                );
-            }
+        let config = "ait.json";
+        for (method, params) in [
+            (
+                "fs.file.write.request",
+                json!({"cwd": guest.root(), "path": config}),
+            ),
+            (
+                "fs.entry.create.request",
+                json!({"cwd": guest.root(), "parentPath": ".", "name": config}),
+            ),
+            (
+                "fs.entry.rename.request",
+                json!({"cwd": guest.root(), "path": "file.txt", "name": config}),
+            ),
+            (
+                "fs.entry.delete.request",
+                json!({"cwd": guest.root(), "path": config}),
+            ),
+        ] {
+            assert_eq!(
+                guest.refused(method, params).await,
+                ErrorCode::Forbidden,
+                "{method} {config}"
+            );
         }
+
         guest
             .forwarded(
                 "fs.file.write.request",
@@ -194,7 +193,7 @@ async fn scoped_file_mutations_cannot_replace_project_configuration() {
 async fn padded_or_recased_names_cannot_replace_configuration() {
     let guest = Guest::with(ResourceKind::Project).await;
     std::fs::write(guest.fixture.shared_path().join("file.txt"), "content").unwrap();
-    for name in [" ait.json ", "paseo.json\t", "AIT.JSON", "Paseo.Json"] {
+    for name in [" ait.json ", "ait.json\t", "AIT.JSON"] {
         for (method, params) in [
             (
                 "fs.entry.create.request",
@@ -215,7 +214,7 @@ async fn padded_or_recased_names_cannot_replace_configuration() {
     guest
         .forwarded(
             "fs.entry.create.request",
-            json!({"cwd": guest.root(), "parentPath": ".", "name": "notes.json"}),
+            json!({"cwd": guest.root(), "parentPath": ".", "name": "paseo.json"}),
         )
         .await;
 }
@@ -224,24 +223,24 @@ async fn padded_or_recased_names_cannot_replace_configuration() {
 async fn worktree_workspaces_protect_their_own_configuration() {
     let guest = Guest::with(ResourceKind::Project).await;
     let sibling = guest.path("sibling");
-    for config in ["ait.json", "paseo.json"] {
-        for (method, params) in [
-            (
-                "fs.file.write.request",
-                json!({"cwd": sibling, "path": config}),
-            ),
-            (
-                "fs.entry.create.request",
-                json!({"cwd": sibling, "parentPath": ".", "name": config}),
-            ),
-        ] {
-            assert_eq!(
-                guest.refused(method, params).await,
-                ErrorCode::Forbidden,
-                "{method} {config}"
-            );
-        }
+    let config = "ait.json";
+    for (method, params) in [
+        (
+            "fs.file.write.request",
+            json!({"cwd": sibling, "path": config}),
+        ),
+        (
+            "fs.entry.create.request",
+            json!({"cwd": sibling, "parentPath": ".", "name": config}),
+        ),
+    ] {
+        assert_eq!(
+            guest.refused(method, params).await,
+            ErrorCode::Forbidden,
+            "{method} {config}"
+        );
     }
+
     guest
         .forwarded(
             "fs.file.write.request",
@@ -342,20 +341,19 @@ async fn super_workspace_members_protect_their_own_configuration() {
     // An archived super workspace still runs teardown when its directory is finally removed.
     for archived_at in [None, Some("2026-12-01T00:00:00Z")] {
         record(archived_at);
-        for config in ["ait.json", "paseo.json"] {
-            for (cwd, path) in [
-                (guest.root(), format!("member/{config}")),
-                (guest.root(), format!("member/app/{config}")),
-                (text(&member.join("app")), config.to_owned()),
-            ] {
-                assert_eq!(
-                    guest
-                        .refused("fs.file.write.request", json!({"cwd": cwd, "path": path}),)
-                        .await,
-                    ErrorCode::Forbidden,
-                    "{cwd} {path} {archived_at:?}"
-                );
-            }
+        let config = "ait.json";
+        for (cwd, path) in [
+            (guest.root(), format!("member/{config}")),
+            (guest.root(), format!("member/app/{config}")),
+            (text(&member.join("app")), config.to_owned()),
+        ] {
+            assert_eq!(
+                guest
+                    .refused("fs.file.write.request", json!({"cwd": cwd, "path": path}),)
+                    .await,
+                ErrorCode::Forbidden,
+                "{cwd} {path} {archived_at:?}"
+            );
         }
     }
     guest

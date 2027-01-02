@@ -94,6 +94,8 @@ function resolvePlanOutcome(input: BuildToolCallPresentationInput): PlanOutcome 
   if (input.status === "canceled") return "canceled";
   if (input.metadata?.approved === false) return "rejected";
   if (input.metadata?.approved === true) return "approved";
+  if (input.metadata?.resolution === "approved") return "approved";
+  if (input.metadata?.resolution === "dismissed") return "rejected";
   if (input.status === "running" || input.status === "executing") return "pending";
   return undefined;
 }

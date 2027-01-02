@@ -6,14 +6,7 @@ import type { TFunction } from "i18next";
 import { TreeRail } from "@/components/tree-rail";
 import { TreeRailToggle } from "@/components/tree-rail-toggle";
 import { DiffStat } from "@/components/diff-stat";
-import {
-  View,
-  Text,
-  Pressable,
-  type PressableStateCallbackType,
-  type StyleProp,
-  type ViewStyle,
-} from "react-native";
+import { View, Text } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import {
@@ -75,7 +68,6 @@ import { Button } from "@/components/ui/button";
 import {
   PaneContentToolbar,
   paneContentToolbarIconSize,
-  paneContentToolbarIconButtonStyle,
   paneContentToolbarTrailingPadding,
   type ToolbarTrailingControl,
   ToolbarButton,
@@ -239,10 +231,6 @@ interface ChangesSurfaceProps {
   onStateChange?: (state: ChangesState) => void;
 }
 
-type PressableStyleFn = (
-  state: PressableStateCallbackType & { hovered?: boolean; open?: boolean },
-) => StyleProp<ViewStyle>;
-
 const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
 const ThemedAlignJustify = withUnistyles(AlignJustify);
 const ThemedColumns2 = withUnistyles(Columns2);
@@ -274,36 +262,25 @@ interface DiffLayoutToggleProps {
   onToggle: () => void;
 }
 export function DiffLayoutToggle({ layout, isMobile, testID, onToggle }: DiffLayoutToggleProps) {
-  const toggleStyle = useCallback<PressableStyleFn>(
-    (state) => paneContentToolbarIconButtonStyle(state, false, isMobile),
-    [isMobile],
-  );
   const { t } = useTranslation();
   const label =
     layout === "unified"
       ? t("workspace.git.diff.switchToSplit")
       : t("workspace.git.diff.switchToUnified");
   return (
-    <Tooltip delayDuration={300}>
-      <TooltipTrigger asChild>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={label}
-          testID={testID}
-          onPress={onToggle}
-          style={toggleStyle}
-        >
-          {layout === "unified" ? (
-            <ThemedColumns2 size={isMobile ? 18 : 14} uniProps={mutedIconColorMapping} />
-          ) : (
-            <ThemedAlignJustify size={isMobile ? 18 : 14} uniProps={mutedIconColorMapping} />
-          )}
-        </Pressable>
-      </TooltipTrigger>
-      <TooltipContent side="bottom">
-        <Text style={styles.tooltipText}>{label}</Text>
-      </TooltipContent>
-    </Tooltip>
+    <ToolbarButton label={label} compact={isMobile} testID={testID} onPress={onToggle}>
+      {layout === "unified" ? (
+        <ThemedColumns2
+          size={paneContentToolbarIconSize(isMobile)}
+          uniProps={mutedIconColorMapping}
+        />
+      ) : (
+        <ThemedAlignJustify
+          size={paneContentToolbarIconSize(isMobile)}
+          uniProps={mutedIconColorMapping}
+        />
+      )}
+    </ToolbarButton>
   );
 }
 

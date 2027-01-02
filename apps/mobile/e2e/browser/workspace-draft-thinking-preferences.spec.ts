@@ -1,3 +1,4 @@
+import { daemonWsRoutePattern } from "../support/helpers/daemon-port";
 import { expect, test, type Page } from "../support/fixtures";
 import { gotoWorkspace } from "../support/helpers/launcher";
 import { seedWorkspace } from "../support/helpers/seed-client";
@@ -25,11 +26,9 @@ async function chooseDraftControl(page: Page, query: string, choice: string): Pr
 }
 
 async function expectThinkingSelected(page: Page, label: string): Promise<void> {
-  await expect(
-    page
-      .getByRole("button", { name: `Select thinking option (${label})` })
-      .filter({ visible: true }),
-  ).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("combined-model-selector").filter({ visible: true })).toContainText(
+    label,
+  );
 }
 
 async function expectModeSelected(page: Page, label: string): Promise<void> {
@@ -56,9 +55,9 @@ async function readRememberedThinking(page: Page, modelId: string): Promise<stri
     const raw = localStorage.getItem("@paseo:create-agent-preferences");
     if (!raw) return null;
     const preferences = JSON.parse(raw) as {
-      providerPreferences?: { mock?: { thinkingByModel?: Record<string, string> } };
+      providerPreferences?: { codex?: { thinkingByModel?: Record<string, string> } };
     };
-    return preferences.providerPreferences?.mock?.thinkingByModel?.[selectedModelId] ?? null;
+    return preferences.providerPreferences?.codex?.thinkingByModel?.[selectedModelId] ?? null;
   }, modelId);
 }
 
@@ -71,10 +70,10 @@ async function seedLegacyModelPreference(page: Page): Promise<void> {
       storageKey,
       JSON.stringify({
         ...preferences,
-        provider: "mock",
+        provider: "codex",
         providerPreferences: {
           ...(preferences.providerPreferences as Record<string, unknown> | undefined),
-          mock: {
+          codex: {
             model: "legacy-five-minute-stream",
             thinkingByModel: { "legacy-five-minute-stream": "medium" },
           },
@@ -95,43 +94,23 @@ test.describe("Workspace draft thinking preferences", () => {
     try {
       await gotoWorkspace(page, workspace.workspaceId);
       await openNewAgentTab(page);
-      await chooseDraftControl(
-        page,
-        "five minute stream",
-        "Model › Mock Load Test › Five minute stream",
-      );
+      await chooseDraftControl(page, "five minute stream", "Model › Codex › Five minute stream");
       await chooseDraftControl(page, "medium", "Thinking › Medium");
       await expectThinkingSelected(page, "Medium");
-      await chooseDraftControl(
-        page,
-        "ten second stream",
-        "Model › Mock Load Test › Ten second stream",
-      );
-      await chooseDraftControl(
-        page,
-        "five minute stream",
-        "Model › Mock Load Test › Five minute stream",
-      );
+      await chooseDraftControl(page, "ten second stream", "Model › Codex › Ten second stream");
+      await chooseDraftControl(page, "five minute stream", "Model › Codex › Five minute stream");
       await expectThinkingSelected(page, "Medium");
       await submitDraftAgent(page, "Remember medium thinking for this model");
 
       await openNewAgentTab(page);
       await expectThinkingSelected(page, "Medium");
-      await chooseDraftControl(
-        page,
-        "ten second stream",
-        "Model › Mock Load Test › Ten second stream",
-      );
+      await chooseDraftControl(page, "ten second stream", "Model › Codex › Ten second stream");
       await submitDraftAgent(page, "Hello from the other model");
 
       await openNewAgentTab(page);
       await reloadWithPersistedPreferences(page);
       await expect.poll(() => readRememberedThinking(page, "five-minute-stream")).toBe("medium");
-      await chooseDraftControl(
-        page,
-        "five minute stream",
-        "Model › Mock Load Test › Five minute stream",
-      );
+      await chooseDraftControl(page, "five minute stream", "Model › Codex › Five minute stream");
 
       await expectThinkingSelected(page, "Medium");
     } finally {
@@ -147,24 +126,20 @@ test.describe("Workspace draft thinking preferences", () => {
     try {
       await gotoWorkspace(page, workspace.workspaceId);
       await openNewAgentTab(page);
-      await chooseDraftControl(
-        page,
-        "five minute stream",
-        "Model › Mock Load Test › Five minute stream",
-      );
-      await chooseDraftControl(page, "approval test", "Mode › Approval test");
-      await expectModeSelected(page, "Approval test");
+      await chooseDraftControl(page, "five minute stream", "Model › Codex › Five minute stream");
+      await chooseDraftControl(page, "full access", "Mode › Full access");
+      await expectModeSelected(page, "Full access");
       await submitDraftAgent(page, "Remember this permission mode");
 
       await openNewAgentTab(page);
-      await expectModeSelected(page, "Approval test");
+      await expectModeSelected(page, "Full access");
       await selectModel(page, "gpt-5.4-mini");
 
       await openNewAgentTab(page);
       await reloadWithPersistedPreferences(page);
       await selectModel(page, "Five minute stream");
 
-      await expectModeSelected(page, "Approval test");
+      await expectModeSelected(page, "Full access");
     } finally {
       await workspace.cleanup();
     }
@@ -176,6 +151,25 @@ test.describe("Workspace draft thinking preferences", () => {
     const workspace = await seedWorkspace({ repoPrefix: "draft-model-alias-preferences-" });
 
     try {
+      // The native Codex CLI has no alias field. Supply a provider snapshot with
+      // the retired identifier so this exercises the client's actual migration.
+      await page.routeWebSocket(daemonWsRoutePattern(), (browser) => {
+        const server = browser.connectToServer();
+        server.onMessage((frame) => {
+          if (typeof frame !== "string" || !frame.includes('"five-minute-stream"')) {
+            browser.send(frame);
+            return;
+          }
+          const message = JSON.parse(frame);
+          for (const entry of (message.result ?? message.params)?.entries ?? []) {
+            if (entry.provider !== "codex") continue;
+            for (const model of entry.models ?? []) {
+              if (model.id === "five-minute-stream") model.aliases = ["legacy-five-minute-stream"];
+            }
+          }
+          browser.send(JSON.stringify(message));
+        });
+      });
       await gotoWorkspace(page, workspace.workspaceId);
       await openNewAgentTab(page);
       await seedLegacyModelPreference(page);

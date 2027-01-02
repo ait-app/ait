@@ -369,7 +369,6 @@ describe("terminal pane stream", () => {
   });
 
   it("asks the host for a visible-snapshot restore at the measured size when it owns the size", () => {
-    h.features = { "terminal-restore-modes": true };
     mountReady();
     expect(controller().options.getPreferredSize()).toBeNull();
     resize({ rows: 24, cols: 80, shouldClaim: true });
@@ -381,7 +380,6 @@ describe("terminal pane stream", () => {
   });
 
   it("offers no preferred size while its pane is not the focused one", () => {
-    h.features = { "terminal-restore-modes": true };
     mountReady({ isPaneFocused: false });
     resize({ rows: 24, cols: 80, shouldClaim: true });
     expect(controller().options.getPreferredSize()).toBeNull();
@@ -418,7 +416,6 @@ describe("terminal pane input", () => {
 
   it("shows a shared terminal without sending input, queued keys or size claims", async () => {
     h.compact = true;
-    h.features = { "terminal-restore-modes": true };
     const pane = mountReady({ readOnly: true });
     expect(h.keyStrip).toBeFalsy();
     await input("echo hello");

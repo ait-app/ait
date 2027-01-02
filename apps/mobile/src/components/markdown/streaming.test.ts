@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { splitStreamingMarkdown } from "./streaming";
+import { previewStreamingMarkdown, splitStreamingMarkdown } from "./streaming";
 
 describe("native streaming Markdown", () => {
   it("keeps completed messages together for selection", () => {
@@ -71,4 +71,26 @@ describe("native streaming Markdown", () => {
     }
     expect(previous).toBeGreaterThan(1000);
   }, 120_000);
+});
+
+describe("streaming Markdown inline preview", () => {
+  it.each([
+    ["**Bold text ", "**Bold text** "],
+    ["See [Paseo docs", "See Paseo docs"],
+    ["See [Paseo docs](https://ex", "See Paseo docs"],
+  ])("previews %s without the delimiter or a partial link", (source, expected) => {
+    expect(previewStreamingMarkdown(source)).toBe(expected);
+  });
+
+  it.each([
+    "Read [docs](https://example.com)",
+    "**Bold** next",
+    "\\**literal",
+    "![image",
+    "` **bold",
+    "```md\n**literal",
+    "    [literal",
+  ])("leaves complete spans, images and literal code intact: %s", (source) => {
+    expect(previewStreamingMarkdown(source)).toBe(source);
+  });
 });

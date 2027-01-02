@@ -143,7 +143,6 @@ it("advertises the compatibility feature aliases supported by the daemon methods
     "fs.entry.rename.request",
     "fs.entry.delete.request",
     "fs.entry.duplicate.request",
-    "daemon.update.request",
     "workspace.mark_unread.request",
     "agent.fork_context.request",
     "checkout.github.set_auto_merge.request",
@@ -167,7 +166,6 @@ it("advertises the compatibility feature aliases supported by the daemon methods
     commitBaseClassification: true,
     fsEntryOps: true,
     fsEntryDuplicate: true,
-    daemonSelfUpdate: true,
     workspaceMarkUnread: true,
     agentForkContext: true,
     agentForkContextCursor: true,
@@ -259,9 +257,19 @@ describe("Ait host capabilities", () => {
       providerUsageLedger: false,
     });
   });
-  it("enables online-service sync with only the relay status method", () => {
-    expect(info(["relay.status.request"])?.features?.onlineServiceSync).toBe(true);
-    expect(info([])?.features?.onlineServiceSync).toBe(false);
+  it("requires all publication methods to enable online-service sync", () => {
+    const methods = [
+      "publication.status.request",
+      "publication.authorize.request",
+      "publication.stop.request",
+    ];
+    expect(info(methods)?.features?.onlineServiceSync).toBe(true);
+    for (const missing of methods) {
+      expect(
+        info(methods.filter((method) => method !== missing))?.features?.onlineServiceSync,
+      ).toBe(false);
+    }
+    expect(info(["relay.status.request"])?.features?.onlineServiceSync).toBe(false);
   });
   it("enables cached timeline reads only with the versioned feature and timeline method", () => {
     for (const supported of [false, true]) {
@@ -361,6 +369,25 @@ describe("Ait host capabilities", () => {
     expect(read(["workspace-super-v1"], methods)).toBe(false);
     expect(read(["workspace-super-members-v1"], methods.slice(0, 1))).toBe(false);
     expect(read(["workspace-super-members-v1"], methods.slice(1))).toBe(false);
+  });
+  it("offers to apply an isolated directory only with the method", () => {
+    const read = (methods: string[]) =>
+      parseServerInfoStatusPayload(
+        object(object(serverInfo({ server_id: "ait", features: [] }, new Set(methods))).payload),
+      )?.features?.workspaceDirectoryApply;
+    expect(read(["workspace.directory.apply.request"])).toBe(true);
+    expect(read(["workspace.create.request"])).toBe(false);
+  });
+  it("offers turn checkpoints only with the feature and both methods", () => {
+    const read = (features: string[], methods: string[]) =>
+      parseServerInfoStatusPayload(
+        object(object(serverInfo({ server_id: "ait", features }, new Set(methods))).payload),
+      )?.features?.workspaceTurnCheckpoints;
+    const methods = ["workspace.turn.rewind.request", "workspace.turn.fork.request"];
+    expect(read(["workspace-turn-checkpoints-v1"], methods)).toBe(true);
+    expect(read([], methods)).toBe(false);
+    expect(read(["workspace-turn-checkpoints-v1"], methods.slice(0, 1))).toBe(false);
+    expect(read(["workspace-turn-checkpoints-v1"], methods.slice(1))).toBe(false);
   });
   it("offers the all-changes comparison only when the host advertises it", () => {
     const read = (features: string[], methods: string[]) =>
@@ -587,7 +614,7 @@ it("adapts post-fetch checkout status events into the SDK schema", () => {
     behindOfOrigin: 1,
     hasRemote: true,
     remoteUrl: "https://example.test/repo.git",
-    isPaseoOwnedWorktree: false,
+    isManagedWorktree: false,
     error: null,
     subscriptionId: "checkout-events",
   };
@@ -706,9 +733,16 @@ it("advertises workspace storage to whole-host operators of a daemon that declar
   const methods = ["workspace.storage.get.request", "workspace.storage.scan.request"];
   expect(info(methods.slice(0, 1))?.features?.workspaceStorage).toBe(false);
   expect(info(methods)?.features?.workspaceStorage).toBe(true);
+  expect(info(methods)?.features?.workspaceStorageMaintenance).toBe(false);
+  const maintenance = ["workspace.storage.compact.request", "workspace.storage.doctor.request"];
+  expect(info(maintenance.slice(0, 1))?.features?.workspaceStorageMaintenance).toBe(false);
+  expect(info([...methods, ...maintenance])?.features?.workspaceStorageMaintenance).toBe(true);
   // A scoped guest would learn the path and size of every Workspace on the host.
-  const guest = serverInfo({ server_id: "ait" }, new Set(methods), "project");
-  expect(object(object(guest).payload).features).toMatchObject({ workspaceStorage: false });
+  const guest = serverInfo({ server_id: "ait" }, new Set([...methods, ...maintenance]), "project");
+  expect(object(object(guest).payload).features).toMatchObject({
+    workspaceStorage: false,
+    workspaceStorageMaintenance: false,
+  });
 });
 
 it("turns a storage result into the response the client validates", () => {
@@ -755,4 +789,32 @@ it.each([
   expect(object(object(message).payload).features).toMatchObject({
     agentCommandOwnership: expected,
   });
+});
+it("offers optional pull invalidations only on newer hosts", () => {
+  const method = "checkout.github.browse.request";
+  const read = (features: string[]) =>
+    parseServerInfoStatusPayload(
+      object(object(serverInfo({ server_id: "ait", features }, new Set([method]))).payload),
+    )?.features;
+  expect(read([])?.githubEvents).toBe(false);
+  expect(read(["github-events-v1"])?.githubEvents).toBe(true);
+  const payload = { url: "https://github.com/example/project/pull/7", changes: 3 };
+  expect(
+    SessionOutboundMessageSchema.parse(eventMessage("checkout.github.changed", payload)),
+  ).toEqual({ type: "checkout.github.changed", payload });
+});
+
+it("requires both check RPC and independent part support", () => {
+  const read = (features: string[], methods: string[]) =>
+    parseServerInfoStatusPayload(
+      object(object(serverInfo({ server_id: "ait", features }, new Set(methods))).payload),
+    )?.features;
+  const edit = ["checkout.github.change.request"];
+  expect(read([], edit)?.githubEditDeltas).toBe(false);
+  expect(read(["github-edit-deltas-v1"], [])?.githubEditDeltas).toBe(false);
+  expect(read(["github-edit-deltas-v1"], edit)?.githubEditDeltas).toBe(true);
+  const rpc = ["checkout.forge.get_check_details.request"];
+  expect(read([], rpc)?.githubCheckParts).toBe(false);
+  expect(read(["github-check-parts-v1"], [])?.githubCheckParts).toBe(false);
+  expect(read(["github-check-parts-v1"], rpc)?.githubCheckParts).toBe(true);
 });

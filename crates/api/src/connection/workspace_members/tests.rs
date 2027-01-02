@@ -2,10 +2,12 @@ use std::path::Path;
 use std::process::Command;
 
 use domain::workspace::worktrees::SuperWorkspaceCreation;
+use metadata::automation::ports::{AutomationEvent, SetupLifecycle};
 use metadata::worktrees::service::worktrees::provisioning::WorkspaceWorktrees;
 use model::Payload;
 use model::outbound::{Frame, Outbound, Queued};
 use model::workspace::worktrees::WorktreeProvisioning;
+use tokio::sync::mpsc;
 
 use super::*;
 use crate::Api;
@@ -18,6 +20,7 @@ struct Fixture {
     workspace: String,
     alpha: String,
     beta: String,
+    finished_setups: mpsc::UnboundedReceiver<()>,
 }
 
 impl Fixture {
@@ -44,6 +47,20 @@ impl Fixture {
             testing::services_with(&root.path().join("services"), &registries, directory),
         )
         .unwrap();
+        let (finished, finished_setups) = mpsc::unbounded_channel();
+        api.shared
+            .metadata
+            .workspace_automation
+            .lock()
+            .unwrap()
+            .set_event_sink(Arc::new(move |event| {
+                if let AutomationEvent::Setup { snapshot, .. } = event
+                    && snapshot.lifecycle != SetupLifecycle::Running
+                {
+                    // A test that does not wait for the setup may be over by now.
+                    let _ = finished.send(());
+                }
+            }));
         let workspace = WorkspaceWorktrees::new(api.shared.metadata.worktrees.clone())
             .create_super(
                 &SuperWorkspaceCreation {
@@ -65,6 +82,7 @@ impl Fixture {
             workspace,
             alpha,
             beta,
+            finished_setups,
         }
     }
 
@@ -120,6 +138,12 @@ impl Fixture {
         );
         workspace.clone()
     }
+
+    /// Wait for the setup of an added member to end. It runs, and refuses further changes, for a
+    /// moment after the reply even when the project configures no command.
+    async fn setup_finished(&mut self) {
+        self.finished_setups.recv().await.unwrap();
+    }
 }
 
 fn decode(queued: &Queued) -> Value {
@@ -167,7 +191,7 @@ fn member_names(workspace: &Value) -> Vec<&str> {
 
 #[tokio::test]
 async fn a_change_replies_with_the_workspace_and_publishes_it() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     // A teardown that fails does not keep the member.
     std::fs::write(
         fixture.root.path().join("beta/ait.json"),
@@ -184,6 +208,7 @@ async fn a_change_replies_with_the_workspace_and_publishes_it() {
         .unwrap()
         .to_owned();
     assert!(Path::new(&checkout).join("ait.json").exists());
+    fixture.setup_finished().await;
 
     let removed = fixture
         .changed("workspace.member.remove.request", &fixture.beta)
@@ -292,7 +317,7 @@ async fn members_stay_as_they_are_while_setup_runs() {
 
 #[tokio::test]
 async fn a_change_finishes_after_its_connection_closed() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     let (outbound, receiver) = Outbound::new();
     drop(receiver);
     let closed = outbound.failure();
@@ -304,6 +329,7 @@ async fn a_change_finishes_after_its_connection_closed() {
     );
     // Delivering the reply fails, which happens once the change is complete.
     closed.cancelled().await;
+    fixture.setup_finished().await;
     let refused = fixture
         .refused(
             "workspace.member.add.request",

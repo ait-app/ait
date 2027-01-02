@@ -210,12 +210,12 @@ fn placement_projection_preserves_managed_worktree_identity() {
         is_git: true,
         current_branch: Some("feature".to_owned()),
         worktree_root: Some("/worktrees/feature".to_owned()),
-        is_paseo_owned_worktree: true,
+        is_managed_worktree: true,
         main_repo_root: Some("/repo".to_owned()),
     });
 
     assert_eq!(projected.workspace_name, Some("Feature".to_owned()));
-    assert!(projected.checkout.is_paseo_owned_worktree);
+    assert!(projected.checkout.is_managed_worktree);
     assert_eq!(projected.checkout.main_repo_root.as_deref(), Some("/repo"));
 }
 

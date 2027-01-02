@@ -31,6 +31,7 @@ export const agentControls = {
     roleModelDetail: "{{role}} : {{model}}",
   },
   cloud: {
+    modelLocked: "Créez un nouvel agent CodexCloud pour choisir un autre modèle.",
     label: "Environnement cloud",
     auto: "GitHub (automatique)",
     enter: "Saisir un ID d’environnement…",
@@ -163,6 +164,24 @@ export const agentControls = {
     thinking: "Mode réflexion",
     model: "Changer de modèle",
     mode: "Changer de mode",
+  },
+  backgroundTasks: {
+    title: "Tâches en arrière-plan",
+    waitingPill_one: "{{count}} tâche en attente",
+    waitingPill_many: "{{count}} tâches en attente",
+    waitingPill_other: "{{count}} tâches en attente",
+    activePill_one: "{{count}} tâche en arrière-plan",
+    activePill_many: "{{count}} tâches en arrière-plan",
+    activePill_other: "{{count}} tâches en arrière-plan",
+    waitingSingle: "En attente de {{summary}}",
+    waitingMultiple: "En attente de {{count}} tâches · {{summary}}",
+    daemon: "Démon",
+    steerHint: "Envoyez un message pour intervenir sans appuyer sur Échap ni arrêter les tâches",
+    kind: {
+      schedule: "Planifié",
+      shell: "Commande",
+      task: "Tâche",
+    },
   },
   configResultUnknown:
     "Le résultat de la configuration est inconnu et peut être appliqué plus tard. Vérifiez la session avant de la modifier à nouveau.",

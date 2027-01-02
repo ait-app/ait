@@ -196,3 +196,10 @@ export const LayoutDashboard = StubIcon;
 export const GitFork = StubIcon;
 
 export const WifiOff = StubIcon;
+export const Bold = StubIcon;
+export const FolderOpen = StubIcon;
+export const Italic = StubIcon;
+export const List = StubIcon;
+export const Table2 = StubIcon;
+export const SmilePlus = StubIcon;
+export const Reply = StubIcon;

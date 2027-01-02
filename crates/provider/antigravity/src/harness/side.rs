@@ -41,7 +41,17 @@ pub(crate) struct Subscription(super::stream::Events);
 impl Subscription {
     /// Read one state update; no polling, input replay or model execution is initiated.
     pub(crate) async fn next(&mut self) -> Result<Value, AgentSessionError> {
-        self.0.next().await
+        loop {
+            match self.0.next().await? {
+                super::stream::Frame::Value(value) => return Ok(value),
+                super::stream::Frame::Skipped { size } => {
+                    tracing::warn!(
+                        size,
+                        "Skipped oversized Antigravity side-question stream frame"
+                    );
+                }
+            }
+        }
     }
 }
 

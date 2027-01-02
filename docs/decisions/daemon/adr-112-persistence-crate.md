@@ -15,6 +15,8 @@ paths:
 
 # ADR-112：file 瘦身为 persistence，宿主专用文件归 daemon
 
+- 修订说明（2026-12-27）：0.4.0 项目配置只使用 `ait.json`，不再回退读取或复制 `paseo.json`。见[读取规则](../../operations/workspace-automation.md#文件位置与读取规则)。
+
 - 修订：[ADR-105](adr-105-file-tools-and-startup-config.md) 中启动配置归 file 的决定；
   [ADR-106](adr-106-concrete-file-persistence.md) 中 server identity 归 file、metadata 在生产代码中
   依赖 file 的决定，以及 crate 名称；

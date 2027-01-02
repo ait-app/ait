@@ -17,11 +17,19 @@ use provider_core::ports::agent_session::{
 use provider_core::ports::catalog::{CatalogPresentation, DefaultMode};
 use provider_core::protocol::provider::Details;
 use provider_native::images::ImageStore;
+use provider_native::metadata_process::Process;
 use serde_json::Value;
 use tokio::process::Command;
 
 const PROVIDER: &str = "codex-cloud";
+// The raw catalog includes model instructions and can exceed the one MiB metadata default.
+const MAX_CATALOG_BYTES: u64 = 8 * 1024 * 1024;
 type Members = dyn Fn(&str) -> Option<Vec<PathBuf>> + Send + Sync;
+
+struct ExecOptions {
+    model: bool,
+    effort: bool,
+}
 
 /// The local Codex launcher and the Host's read-only Workspace membership lookup.
 #[derive(Clone)]
@@ -56,7 +64,7 @@ impl CodexCloudClient {
         }
     }
 
-    async fn help(&self) -> Result<String, AgentSessionError> {
+    async fn exec_options(&self) -> Result<ExecOptions, AgentSessionError> {
         let mut command = Command::new(&self.program);
         command.args(["exec", "--help"]);
         let help = tokio::time::timeout(
@@ -65,13 +73,31 @@ impl CodexCloudClient {
         )
         .await
         .map_err(|_| AgentSessionError::Unavailable)??;
-        if !["--cloud", "--env", "--json"]
-            .iter()
-            .all(|flag| help.contains(flag))
-        {
+        let supports = |flag: &str| {
+            help.lines()
+                .map(str::trim_start)
+                .filter(|line| line.starts_with('-'))
+                .any(|line| line.split_ascii_whitespace().any(|word| word == flag))
+        };
+        if !["--cloud", "--env", "--json"].into_iter().all(supports) {
             return Err(AgentSessionError::Unavailable);
         }
-        Ok(help)
+        Ok(ExecOptions {
+            model: supports("--model"),
+            effort: supports("--effort"),
+        })
+    }
+
+    async fn model_catalog(&self, cwd: &str) -> Option<Value> {
+        let mut command = Command::new(&self.program);
+        command.args(["debug", "models"]).current_dir(cwd);
+        let process = Process::spawn(&mut command).ok()?;
+        let output =
+            tokio::time::timeout(Duration::from_secs(5), process.output(MAX_CATALOG_BYTES))
+                .await
+                .ok()?
+                .ok()?;
+        serde_json::from_str(&output).ok()
     }
 }
 
@@ -109,16 +135,31 @@ impl AgentClient for CodexCloudClient {
         config::validate(config)
     }
 
+    fn accepts_saved_config(
+        &self,
+        handle: &AgentPersistenceHandle,
+        config: &StoredAgentConfig,
+    ) -> bool {
+        session::saved_preparation(handle, config).is_ok()
+    }
+
     async fn is_available(&self) -> Result<bool, AgentSessionError> {
-        Ok(provider_native::configuration::executable(&self.program) && self.help().await.is_ok())
+        Ok(provider_native::configuration::executable(&self.program)
+            && self.exec_options().await.is_ok())
     }
 
     async fn diagnostic(&self) -> Result<String, AgentSessionError> {
         Ok("Install Codex CLI with 'exec --cloud' support and sign in with ChatGPT.".to_owned())
     }
 
-    async fn discover(&self, _: &str) -> Result<Details, AgentSessionError> {
-        Ok(config::details(self.help().await?.contains("--effort")))
+    async fn discover(&self, cwd: &str) -> Result<Details, AgentSessionError> {
+        let options = self.exec_options().await?;
+        let catalog = if options.model {
+            self.model_catalog(cwd).await.unwrap_or_default()
+        } else {
+            Value::Null
+        };
+        Ok(config::details(&catalog, options.effort))
     }
 
     async fn draft_features(
