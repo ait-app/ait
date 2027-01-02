@@ -66,10 +66,12 @@ use super::command::git_command;
 use super::parse::{check_duration, nodes};
 use super::{
     CommandFamily, ForgeContext, ForgeFailureKind, ForgeRuntimeError, LocalForge, READ_TIMEOUT,
-    ReviewContent, ReviewTarget, WRITE_TIMEOUT, forge_error, git_required, parse_json,
-    parse_repo_from_pull_url, renamed_upstream, require_git_directory, run_command, strings,
+    ReviewContent, ReviewTarget, WRITE_TIMEOUT, forge_error, git_optional, git_required,
+    parse_json, parse_repo_from_pull_url, renamed_upstream, require_git_directory, run_command,
+    strings,
 };
 use crate::forge::ports::CheckStep;
+use crate::support::process::CURRENT_BRANCH_ARGUMENTS;
 
 /// Return login or team to latest review state for a GraphQL PR or a flat gh list row.
 /// Pending requests supersede old reviews. Ignore missing identities and absent collections.
@@ -193,6 +195,11 @@ fn invalid() -> ForgeRuntimeError {
     )
 }
 
+/// The checked-out branch. A detached HEAD has no pull request of its own.
+fn current_branch(cwd: &Path) -> Result<String, ForgeRuntimeError> {
+    git_optional(cwd, &CURRENT_BRANCH_ARGUMENTS, READ_TIMEOUT)?.ok_or_else(invalid)
+}
+
 fn valid_oid(value: &str) -> bool {
     value.len() == 40 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
@@ -211,7 +218,7 @@ pub(super) fn view_pr(
         Some(0) => return Err(invalid()),
         Some(id) => args.push(id.to_string()),
         None => {
-            let branch = git_required(cwd, &["symbolic-ref", "--short", "HEAD"], READ_TIMEOUT)?;
+            let branch = current_branch(cwd)?;
             args.extend(renamed_upstream(cwd, &branch)?);
         }
     }
@@ -248,7 +255,7 @@ pub(super) fn review_content(
             Some(0) => return Err(invalid()),
             Some(number) => super::read::Target::Number(number),
             None => {
-                let local = git_required(&cwd, &["symbolic-ref", "--short", "HEAD"], READ_TIMEOUT)?;
+                let local = current_branch(&cwd)?;
                 let upstream = renamed_upstream(&cwd, &local)?;
                 let explicit = upstream.is_some();
                 branch = upstream.unwrap_or(local);
