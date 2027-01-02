@@ -29,6 +29,7 @@ use crate::git::ports::checkout::{
     CheckoutFailureKind, CheckoutMergeStrategy, CheckoutRuntime, CheckoutRuntimeError,
     CheckoutStashEntry, CheckoutStatus, ParsedDiffFile,
 };
+use crate::support::process::CURRENT_BRANCH_ARGUMENTS;
 use crate::support::{budget, directory};
 use branches::{
     list_branch_suggestions, normalize_branch_name, ref_exists, resolve_branch,
@@ -126,7 +127,7 @@ impl LocalCheckout {
         let common_dir = canonical_git_path(common_dir)?;
         let main_repo_root = main_repo_root(&common_dir);
         let managed = self.is_managed_worktree(&repo_root, main_repo_root.as_ref());
-        let current_branch = git_optional(&cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
+        let current_branch = git_optional(&cwd, &CURRENT_BRANCH_ARGUMENTS)?;
         let (dirty, has_conflicts) = working_tree_state(&cwd)?;
         let remotes = lines(&git_required(&cwd, &["remote"], SMALL_OUTPUT_LIMIT)?);
         let preferred_remote = preferred_remote(&remotes);
@@ -329,6 +330,8 @@ impl CheckoutRuntime for LocalCheckout {
         let mut arguments = vec![
             "diff".to_owned(),
             "--no-ext-diff".to_owned(),
+            // A textconv driver is a configured command, and its output is not the file.
+            "--no-textconv".to_owned(),
             "--no-color".to_owned(),
             "--find-renames".to_owned(),
         ];
@@ -389,9 +392,7 @@ impl CheckoutRuntime for LocalCheckout {
                 commits: Vec::new(),
             });
         }
-        let Some(current_branch) =
-            git_optional(&cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])?
-        else {
+        let Some(current_branch) = git_optional(&cwd, &CURRENT_BRANCH_ARGUMENTS)? else {
             return Ok(CheckoutCommits {
                 base_ref: None,
                 commits: Vec::new(),
@@ -400,7 +401,7 @@ impl CheckoutRuntime for LocalCheckout {
         let workspace_base = base::resolve(&cwd, Some(&current_branch))?;
         let comparison_base = workspace_base
             .filter(|base| base != &current_branch)
-            .map(|base| most_ahead_base(&cwd, &base))
+            .map(|base| most_ahead_base_ref(&cwd, &base))
             .transpose()?;
         let (workspace_records, base_revision) = if let Some(base) = &comparison_base {
             verify_commit(&cwd, base)?;
@@ -445,7 +446,7 @@ impl CheckoutRuntime for LocalCheckout {
             })
             .collect();
         Ok(CheckoutCommits {
-            base_ref: comparison_base,
+            base_ref: comparison_base.map(|base| short_branch(&base).to_owned()),
             commits,
         })
     }
@@ -468,6 +469,7 @@ impl CheckoutRuntime for LocalCheckout {
             "--format=",
             "--diff-merges=first-parent",
             "--no-ext-diff",
+            "--no-textconv",
             "--no-color",
             "--src-prefix=a/",
             "--dst-prefix=b/",
@@ -527,7 +529,7 @@ impl CheckoutRuntime for LocalCheckout {
             CheckoutBranchResolution::Local(name) => {
                 require_branch_free(&cwd, &name, self.config.as_deref())?;
                 require_switchable(&cwd)?;
-                let current = git_optional(&cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
+                let current = git_optional(&cwd, &CURRENT_BRANCH_ARGUMENTS)?;
                 if current.as_deref() != Some(name.as_str()) {
                     git_write(&cwd, &["checkout", &name])?;
                 }
@@ -548,7 +550,7 @@ impl CheckoutRuntime for LocalCheckout {
     fn rename_branch(&self, cwd: &str, branch: &str) -> Result<String, CheckoutRuntimeError> {
         let cwd = require_git_directory(cwd)?;
         let branch = validate_branch_slug(branch)?;
-        let current = git_optional(&cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
+        let current = git_optional(&cwd, &CURRENT_BRANCH_ARGUMENTS)?;
         if current.is_none() {
             return Err(checkout_error(
                 CheckoutFailureKind::Unknown,
@@ -556,11 +558,7 @@ impl CheckoutRuntime for LocalCheckout {
             ));
         }
         git_write(&cwd, &["branch", "-m", &branch])?;
-        git_required(
-            &cwd,
-            &["symbolic-ref", "--quiet", "--short", "HEAD"],
-            SMALL_OUTPUT_LIMIT,
-        )
+        git_required(&cwd, &CURRENT_BRANCH_ARGUMENTS, SMALL_OUTPUT_LIMIT)
     }
 
     fn commit(&self, cwd: &str, message: &str, add_all: bool) -> Result<(), CheckoutRuntimeError> {
@@ -573,6 +571,13 @@ impl CheckoutRuntime for LocalCheckout {
             ));
         }
         if add_all {
+            // Staging an unmerged path marks it resolved, conflict markers included.
+            if lists_unmerged_paths(&cwd)? {
+                return Err(checkout_error(
+                    CheckoutFailureKind::MergeConflict,
+                    "Resolve the conflicted files and stage them with git add before committing",
+                ));
+            }
             git_write(&cwd, &["add", "-A"])?;
         }
         git_write(&cwd, &["commit", "-m", message]).map(|_| ())
@@ -599,23 +604,20 @@ impl CheckoutRuntime for LocalCheckout {
         let operation_cwd = worktree_for_branch(&cwd, &base, self.config.as_deref())?
             .unwrap_or_else(|| cwd.clone());
         let same_checkout = operation_cwd == cwd;
-        let original = git_optional(
-            &operation_cwd,
-            &["symbolic-ref", "--quiet", "--short", "HEAD"],
-        )?;
+        let original = git_optional(&operation_cwd, &CURRENT_BRANCH_ARGUMENTS)?;
         let mut cleanup = merge_cleanup(&operation_cwd);
+        // The name alone would merge a tag that shares it.
+        let source = format!("refs/heads/{current}");
         let outcome = (|| {
             git_write(&operation_cwd, &["checkout", &base])?;
             match strategy {
-                CheckoutMergeStrategy::Merge => {
-                    git_write(&operation_cwd, &["merge", &current]).map(|_| ())
-                }
+                CheckoutMergeStrategy::Merge => merge_branch(&operation_cwd, &source),
                 CheckoutMergeStrategy::Squash => {
                     if cleanup == MergeCleanup::Abort {
                         // Only a squash this call started may be undone with `reset --merge`.
                         cleanup = MergeCleanup::SquashReset;
                     }
-                    git_write(&operation_cwd, &["merge", "--squash", &current])?;
+                    git_write(&operation_cwd, &["merge", "--squash", &source])?;
                     let message = format!("Squash merge {current} into {base}");
                     git_write(&operation_cwd, &["commit", "-m", &message]).map(|_| ())
                 }
@@ -643,12 +645,12 @@ impl CheckoutRuntime for LocalCheckout {
         }
         let current = current_branch(&cwd, "merge")?;
         let base = operation_base(&cwd, base_ref, Some(&current))?;
-        let base = most_ahead_base(&cwd, &base)?;
-        if base == current {
+        let base = most_ahead_base_ref(&cwd, &base)?;
+        if base.strip_prefix("refs/heads/") == Some(current.as_str()) {
             return Ok(());
         }
         let cleanup = merge_cleanup(&cwd);
-        let outcome = git_write(&cwd, &["merge", &base]).map(|_| ());
+        let outcome = merge_branch(&cwd, &base);
         abort_merge_on_conflict(&cwd, outcome, cleanup)
     }
 
@@ -744,6 +746,9 @@ impl CheckoutRuntime for LocalCheckout {
         let cwd = require_git_directory(cwd)?;
         current_branch(&cwd, "pull")?;
         require_origin(&cwd)?;
+        // Git refuses to pull over an operation in progress, and undoing that failed pull would
+        // abort the operation instead.
+        rebase::require_no_operation_in_progress(&cwd, "pulling")?;
         let outcome = git_write(&cwd, &["pull"]).map(|_| ());
         if outcome.is_err() {
             abort_pull_state(&cwd);
@@ -770,7 +775,17 @@ impl CheckoutRuntime for LocalCheckout {
             .map(|_| ());
         }
         require_origin(&cwd)?;
-        git_write(&cwd, &["push", "-u", "origin", &current]).map(|_| ())
+        // The bare name is ambiguous as a source when a tag shares it.
+        git_write(
+            &cwd,
+            &[
+                "push",
+                "-u",
+                "origin",
+                &format!("HEAD:refs/heads/{current}"),
+            ],
+        )
+        .map(|_| ())
     }
 
     fn discard_changes(&self, cwd: &str, paths: &[String]) -> Result<(), CheckoutRuntimeError> {
@@ -1002,8 +1017,7 @@ fn working_tree_state(cwd: &Path) -> Result<(bool, bool), CheckoutRuntimeError> 
     }
 }
 
-// Whether any path is unmerged, for a working tree whose status is too large to list; a list of
-// unmerged paths that is itself too large has some.
+// Whether any path is unmerged; a list of unmerged paths that exceeds the output limit has some.
 fn lists_unmerged_paths(cwd: &Path) -> Result<bool, CheckoutRuntimeError> {
     match run_git(
         cwd,
@@ -1111,7 +1125,7 @@ fn require_branch_free(
 }
 
 fn current_branch(cwd: &Path, operation: &str) -> Result<String, CheckoutRuntimeError> {
-    git_optional(cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])?.ok_or_else(|| {
+    git_optional(cwd, &CURRENT_BRANCH_ARGUMENTS)?.ok_or_else(|| {
         checkout_error(
             CheckoutFailureKind::Unknown,
             format!("Unable to determine current branch for {operation}"),
@@ -1184,7 +1198,10 @@ fn worktree_for_branch(
     Ok(None)
 }
 
-fn most_ahead_base(cwd: &Path, base: &str) -> Result<String, CheckoutRuntimeError> {
+/// Full ref of the branch `base` stands for. A full ref is kept and must exist; a branch name is
+/// its local branch or its `origin` branch, whichever is ahead of the other, and the local one
+/// when neither is.
+fn most_ahead_base_ref(cwd: &Path, base: &str) -> Result<String, CheckoutRuntimeError> {
     if base.starts_with("refs/heads/") || base.starts_with("refs/remotes/") {
         if ref_exists(cwd, base)? {
             return Ok(base.to_owned());
@@ -1195,32 +1212,82 @@ fn most_ahead_base(cwd: &Path, base: &str) -> Result<String, CheckoutRuntimeErro
         ));
     }
     let name = local_base_name(base)?;
-    let local = ref_exists(cwd, &format!("refs/heads/{name}"))?;
-    let origin = ref_exists(cwd, &format!("refs/remotes/origin/{name}"))?;
-    match (local, origin) {
-        (true, false) => Ok(name),
-        (false, true) => Ok(format!("origin/{name}")),
+    let local = format!("refs/heads/{name}");
+    let origin = format!("refs/remotes/origin/{name}");
+    match (ref_exists(cwd, &local)?, ref_exists(cwd, &origin)?) {
+        (true, false) => Ok(local),
+        (false, true) => Ok(origin),
         (false, false) => Err(checkout_error(
             CheckoutFailureKind::Unknown,
             format!("Base branch not found locally or on origin: {name}"),
         )),
         (true, true) => {
-            let counts = compare_refs(cwd, &name, &format!("origin/{name}"))?;
+            let counts = compare_refs(cwd, &local, &origin)?;
             if counts.is_some_and(|counts| counts.ahead > counts.behind) {
-                Ok(format!("origin/{name}"))
+                Ok(origin)
             } else {
-                Ok(name)
+                Ok(local)
             }
         }
     }
+}
+
+/// The branch a full `reference` names, as Git prints it: a local branch by its name, a
+/// remote-tracking branch as `<remote>/<name>`.
+fn short_branch(reference: &str) -> &str {
+    reference
+        .strip_prefix("refs/heads/")
+        .or_else(|| reference.strip_prefix("refs/remotes/"))
+        .unwrap_or(reference)
+}
+
+/// Merge the branch `reference`, a full ref, into the checked-out branch. The name alone would
+/// merge a tag that shares it; the merge commit still reads as `git merge <name>` writes it.
+fn merge_branch(cwd: &Path, reference: &str) -> Result<(), CheckoutRuntimeError> {
+    let message = merge_message(cwd, reference)?;
+    git_write(cwd, &["merge", "--no-log", "-m", &message, reference]).map(|_| ())
+}
+
+/// Message Git composes for merging the branch `reference`, a full ref, under its short name,
+/// with the repository's own `merge.log` and `merge.suppressDest` settings.
+fn merge_message(cwd: &Path, reference: &str) -> Result<String, CheckoutRuntimeError> {
+    let tip = git_required(
+        cwd,
+        &["rev-parse", "--verify", &format!("{reference}^{{commit}}")],
+        SMALL_OUTPUT_LIMIT,
+    )?;
+    let kind = if reference.starts_with("refs/remotes/") {
+        "remote-tracking branch"
+    } else {
+        "branch"
+    };
+    // One line of `FETCH_HEAD`, the form `git merge` itself hands to this command.
+    let merged = format!("{tip}\t\t{kind} '{}' of .\n", short_branch(reference));
+    let output = run_git_raw(
+        cwd,
+        GitInvocation {
+            arguments: &["fmt-merge-msg"],
+            input: Some(merged.as_bytes()),
+            accepted_exit_codes: &[0],
+            output_limit: COMMIT_OUTPUT_LIMIT,
+        },
+        GitRunOptions {
+            timeout: READ_TIMEOUT,
+            noninteractive: false,
+        },
+    )?;
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .trim_end()
+        .to_owned())
 }
 
 fn comparison_base(cwd: &Path, base: &str) -> Result<String, CheckoutRuntimeError> {
     comparison_base_with(base, |reference| ref_exists(cwd, reference))
 }
 
-/// Comparison ref for `base`: full refs are kept, and a branch name prefers its origin tracking
-/// ref when `exists` reports it.
+/// Full comparison ref for `base`: full refs are kept, and a branch name becomes its origin
+/// tracking ref when `exists` reports it, else its local branch ref. A bare name would resolve
+/// to a tag that shares it.
 fn comparison_base_with(
     base: &str,
     exists: impl FnOnce(&str) -> Result<bool, CheckoutRuntimeError>,
@@ -1229,11 +1296,11 @@ fn comparison_base_with(
         return Ok(base.to_owned());
     }
     let name = local_base_name(base)?;
-    let origin = format!("origin/{name}");
-    if exists(&format!("refs/remotes/{origin}"))? {
+    let origin = format!("refs/remotes/origin/{name}");
+    if exists(&origin)? {
         Ok(origin)
     } else {
-        Ok(name)
+        Ok(format!("refs/heads/{name}"))
     }
 }
 
@@ -1351,6 +1418,8 @@ fn origin_reset_branches(
     Ok((branch, tip(workspace_ref)))
 }
 
+/// Abort the merge or rebase a failed pull left behind. No operation was in progress before the
+/// pull, so a remaining one is the one it started; without one both commands fail harmlessly.
 fn abort_pull_state(cwd: &Path) {
     let _ = git_write(cwd, &["merge", "--abort"]);
     let _ = git_write(cwd, &["rebase", "--abort"]);

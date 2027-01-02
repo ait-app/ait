@@ -47,6 +47,8 @@ pub(super) fn git_command(cwd: &Path, arguments: &[&str]) -> Command {
     command
         .arg("--no-optional-locks")
         .args(["-c", "core.fsmonitor=false"])
+        // As in checkout reads, a Git directory found without a work tree is not a checkout.
+        .args(["-c", "safe.bareRepository=explicit"])
         .args(["-c", "color.ui=false"])
         .args(arguments);
     command

@@ -208,3 +208,28 @@ fn root_commit_lists_its_files_when_show_root_is_off() {
     assert!(file.is_new);
     assert_eq!(file.additions, 1);
 }
+
+#[test]
+fn commit_history_read_in_a_subdirectory_keeps_repository_paths_under_diff_relative() {
+    let fixture = Fixture::new();
+    let nested = fixture.repo.join("nested");
+    std::fs::create_dir(&nested).unwrap();
+    std::fs::write(nested.join("inner.txt"), "inner\n").unwrap();
+    std::fs::write(fixture.repo.join("outer.txt"), "outer\n").unwrap();
+    git(&fixture.repo, &["add", "-A"]);
+    git(&fixture.repo, &["commit", "-m", "inner and outer"]);
+    git(&fixture.repo, &["config", "diff.relative", "true"]);
+    let runtime = LocalCheckout::new(fixture.temp.path().join("managed"));
+
+    let commits = runtime.commits(nested.to_str().unwrap()).unwrap();
+
+    assert_eq!(commits.commits[0].subject, "inner and outer");
+    assert_eq!(
+        commits.commits[0]
+            .files
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect::<Vec<_>>(),
+        ["nested/inner.txt", "outer.txt"]
+    );
+}

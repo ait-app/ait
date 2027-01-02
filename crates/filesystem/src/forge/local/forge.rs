@@ -21,6 +21,7 @@ use crate::forge::ports::{
     PullRequestStatusRead, PullRequestTimeline, ReviewContent, ReviewTarget, TimelineError,
     TimelineErrorKind,
 };
+use crate::support::process::CURRENT_BRANCH_ARGUMENTS;
 
 mod base;
 mod cnb;
@@ -284,11 +285,7 @@ impl LocalForge {
             return cnb::status(self, cwd, context);
         }
         self.limits.check(&context.host)?;
-        let branch = git_optional(
-            cwd,
-            &["symbolic-ref", "--quiet", "--short", "HEAD"],
-            READ_TIMEOUT,
-        )?;
+        let branch = git_optional(cwd, &CURRENT_BRANCH_ARGUMENTS, READ_TIMEOUT)?;
         let Some(branch) = branch else {
             return Ok(PullRequestStatusRead {
                 status: None,
@@ -557,13 +554,14 @@ impl ForgeRuntime for LocalForge {
     ) -> Result<PullRequestCreated, ForgeRuntimeError> {
         let cwd = require_git_directory(cwd)?;
         let context = self.forge_context(&cwd)?;
-        let head = git_required(
-            &cwd,
-            &["symbolic-ref", "--quiet", "--short", "HEAD"],
-            READ_TIMEOUT,
-        )?;
+        let head = git_required(&cwd, &CURRENT_BRANCH_ARGUMENTS, READ_TIMEOUT)?;
         let base = resolve_base(&cwd, base_ref, &head)?;
-        git_required(&cwd, &["push", "-u", "origin", &head], WRITE_TIMEOUT)?;
+        // The bare name is ambiguous as a source when a tag shares it.
+        git_required(
+            &cwd,
+            &["push", "-u", "origin", &format!("HEAD:refs/heads/{head}")],
+            WRITE_TIMEOUT,
+        )?;
         if context.kind == ForgeKind::Gitlab {
             return gitlab::create(
                 self,

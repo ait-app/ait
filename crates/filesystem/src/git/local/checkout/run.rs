@@ -120,10 +120,15 @@ pub(super) fn run_git_raw(
     command
         .arg("--no-optional-locks")
         .args(["-c", "core.fsmonitor=false"])
+        // A Git directory that is only a directory of the tree, without a work tree's `.git`,
+        // is not a checkout: its configuration could name any work tree and command.
+        .args(["-c", "safe.bareRepository=explicit"])
         .args(["-c", "color.ui=false"])
         .args(["-c", "core.quotepath=false"])
         .args(["-c", "diff.noprefix=false"])
         .args(["-c", "diff.mnemonicPrefix=false"])
+        // Paths stay relative to the top level, and changes outside `cwd` stay listed.
+        .args(["-c", "diff.relative=false"])
         // An empty context line must keep its leading space: the parser reads the first
         // byte of every hunk line as its kind.
         .args(["-c", "diff.suppressBlankEmpty=false"])

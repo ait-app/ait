@@ -1035,6 +1035,49 @@ esac"#,
 }
 
 #[test]
+fn review_names_a_renamed_upstream_when_a_tag_shares_the_branch_name() {
+    let fixture = Fixture::new(
+        r#"
+case "$1 $2" in
+  "pr view") cat "$root/pr" ;;
+  *) exit 1 ;;
+esac"#,
+    );
+    let cwd = &fixture.repository;
+    let base = git_required(cwd, &["rev-parse", "HEAD"], READ_TIMEOUT).unwrap();
+    fs::write(cwd.join("tracked.txt"), "committed\n").unwrap();
+    run(cwd, &["commit", "-am", "feature"]);
+    let head = git_required(cwd, &["rev-parse", "HEAD"], READ_TIMEOUT).unwrap();
+    run(
+        cwd,
+        &["update-ref", "refs/remotes/origin/claude/fix", &head],
+    );
+    run(cwd, &["config", "branch.feature.remote", "origin"]);
+    run(
+        cwd,
+        &["config", "branch.feature.merge", "refs/heads/claude/fix"],
+    );
+    run(cwd, &["tag", "feature", &base]);
+    let url = "https://github.com/acme/app/pull/7";
+    fixture.payload(
+        "pr",
+        &json!({"number":7, "url":url, "baseRefOid":base, "headRefOid":head}),
+    );
+    let target = ReviewTarget {
+        number: None,
+        url,
+        head: &head,
+    };
+
+    crate::forge::service::Forge::new(Box::new(fixture.forge.clone()))
+        .review_content(fixture.cwd(), target, &base, None)
+        .unwrap();
+
+    let calls = fixture.calls();
+    assert!(calls.contains("pr\nview\nclaude/fix\n"), "{calls}");
+}
+
+#[test]
 fn review_falls_back_to_pinned_remote_objects_and_preserves_thread_context() {
     let fixture = Fixture::new(
         r#"

@@ -36,7 +36,7 @@ use model::workspace::worktrees::{
 pub(super) use isolated::can_isolate;
 
 use crate::support::checkout_base;
-use crate::support::process::{self, Bounds, RunError};
+use crate::support::process::{self, Bounds, CURRENT_BRANCH_ARGUMENTS, RunError};
 
 const OUTPUT_LIMIT: u64 = 64 * 1024;
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
@@ -1250,7 +1250,7 @@ fn default_branch(repo_root: &Path) -> Result<String, WorktreeError> {
     {
         return Ok(branch.to_owned());
     }
-    if let Some(branch) = optional_git(repo_root, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+    if let Some(branch) = optional_git(repo_root, &CURRENT_BRANCH_ARGUMENTS)
         && !branch.is_empty()
     {
         return Ok(branch);

@@ -42,7 +42,7 @@ fn comparisons_prefer_origin_and_preserve_explicit_local_refs() {
     );
     assert_eq!(
         super::super::comparison_base(&fixture.repo, "main").unwrap(),
-        "origin/main"
+        "refs/remotes/origin/main"
     );
     assert_eq!(
         super::super::comparison_base(&fixture.repo, "refs/heads/main").unwrap(),

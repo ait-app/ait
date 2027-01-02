@@ -27,6 +27,9 @@ const TERMINATE_GRACE: Duration = Duration::from_millis(250);
 const STDERR_OVERFLOW_GRACE: Duration = Duration::from_millis(250);
 /// Git subcommands that may open an SSH connection to a remote.
 const NETWORK_SUBCOMMANDS: [&str; 5] = ["clone", "fetch", "ls-remote", "pull", "push"];
+/// Prints the checked-out branch's name, or nothing on a detached HEAD. `symbolic-ref --short`
+/// would print `heads/<name>` for a branch that shares its name with a tag.
+pub(crate) const CURRENT_BRANCH_ARGUMENTS: [&str; 2] = ["branch", "--show-current"];
 /// Fails on any passphrase, password or unknown host key instead of asking for it.
 const BATCH_SSH_COMMAND: &str = "ssh -oBatchMode=yes";
 /// Budget for reading local Git configuration before a network command.

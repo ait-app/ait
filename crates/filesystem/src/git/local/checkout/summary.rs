@@ -30,6 +30,7 @@ use super::{
 use crate::git::local::worktrees::layerfs::LayerFs;
 use crate::git::ports::checkout::{AheadBehind, CheckoutStatus};
 use crate::git::ports::summary::{CheckoutIdentity, GitDirs, GitSummary, SummaryRuntime};
+use crate::support::process::CURRENT_BRANCH_ARGUMENTS;
 
 const ORIGIN_HEAD: &str = "refs/remotes/origin/HEAD";
 #[cfg(target_os = "linux")]
@@ -285,7 +286,7 @@ impl SummaryRuntime for LocalCheckout {
     fn identity(&self, cwd: &Path) -> Result<CheckoutIdentity, CheckoutRuntimeError> {
         Ok(CheckoutIdentity {
             head: super::head_commit(cwd)?,
-            branch: git_optional(cwd, &["symbolic-ref", "--quiet", "--short", "HEAD"])?,
+            branch: git_optional(cwd, &CURRENT_BRANCH_ARGUMENTS)?,
             remote: preferred_remote_url(cwd)?,
         })
     }

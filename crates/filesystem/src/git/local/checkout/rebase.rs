@@ -44,7 +44,7 @@ const DUPLICATE_MESSAGE: &str = "Rebasing would duplicate commits that are alrea
 /// passes other fetch, Git, timeout, or output failures through.
 pub(super) fn rebase(cwd: &str) -> Result<(), CheckoutRuntimeError> {
     let cwd = require_git_directory(cwd)?;
-    require_no_operation_in_progress(&cwd)?;
+    require_no_operation_in_progress(&cwd, "rebasing")?;
     let branch = current_branch(&cwd, "rebase")?;
     let remotes = lines(&git_required(&cwd, &["remote"], SMALL_OUTPUT_LIMIT)?);
     let remote = preferred_remote(&remotes).ok_or_else(|| refused("No remote is configured"))?;
@@ -55,11 +55,17 @@ pub(super) fn rebase(cwd: &str) -> Result<(), CheckoutRuntimeError> {
     rebase_onto(&cwd, &target)
 }
 
-fn require_no_operation_in_progress(cwd: &Path) -> Result<(), CheckoutRuntimeError> {
+/// Refuse `action` (a gerund, as in "pulling") while paths are unmerged or a rebase, merge,
+/// cherry-pick, revert or multi-commit sequence is in progress: starting another operation, or
+/// cleaning up after it failed, would discard that one's state.
+pub(super) fn require_no_operation_in_progress(
+    cwd: &Path,
+    action: &str,
+) -> Result<(), CheckoutRuntimeError> {
     if has_unmerged_paths(cwd) || any_state_exists(cwd, &OPERATION_STATE_PATHS_ARGUMENTS)? {
-        return Err(refused(
-            "Finish or abort the operation in progress before rebasing",
-        ));
+        return Err(refused(format!(
+            "Finish or abort the operation in progress before {action}"
+        )));
     }
     Ok(())
 }

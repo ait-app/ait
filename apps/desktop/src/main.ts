@@ -150,7 +150,9 @@ if (forcedUserDataDir) {
   log.info("[dev-user-data] forced userData dir:", forcedUserDataDir);
 } else if (!app.isPackaged) {
   try {
-    const topLevel = execFileSync("git", ["rev-parse", "--show-toplevel"], {
+    // No fsmonitor hook runs, and a Git directory found without a work tree is not a checkout.
+    const inspect = ["-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"];
+    const topLevel = execFileSync("git", [...inspect, "rev-parse", "--show-toplevel"], {
       encoding: "utf-8",
       timeout: 3000,
       windowsHide: true,
@@ -159,7 +161,7 @@ if (forcedUserDataDir) {
     // Worktrees use their own Ait profile; the main checkout uses the default.
     const commonDir = path.resolve(
       topLevel,
-      execFileSync("git", ["rev-parse", "--git-common-dir"], {
+      execFileSync("git", [...inspect, "rev-parse", "--git-common-dir"], {
         cwd: topLevel,
         encoding: "utf-8",
         timeout: 3000,
