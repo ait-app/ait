@@ -514,7 +514,8 @@ const RETRY_DELAY_MS = 1_000;
 const MAX_RETRY_DELAY_MS = 30_000;
 
 // Limit bursts of decoding, timeline projection and cache writes on the JS thread.
-// Visible panes, retries and explicit gap repairs keep their independent progress.
+// Visible panes, retries and gap repairs for chats that already caught up keep their
+// independent progress. The limit also applies while the app is inactive.
 const MAX_HIDDEN_CATCH_UPS = 2;
 
 type CatchUpStatus = "running" | "complete" | "error";
@@ -583,6 +584,9 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
   // Authoritative fetch owed but not runnable yet: disconnected, unacknowledged, or parked.
   // Membership acknowledgement and catch-up completion drain parked requests.
   const pendingCatchUps = new Map<string, ProjectedTimelineForwardFetchPlan>();
+  // Completed chats owing a cursor recheck after a subscription swap. Their completed state
+  // stays, so a gap repair is not mistaken for an initial catch-up.
+  const queuedRechecks = new Set<string>();
   const visibilityCatchUpPending = new Set<string>();
   const visibilityCatchUpErrors = new Map<string, string>();
   // User-initiated retries only. Background retries stay silent; a retry the user asked for
@@ -660,6 +664,7 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
     catchUps.get(agentId)?.cancelRetry?.();
     catchUps.delete(agentId);
     pendingCatchUps.delete(agentId);
+    queuedRechecks.delete(agentId);
   };
 
   const fetchUntilCurrent = async (
@@ -736,21 +741,26 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
     cacheLoads.set(agentId, load);
   };
 
-  const shouldWaitForVisibleCatchUp = (agentId: string) => {
-    if (!active || catchUps.has(agentId)) return false;
+  const shouldWaitForVisibleCatchUp = (agentId: string, isGapRepair: boolean) => {
+    // Only initial catch-ups and queued rechecks wait their turn.
+    if (catchUps.has(agentId) && (isGapRepair || !queuedRechecks.has(agentId))) return false;
     const visible = visibleAgentIds();
     if (visible.includes(agentId)) return false;
     if (
+      active &&
       visible.some((id) => {
         const status = catchUps.get(id)?.status;
-        return isDesired(id) && (status === undefined || status === "running");
+        return (
+          isDesired(id) && (status === undefined || status === "running" || queuedRechecks.has(id))
+        );
       })
     )
       return true;
 
     let running = 0;
-    for (const state of catchUps.values()) {
-      if (state.status === "running" && ++running >= MAX_HIDDEN_CATCH_UPS) return true;
+    for (const [id, state] of catchUps) {
+      if (state.status !== "running" || visible.includes(id)) continue;
+      if (++running >= MAX_HIDDEN_CATCH_UPS) return true;
     }
     return false;
   };
@@ -767,7 +777,7 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
       if (request) pendingCatchUps.set(agentId, request);
       return;
     }
-    if (shouldWaitForVisibleCatchUp(agentId)) {
+    if (shouldWaitForVisibleCatchUp(agentId, request !== undefined)) {
       if (request) pendingCatchUps.set(agentId, request);
       return;
     }
@@ -798,6 +808,7 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
       retryDelayMs,
     });
     pendingCatchUps.delete(agentId);
+    queuedRechecks.delete(agentId);
     void fetchUntilCurrent(
       agentId,
       generation,
@@ -817,10 +828,11 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
       const current = catchUps.get(agentId);
       // Completion of a different chat must not bypass a failed chat's backoff or
       // supersede an in-flight tail that owns its parked gap recovery.
-      if (current && !(current.status === "complete" && pendingCatchUp)) continue;
+      const recheck = queuedRechecks.has(agentId);
+      if (current && !recheck && !(current.status === "complete" && pendingCatchUp)) continue;
       startCatchUp(agentId, {
         request: pendingCatchUp,
-        supersede: Boolean(pendingCatchUp),
+        supersede: recheck || Boolean(pendingCatchUp),
       });
     }
   };
@@ -890,7 +902,7 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
     // cold loads. Repeated swaps coalesce while the check is still queued.
     for (const agentId of retained) {
       const current = catchUps.get(agentId);
-      if (current?.status === "complete") catchUps.delete(agentId);
+      if (current?.status === "complete") queuedRechecks.add(agentId);
       else if (current?.status === "running") startCatchUp(agentId, { supersede: true });
       // Failed chats keep their backoff. Their retries read the current cursor.
     }

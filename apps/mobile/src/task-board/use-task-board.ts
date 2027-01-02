@@ -17,7 +17,7 @@ const boards = new WeakMap<
   {
     agents: (TaskBoardHost["agents"] | undefined)[];
     workspaces: (TaskBoardHost["workspaces"] | undefined)[];
-    model: ReturnType<typeof buildTaskBoard>;
+    model: ReturnType<typeof buildTaskBoard> & { hasCachedAgents: boolean };
   }
 >();
 
@@ -47,7 +47,13 @@ export function useTaskBoardModel() {
       agents: agentMaps[index] ?? new Map(),
       workspaces: workspaceMaps[index] ?? new Map(),
     }));
-    const board = buildTaskBoard(inputs);
+    const board = {
+      ...buildTaskBoard(inputs),
+      // The tree also drops agents of archiving workspaces; they are still loaded data.
+      hasCachedAgents: inputs.some((input) =>
+        [...input.agents.values()].some((agent) => !agent.archivedAt),
+      ),
+    };
     boards.set(hosts, { agents: agentMaps, workspaces: workspaceMaps, model: board });
     return board;
   }, [agentMaps, workspaceMaps, hosts]);
@@ -85,7 +91,7 @@ export function useTaskBoard() {
     statuses,
     unavailableHosts,
     allUnavailable,
-    isInitialLoad: loading && model.roots.length === 0 && (!allUnavailable || connecting),
+    isInitialLoad: loading && !model.hasCachedAgents && (!allUnavailable || connecting),
     refresh,
   };
 }
