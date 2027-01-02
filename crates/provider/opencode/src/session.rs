@@ -1379,10 +1379,9 @@ impl AgentSession for Session {
             return Ok(());
         }
         let mut connection = self.connection.take().ok_or(AgentSessionError::Failed)?;
-        let capabilities = connection.capabilities.clone();
-        let closed =
-            provider_native::acp_session::close(&mut connection.transport, &self.id, &capabilities)
-                .await;
+        // OpenCode 2.7.0 deletes an empty session when `session/close` is sent before its
+        // default model has been persisted. Closing only the transport preserves it for resume.
+        let closed = connection.transport.close().await;
         self.parked = Some(Parked::from_connection(connection));
         if closed.is_err() {
             self.diagnostics.clear();

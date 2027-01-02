@@ -506,11 +506,10 @@ async fn execution_worker_releases_acp_process_on_idle_and_reconnects_on_followu
         "expected session/resume reconnect: {frames:?}"
     );
     assert!(
-        frames
+        !frames
             .iter()
-            .filter(|frame| frame["method"] == "session/close")
-            .count()
-            >= 2
+            .any(|frame| frame["method"] == "session/close"),
+        "idle release must keep the native session resumable: {frames:?}"
     );
     execution.shutdown().await.unwrap();
 }
