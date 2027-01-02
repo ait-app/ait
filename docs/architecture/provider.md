@@ -394,9 +394,11 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 - 会话 lane 在排空事件与派发排队输入之后、提交状态之前，若无待处理的 lane 级请求或控制，通过
   `AgentManager::release_idle_sessions` 为完全空闲的已注册会话先持久化最新句柄，再调用
   `AgentSession::release_idle`（默认空操作）。支持会话恢复的 ACP adapter（Antigravity、MiniMax Code、
-  DeepSeek Harness ACP 模式与 OpenCode）在无活动后台守护进程或子会话时发送 `session/close` 并回收
-  空闲子进程，同时保留运行时活动注册、`idle` 状态与会话级启动覆盖层；下一次输入透明通过
-  `session/resume`（OpenCode 兼容仅支持 `loadSession` 时用 `session/load`）重连回同一原生对话
+  DeepSeek Harness ACP 模式与 OpenCode）在无活动后台守护进程或子会话时回收空闲子进程，同时保留运行时
+  活动注册、`idle` 状态与会话级启动覆盖层；其中 Antigravity、MiniMax Code 与 DeepSeek Harness 发送
+  `session/close` 后回收，OpenCode 仅关闭传输进程（OpenCode 2.7.0 的 `session/close` 会删除空会话，
+  导致新建 Agent 在首次发言前无法恢复）。下一次输入透明通过 `session/resume`（OpenCode 兼容仅支持
+  `loadSession` 时用 `session/load`）重连回同一原生对话
   （[ADR-1282](../decisions/providers/adr-1282-idle-acp-transport-release.md)）。
 - 独立读取只在 Provider、原生持久句柄、配置和 runtime 信息完全一致时复用会话所有者发布的
   动态模式与功能；比较用的配置只存在内存中，不进入响应或事件

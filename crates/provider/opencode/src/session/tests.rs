@@ -199,12 +199,13 @@ fn assert_opencode_pid_stopped(pid: &str) {
 }
 
 #[tokio::test]
-async fn release_idle_closes_process_and_reconnects_via_resume_and_load() {
+async fn release_idle_preserves_native_session_and_reconnects_via_resume_and_load() {
     for (scenario, reconnect_method) in
         [("normal", "session/resume"), ("load-only", "session/load")]
     {
         let (root, client, spec) = fixture(scenario);
         let mut session = open(&client, &spec, None).await.unwrap();
+        let session_id = session.id.clone();
         session.start_turn("first", &spec.config).await.unwrap();
         complete(&mut session).await;
 
@@ -245,16 +246,100 @@ async fn release_idle_closes_process_and_reconnects_via_resume_and_load() {
                 .any(|frame| frame["method"] == reconnect_method),
             "expected {reconnect_method} for {scenario}: {frames:?}"
         );
+        assert!(
+            frames
+                .iter()
+                .all(|frame| frame["method"] != "session/close"),
+            "idle release must preserve the native session: {scenario}: {frames:?}"
+        );
+        assert_eq!(session.id, session_id, "{scenario}");
+        session.close().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn explicit_close_sends_native_session_close() {
+    let (root, client, spec) = fixture("normal");
+    let mut session = open(&client, &spec, None).await.unwrap();
+
+    session.close().await.unwrap();
+
+    assert_eq!(
+        requests(&root)
+            .iter()
+            .filter(|frame| frame["method"] == "session/close")
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn release_idle_preserves_empty_session_before_first_message() {
+    for model in [None, Some("local/model")] {
+        let (root, client, mut spec) = fixture("empty-close-delete");
+        spec.config.model = model.map(str::to_owned);
+        let mut session = open(&client, &spec, None).await.unwrap();
+        let session_id = session.id.clone();
+        let original_pids = std::fs::read_to_string(root.path().join("pids.txt")).unwrap();
+        session.release_idle().await.unwrap();
+        assert!(session.connection.is_none(), "{model:?}");
+        assert!(session.parked.is_some(), "{model:?}");
+        for pid in original_pids.lines() {
+            assert_opencode_pid_stopped(pid);
+        }
+
+        session.start_turn("first", &spec.config).await.unwrap();
+        complete(&mut session).await;
+        let frames = requests(&root);
+        assert!(
+            frames.iter().any(|frame| {
+                frame["method"] == "session/resume" && frame["params"]["sessionId"] == session_id
+            }),
+            "first message must resume by its original identity: {frames:?}"
+        );
         assert_eq!(
             frames
                 .iter()
-                .filter(|frame| frame["method"] == "session/close")
+                .filter(|frame| frame["method"] == "session/new")
                 .count(),
-            2,
-            "{scenario}"
+            1,
+            "must not create a replacement session: {frames:?}"
+        );
+        assert!(
+            frames.iter().all(|frame| {
+                frame["method"] != "session/close" && frame["method"] != "session/set_config_option"
+            }),
+            "{frames:?}"
         );
         session.close().await.unwrap();
     }
+}
+
+#[tokio::test]
+async fn closing_a_parked_session_keeps_native_history_and_does_not_reconnect() {
+    let (root, client, mut spec) = fixture("empty-close-delete");
+    spec.config.model = None;
+    let mut session = open(&client, &spec, None).await.unwrap();
+    session
+        .start_turn("historical message", &spec.config)
+        .await
+        .unwrap();
+    complete(&mut session).await;
+    session.release_idle().await.unwrap();
+
+    let native_path = root.path().join("native-fixture.json");
+    let native_before = std::fs::read(&native_path).unwrap();
+    let requests_before = requests(&root);
+    let pids_before = std::fs::read(root.path().join("pids.txt")).unwrap();
+
+    session.close().await.unwrap();
+
+    assert_eq!(std::fs::read(&native_path).unwrap(), native_before);
+    assert_eq!(requests(&root), requests_before);
+    assert_eq!(
+        std::fs::read(root.path().join("pids.txt")).unwrap(),
+        pids_before
+    );
 }
 
 #[tokio::test]

@@ -263,6 +263,10 @@ for line in sys.stdin:
         if method in ["session/load", "session/resume"]:
             session_id = params["sessionId"]
             state_path = session_path(session_id)
+            if scenario == "empty-close-delete" and not state_path.exists():
+                send({"id": identity, "error": {"code": -32602, "message":
+                    "Invalid params: session not found: %s" % session_id}})
+                continue
             if location(session_id) not in [None, params["cwd"]]:
                 send({"id": identity, "error": {"code": -32602, "message":
                     "Invalid params: session %s does not belong to cwd: %s" % (session_id, params["cwd"])}})
@@ -423,6 +427,10 @@ for line in sys.stdin:
         if active and scenario != "cancel-ignored":
             complete("cancelled")
     elif method == "session/close":
+        if scenario == "empty-close-delete":
+            path = session_path(params["sessionId"])
+            if path.exists() and not state()["history"]:
+                path.unlink()
         reply(identity, {})
     elif method == "session/delete":
         session_path(params["sessionId"]).unlink(missing_ok=True)
