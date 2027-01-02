@@ -173,11 +173,12 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 ## Provider、Agent 与会话
 
+- [ADR-1292：会话 lane 只在运行时观测可能变化时重建](providers/adr-1292-observations-on-change.md)
 - [ADR-1282：ACP 会话完全空闲时回收原生进程并在下次输入透明重连](providers/adr-1282-idle-acp-transport-release.md)
 - [ADR-1260 恢复会话前由 adapter 校验配置与持久句柄的绑定](providers/adr-1260-saved-session-config-validation.md)
 - [ADR-1249：流式增量的展示投影延迟到读取或完成时](providers/adr-1249-deferred-stream-projection.md)
 - [ADR-1244：进程内调用 Agent 执行时直接传 `Operation`](providers/adr-1244-typed-in-process-agent-operations.md)
-- [ADR-1224：会话 lane 先提交运行时观测，再发出 Agent 事件](providers/adr-1224-agent-events-after-committed-observations.md)
+- [ADR-1224：会话 lane 先提交运行时观测，再发出 Agent 事件](providers/adr-1224-agent-events-after-committed-observations.md)（经 [ADR-1292](providers/adr-1292-observations-on-change.md) 修订）
 - [ADR-1207：排队输入投影暴露会话启动重试状态](providers/adr-1207-queued-input-start-retry-status.md)
 - [ADR-1174：AGY 经同进程 harness 接通主会话轮中插话与原生步骤编号对齐](providers/adr-1174-agy-harness-root-steering.md)
 - [ADR-1171：当前会话的聊天用量与生成速度](providers/adr-1171-agent-chat-statistics.md)
