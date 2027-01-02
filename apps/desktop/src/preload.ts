@@ -13,15 +13,13 @@ const PASEO_BROWSER_PROFILE_PARTITION = "persist:ait-browser";
 
 type EventHandler = (payload: unknown) => void;
 
-function readWindowChromeMode(): DesktopWindowChromeMode {
-  const prefix = "--paseo-window-chrome-mode=";
+function readWindowChromeMode(): DesktopWindowChromeMode | null {
+  const prefix = "--ait-window-chrome-mode=";
   const value = process.argv.find((argument) => argument.startsWith(prefix))?.slice(prefix.length);
   if (value === "native-mac" || value === "custom-windows" || value === "custom-linux") {
     return value;
   }
-  // COMPAT(windowChromeMode): added in v0.5.3; remove after 2026-11-25.
-  if (process.platform === "darwin") return "native-mac";
-  return process.platform === "linux" ? "custom-linux" : "custom-windows";
+  return null;
 }
 
 interface AttachedBrowserRegistration {

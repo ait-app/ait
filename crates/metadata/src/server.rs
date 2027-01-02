@@ -1,4 +1,4 @@
-//! Always available connection methods: server info, ping, presence, creation and editor stubs.
+//! Always available connection methods: server info, ping, presence and creation.
 
 pub mod connection;
 pub mod protocol;

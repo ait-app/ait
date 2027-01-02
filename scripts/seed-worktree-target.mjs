@@ -8,6 +8,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -29,16 +30,24 @@ function pinnedRustVersion(root) {
   return /^channel\s*=\s*"([^"]+)"/m.exec(toolchain)?.[1] ?? null;
 }
 
-function describeCandidate(root) {
+function canonicalPath(directory) {
+  try {
+    return realpathSync(directory);
+  } catch {
+    return path.resolve(directory);
+  }
+}
+
+function describeCandidate(root, stat = statSync) {
   try {
     const target = path.join(root, "target");
     const fingerprints = path.join(target, "debug", ".fingerprint");
     return {
       root,
-      device: statSync(target).dev,
+      device: stat(target).dev,
       // The parent's mtime ignores recompiles; each unit's directory is rewritten by them.
       freshness: readdirSync(fingerprints).reduce(
-        (newest, unit) => Math.max(newest, statSync(path.join(fingerprints, unit)).mtimeMs),
+        (newest, unit) => Math.max(newest, stat(path.join(fingerprints, unit)).mtimeMs),
         0,
       ),
       rustInfo: readFileSync(path.join(target, RUST_INFO), "utf8"),
@@ -82,7 +91,7 @@ export function workspaceCrates(worktree) {
 // another branch's output, so workspace crates must rebuild; registry sources are immutable.
 function forgetWorkspaceFingerprints(staging, crates) {
   const fingerprints = path.join(staging, "debug", ".fingerprint");
-  const names = new Set(crates);
+  const names = new Set(crates.flatMap((name) => [name, name.replaceAll("-", "_")]));
   for (const unit of readdirSync(fingerprints)) {
     const crate = /^(.+)-[0-9a-f]{16}$/.exec(unit)?.[1];
     if (names.has(crate)) rmSync(path.join(fingerprints, unit), { recursive: true });
@@ -115,20 +124,25 @@ function cloneEntry(source, destination) {
   return spawnSync("cp", args, { encoding: "utf8" });
 }
 
-export function seedWorktreeTarget(worktree) {
+export function seedWorktreeTarget(worktree, options = {}) {
+  const stat = options.statSync ?? statSync;
+  const probeClone = options.copyWithCloneProbe ?? copyWithCloneProbe;
+  const clone = options.cloneEntry ?? cloneEntry;
+
   const target = path.join(worktree, "target");
   if (existsSync(target)) return "target/ already exists; leaving it untouched.";
   const rustVersion = pinnedRustVersion(worktree);
   if (!rustVersion) return "rust-toolchain.toml pins no version; skipping the seed.";
 
+  const selfRoot = canonicalPath(worktree);
   const candidates = git(worktree, ["worktree", "list", "--porcelain"])
     .split("\n")
     .filter((line) => line.startsWith("worktree "))
     .map((line) => line.slice("worktree ".length))
-    .filter((root) => path.resolve(root) !== path.resolve(worktree))
-    .map(describeCandidate)
+    .filter((root) => canonicalPath(root) !== selfRoot)
+    .map((root) => describeCandidate(root, stat))
     .filter(Boolean);
-  const seed = chooseSeed(candidates, { device: statSync(worktree).dev, rustVersion });
+  const seed = chooseSeed(candidates, { device: stat(worktree).dev, rustVersion });
   if (!seed)
     return `No checkout has a Rust ${rustVersion} build on this volume; skipping the seed.`;
 
@@ -136,14 +150,14 @@ export function seedWorktreeTarget(worktree) {
   mkdirSync(staging, { recursive: true });
   try {
     const rustInfo = path.join(seed.root, "target", RUST_INFO);
-    if (!copyWithCloneProbe(rustInfo, path.join(staging, RUST_INFO))) {
+    if (!probeClone(rustInfo, path.join(staging, RUST_INFO))) {
       return "This filesystem cannot clone files; skipping the seed.";
     }
     for (const entry of SEEDED_ENTRIES) {
       const source = path.join(seed.root, "target", entry);
       if (!existsSync(source)) continue;
-      const clone = cloneEntry(source, path.join(staging, entry));
-      if (clone.status !== 0) return `Could not clone ${entry}: ${clone.stderr.trim()}`;
+      const cloned = clone(source, path.join(staging, entry));
+      if (cloned.status !== 0) return `Could not clone ${entry}: ${cloned.stderr.trim()}`;
     }
     forgetWorkspaceFingerprints(staging, workspaceCrates(worktree));
     // An Agent may have started a build meanwhile; its target/ wins over the seed.

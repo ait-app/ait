@@ -55,7 +55,7 @@ function settled(
 describe("resolveProvidersToFetch", () => {
   it("skips absent, loading and unsupported adapters without hiding discovery failures", () => {
     expect(
-      resolveProvidersToFetch(true, [
+      resolveProvidersToFetch([
         {
           provider: "deepseek-harness",
           enabled: true,
@@ -82,22 +82,16 @@ describe("resolveProvidersToFetch", () => {
   });
 
   it("keeps discovery pending until loading providers settle", () => {
-    expect(resolveProvidersToFetch(true, [{ provider: "codex", status: "loading" }])).toBeNull();
-    expect(resolveProvidersToFetch(true, [{ provider: "codex", status: "unavailable" }])).toEqual(
-      [],
-    );
-  });
-
-  it("returns null when the daemon does not support provider snapshots", () => {
-    expect(resolveProvidersToFetch(false, [{ provider: "claude" }])).toBeNull();
+    expect(resolveProvidersToFetch([{ provider: "codex", status: "loading" }])).toBeNull();
+    expect(resolveProvidersToFetch([{ provider: "codex", status: "unavailable" }])).toEqual([]);
   });
 
   it("returns null while snapshot entries have not loaded yet", () => {
-    expect(resolveProvidersToFetch(true, undefined)).toBeNull();
+    expect(resolveProvidersToFetch(undefined)).toBeNull();
   });
 
   it("returns enabled providers", () => {
-    const providers = resolveProvidersToFetch(true, [
+    const providers = resolveProvidersToFetch([
       { provider: "claude" },
       { provider: "codex" },
       { provider: "opencode", enabled: false },
@@ -107,7 +101,7 @@ describe("resolveProvidersToFetch", () => {
   });
 
   it("returns an empty array when snapshot has no enabled providers", () => {
-    const providers = resolveProvidersToFetch(true, [
+    const providers = resolveProvidersToFetch([
       { provider: "claude", enabled: false },
       { provider: "z-ai", enabled: false },
     ]);

@@ -6,6 +6,7 @@ import { ChevronRight, FileDiff, FileMinus, FilePen, FilePlus } from "lucide-rea
 import { stripCwdPrefix } from "@ait/protocol/path-utils";
 import { DiffStat } from "@/components/diff-stat";
 import { mutedIconColorMapping } from "@/components/ui/icon-color";
+import { TurnCheckpointActions, type CheckpointWorkspace } from "./checkpoint-actions";
 import type { TurnChanges, TurnFileChange } from "./model";
 
 const ICON_SIZE = 14;
@@ -65,12 +66,15 @@ const TurnChangeRow = memo(function TurnChangeRow({
 export const TurnChangesCard = memo(function TurnChangesCard({
   changes,
   cwd,
+  workspace = null,
   expanded,
   onExpandedChange,
   onOpenFile,
 }: {
   changes: TurnChanges;
   cwd: string | undefined;
+  /** Offers the turn's checkpoint for this workspace; null where the stream is read-only. */
+  workspace?: CheckpointWorkspace | null;
   expanded: boolean;
   onExpandedChange: (key: string, expanded: boolean) => void;
   onOpenFile: (file: TurnFileChange) => void;
@@ -81,6 +85,7 @@ export const TurnChangesCard = memo(function TurnChangesCard({
     [changes.key, expanded, onExpandedChange],
   );
   const accessibilityState = useMemo(() => ({ expanded }), [expanded]);
+  const { checkpoint } = changes;
   return (
     <View style={styles.card} testID="turn-changes-card">
       <Pressable
@@ -107,12 +112,17 @@ export const TurnChangesCard = memo(function TurnChangesCard({
           ))}
         </View>
       ) : null}
+      {expanded && workspace && checkpoint?.commit ? (
+        <TurnCheckpointActions workspace={workspace} commit={checkpoint.commit} />
+      ) : null}
     </View>
   );
 });
 
 export interface TurnChangesActions {
   cwd: string | undefined;
+  /** The workspace these turns worked in; null where the stream is read-only. */
+  workspace?: CheckpointWorkspace | null;
   expandedKeys: ReadonlySet<string>;
   onExpandedChange: (key: string, expanded: boolean) => void;
   onOpenFile: (file: TurnFileChange) => void;
@@ -134,6 +144,7 @@ export function TurnChangesSlot({ changes }: { changes: TurnChanges | null }) {
       <TurnChangesCard
         changes={changes}
         cwd={actions.cwd}
+        workspace={actions.workspace}
         expanded={actions.expandedKeys.has(changes.key)}
         onExpandedChange={actions.onExpandedChange}
         onOpenFile={actions.onOpenFile}

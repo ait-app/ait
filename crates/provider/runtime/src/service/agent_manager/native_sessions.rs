@@ -171,6 +171,7 @@ impl AgentManager {
             AgentSessionError::Busy | AgentSessionError::CommandCatalogChanged => {
                 ErrorCode::CatalogBusy
             }
+            AgentSessionError::SignInRequired => ErrorCode::ProviderSignInRequired,
             AgentSessionError::Failed | AgentSessionError::History(_) => ErrorCode::AgentIo,
         })?;
         if preview.descriptor.provider_id != request.provider_id

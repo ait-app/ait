@@ -1,5 +1,5 @@
 // Run: node scripts/paseo-server-api-audit.mjs /path/to/paseo [--check]
-// Load the real Zod union, independently of the Rust catalog, and retain every input schema.
+// Check the pinned upstream schemas and current method scope. Without --check, write a fresh index under .tmp/.
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -30,20 +30,23 @@ const methods = new Map(
 const fixture = "scripts/fixtures/paseo/paseo-api-contracts.json";
 const snapshot = JSON.parse(fs.readFileSync(fixture, "utf8"));
 assert.equal(snapshot.source.revision, revision);
-const mapping = new Map(
-  snapshot.entries
-    .filter((entry) => !entry.excluded)
-    .map(({ name, kind, group, canonical }) => {
-      assert.equal(methods.get(canonical), kind, `Ait method drifted: ${canonical}`);
-      return [name, { kind, group, canonical }];
-    }),
-);
 const excluded = new Set(
   fs
     .readFileSync("scripts/fixtures/paseo/excluded-inbound.txt", "utf8")
     .split("\n")
     .filter((line) => line && !line.startsWith("#")),
 );
+const mapping = new Map();
+for (const { name, kind, group, canonical, excluded: wasExcluded } of snapshot.entries) {
+  if (wasExcluded) {
+    assert(excluded.has(name), `Historical exclusion missing: ${name}`);
+  } else if (excluded.has(name)) {
+    assert(!methods.has(canonical), `Retired Ait method was reintroduced: ${canonical}`);
+  } else {
+    assert.equal(methods.get(canonical), kind, `Ait method drifted: ${canonical}`);
+    mapping.set(name, { kind, group, canonical });
+  }
+}
 const files = (directory, cwd = process.cwd()) =>
   execFileSync("rg", ["--files", directory], { cwd, encoding: "utf8" }).trim().split("\n").sort();
 const rust = [...files("crates"), ...files("bins")]
@@ -105,7 +108,6 @@ const notes = new Map([
     "修复 checkout 默认目录名及比较基线；支持 GitHub/GHES PR、fork 推送配置与 setup 信任门控",
   ],
   ["agent.timeline.append.request", "仅接受带受信插件来源的显示项；不恢复已移除的 Plugin 产品能力"],
-  ["editor.open.request", "与当前上游一致：提示改由桌面端打开编辑器"],
   [
     "session.events.set_subscription.request",
     "补齐 terminal attention、审批及原生子 Agent 事件；checkout、script/setup 等事件类别未全部实现",
@@ -159,20 +161,21 @@ const entries = SessionInboundMessageSchema.options
       tests,
       assessment: mapped
         ? assessment(mapped.canonical, mapped.group)
-        : name === "daemon.get_pairing_offer.request"
-          ? "已按 ADR-127 移除，不重新接入"
-          : "已按 ADR-045/047/061 移除，不重新接入",
+        : ["list_available_editors_request", "open_in_editor_request"].includes(name)
+          ? "0.4.0 移除旧提示接口，由桌面应用打开编辑器"
+          : name === "daemon.get_pairing_offer.request"
+            ? "已按 ADR-127 移除，不重新接入"
+            : "已按 ADR-045/047/061 移除，不重新接入",
       schemaSha256: sha(JSON.stringify(schema)),
       schema,
     };
   })
   .sort((a, b) => a.name.localeCompare(b.name, "en"));
 assert.equal(entries.length, 205);
-assert.equal(entries.filter((entry) => entry.excluded).length, 35);
-assert.equal(
-  new Set(entries.filter((entry) => !entry.excluded).map((entry) => entry.canonical)).size,
-  167,
-);
+assert.equal(excluded.size, 37);
+assert.equal(entries.filter((entry) => entry.excluded).length, excluded.size);
+const canonical = new Set([...mapping.values()].map((entry) => entry.canonical)).size;
+assert.equal(canonical, 165);
 const source = {
   revision,
   packageVersion: JSON.parse(
@@ -182,35 +185,46 @@ const source = {
   sessionSha256: sha(session),
   note: "Input schemas are extracted from upstream. Handler/test links are an index, not a claim of complete behavioral equivalence.",
 };
-function write(destination, content) {
-  if (check)
-    assert.equal(
-      fs.readFileSync(destination, "utf8"),
-      content,
-      `${destination} drifted; inspect before regeneration`,
-    );
-  else fs.writeFileSync(destination, content);
-}
-write(fixture, `${JSON.stringify({ source, entries }, null, 2)}\n`);
-const reference = (value) => (value ? `\`${value.file}:${value.line}\`` : "—");
-const rows = entries.map((entry) => {
-  const fields =
-    Object.keys(entry.schema.properties)
-      .filter((field) => !["type", "requestId"].includes(field))
-      .join(", ") || "—";
-  const handlers =
-    entry.handlers.slice(0, 2).map(reference).join("<br>") || "见对应 capability 分派";
-  return `| \`${entry.name}\` | ${entry.canonical ? `\`${entry.canonical}\`` : "已移除"} | ${fields} | ${entry.excluded ? "—" : handlers} | ${entry.assessment} |`;
+// File locations in Ait and the active method scope evolve independently of the archived audit.
+const upstream = ({ name, schemaSources, upstreamDispatch, schemaSha256, schema }) => ({
+  name,
+  schemaSources,
+  upstreamDispatch,
+  schemaSha256,
+  schema,
 });
-write(
-  "docs/reports/daemon/paseo-api-matrix-2026-09-29.md",
-  `# Paseo Server 逐接口索引\n\n由 \`scripts/paseo-server-api-audit.mjs\` 从本地 Paseo \`${revision}\` 的真实 Zod union 生成。\n205 个入站名称，35 个已明确移除，170 个有效名称归并为 167 个 canonical 方法。\n完整嵌套字段、每项 schema 指纹、上游分派位置和关联 Rust 测试保存在\n[契约快照](../../../${fixture})；测试索引不是逐项语义覆盖率。\n\n[修复、验证与未覆盖范围](paseo-api-audit-2026-09-29.md)。表格不以“有路由”推断完全兼容。\n\n| Paseo 入站名称 | Ait 方法 | 上游输入字段 | Rust 入口 | 对照结果 / 限制 |\n| --- | --- | --- | --- | --- |\n${rows.join("\n")}\n`,
+assert.deepEqual(source, snapshot.source, "Pinned upstream source drifted");
+assert.deepEqual(
+  entries.map(upstream),
+  snapshot.entries.map(upstream),
+  "Pinned upstream schemas drifted",
 );
+if (!check) {
+  fs.mkdirSync(".tmp", { recursive: true });
+  fs.writeFileSync(
+    ".tmp/paseo-api-contracts.json",
+    `${JSON.stringify({ source, entries }, null, 2)}\n`,
+  );
+  const reference = (value) => (value ? `\`${value.file}:${value.line}\`` : "—");
+  const rows = entries.map((entry) => {
+    const fields =
+      Object.keys(entry.schema.properties)
+        .filter((field) => !["type", "requestId"].includes(field))
+        .join(", ") || "—";
+    const handlers =
+      entry.handlers.slice(0, 2).map(reference).join("<br>") || "见对应 capability 分派";
+    return `| \`${entry.name}\` | ${entry.canonical ? `\`${entry.canonical}\`` : "已移除"} | ${fields} | ${entry.excluded ? "—" : handlers} | ${entry.assessment} |`;
+  });
+  fs.writeFileSync(
+    ".tmp/paseo-api-matrix.md",
+    `# Paseo Server 逐接口索引\n\n由 \`scripts/paseo-server-api-audit.mjs\` 从本地 Paseo \`${revision}\` 的真实 Zod union 生成。\n205 个入站名称，37 个已明确移除，168 个有效名称归并为 165 个 canonical 方法。\n完整嵌套字段、每项 schema 指纹、上游分派位置和关联 Rust 测试保存在\n[契约快照](paseo-api-contracts.json)；测试索引不是逐项语义覆盖率。\n\n[原始审计与未覆盖范围](../docs/archive/reports/daemon/paseo-api-audit-2026-09-29.md)。表格不以“有路由”推断完全兼容。\n\n| Paseo 入站名称 | Ait 方法 | 上游输入字段 | Rust 入口 | 对照结果 / 限制 |\n| --- | --- | --- | --- | --- |\n${rows.join("\n")}\n`,
+  );
+}
 console.log(
   JSON.stringify({
     entries: entries.length,
     scoped: entries.length - excluded.size,
-    canonical: 167,
+    canonical,
     fixture,
     check,
   }),

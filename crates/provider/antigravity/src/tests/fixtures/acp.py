@@ -65,6 +65,15 @@ def shell_exit():
     update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'server', 'status': 'completed',
             'rawOutput': {'output': 'server stopped', 'exit_code': 3}})
 
+def schedule_daemon(daemon=True):
+    args = {'CronExpression': '*/5 * * * *', 'IsDaemon': daemon, 'Prompt': 'check'}
+    update({'sessionUpdate': 'tool_call', 'toolCallId': 'cron-1', 'name': 'schedule',
+            'title': 'Run schedule', 'kind': 'other', 'status': 'in_progress', 'rawInput': args})
+
+def schedule_exit():
+    update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'cron-1', 'status': 'completed',
+            'rawOutput': 'schedule finished'})
+
 def ask(content):
     """Send `ask_question` as AGY 1.5.22 does to a client that declares form elicitation."""
     database = [{'const': 'opt-pg', 'title': 'Postgres'}, {'const': 'opt-lite', 'title': 'SQLite'}]
@@ -203,6 +212,23 @@ for line in sys.stdin:
                 update({'sessionUpdate': 'usage_update', 'used': 7, 'size': 1000})
                 shell_exit()
             continue
+        if content == 'daemon-schedule':
+            schedule_daemon(True)
+            text('cron armed')
+            done('end_turn')
+            continue
+        if content == 'daemon-schedule-exit':
+            text('cron done ')
+            schedule_exit()
+            text('ok')
+            done('end_turn')
+            continue
+        if content == 'wait-late-cancel':
+            update({'sessionUpdate': 'tool_call', 'toolCallId': 'timer-1', 'name': 'schedule',
+                    'title': 'Run schedule', 'kind': 'other', 'status': 'in_progress',
+                    'rawInput': {'DurationSeconds': 60, 'Prompt': 'check'}})
+            scenario = content
+            continue
         if content == 'daemon-exit':
             text('next ')
             shell_exit()
@@ -313,6 +339,17 @@ for line in sys.stdin:
         if scenario != 'no-cancel':
             if scenario == 'race':
                 update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'file', 'status': 'completed'})
+            elif scenario == 'wait-late-cancel':
+                # Matches AGY 1.6.4: synthetic failed update before stopReason=cancelled, then a
+                # late settlement update for the cancelled schedule right after.
+                update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'timer-1',
+                        'name': 'schedule', 'title': 'Run schedule', 'status': 'failed'})
+                done('cancelled')
+                update({'sessionUpdate': 'tool_call_update', 'toolCallId': 'timer-1',
+                        'name': 'schedule', 'title': 'Run schedule', 'status': 'completed',
+                        'rawInput': {'DurationSeconds': 60, 'Prompt': 'check'}})
+                scenario = ''
+                continue
             done('end_turn' if scenario == 'race' else 'cancelled')
     elif method == 'session/close':
         reply(request, {})

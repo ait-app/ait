@@ -546,6 +546,106 @@ test("all acknowledged agents begin catch-up independently", async () => {
   expect(membership.agentIds).toEqual(["agent-a", "agent-b"]);
 });
 
+test("a burst of tab switches bounds background work and promotes queued chats", async () => {
+  const world = new TimelineWorld();
+  world.openedEarlier(["a", "b", "c", "d"]);
+  world.show("pane", ["visible"]);
+  world.sync.setConnected(true);
+  (await world.nextMembership()).succeed();
+  (await world.nextFetch("visible")).respond({ hasNewer: false });
+  const a = await world.nextFetch("a");
+  const b = await world.nextFetch("b");
+  world.expectNoPendingFetch();
+
+  world.show("pane", ["d"]);
+  const d = await world.nextFetch("d");
+  world.expectNoPendingFetch();
+  d.respond({ hasNewer: false });
+  a.respond({ hasNewer: false });
+  (await world.nextFetch("c")).respond({ hasNewer: false });
+  b.respond({ hasNewer: false });
+  world.sync.dispose();
+});
+
+/** Catches up hidden chats a, b and c, then swaps the subscription to show a new chat. */
+async function swapAfterCatchingUp(world: TimelineWorld): Promise<void> {
+  world.openedEarlier(["a", "b", "c"]);
+  world.sync.setConnected(true);
+  (await world.nextMembership()).succeed();
+  for (const agentId of ["a", "b", "c"]) {
+    (await world.nextFetch(agentId)).respond({ hasNewer: false });
+  }
+  world.show("pane", ["visible"]);
+  (await world.nextMembership()).succeed();
+}
+
+test("a gap in a chat awaiting its recheck is repaired at once", async () => {
+  const world = new TimelineWorld();
+  await swapAfterCatchingUp(world);
+  const visible = await world.nextFetch("visible");
+  world.expectNoPendingFetch();
+
+  world.sync.recoverGap("a", { epoch: "epoch-a", endSeq: 7 });
+  const repair = await world.nextFetch("a");
+  expect(repair.request).toEqual({
+    direction: "after",
+    cursor: { epoch: "epoch-a", seq: 7 },
+    limit: 40,
+    projection: "projected",
+  });
+  world.expectNoPendingFetch();
+
+  visible.respond({ hasNewer: false });
+  const b = await world.nextFetch("b");
+  repair.respond({ hasNewer: false });
+  const c = await world.nextFetch("c");
+  b.respond({ hasNewer: false });
+  c.respond({ hasNewer: false });
+  await vi.waitFor(() => expect(world.sync.getAgentTimelineStatus("c")).toBe("ready"));
+  world.expectNoPendingFetch();
+  world.sync.dispose();
+});
+
+test("a gap repair does not wait for a hidden slot held by rechecks", async () => {
+  const world = new TimelineWorld();
+  await swapAfterCatchingUp(world);
+  (await world.nextFetch("visible")).respond({ hasNewer: false });
+  await world.nextFetch("a");
+  await world.nextFetch("b");
+  world.expectNoPendingFetch();
+
+  world.sync.recoverGap("c", { epoch: "epoch-c", endSeq: 7 });
+
+  expect((await world.nextFetch("c")).request).toMatchObject({
+    direction: "after",
+    cursor: { epoch: "epoch-c", seq: 7 },
+  });
+  world.sync.dispose();
+});
+
+test("backgrounding keeps hidden catch-ups bounded while a visible fetch hangs", async () => {
+  const world = new TimelineWorld();
+  world.openedEarlier(["a", "b", "c", "d"]);
+  world.show("pane", ["visible"]);
+  world.sync.setConnected(true);
+  (await world.nextMembership()).succeed();
+  await world.nextFetch("visible");
+  world.expectNoPendingFetch();
+
+  world.sync.setActive(false);
+  const a = await world.nextFetch("a");
+  const b = await world.nextFetch("b");
+  world.expectNoPendingFetch();
+  a.respond({ hasNewer: false });
+  const c = await world.nextFetch("c");
+  world.expectNoPendingFetch();
+  b.respond({ hasNewer: false });
+  const d = await world.nextFetch("d");
+  c.respond({ hasNewer: false });
+  d.respond({ hasNewer: false });
+  world.sync.dispose();
+});
+
 test("a subscription swap catches a retained chat up across the resubscribe gap", async () => {
   const world = new TimelineWorld();
   world.cursors.set("agent-a", { epoch: "epoch-a", endSeq: 5 });
@@ -559,6 +659,9 @@ test("a subscription swap catches a retained chat up across the resubscribe gap"
   world.sync.replaceVisibleAgentIds("pane", ["agent-b"]);
   (await world.nextMembership()).succeed();
 
+  const visible = await world.nextFetch("agent-b");
+  world.expectNoPendingFetch();
+  visible.respond({ hasNewer: false });
   const catchUp = await world.nextFetch("agent-a");
   expect(catchUp.request).toEqual({
     direction: "after",
@@ -567,7 +670,6 @@ test("a subscription swap catches a retained chat up across the resubscribe gap"
     projection: "projected",
   });
   catchUp.respond({ hasNewer: false });
-  (await world.nextFetch("agent-b")).respond({ hasNewer: false });
   world.sync.dispose();
 });
 
@@ -586,8 +688,8 @@ test("a retained chat recovers from a membership error once the retry succeeds",
 
   (await world.nextRetry())();
   (await world.nextMembership()).succeed();
-  (await world.nextFetch("agent-a")).respond({ hasNewer: false });
   (await world.nextFetch("agent-b")).respond({ hasNewer: false });
+  (await world.nextFetch("agent-a")).respond({ hasNewer: false });
   await vi.waitFor(() => expect(world.sync.getAgentTimelineStatus("agent-a")).toBe("ready"));
   world.sync.dispose();
 });
@@ -859,6 +961,20 @@ test("disconnect cancels paging and reconnect restores membership before fresh c
 
   expect(restoredMembership.agentIds).toEqual(["agent-a"]);
   world.expectNoPendingFetch();
+});
+
+test("tracks one outage across tab switches until the host reconnects", () => {
+  const { sync } = new TimelineWorld();
+  sync.setConnected(true);
+  sync.setConnected(false);
+  const start = sync.getDisconnectedAt();
+  expect(start).toEqual(expect.any(Number));
+  sync.replaceVisibleAgentIds("workspace", ["agent-b"]);
+  sync.setConnected(false);
+  expect(sync.getDisconnectedAt()).toBe(start);
+  sync.setConnected(true);
+  expect(sync.getDisconnectedAt()).toBeNull();
+  sync.dispose();
 });
 
 test("navigation while disconnected keeps both opened chats for reconnect", async () => {

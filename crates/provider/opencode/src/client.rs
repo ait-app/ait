@@ -166,7 +166,7 @@ impl AgentClient for OpenCodeClient {
                     Err(error) => Ok(format!("OpenCode {version}: ACP initialization {error}.")),
                 }
             }
-            Err(_) => Ok("OpenCode ACP requires an installed OpenCode 1.x or 2.x release.".into()),
+            Err(_) => Ok("OpenCode ACP requires OpenCode 2.x starting at 2.0.25.".into()),
         }
     }
     fn supports_summary_generation(&self) -> bool {

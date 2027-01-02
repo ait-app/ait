@@ -14,6 +14,16 @@ pub trait DirectorySource: Debug + Send + Sync {
     /// Returns a categorized filesystem error without modifying the directory.
     fn inspect(&self, path: &str) -> Result<Checkout, DirectorySourceError>;
 
+    /// Whether the optional config at `root` changes worktree setup relative to HEAD.
+    /// Return none for non-Git projects and when the committed config is unavailable.
+    fn uncommitted_worktree_setup(
+        &self,
+        _root: &str,
+        _config: Option<&serde_json::Value>,
+    ) -> Option<bool> {
+        None
+    }
+
     /// Create one empty child directory below an already normalized parent.
     ///
     /// # Errors

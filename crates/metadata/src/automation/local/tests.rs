@@ -449,31 +449,28 @@ fn setup_thread_does_not_retain_the_runtime_across_restart() {
     )
     .expect("config");
     let workspace = placement(directory.path(), "wks_restart");
-    let automation = automation();
+    let mut automation = automation();
     let inner = Arc::downgrade(&automation.inner);
+    // Publishing a snapshot temporarily upgrades the weak pointer. Wait for
+    // the last sink to drop, well before the setup command could complete.
+    let (released, receiver) = std::sync::mpsc::channel::<()>();
+    automation.set_event_sink(Arc::new(move |_| {
+        let _keep_alive = &released;
+    }));
     assert!(automation.start_setup(&workspace).expect("start"));
     drop(automation);
+    assert_eq!(
+        receiver.recv_timeout(Duration::from_secs(2)),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+    );
     assert!(inner.upgrade().is_none());
 }
 
 #[test]
-fn script_config_prefers_ait_and_reads_legacy_only_when_ait_is_absent() {
-    use domain::workspace::provisioning::{
-        LEGACY_PROJECT_CONFIG_FILE_NAME, PROJECT_CONFIG_FILE_NAME,
-    };
+fn script_config_reads_ait_json_and_rejects_invalid_content() {
+    use domain::workspace::provisioning::PROJECT_CONFIG_FILE_NAME;
 
     let directory = tempfile::tempdir().unwrap();
-    fs::write(
-        directory.path().join(LEGACY_PROJECT_CONFIG_FILE_NAME),
-        r#"{"scripts":{"legacy":{"command":"echo old"}}}"#,
-    )
-    .unwrap();
-    assert!(
-        read_config(&LocalProjectConfigStore, directory.path())
-            .unwrap()
-            .scripts
-            .contains_key("legacy")
-    );
     let preferred = directory.path().join(PROJECT_CONFIG_FILE_NAME);
     fs::write(
         &preferred,
@@ -482,7 +479,45 @@ fn script_config_prefers_ait_and_reads_legacy_only_when_ait_is_absent() {
     .unwrap();
     let config = read_config(&LocalProjectConfigStore, directory.path()).unwrap();
     assert!(config.scripts.contains_key("ait"));
-    assert!(!config.scripts.contains_key("legacy"));
     fs::write(&preferred, "invalid").unwrap();
     assert!(read_config(&LocalProjectConfigStore, directory.path()).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn active_workspace_ids_tracks_running_scripts_and_notifies_activity_changes() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    fs::write(
+        directory.path().join("ait.json"),
+        r#"{"scripts":{"hold":{"command":"while :; do sleep 1; done"}}}"#,
+    )
+    .expect("write ait.json");
+    let changes = model::changes::Changes::default();
+    let mut observer = changes.subscribe();
+    let runtime = automation().with_activity_changes(changes);
+    let workspace = placement(directory.path(), "wks_busy_script");
+
+    assert!(runtime.active_workspace_ids().is_empty());
+
+    runtime
+        .start_script(&workspace, "hold", &[])
+        .expect("start script");
+    assert!(
+        observer.has_changed().expect("watch open"),
+        "starting a script notifies activity observers"
+    );
+    observer.borrow_and_update();
+    assert_eq!(
+        runtime.active_workspace_ids(),
+        BTreeSet::from(["wks_busy_script".to_owned()])
+    );
+
+    runtime
+        .stop_script(&workspace, "hold")
+        .expect("stop script");
+    assert!(
+        observer.has_changed().expect("watch open"),
+        "stopping a script notifies activity observers"
+    );
+    assert!(runtime.active_workspace_ids().is_empty());
 }

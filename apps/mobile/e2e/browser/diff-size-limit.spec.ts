@@ -54,8 +54,15 @@ test("oversized snapshots recover without reconnecting the host", async ({ page 
     }
   });
   try {
-    await writeFile(path.join(workspace.repoPath, "first.txt"), "a\n".repeat(75_000));
-    await writeFile(path.join(workspace.repoPath, "second.txt"), "b\n".repeat(75_000));
+    // Each patch fits the 4 MiB snapshot budget on its own; the pair exceeds it.
+    await writeFile(
+      path.join(workspace.repoPath, "first.txt"),
+      ("a".repeat(2048) + "\n").repeat(1100),
+    );
+    await writeFile(
+      path.join(workspace.repoPath, "second.txt"),
+      ("b".repeat(2048) + "\n").repeat(1100),
+    );
     await page.setViewportSize({ width: 1400, height: 900 });
     await page.goto(buildHostWorkspaceRoute(getServerId(), workspace.workspaceId));
     await waitForWorkspaceTabsVisible(page);

@@ -539,6 +539,25 @@ describe("AgentStreamView rows", () => {
     expect(second).toMatchObject({ message: "Prompt u2", isPending: true });
   });
 
+  it("keeps an old host's untracked optimistic command visible and idle through acceptance", () => {
+    // Ait v1 advertises canonical prompts exactly when it implements send.
+    // Earlier hosts could accept the command without tracking a submission.
+    h.session = createSession({ serverInfo: { features: {} } });
+    const prompt = "/goal clear";
+    const command = userMessage("u1", 1, { text: prompt, clientMessageId: "untracked" });
+    const expectIdleRow = () => {
+      expect(propsOf("UserMessage")).toMatchObject([{ message: prompt, isPending: false }]);
+      expect(container?.querySelector('[data-testid="turn-working-indicator"]')).toBeNull();
+    };
+    render(createProps({ streamItems: [command] }));
+    expectIdleRow();
+    render(
+      createProps({ streamItems: [command, assistantMessage("a1", 2, { text: "Goal cleared." })] }),
+    );
+    expectIdleRow();
+    expect(propsOf("AssistantMessage")).toMatchObject([{ message: "Goal cleared." }]);
+  });
+
   it("renders an assistant message with the workspace it resolves images and links in", () => {
     render(createProps({ streamItems: [userMessage("u1", 1), assistantMessage("a1", 2)] }));
 
@@ -1004,6 +1023,37 @@ describe("AgentStreamView turn footers", () => {
     );
     expect(container?.querySelector('[data-testid="turn-working-indicator"]')).not.toBeNull();
     expect(propsOf("AssistantForkMenu")).toEqual([]);
+  });
+
+  it("shows the waiting background task status in the running footer and hides it when disconnected", () => {
+    const waitingAgent = {
+      id: AGENT_ID,
+      runtimeInfo: {
+        provider: "antigravity",
+        sessionId: "native-1",
+        extra: {
+          backgroundTasks: {
+            waiting: true,
+            tasks: [{ id: "task-1", kind: "schedule", summary: "60m check", isDaemon: false }],
+          },
+        },
+      },
+    };
+    h.session = createSession({
+      agents: new Map([[AGENT_ID, waitingAgent]]),
+      client: { isConnected: true },
+    });
+    render(createProps({ streamItems: [userMessage("u1", 1)], turnPresentation: RUNNING_TURN }));
+    expect(
+      container?.querySelector('[data-testid="turn-working-waiting-status"]')?.textContent,
+    ).toBe("Waiting on 60m check");
+
+    h.session = createSession({
+      agents: new Map([[AGENT_ID, waitingAgent]]),
+      client: { isConnected: false },
+    });
+    render(createProps({ streamItems: [userMessage("u1", 1)], turnPresentation: RUNNING_TURN }));
+    expect(container?.querySelector('[data-testid="turn-working-waiting-status"]')).toBeNull();
   });
 });
 

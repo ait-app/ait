@@ -31,6 +31,7 @@ export const agentControls = {
     roleModelDetail: "{{role}}: {{model}}",
   },
   cloud: {
+    modelLocked: "Start a new CodexCloud agent to choose a different model.",
     label: "Cloud environment",
     auto: "GitHub (auto)",
     enter: "Enter environment ID…",
@@ -161,6 +162,22 @@ export const agentControls = {
     thinking: "Thinking mode",
     model: "Change model",
     mode: "Change mode",
+  },
+  backgroundTasks: {
+    title: "Background tasks",
+    waitingPill_one: "{{count}} task waiting",
+    waitingPill_other: "{{count}} tasks waiting",
+    activePill_one: "{{count}} background task",
+    activePill_other: "{{count}} background tasks",
+    waitingSingle: "Waiting on {{summary}}",
+    waitingMultiple: "Waiting on {{count}} tasks · {{summary}}",
+    daemon: "Daemon",
+    steerHint: "Send a message to steer without pressing Esc or stopping background tasks",
+    kind: {
+      schedule: "Schedule",
+      shell: "Shell",
+      task: "Task",
+    },
   },
   configResultUnknown:
     "The configuration result is unknown and may still be applied later. Check the session before changing it again.",

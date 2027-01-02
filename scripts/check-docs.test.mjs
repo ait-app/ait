@@ -14,7 +14,11 @@ import {
   renderIndex,
   repositoryPath,
 } from "./adr.mjs";
-import { checkDocumentationLayout, checkDocumentationLinks } from "./check-docs.mjs";
+import {
+  checkCurrentGuides,
+  checkDocumentationLayout,
+  checkDocumentationLinks,
+} from "./check-docs.mjs";
 
 test("checks local links and images without interpreting examples or remote URLs", (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "ait-doc-links-"));
@@ -241,4 +245,46 @@ test("governing ADRs match by path prefix in both directions and skip replaced o
   assert.deepEqual(files("apps/mobile"), ["clients/adr-302-app.md"]);
   assert.deepEqual(files("crates/botanist"), []);
   assert.equal(repositoryPath("./crates/bot/", { cwd: root, root }), "crates/bot");
+});
+
+test("guide links follow nested paths, Unicode headings and duplicate suffixes", () => {
+  const guides = new Map([
+    ["README.md", "[guide](operations/a.md#%E4%B8%BB%E6%9C%BA-api-1)"],
+    ["operations/a.md", "## 主机 API\n## 主机 API\n[local](#主机-api)\n[other](../policy/b.md#ok)"],
+    ["policy/b.md", "# OK\n```md\n[example](#missing)\n```\n`[sample](#missing)`"],
+  ]);
+  assert.deepEqual(checkCurrentGuides(guides, {}), []);
+  guides.set("policy/b.md", "# Renamed");
+  assert.deepEqual(checkCurrentGuides(guides, {}), [
+    "operations/a.md: missing heading policy/b.md#ok",
+  ]);
+});
+
+test("an isolated cycle cannot make guides reachable", () => {
+  const guides = new Map([
+    ["README.md", "# Docs"],
+    ["a.md", "[b](b.md)"],
+    ["b.md", "[a](a.md)"],
+  ]);
+  assert.deepEqual(checkCurrentGuides(guides, {}), [
+    "a.md: unreachable from docs/README.md",
+    "b.md: unreachable from docs/README.md",
+  ]);
+});
+
+test("checks root npm commands but skips workspace scripts and JSON examples", () => {
+  const commands = [
+    "`npm run check:docs`",
+    "npm run test --workspace=@ait/mobile",
+    "npm run mobile -w app",
+    '{"command":"npm run dev"}',
+    "npm run gone",
+    "`npm run typo`",
+  ];
+  assert.deepEqual(
+    checkCurrentGuides(new Map([["README.md", commands.join("\n")]]), {
+      "check:docs": "node check",
+    }),
+    ["README.md: unknown root npm script gone", "README.md: unknown root npm script typo"],
+  );
 });

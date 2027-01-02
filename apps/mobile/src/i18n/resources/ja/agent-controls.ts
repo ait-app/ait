@@ -31,6 +31,7 @@ export const agentControls = {
     roleModelDetail: "{{role}}: {{model}}",
   },
   cloud: {
+    modelLocked: "別のモデルを選ぶには、新しい CodexCloud エージェントを作成してください。",
     label: "クラウド環境",
     auto: "GitHub を自動検出",
     enter: "環境 ID を入力…",
@@ -162,6 +163,22 @@ export const agentControls = {
     thinking: "思考モード",
     model: "モデルを変更",
     mode: "権限モードを変更",
+  },
+  backgroundTasks: {
+    title: "バックグラウンドタスク",
+    waitingPill_one: "{{count}} 件のタスクを待機中",
+    waitingPill_other: "{{count}} 件のタスクを待機中",
+    activePill_one: "バックグラウンドタスク {{count}} 件",
+    activePill_other: "バックグラウンドタスク {{count}} 件",
+    waitingSingle: "待機中 · {{summary}}",
+    waitingMultiple: "{{count}} 件のタスクを待機中 · {{summary}}",
+    daemon: "常駐",
+    steerHint: "Esc を押して中断しなくても、そのままメッセージを送って指示できます",
+    kind: {
+      schedule: "タイマー",
+      shell: "コマンド",
+      task: "タスク",
+    },
   },
   configResultUnknown:
     "設定結果は不明で、後から適用される可能性があります。再度変更する前にセッションを確認してください。",

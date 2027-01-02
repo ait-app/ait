@@ -374,17 +374,28 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
     );
   }, [cwd, forge, runCreatePr, runWithToasts, serverId]);
 
+  const pinnedMerge = useSessionStore(
+    (s) => s.sessions[serverId]?.serverInfo?.features?.githubMerge,
+  );
   const handleMergePr = useCallback(
     (method: CheckoutPrMergeMethod) => {
       if (!prStatus?.url) return;
       runWithToasts(
-        runMergePr({ serverId, cwd, method, expectedUrl: prStatus.url }),
+        runMergePr({
+          serverId,
+          cwd,
+          method,
+          expectedUrl: prStatus.url,
+          ...(forge === "github" && pinnedMerge
+            ? { github: { number: prStatus.number, headSha: prStatus.headSha } }
+            : {}),
+        }),
         "workspace.git.actions.mergePr.success",
         "workspace.git.actions.toasts.failedMergePr",
         forgeVocabulary(forge),
       );
     },
-    [cwd, forge, prStatus?.url, runMergePr, runWithToasts, serverId],
+    [cwd, forge, pinnedMerge, prStatus, runMergePr, runWithToasts, serverId],
   );
 
   const handleEnablePrAutoMerge = useCallback(
@@ -452,12 +463,12 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
   const hasRemote = gitStatus?.hasRemote ?? false;
   const upstreamRef = gitStatus?.upstreamRef ?? null;
   const remoteRef = gitStatus?.branchStatus?.remoteRef ?? null;
-  const isPaseoOwnedWorktree = gitStatus?.isPaseoOwnedWorktree ?? false;
+  const isManagedWorktree = gitStatus?.isManagedWorktree ?? false;
   const isOnBaseBranch = gitStatus?.currentBranch === baseRefLabel;
   const prActionStatus = hasPullRequest ? "idle" : prCreateStatus;
   const isDelivered = isWorkspaceDelivered({
     shouldPromoteReset,
-    isPaseoOwnedWorktree,
+    isManagedWorktree,
     initialBranchAvailable: Boolean(initialBranch),
     hasRemote,
     hasActiveAgents,
@@ -547,7 +558,7 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
       rememberedMergeMethod,
       onSelectMergeMethod: handleSelectMergeMethod,
       hasRemote,
-      isPaseoOwnedWorktree,
+      isManagedWorktree,
       initialBranchAvailable: Boolean(initialBranch),
       isOnBaseBranch,
       branchLabel,
@@ -628,7 +639,7 @@ export function useGitActions({ serverId, cwd }: UseGitActionsInput): UseGitActi
     rememberedMergeMethod,
     handleSelectMergeMethod,
     aheadCount,
-    isPaseoOwnedWorktree,
+    isManagedWorktree,
     initialBranch,
     isOnBaseBranch,
     branchLabel,

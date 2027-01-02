@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 use super::AgentManager;
 use crate::support::time::now_timestamp;
-use provider_core::ports::agent_session::AgentSessionError;
+use provider_core::ports::agent_session::{AgentSessionError, SIGN_IN_REQUIRED};
 
 /// Bounded ephemeral facts, always scoped to one Host or one live session generation.
 #[derive(Debug, Clone)]
@@ -435,8 +435,13 @@ fn failure(provider: &str, error: AgentSessionError) -> Value {
             "This login does not report plan usage. Sign in with the provider CLI.",
         )
     } else {
+        let message = if error == AgentSessionError::SignInRequired {
+            SIGN_IN_REQUIRED
+        } else {
+            "Unable to read native account usage"
+        };
         json!({"providerId":provider,"displayName":provider,"status":"error",
-            "planLabel":null,"windows":[],"error":"Unable to read native account usage"})
+            "planLabel":null,"windows":[],"error":message})
     }
 }
 

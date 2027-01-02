@@ -183,21 +183,6 @@ export function paneContentToolbarTrailingPadding(
   );
 }
 
-/** @deprecated Use `ToolbarButton`; retained while remaining pane toolbars migrate. */
-export function paneContentToolbarIconButtonStyle(
-  { hovered, pressed }: { hovered?: boolean; pressed: boolean },
-  selected = false,
-  isCompact = false,
-) {
-  return [
-    iconButtonChromeStyle({
-      size: "small",
-      compact: isCompact,
-      state: { hovered, pressed, active: selected },
-    }),
-  ];
-}
-
 const styles = StyleSheet.create((theme) => ({
   toolbar: {
     height: WORKSPACE_SECONDARY_HEADER_HEIGHT,

@@ -74,3 +74,16 @@ fn replay_of_a_failed_creation_keeps_its_error_and_uncertain_outcome() {
         })
     );
 }
+
+#[test]
+fn issue_link_belongs_to_a_new_branch() {
+    let mut input = json!({"isolation":"worktree","projectId":"project","issue":17});
+    let work = super::workspace(input.clone(), None).unwrap();
+    assert_eq!(work["source"]["branchName"], "issue-17");
+    assert_eq!(work["source"]["linkedWork"]["number"], 17);
+    input["issue"] = json!(0);
+    assert!(super::workspace(input.clone(), None).is_err());
+    input["issue"] = json!(5);
+    input["isolation"] = json!("local");
+    assert!(super::workspace(input, None).is_err());
+}

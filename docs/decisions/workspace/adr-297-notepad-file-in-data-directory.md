@@ -18,6 +18,8 @@ paths:
 
 # ADR-297：记事本是数据目录下的 Markdown 文件，由文件编辑器打开
 
+- 修订说明（2026-12-27）：0.4.0 新记事本在数据目录中创建为空文件，不再导入检出目录的 `.ait-notebook.md`。见[Workspace 记事本](../../architecture/workspace.md#workspace-记事本)。
+
 ## 背景
 
 [ADR-296](adr-296-workspace-notepad.md) 把记事本从检出目录的 `.ait-notebook.md` 移到 daemon 的 SQLite 存储，并为它保留了一个专用的

@@ -1,6 +1,6 @@
 {
   "name": "@ait/highlight",
-  "version": "0.3.29",
+  "version": "0.4.5",
   "private": true,
   "files": [
     "dist",

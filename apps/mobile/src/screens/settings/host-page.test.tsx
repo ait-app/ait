@@ -170,6 +170,39 @@ vi.mock("@/components/adaptive-modal-sheet", () => ({
       </div>
     ) : null,
 }));
+vi.mock("@/components/settings", () => ({
+  SettingsCard: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
+  SettingsSelect: ({
+    label,
+    error,
+    value,
+    options,
+    onValueChange,
+  }: {
+    label: string;
+    error?: string | null;
+    value: string;
+    options: { value: string; label: string }[];
+    onValueChange: (value: string) => void;
+  }) => (
+    <div>
+      <select
+        aria-label={label}
+        value={value}
+        onChange={(event) => onValueChange(event.target.value)}
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+      {/* Like the real select, a value without an option shows as it is. */}
+      {options.some((option) => option.value === value) ? null : value}
+      {error}
+    </div>
+  ),
+}));
 vi.mock("@/components/settings-textarea", () => ({
   // Like the real card, the text area reads `value` only when it mounts.
   SettingsTextAreaCard: ({
@@ -821,42 +854,47 @@ describe("HostWorkspacesPage", () => {
     expect(view.queryByTestId("host-page-auto-archive-merged-workspaces-card")).toBeNull();
   });
 
-  it("hides the Git subcommand editor for a host without the setting", () => {
+  it("hides the choice of worktrees for a host without the setting", () => {
     const view = render(<HostWorkspacesPage serverId="remote" />);
-    expect(view.queryByTestId("host-page-worktree-subcommand-edit")).toBeNull();
+    expect(view.queryByLabelText("Git worktrees")).toBeNull();
   });
 
   it.each([
-    ["worktree", "cow"],
+    ["worktree", "layerfs"],
+    ["layerfs", "cow"],
     ["cow", "worktree"],
-  ])("changes git %s to git %s with just the subcommand", async (current, next) => {
+  ])("changes the worktrees from %s to %s in one step", async (current, next) => {
     mocks.config = configWith({ gitWorktreeSubcommand: current });
     const view = render(<HostWorkspacesPage serverId="remote" />);
-    fireEvent.click(view.getByText(`git ${current}`));
-    const input = view.getByTestId("host-page-worktree-subcommand-input") as HTMLInputElement;
-    expect(input.value).toBe(current);
-    fireEvent.change(input, { target: { value: next } });
-    fireEvent.click(view.getByTestId("host-page-worktree-subcommand-submit"));
-    await waitFor(() => expect(view.queryByTestId("host-page-worktree-subcommand")).toBeNull());
-    expect(mocks.patchConfig).toHaveBeenCalledExactlyOnceWith({ gitWorktreeSubcommand: next });
+    const select = view.getByLabelText("Git worktrees") as HTMLSelectElement;
+    expect(select.value).toBe(current);
+    fireEvent.change(select, { target: { value: next } });
+    await waitFor(() =>
+      expect(mocks.patchConfig).toHaveBeenCalledExactlyOnceWith({ gitWorktreeSubcommand: next }),
+    );
   });
 
-  it("keeps the editor open for extra arguments and failed saves", async () => {
+  it("offers Git, LayerFS and cow", () => {
     mocks.config = configWith({ gitWorktreeSubcommand: "worktree" });
     const view = render(<HostWorkspacesPage serverId="remote" />);
-    fireEvent.click(view.getByTestId("host-page-worktree-subcommand-edit"));
-    const input = view.getByTestId("host-page-worktree-subcommand-input") as HTMLInputElement;
-    const save = view.getByTestId("host-page-worktree-subcommand-submit");
-    fireEvent.change(input, { target: { value: "cow add" } });
-    fireEvent.click(save);
-    expect(await view.findByText("Enter only a subcommand name, such as cow.")).toBeTruthy();
-    expect(mocks.patchConfig).not.toHaveBeenCalled();
+    const select = view.getByLabelText("Git worktrees") as HTMLSelectElement;
+    const labels = Array.from(select.options).map((option) => option.textContent);
+    expect(labels).toEqual(["Git (default)", "LayerFS", "cow"]);
+  });
 
+  it("shows and keeps a worktree subcommand that is not offered", () => {
+    mocks.config = configWith({ gitWorktreeSubcommand: "my-worktree" });
+    const view = render(<HostWorkspacesPage serverId="remote" />);
+    expect(view.getByText("my-worktree")).toBeTruthy();
+    expect(mocks.patchConfig).not.toHaveBeenCalled();
+  });
+
+  it("shows why a choice of worktrees was not saved", async () => {
+    mocks.config = configWith({ gitWorktreeSubcommand: "worktree" });
     mocks.patchConfig.mockRejectedValue(new Error("disk full"));
-    fireEvent.change(input, { target: { value: "cow" } });
-    fireEvent.click(save);
+    const view = render(<HostWorkspacesPage serverId="remote" />);
+    fireEvent.change(view.getByLabelText("Git worktrees"), { target: { value: "layerfs" } });
     expect(await view.findByText("disk full")).toBeTruthy();
-    expect(input.value).toBe("cow");
   });
 
   it("archives merged workspaces only once the config opts in", () => {

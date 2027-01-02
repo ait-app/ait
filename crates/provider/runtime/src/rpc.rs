@@ -24,6 +24,9 @@ pub enum ErrorCode {
     /// Agent persistence failed.
     #[error("AgentIo")]
     AgentIo,
+    /// The provider's own login is missing or unusable on this host.
+    #[error("ProviderSignInRequired")]
+    ProviderSignInRequired,
     /// No Agent has this identity.
     #[error("AgentNotFound")]
     AgentNotFound,
@@ -50,6 +53,7 @@ impl From<ErrorCode> for model::ErrorCode {
             ErrorCode::UnsupportedCapability => Self::UnsupportedCapability,
             ErrorCode::MethodNotFound => Self::MethodNotFound,
             ErrorCode::AgentIo => Self::AgentIo,
+            ErrorCode::ProviderSignInRequired => Self::ProviderSignInRequired,
             ErrorCode::AgentNotFound => Self::AgentNotFound,
             ErrorCode::IdempotencyConflict => Self::IdempotencyConflict,
             ErrorCode::CatalogBusy => Self::CatalogBusy,
@@ -78,6 +82,7 @@ impl From<model::ErrorCode> for ErrorCode {
             model::ErrorCode::AgentNotFound => Self::AgentNotFound,
             model::ErrorCode::UnsupportedFormat => Self::UnsupportedFormat,
             model::ErrorCode::CatalogBusy => Self::CatalogBusy,
+            model::ErrorCode::ProviderSignInRequired => Self::ProviderSignInRequired,
             _ => Self::AgentIo,
         }
     }

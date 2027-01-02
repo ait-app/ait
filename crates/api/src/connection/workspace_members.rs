@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use metadata::dispatch::State;
-use metadata::worktrees::rpc::worktrees::{member_reply, member_request};
+use metadata::worktrees::rpc::worktrees::{member_request, workspace_reply};
 use metadata::worktrees::service::worktrees::members::{MemberEdit, setup_in_progress};
 use metadata::worktrees::service::worktrees::{Worktrees, WorktreesError};
 use model::methods::Method;
@@ -79,7 +79,7 @@ async fn execute(
         Ok(()) => describe(state, workspace_id).await?,
         Err(error) => Err(error),
     };
-    member_reply(outcome).map_err(Into::into)
+    workspace_reply(outcome).map_err(Into::into)
 }
 
 /// Change the members and run the setup or teardown of the one concerned.
@@ -210,7 +210,7 @@ async fn setup_running(state: &State, edit: &Arc<MemberEdit>) -> Result<bool, Er
 }
 
 /// Run one call of the worktree service on the shared blocking budget.
-async fn worktrees<R: Send + 'static>(
+pub(super) async fn worktrees<R: Send + 'static>(
     state: &State,
     call: impl FnOnce(&Worktrees) -> Result<R, WorktreesError> + Send + 'static,
 ) -> Result<Result<R, WorktreesError>, ErrorCode> {
@@ -224,7 +224,7 @@ async fn worktrees<R: Send + 'static>(
         .await
 }
 
-fn now() -> String {
+pub(super) fn now() -> String {
     chrono::Utc::now().to_rfc3339()
 }
 

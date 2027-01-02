@@ -344,6 +344,40 @@ describe("sidebar workspace render isolation", () => {
     });
   });
 
+  it("shares directory subscriptions across fast toggles and releases on idle or unmount", () => {
+    vi.useFakeTimers();
+    const release = vi.fn();
+    const acquire = vi
+      .spyOn(getHostRuntimeStore(), "acquireDirectoryDemand")
+      .mockReturnValue(release);
+    const view = renderHook((enabled: boolean) => useSidebarWorkspacesList({ enabled }), {
+      initialProps: false,
+    });
+    try {
+      expect(acquire).not.toHaveBeenCalled();
+      view.rerender(true);
+      view.rerender(false);
+      act(() => vi.advanceTimersByTime(500)); // virtual time
+      view.rerender(true);
+      act(() => vi.advanceTimersByTime(2000)); // virtual time
+      expect(acquire).toHaveBeenCalledExactlyOnceWith(SERVER_ID);
+      expect(release).not.toHaveBeenCalled();
+      view.rerender(false);
+      act(() => vi.advanceTimersByTime(1500)); // virtual time
+      expect(release).toHaveBeenCalledTimes(1);
+      view.rerender(true);
+      view.rerender(false);
+      view.unmount();
+      expect(release).toHaveBeenCalledTimes(2);
+      act(() => vi.advanceTimersByTime(2000)); // virtual time
+      expect(release).toHaveBeenCalledTimes(2);
+    } finally {
+      cleanup();
+      acquire.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("re-renders only the changed workspace row for a status update", async () => {
     const counts: RenderCounts = {
       frame: 0,

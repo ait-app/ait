@@ -88,14 +88,41 @@ if (origin === fixtureRemote) {
   if (fs.existsSync(statePath)) {
     const state = fs.readFileSync(statePath, "utf8");
     const url = "https://github.com/paseo-e2e/local-fixture/pull/1";
+    const headRefOid = spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
     const changes = { "pr ready": "OPEN", "pr close": "CLOSED", "pr merge": "MERGED" };
     if (changes[command] && args[2] === url) {
+      const pin = args.indexOf("--match-head-commit");
+      if (command === "pr merge" && (pin < 0 || args[pin + 1] !== headRefOid)) process.exit(1);
       fs.writeFileSync(statePath, changes[command]);
+      process.exit(0);
+    }
+    // The numbered merge RPC revalidates the target before submitting the pinned REST write.
+    if (command === "api -X" && args[2] === "POST" && args[3] === "graphql") {
+      const { query, variables } = JSON.parse(fs.readFileSync(0, "utf8"));
+      if (!query.includes("query MergeTarget") || variables.number !== 1 ||
+          variables.owner !== "paseo-e2e" || variables.name !== "local-fixture") process.exit(1);
+      const pullRequest = {
+        id: "fixture", number: 1, url, headRefOid, isDraft: state === "DRAFT",
+        state: state === "DRAFT" ? "OPEN" : state, mergeStateStatus: "CLEAN",
+        repository: {
+          viewerPermission: "WRITE", squashMergeAllowed: true,
+          rebaseMergeAllowed: false, mergeCommitAllowed: false,
+        },
+      };
+      process.stdout.write(JSON.stringify({ data: { repository: { pullRequest } } }));
+      process.exit(0);
+    }
+    if (command === "api -X" && args[2] === "PUT" &&
+        args[3] === "repos/paseo-e2e/local-fixture/pulls/1/merge") {
+      const body = JSON.parse(fs.readFileSync(0, "utf8"));
+      if (state !== "OPEN" || body.sha !== headRefOid || body.merge_method !== "squash") process.exit(1);
+      fs.writeFileSync(statePath, "MERGED");
+      process.stdout.write(JSON.stringify({ merged: true }));
       process.exit(0);
     }
     if (command === "pr view") {
       process.stdout.write(JSON.stringify({
-        number: 1, title: "Show draft status in the sidebar", url,
+        number: 1, title: "Show draft status in the sidebar", url, headRefOid,
         state: state === "DRAFT" ? "OPEN" : state, isDraft: state === "DRAFT",
         mergedAt: state === "MERGED" ? "2026-01-02T00:00:00Z" : null,
         baseRefName: "main", headRefName: "feature", mergeable: "MERGEABLE",
@@ -186,8 +213,9 @@ export async function startE2EWorker(
     await mkdir(dataDir, { recursive: true });
     await copyFile(
       path.join(repoRoot, "crates/provider/codex/tests/fixtures/codex_app_server.py"),
-      codexFixture,
+      path.join(fakeEditorBin, "codex_app_server.py"),
     );
+    await copyFile(path.join(repoRoot, "apps/mobile/e2e/fixtures/offline-turns.py"), codexFixture);
     await chmod(codexFixture, 0o755);
     // Worker-scoped fixture config lets a spec exercise provider discovery without
     // reading the developer's provider state or sharing configuration with other specs.
@@ -197,12 +225,18 @@ export async function startE2EWorker(
         `${JSON.stringify(options.daemonConfig, null, 2)}\n`,
       );
     }
+    const piFixture = path.join(fakeEditorBin, "pi-offline");
+    if (options.environment?.AIT_E2E_PI === "1") {
+      await copyFile(path.join(repoRoot, "apps/mobile/e2e/fixtures/fake-pi-rpc.mjs"), piFixture);
+      await chmod(piFixture, 0o755);
+    }
     const daemon = await startIsolatedHostDaemon(serverId, {
       dataDir,
       preserveHome,
       environment: {
         NODE_ENV: "development",
         AIT_SERVER_CODEX_BIN: codexFixture,
+        ...(options.environment?.AIT_E2E_PI === "1" ? { AIT_SERVER_PI_BIN: piFixture } : {}),
         ...(process.env.E2E_REAL_PROVIDERS === "1"
           ? {
               AIT_SERVER_CODEX_BIN: process.env.AIT_SERVER_CODEX_BIN ?? "codex",
@@ -219,6 +253,8 @@ export async function startE2EWorker(
     process.env.E2E_SERVER_ID = daemon.serverId;
     process.env.E2E_AIT_DATA_DIR = daemon.dataDir;
     process.env.E2E_EDITOR_RECORD_PATH = editorRecordPath;
+    process.env.E2E_OFFLINE_CODEX_BIN = codexFixture;
+    process.env.E2E_OFFLINE_PI_BIN = piFixture;
     delete process.env.E2E_RELAY_PORT;
     delete process.env.E2E_RELAY_DAEMON_PUBLIC_KEY;
 

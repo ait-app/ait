@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React, { type ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +8,11 @@ import { useWorkspaceAttachmentsStore } from "@/attachments/workspace-attachment
 import type { ToastApi } from "@/components/toast-host";
 import { ToastApiProvider } from "@/contexts/toast-context";
 import { useCheckoutGitActionsStore } from "@/git/actions-store";
-import { useSessionStore } from "@/stores/session-store";
+import { APP_SETTINGS_QUERY_KEY, DEFAULT_CLIENT_SETTINGS } from "@/hooks/use-settings/storage";
+import { useSessionStore, type Agent } from "@/stores/session-store";
+import * as composerActions from "@/composer/actions";
+import { useDraftStore } from "@/stores/draft-store";
+import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import type { PrPaneActivity, PrPaneCheck, PrPaneData } from "./data";
 import { PullRequestPane } from "./pane";
 
@@ -121,6 +126,7 @@ vi.mock("@/components/ui/dropdown-menu", async () => {
       children: ReactNode;
       onOpenChange?: (open: boolean) => void;
     }) => <MenuContext.Provider value={onOpenChange}>{children}</MenuContext.Provider>,
+    DropdownMenuSeparator: () => <hr />,
     DropdownMenuContent: ({ children }: { children: ReactNode }) => (
       <div data-testid="menu">{children}</div>
     ),
@@ -1117,5 +1123,746 @@ describe("PullRequestPane GitLab surfaces", () => {
     expect(screen.queryByText("Pipeline #555")).toBeNull();
     expect(screen.getByTestId("pr-pane-checks")).toBeTruthy();
     expect(screen.queryByTestId("pr-pane-approvals")).toBeNull();
+  });
+});
+
+describe("GitHub review snapshot", () => {
+  function renderReview(
+    line = 2,
+    writing = false,
+    status: PrPaneCheck["status"] = "failure",
+    repository = false,
+    merge?: NonNullable<PrPaneData["summary"]>["merge"],
+    state: PrPaneData["state"] = "open",
+    pages = false,
+    githubCheckParts = false,
+  ) {
+    seedSession({
+      checkoutPrDiff: true,
+      checkoutPrRerun: true,
+      forgeCheckDetails: true,
+      checkoutGithubChange: writing,
+      githubMerge: !!merge,
+      githubChoices: pages,
+      githubEditDeltas: pages,
+      githubCommits: pages,
+      githubCheckParts,
+    });
+    const checkoutPrDiff = vi.fn(async ({ path }: { path?: string }) =>
+      path
+        ? { source: "hidden line\nnew line\n", files: [] }
+        : {
+            files: [
+              {
+                path: "src/file.ts",
+                isNew: false,
+                isDeleted: false,
+                additions: 1,
+                deletions: 1,
+                hunks: [
+                  {
+                    oldStart: 2,
+                    newStart: 2,
+                    oldCount: 1,
+                    newCount: 1,
+                    lines: [
+                      { type: "header", content: "@@ -2 +2 @@" },
+                      { type: "remove", content: "old line" },
+                      { type: "add", content: "new line" },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+    );
+    const checkoutPrRerun = vi.fn(async () => ({ success: true }));
+    const checkoutForgeGetCheckDetails = vi.fn(async () => ({
+      success: true,
+      details: {
+        name: "lint",
+        annotations: [],
+        failedJobs: status === "failure" ? [{ jobId: 42, logTail: "error: unused" }] : [],
+        logTail: status === "success" ? "lint passed" : undefined,
+        steps: [{ name: "Run lint", status }],
+      },
+    }));
+    const checkoutGithubBrowse = vi.fn(async ({ action }: { action: string }) => ({
+      data:
+        action === "identity"
+          ? { scope: "test-user" }
+          : action === "commits"
+            ? {
+                items: [
+                  {
+                    oid: "123456789",
+                    messageHeadline: "First commit",
+                    author: { name: "Bob" },
+                    url: "https://github.com/test/app/commit/123456789",
+                    committedDate: "2026-12-20T12:00:00Z",
+                  },
+                ],
+                next: "more",
+              }
+            : { items: [{ name: "bug,urgent", color: "af1030" }] },
+      error: null,
+    }));
+    const checkoutGithubChange = vi.fn(async () => ({ error: null, data: { success: true } }));
+    harness.client = {
+      checkoutPrDiff,
+      checkoutPrRerun,
+      checkoutForgeGetCheckDetails,
+      checkoutGithubChange,
+      checkoutGithubBrowse,
+    };
+    const data = paneData({
+      state,
+      summary: {
+        merge,
+        url: prUrl,
+        headSha: "abc",
+        baseSha: "def",
+        events: pages
+          ? ["LabeledEvent", "LabeledEvent", "NewEvent"].map((kind, i) => ({
+              kind,
+              id: "evt" + i,
+              at: "2026-12-22",
+              actor: "bob",
+              text: "t" + i,
+            }))
+          : [],
+        body: "Review description",
+        author: "author",
+        updatedAt: "2026-01-01",
+        additions: 1,
+        deletions: 1,
+        changedFiles: 1,
+        assignees: ["owner"],
+        reviewers: { peer: "APPROVED" },
+        labels: [],
+        issues: [],
+        bots: ["robot"],
+        threads: { a: { side: "RIGHT", patch: "@@ -2 +2 @@\n+new line" } },
+      },
+      checks: [check("lint", { status, detailRef: { checkRunId: 42, workflowRunId: 7 } })],
+      activity: [
+        comment("one", { location: { path: "src/file.ts", threadId: "a", line } }),
+        comment("two", { author: "robot" }),
+      ],
+    });
+    const queryClient = new QueryClient();
+    const view = (
+      revision: Partial<NonNullable<PrPaneData["summary"]>> = {},
+      workspaceId = repository ? undefined : "ws",
+    ) => (
+      <QueryClientProvider client={queryClient}>
+        <ToastApiProvider api={toastApi()}>
+          <PullRequestPane
+            data={{ ...data, summary: data.summary && { ...data.summary, ...revision } }}
+            serverId={serverId}
+            workspaceId={workspaceId}
+            repositoryReview={
+              repository
+                ? { actions: <span>Open task workspace</span>, refresh: vi.fn(), refreshing: false }
+                : undefined
+            }
+            cwd={cwd}
+            activityLoading={false}
+          />
+        </ToastApiProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view());
+    return {
+      queryClient,
+      refreshReview: (...args: Parameters<typeof view>) => rerender(view(...args)),
+      checkoutPrDiff,
+      checkoutPrRerun,
+      checkoutForgeGetCheckDetails,
+      checkoutGithubChange,
+      checkoutGithubBrowse,
+    };
+  }
+  it("loads choices only when opened and preserves commas in a label", async () => {
+    const { checkoutGithubBrowse, checkoutGithubChange } = renderReview(
+      2,
+      true,
+      "success",
+      true,
+      undefined,
+      "open",
+      true,
+    );
+    expect(checkoutGithubBrowse).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Details"));
+    fireEvent.click(screen.getByTestId("gh-edit-labels"));
+    fireEvent.click(await screen.findByText("bug,urgent"));
+    expect(checkoutGithubChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("gh-choices-save"));
+    await waitFor(() =>
+      expect(checkoutGithubChange).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "labels", addNames: ["bug,urgent"], removeNames: [] }),
+      ),
+    );
+  });
+  it("keeps a rejected description and sends its original text", async () => {
+    const { checkoutGithubChange } = renderReview(
+      2,
+      true,
+      "success",
+      true,
+      undefined,
+      "open",
+      true,
+    );
+    checkoutGithubChange.mockRejectedValueOnce(new Error("description changed"));
+    fireEvent.click(screen.getByText("Edit description"));
+    const input = screen.getByTestId("pr-write-body") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "still editing" } });
+    fireEvent.click(screen.getByTestId("pr-write-submit"));
+    await waitFor(() =>
+      expect(checkoutGithubChange).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "description",
+          body: "still editing",
+          originalBody: "Review description",
+        }),
+      ),
+    );
+    expect(input.value).toBe("still editing");
+  });
+  it("loads commits on demand and sends a cursor with the pinned head", async () => {
+    const { checkoutGithubBrowse } = renderReview(
+      2,
+      true,
+      "success",
+      true,
+      undefined,
+      "open",
+      true,
+    );
+    expect(checkoutGithubBrowse).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("pr-tab-commits"));
+    expect(screen.getByTestId("gh-commits-pending")).toBeTruthy();
+    expect(await screen.findByText("First commit")).toBeTruthy();
+    expect(screen.getByText("1234567")).toBeTruthy();
+    fireEvent.click(screen.getByText("Next"));
+    await waitFor(() =>
+      expect(checkoutGithubBrowse).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "commits", cursor: "more", headSha: "abc" }),
+      ),
+    );
+  });
+  it("groups related timeline events without fabricating comments", () => {
+    renderReview(2, true, "success", true, undefined, "open", true);
+    expect(screen.getAllByTestId("gh-event-LabeledEvent")).toHaveLength(1);
+    expect(screen.queryByTestId("gh-event-NewEvent")).toBeNull();
+  });
+  const policy = {
+    allowed: ["SQUASH", "REBASE"],
+    preferred: "SQUASH",
+    state: "CLEAN",
+    write: true,
+    canUpdate: true,
+    canReady: true,
+    canDelete: true,
+    canReopen: true,
+    canEnableAuto: false,
+    canDisableAuto: false,
+    squashTitle: "Default title",
+    squashBody: "Default body",
+  } satisfies NonNullable<NonNullable<PrPaneData["summary"]>["merge"]>;
+  it.each([true, false])(
+    "confirms a pinned merge once and retains edits on rejection (task %s)",
+    async (repository) => {
+      const { checkoutGithubChange } = renderReview(2, true, "success", repository, policy);
+      expect(screen.queryByText("Create a merge commit")).toBeNull();
+      fireEvent.click(screen.getByTestId("gh-merge"));
+      expect(screen.getByDisplayValue("Default title")).toBeTruthy();
+      fireEvent.click(screen.getByTestId("gh-cancel"));
+      expect(checkoutGithubChange).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId("gh-merge"));
+      fireEvent.change(screen.getByTestId("gh-merge-title"), { target: { value: "My title" } });
+      checkoutGithubChange.mockRejectedValueOnce(new Error("HEAD_CHANGED"));
+      const submit = screen.getByTestId("gh-confirm");
+      fireEvent.click(submit);
+      fireEvent.click(submit);
+      expect(await screen.findByText(/New commits/)).toBeTruthy();
+      expect(screen.getByDisplayValue("My title")).toBeTruthy();
+      expect(checkoutGithubChange).toHaveBeenCalledTimes(1);
+      expect(checkoutGithubChange).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "merge",
+          method: "SQUASH",
+          prNumber: 7,
+          expectedUrl: prUrl,
+          headSha: "abc",
+          headline: "My title",
+          body: "Default body",
+        }),
+      );
+    },
+  );
+  it.each([
+    ["merged", "successfully merged"],
+    ["closed", "Closed without merging"],
+    ["draft", "Ready for review"],
+  ] as const)("shows the %s state", (state, label) => {
+    renderReview(2, true, "success", true, policy, state);
+    expect(screen.getByText(new RegExp(label))).toBeTruthy();
+    expect(screen.queryByTestId("gh-merge")).toBeNull();
+  });
+  it.each([
+    ["BEHIND", "Update branch"],
+    ["DIRTY", "Resolve conflicts"],
+    ["BLOCKED", "Branch protection"],
+    ["UNKNOWN", "Waiting for GitHub"],
+  ] as const)("blocks immediate merge for %s", (state, label) => {
+    renderReview(2, true, "pending", true, { ...policy, state });
+    expect(screen.getByText(new RegExp(label))).toBeTruthy();
+    fireEvent.click(screen.getByTestId("gh-merge"));
+    expect(screen.queryByTestId("gh-confirm")).toBeNull();
+  });
+  it("allows an unstable rebase without commit fields", () => {
+    renderReview(2, true, "failure", true, { ...policy, state: "UNSTABLE", preferred: "REBASE" });
+    fireEvent.click(screen.getByTestId("gh-merge"));
+    expect(screen.getByTestId("gh-confirm")).toBeTruthy();
+    expect(screen.queryByTestId("gh-merge-title")).toBeNull();
+  });
+  it("offers auto merge only when GitHub allows it", () => {
+    renderReview(2, true, "pending", true, { ...policy, state: "BLOCKED", canEnableAuto: true });
+    expect(screen.getByText("Enable auto-merge")).toBeTruthy();
+    cleanup();
+    renderReview(2, true, "pending", true, {
+      ...policy,
+      state: "BLOCKED",
+      autoMethod: "SQUASH",
+      autoBy: "jo",
+      canDisableAuto: true,
+    });
+    expect(screen.getByText("Disable auto-merge")).toBeTruthy();
+  });
+  it("explains missing write access", () => {
+    renderReview(2, true, "success", true, { ...policy, write: false });
+    expect(screen.getByText(/Only users with write/)).toBeTruthy();
+    expect(screen.queryByTestId("gh-merge")).toBeNull();
+  });
+  it("addresses the selected repository PR for checks, files and context without a workspace", async () => {
+    const { checkoutPrDiff, checkoutPrRerun } = renderReview(2, false, "success", true);
+    fireEvent.click(screen.getByTestId("pr-more"));
+    expect(screen.getByText("Open task workspace")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("pr-more"));
+    fireEvent.click(screen.getByTestId("pr-tab-checks"));
+    fireEvent.click(await screen.findByTestId("pr-action-rerun"));
+    expect(checkoutPrRerun).toHaveBeenCalledWith(
+      expect.objectContaining({ prNumber: 7, expectedUrl: prUrl, headSha: "abc", jobId: 42 }),
+    );
+    fireEvent.click(screen.getByTestId("pr-tab-files"));
+    fireEvent.click(await screen.findByRole("button", { name: "Expand up (1)" }));
+    await screen.findByText(/hidden line/);
+    expect(checkoutPrDiff).toHaveBeenCalledTimes(2);
+    for (const [params] of checkoutPrDiff.mock.calls) {
+      expect(params).toMatchObject({
+        prNumber: 7,
+        expectedUrl: prUrl,
+        headSha: "abc",
+        baseSha: "def",
+      });
+    }
+  });
+  it("isolates both sides of an inline draft and restores a staged review after remount", async () => {
+    const { checkoutGithubChange } = renderReview(2, true);
+    fireEvent.click(screen.getByTestId("pr-tab-files"));
+    const left = await screen.findByTestId("pr-gutter-old-2");
+    const right = screen.getByTestId("pr-gutter-new-2");
+    fireEvent.click(left);
+    fireEvent.change(screen.getByTestId("pr-line-draft"), { target: { value: "left only" } });
+    fireEvent.click(right);
+    expect((screen.getByTestId("pr-line-draft") as HTMLTextAreaElement).value).toBe("");
+    fireEvent.change(screen.getByTestId("pr-line-draft"), { target: { value: "right only" } });
+    fireEvent.click(left);
+    expect(screen.getByDisplayValue("left only")).toBeTruthy();
+    fireEvent.click(screen.getByText("Start a review"));
+    expect(checkoutGithubChange).not.toHaveBeenCalled();
+    cleanup();
+    renderReview(2, true);
+    fireEvent.click(screen.getByTestId("pr-tab-files"));
+    fireEvent.click(await screen.findByTestId("pr-gutter-new-2"));
+    expect(screen.getByDisplayValue("right only")).toBeTruthy();
+    fireEvent.change(screen.getByTestId("pr-line-draft"), { target: { value: "" } });
+    fireEvent.click(screen.getByText(/Review changes.*1/));
+    expect(await screen.findByText("left only")).toBeTruthy();
+    expect(screen.getByText("Finish your review")).toBeTruthy();
+    fireEvent.click(screen.getByText("Remove"));
+  });
+  it.each(["headSha", "baseSha"] as const)(
+    "keeps the review body and queued lines together as read-only drafts when %s changes",
+    async (field) => {
+      const { refreshReview, checkoutGithubChange } = renderReview(2, true);
+      fireEvent.click(screen.getByTestId("pr-tab-files"));
+      fireEvent.click(await screen.findByTestId("pr-gutter-new-2"));
+      fireEvent.change(screen.getByTestId("pr-line-draft"), {
+        target: { value: "Check this line" },
+      });
+      fireEvent.click(screen.getByText("Start a review"));
+      fireEvent.click(screen.getByText(/Review changes.*1/));
+      fireEvent.change(await screen.findByTestId("pr-write-body"), {
+        target: { value: "Original review" },
+      });
+      fireEvent.click(screen.getByText("Approve"));
+
+      refreshReview({ [field]: "new" });
+      expect(screen.getByText("Pull request changed")).toBeTruthy();
+      expect(screen.queryByTestId("pr-write-submit")).toBeNull();
+      expect(screen.queryByTestId("pr-write-body")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.click(screen.getByText("View drafts"));
+      expect(screen.getByText("Original review")).toBeTruthy();
+      expect(screen.getByText(/Check this line/)).toBeTruthy();
+      fireEvent.click(screen.getByText("Discard this revision’s drafts"));
+      fireEvent.click(screen.getByText(/Review changes/));
+      expect(await screen.findByTestId("pr-write-body")).toHaveProperty("value", "");
+      expect(screen.queryByText(/Check this line/)).toBeNull();
+      expect(checkoutGithubChange).not.toHaveBeenCalled();
+    },
+  );
+  it("keeps a comment local through editing and writes against the displayed head", async () => {
+    const { checkoutGithubChange } = renderReview(2, true);
+    const box = screen.getByTestId("pr-write-comment-input") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Ready to review" } });
+    fireEvent.click(screen.getByTestId("pr-write-comment-preview"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("Ready to review")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("pr-write-comment-write"));
+    expect(screen.getByDisplayValue("Ready to review")).toBeTruthy();
+    expect(checkoutGithubChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("pr-write-comment-send"));
+    await waitFor(() =>
+      expect(checkoutGithubChange).toHaveBeenCalledWith(
+        expect.objectContaining({
+          cwd,
+          action: "comment",
+          expectedUrl: prUrl,
+          headSha: "abc",
+          body: "Ready to review",
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect((screen.getByTestId("pr-write-comment-input") as HTMLTextAreaElement).value).toBe(""),
+    );
+  });
+  it("replies inline to the selected review thread and only submits on confirmation", async () => {
+    const { checkoutGithubChange } = renderReview(2, true, "success", true);
+    fireEvent.click(screen.getByTestId("pr-reply-a"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.change(screen.getByTestId("pr-reply-a-input"), {
+      target: { value: "Reviewed line 2" },
+    });
+    expect(checkoutGithubChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("pr-reply-a-send"));
+    await waitFor(() => expect(screen.queryByTestId("pr-reply-a-input")).toBeNull());
+    expect(checkoutGithubChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "reply",
+        target: "a",
+        body: "Reviewed line 2",
+        headSha: "abc",
+        expectedUrl: prUrl,
+      }),
+    );
+  });
+  it("renders people, toggles original thread patches and filters bots without fetching files", () => {
+    const { checkoutPrDiff } = renderReview();
+    expect(screen.getByText("Review description")).toBeTruthy();
+    fireEvent.click(screen.getByText("Details"));
+    expect(screen.getByText("owner")).toBeTruthy();
+    expect(screen.getByText("peer")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    const patch = screen.getByTestId("pr-patch-thread:a");
+    expect(screen.getByText("@@ -2 +2 @@").parentElement?.parentElement?.textContent).toContain(
+      "new line",
+    );
+    fireEvent.click(patch);
+    expect(screen.queryByText("@@ -2 +2 @@")).toBeNull();
+    fireEvent.click(patch);
+    fireEvent.click(screen.getByTestId("pr-filter-bots"));
+    expect(screen.queryByText("Body of one")).toBeNull();
+    expect(screen.getByText("Body of two")).toBeTruthy();
+    expect(checkoutPrDiff).not.toHaveBeenCalled();
+  });
+  it("shows steps before the split log and reuses finished jobs", async () => {
+    const { checkoutForgeGetCheckDetails: get } = renderReview(
+      2,
+      false,
+      "success",
+      false,
+      undefined,
+      "open",
+      false,
+      true,
+    );
+    const log = Promise.withResolvers<Awaited<ReturnType<typeof get>>>();
+    const details = {
+      name: "lint",
+      annotations: [],
+      failedJobs: [],
+      logTail: undefined,
+      steps: [{ name: "Run lint", status: "success" as const }],
+    };
+    get.mockResolvedValueOnce({ success: true, details }).mockReturnValueOnce(log.promise);
+    fireEvent.click(screen.getByTestId("pr-tab-checks"));
+    expect(await screen.findByText("Run lint")).toBeTruthy();
+    expect(screen.queryByText("lint passed")).toBeNull();
+    expect(get).toHaveBeenCalledWith(expect.objectContaining({ part: "overview", checkRunId: 42 }));
+    expect(get).toHaveBeenCalledWith(expect.objectContaining({ part: "log", checkRunId: 42 }));
+    log.resolve({ success: true, details: { ...details, logTail: "lint passed", steps: [] } });
+    expect(await screen.findByText("lint passed")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("pr-tab-conversation"));
+    fireEvent.click(screen.getByTestId("pr-tab-checks"));
+    expect(screen.getByText("lint passed")).toBeTruthy();
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+  it("shows logs first on successful Actions jobs and only reruns on request", async () => {
+    const { checkoutPrRerun } = renderReview(2, false, "success");
+    fireEvent.click(screen.getByTestId("pr-tab-checks"));
+    expect(await screen.findByText("lint passed")).toBeTruthy();
+    expect(screen.queryByText(/^1 passed$/)).toBeNull();
+    fireEvent.click(screen.getByTestId("pr-log-find"));
+    fireEvent.change(screen.getByTestId("pr-log-search"), { target: { value: "lint" } });
+    fireEvent.click(screen.getByTestId("pr-log-next"));
+    expect(screen.getByText("1/1")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("pr-step-0"));
+    expect(screen.getByText("Run lint")).toBeTruthy();
+    expect(screen.queryByText("lint passed")).toBeNull();
+    fireEvent.click(screen.getByTestId("pr-tab-conversation"));
+    fireEvent.click(screen.getByTestId("pr-tab-checks"));
+    expect(screen.getByText("Run lint")).toBeTruthy();
+    expect(screen.queryByTestId("pr-log-line-1")).toBeNull();
+    fireEvent.click(screen.getByTestId("pr-step-0"));
+    expect(screen.getByTestId("pr-log-line-1")).toBeTruthy();
+    expect(checkoutPrRerun).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("pr-action-rerun"));
+    expect(checkoutPrRerun).toHaveBeenCalledWith({
+      cwd,
+      expectedUrl: prUrl,
+      headSha: "abc",
+      runId: 7,
+      jobId: 42,
+    });
+  });
+  it.each(["pending", "skipped"] as const)("hides rerun for %s jobs", async (status) => {
+    renderReview(2, false, status);
+    fireEvent.click(screen.getByTestId("pr-tab-checks"));
+    await screen.findByText("Run lint");
+    expect(screen.queryByTestId("pr-action-rerun")).toBeNull();
+  });
+  it("loads the selected failed job and reruns only that job for the displayed head", async () => {
+    const { checkoutPrRerun } = renderReview();
+    fireEvent.click(screen.getByTestId("pr-tab-checks"));
+    expect(await screen.findByText("error: unused")).toBeTruthy();
+    fireEvent.click(screen.getByText("Rerun job"));
+    await waitFor(() =>
+      expect(checkoutPrRerun).toHaveBeenCalledWith({
+        cwd,
+        expectedUrl: prUrl,
+        headSha: "abc",
+        runId: 7,
+        jobId: 42,
+      }),
+    );
+  });
+  it.each(["reading", "previewing"])(
+    "rejects previous-head CI evidence while %s",
+    async (stage) => {
+      const { refreshReview, checkoutForgeGetCheckDetails: get } = renderReview();
+      const log = Promise.withResolvers<Awaited<ReturnType<typeof get>>>();
+      const result = await get();
+      get.mockClear().mockReturnValueOnce(log.promise);
+      fireEvent.click(screen.getByText("Fix with Agent"));
+      await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+      if (stage === "previewing") {
+        log.resolve(result);
+        await screen.findByTestId("pr-send-confirm");
+      }
+      refreshReview({ headSha: "new-head" });
+      if (stage === "reading") log.resolve(result);
+      expect(await screen.findByText("Pull request changed")).toBeTruthy();
+      expect(screen.queryByTestId("pr-send-confirm")).toBeNull();
+      expect(screen.queryByText(/error: unused/)).toBeNull();
+    },
+  );
+  it("uses the linked worktree or selected agent directory for task handoffs only", async () => {
+    const { refreshReview, checkoutForgeGetCheckDetails: get } = renderReview(
+      2,
+      false,
+      "failure",
+      true,
+    );
+    act(() =>
+      useSessionStore.setState((state) => ({
+        sessions: {
+          [serverId]: {
+            ...state.sessions[serverId],
+            workspaces: new Map([["linked", { workspaceDirectory: "/worktrees/linked" }]]),
+            agents: new Map([
+              [
+                "worker",
+                {
+                  id: "worker",
+                  workspaceId: "linked",
+                  title: "Linked worker",
+                  cwd: "/worktrees/linked/subdir",
+                  lastActivityAt: new Date(),
+                },
+              ],
+            ]),
+          } as unknown as (typeof state.sessions)[string],
+        },
+      })),
+    );
+    refreshReview({}, "linked");
+    fireEvent.click(screen.getByText("Fix with Agent"));
+    await screen.findByTestId("pr-send-confirm");
+    expect(get).toHaveBeenCalledWith(expect.objectContaining({ cwd }));
+    expect(screen.getByText(/Do not commit/).textContent).toContain("/worktrees/linked/subdir");
+    fireEvent.click(screen.getByText("New agent draft"));
+    expect(screen.getByText(/Do not commit/).textContent).toContain("/worktrees/linked");
+    expect(screen.getByText(/Do not commit/).textContent).not.toContain("/subdir");
+  });
+  it("previews the failed log with safety instructions before creating a draft", async () => {
+    const { checkoutPrRerun } = renderReview();
+    fireEvent.click(screen.getByText("Fix with Agent"));
+    const confirm = await screen.findByTestId("pr-send-confirm");
+    expect(confirm.textContent).toContain("New agent draft");
+    expect(screen.getByText(/Do not commit/).textContent).toContain("error: unused");
+    fireEvent.click(screen.getByTestId("pr-include-job-0"));
+    expect(screen.getByText(/Do not commit/).textContent).not.toContain("error: unused");
+    expect(checkoutPrRerun).not.toHaveBeenCalled();
+    const edit = vi.spyOn(useDraftStore.getState(), "editDraftText").mockImplementation(() => {});
+    const open = vi
+      .spyOn(useWorkspaceLayoutStore.getState(), "openTab")
+      .mockReturnValue("draft-tab");
+    try {
+      fireEvent.click(confirm);
+      expect(edit).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId("pr-include-job-0"));
+      fireEvent.click(confirm);
+      expect(edit).toHaveBeenCalledWith(
+        expect.objectContaining({ text: expect.stringContaining("error: unused") }),
+      );
+      expect(open).toHaveBeenCalledWith(
+        expect.objectContaining({ target: expect.objectContaining({ kind: "draft" }) }),
+      );
+    } finally {
+      edit.mockRestore();
+      open.mockRestore();
+    }
+  });
+  it("only offers live workspace agents and queues the edited prompt on confirmation", async () => {
+    const send = vi
+      .spyOn(composerActions, "dispatchComposerAgentMessage")
+      .mockResolvedValue(undefined);
+    try {
+      const { queryClient } = renderReview();
+      queryClient.setQueryData(APP_SETTINGS_QUERY_KEY, {
+        ...DEFAULT_CLIENT_SETTINGS,
+        sendBehavior: "queue",
+      });
+      act(() =>
+        useSessionStore.setState((state) => {
+          const session = state.sessions[serverId];
+          const agent = {
+            id: "worker",
+            title: "Workspace worker",
+            status: "running" as const,
+            workspaceId: "ws",
+            cwd,
+            lastActivityAt: new Date(),
+          };
+          return {
+            sessions: {
+              [serverId]: {
+                ...session,
+                agentDetails: new Map(),
+                messageSubmissions: new Map(),
+                agents: new Map<string, Partial<Agent>>([
+                  ["worker", agent],
+                  [
+                    "other",
+                    { ...agent, id: "other", title: "Other workspace", workspaceId: "ws2" },
+                  ],
+                  [
+                    "observer",
+                    { ...agent, id: "observer", title: "Observed session", management: "observed" },
+                  ],
+                  [
+                    "archived",
+                    { ...agent, id: "archived", title: "Archived worker", archivedAt: new Date() },
+                  ],
+                ]),
+              } as unknown as typeof session,
+            },
+          };
+        }),
+      );
+      fireEvent.click(screen.getByText("Fix with Agent"));
+      const button = await screen.findByTestId("pr-send-confirm");
+      expect(screen.getByText("Workspace worker")).toBeTruthy();
+      expect(screen.queryByText("Other workspace")).toBeNull();
+      expect(screen.queryByText("Observed session")).toBeNull();
+      expect(screen.queryByText("Archived worker")).toBeNull();
+      fireEvent.change(screen.getByDisplayValue("Fix the selected failing CI checks."), {
+        target: { value: "Fix lint only" },
+      });
+      expect(send).not.toHaveBeenCalled();
+      fireEvent.click(button);
+      await waitFor(() => expect(screen.queryByTestId("pr-send-confirm")).toBeNull());
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentId: "worker",
+          activeTurnBehavior: "queue",
+          activeTurnId: undefined,
+          text: expect.stringMatching(/^Fix lint only[\s\S]*error: unused/),
+        }),
+      );
+    } finally {
+      send.mockRestore();
+    }
+  });
+  it("includes only the selected conversation and its original patch in the preview", async () => {
+    renderReview();
+    fireEvent.click(screen.getByTestId("pr-filter-people"));
+    expect(screen.queryByText("Select all")).toBeNull();
+    fireEvent.click(screen.getByTestId("pr-more"));
+    fireEvent.click(screen.getByTestId("pr-bulk"));
+    fireEvent.click(screen.getByText("Select all"));
+    fireEvent.click(screen.getByText("Send to Agent (1)"));
+    const context = await screen.findByText(/Do not commit/);
+    expect(context.textContent).toContain("Body of one");
+    expect(context.textContent).toContain("+new line");
+    expect(context.textContent).not.toContain("Body of two");
+  });
+  it("reveals hidden context when jumping from a thread to its line", async () => {
+    const { checkoutPrDiff } = renderReview(1);
+    fireEvent.click(screen.getByRole("button", { name: "View in files" }));
+    expect(await screen.findByText(/hidden line/)).toBeTruthy();
+    expect(checkoutPrDiff).toHaveBeenCalledTimes(2);
+  });
+  it("opens committed files on demand and loads hidden lines only on expansion", async () => {
+    const { checkoutPrDiff } = renderReview();
+    fireEvent.click(screen.getByTestId("pr-tab-files"));
+    const expand = await screen.findByRole("button", { name: "Expand up (1)" });
+    expect(checkoutPrDiff).toHaveBeenCalledTimes(1);
+    fireEvent.click(expand);
+    expect(await screen.findByText(/hidden line/)).toBeTruthy();
+    expect(checkoutPrDiff).toHaveBeenLastCalledWith({
+      cwd,
+      expectedUrl: prUrl,
+      headSha: "abc",
+      baseSha: "def",
+      path: "src/file.ts",
+    });
   });
 });

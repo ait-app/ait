@@ -28,7 +28,7 @@ async fn unified_worktree_creation_preserves_nested_placement_and_replays_after_
     create_repository(&repository);
     let nested = repository.join("packages/app");
     std::fs::write(
-        nested.join("paseo.json"),
+        nested.join("ait.json"),
         r#"{"worktree":{"setup":["printf x >> setup-count.txt"]}}"#,
     )
     .unwrap();

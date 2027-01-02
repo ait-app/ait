@@ -8,7 +8,7 @@ use std::time::UNIX_EPOCH;
 use domain::storage::project::{
     ProjectConfigDocument, ProjectConfigRevision, ProjectConfigStoreError, ProjectConfigWrite,
 };
-use domain::workspace::provisioning::{LEGACY_PROJECT_CONFIG_FILE_NAME, PROJECT_CONFIG_FILE_NAME};
+use domain::workspace::provisioning::PROJECT_CONFIG_FILE_NAME;
 use model::storage::project::ProjectConfigStore;
 
 const MAX_CONFIG_BYTES: u32 = 4 * 1024 * 1024;
@@ -19,11 +19,11 @@ pub struct LocalProjectConfigStore;
 
 impl ProjectConfigStore for LocalProjectConfigStore {
     fn config_path(&self, root: &Path) -> std::io::Result<PathBuf> {
-        read_path(root)
+        Ok(root.join(PROJECT_CONFIG_FILE_NAME))
     }
 
     fn read(&self, root: &str) -> Result<ProjectConfigDocument, ProjectConfigStoreError> {
-        let path = read_path(Path::new(root)).map_err(|_| ProjectConfigStoreError::Invalid)?;
+        let path = Path::new(root).join(PROJECT_CONFIG_FILE_NAME);
         let Some(revision) = revision(&path).map_err(|_| ProjectConfigStoreError::Invalid)? else {
             return Ok(ProjectConfigDocument {
                 config: None,
@@ -64,13 +64,11 @@ impl ProjectConfigStore for LocalProjectConfigStore {
             .write_all(&bytes)
             .and_then(|()| staged.as_file_mut().sync_all())
             .map_err(|_| ProjectConfigStoreError::Write)?;
-        let current_path = read_path(root).map_err(|_| ProjectConfigStoreError::Write)?;
-        let current_revision =
-            revision(&current_path).map_err(|_| ProjectConfigStoreError::Write)?;
+        let current_revision = revision(&path).map_err(|_| ProjectConfigStoreError::Write)?;
         if current_revision != expected_revision {
             return Ok(ProjectConfigWrite::Stale { current_revision });
         }
-        install_mode(&staged, &current_path).map_err(|_| ProjectConfigStoreError::Write)?;
+        install_mode(&staged, &path).map_err(|_| ProjectConfigStoreError::Write)?;
         staged
             .persist(&path)
             .map_err(|_| ProjectConfigStoreError::Write)?;
@@ -106,18 +104,6 @@ fn install_mode(staged: &tempfile::NamedTempFile, path: &Path) -> std::io::Resul
 #[cfg(not(unix))]
 fn install_mode(_staged: &tempfile::NamedTempFile, _path: &Path) -> std::io::Result<()> {
     Ok(())
-}
-
-// Prefer Ait even when it is invalid; select the legacy file only when Ait is absent.
-fn read_path(root: &Path) -> std::io::Result<PathBuf> {
-    let path = root.join(PROJECT_CONFIG_FILE_NAME);
-    match path.symlink_metadata() {
-        Ok(_) => Ok(path),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            Ok(root.join(LEGACY_PROJECT_CONFIG_FILE_NAME))
-        }
-        Err(error) => Err(error),
-    }
 }
 
 fn revision(path: &Path) -> std::io::Result<Option<ProjectConfigRevision>> {

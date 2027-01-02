@@ -86,11 +86,6 @@ async fn a_controlled_agent_cannot_raise_its_own_mode() {
             "agent_mode_set",
             json!({"agentId":&agent[..8],"modeId":"full-access"}),
         ),
-        // The retired name is the same tool.
-        (
-            "set_agent_mode",
-            json!({"agentId":agent,"modeId":"full-access"}),
-        ),
         (
             "agent_update",
             json!({"agentId":agent,"settings":{"modeId":"full-access"}}),
@@ -316,12 +311,10 @@ async fn an_agent_cannot_answer_its_own_permission_request() {
     let answer =
         |agent: &str| json!({"agentId":agent,"requestId":pending,"response":{"behavior":"allow"}});
 
-    for (tool, target) in [
-        ("permission_respond", asker.as_str()),
-        ("permission_respond", &asker[..8]),
-        ("respond_to_permission", asker.as_str()),
-    ] {
-        let refused = scoped.call(TOKEN, Some(&asker), tool, answer(target)).await;
+    for target in [asker.as_str(), &asker[..8]] {
+        let refused = scoped
+            .call(TOKEN, Some(&asker), "permission_respond", answer(target))
+            .await;
         assert!(
             refusal(&refused).starts_with("An Agent may not answer a permission request"),
             "{refused}"

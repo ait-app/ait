@@ -12,6 +12,8 @@ paths:
 
 # ADR-108：Relay RPC 与基础连接方法归所属 crate
 
+- 修订说明（2026-12-27）：0.4.0 Relay 控制 RPC 和两个编辑器占位方法已移除。[基础连接方法](../../../crates/metadata/src/capabilities.rs)保留七个，机器授权见[授权与发布](../../architecture/connection.md#授权与发布)。
+
 - 后续修订：[ADR-1133](adr-1133-capabilities-without-installation-filter.md) 删除 `installed_methods(bool)`，能力清单与 feature 不再按服务安装筛选。
 - 修订：[ADR-100](adr-100-crate-level-service-installation.md) 中由 API 声明基础连接方法的归属，
   以及 [ADR-074](../clients/adr-074-account-host-relay.md) 中 relay 不依赖 workspace crate 的约束。

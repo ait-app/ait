@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use chrono::Utc;
@@ -140,6 +141,7 @@ impl Stream {
             Some("stream_event") => self.partial(&record["event"]),
             Some("assistant") => self.assistant(record),
             Some("user") => self.user(record),
+            Some("attachment") => self.attachment(record),
             Some("system") if record["subtype"] == "status" && record["status"] == "compacting" => {
                 if !self.compacting {
                     let id = format!(
@@ -283,6 +285,9 @@ impl Stream {
                     let content = block[if thinking { "thinking" } else { "text" }]
                         .as_str()
                         .ok_or(AgentSessionError::Failed)?;
+                    if !thinking && super::synthetic::synthetic_closing_text(record, content) {
+                        continue;
+                    }
                     self.text(&key, content, thinking, record)?;
                 }
                 Some("tool_use") if block["name"] == SUBAGENT_HANDBACK => {
@@ -373,30 +378,21 @@ impl Stream {
         self.complete(key, item, record)
     }
 
+    fn attachment(&mut self, record: &Value) -> Result<(), AgentSessionError> {
+        let Some((id, prompt)) = super::synthetic::queued_user_prompt(record) else {
+            return Ok(());
+        };
+        let (messages, sources) = self.collect_prompt_parts(prompt)?;
+        self.emit_user_message(id, messages, &sources, record)
+    }
+
     fn user(&mut self, record: &Value) -> Result<(), AgentSessionError> {
         let content = &record["message"]["content"];
         // Injected prompts such as skill bodies and subagent hand-backs; tool results still apply.
         let injected = super::synthetic::injected(record);
-        let mut messages = Vec::new();
-        let mut sources = Vec::new();
-        if let Some(content) = content.as_str() {
-            messages.push(content);
-        }
         if let Some(blocks) = content.as_array() {
             for block in blocks {
-                if block["type"] == "text" {
-                    messages.push(block["text"].as_str().ok_or(AgentSessionError::Failed)?);
-                } else if block["type"] == "image" {
-                    // A hidden record previews nothing, so its images are not stored.
-                    if injected {
-                        continue;
-                    }
-                    match self.images.source(block) {
-                        Ok(source) => sources.push(source),
-                        // Images referenced by file id or of an unknown format have no preview.
-                        Err(_) => messages.push(provider_native::images::UNAVAILABLE_IMAGE),
-                    }
-                } else if block["type"] == "tool_result" {
+                if block["type"] == "tool_result" {
                     let call = text(block, "tool_use_id")?;
                     let key = format!("tool:{call}");
                     if self.handbacks.remove(call) || self.completed.contains(&key) {
@@ -423,10 +419,52 @@ impl Stream {
                 }
             }
         }
-        if injected || (messages.is_empty() && sources.is_empty()) {
+        if injected {
+            return Ok(());
+        }
+        let (messages, sources) = self.collect_prompt_parts(content)?;
+        if messages.is_empty() && sources.is_empty() {
             return Ok(());
         }
         let id = text(record, "uuid")?;
+        self.emit_user_message(id, messages, &sources, record)
+    }
+
+    fn collect_prompt_parts<'a>(
+        &self,
+        content: &'a Value,
+    ) -> Result<(Vec<&'a str>, Vec<Cow<'a, str>>), AgentSessionError> {
+        let mut messages = Vec::new();
+        let mut sources = Vec::new();
+        if let Some(content) = content.as_str() {
+            messages.push(content);
+        }
+        if let Some(blocks) = content.as_array() {
+            for block in blocks {
+                if block["type"] == "text" {
+                    messages.push(block["text"].as_str().ok_or(AgentSessionError::Failed)?);
+                } else if block["type"] == "image" {
+                    match self.images.source(block) {
+                        Ok(source) => sources.push(source),
+                        // Images referenced by file id or of an unknown format have no preview.
+                        Err(_) => messages.push(provider_native::images::UNAVAILABLE_IMAGE),
+                    }
+                }
+            }
+        }
+        Ok((messages, sources))
+    }
+
+    fn emit_user_message(
+        &mut self,
+        id: &str,
+        messages: Vec<&str>,
+        sources: &[Cow<'_, str>],
+        record: &Value,
+    ) -> Result<(), AgentSessionError> {
+        if messages.is_empty() && sources.is_empty() {
+            return Ok(());
+        }
         let joined = messages.join("\n");
         if let Some(notification) = super::synthetic::TaskNotification::parse(&joined) {
             if notification

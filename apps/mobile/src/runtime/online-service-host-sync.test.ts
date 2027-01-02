@@ -13,7 +13,6 @@ import {
 
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
-  status: vi.fn(),
   disconnect: vi.fn(),
   accountStatus: "online",
   syncBuiltInDaemon: true,
@@ -66,24 +65,19 @@ vi.mock("./host-runtime", () => ({
     getClient: () => ({
       isConnected: mocks.connected,
       getLastServerInfoMessage: () => ({ features: { onlineServiceSync: mocks.supported } }),
-      getOnlineServiceStatus: mocks.status,
       getPublicationStatus: mocks.publication,
       authorizePublication: mocks.authorize,
       disconnectPublication: mocks.disconnect,
     }),
   }),
 }));
-const status = () => ({
+const publication = (phase = "unauthorized") => ({
   serverId: "first",
   instanceId: "instance-1",
   platform: "darwin",
-  management: { mode: "managed", autonomous: true },
-  status: { online: false, connecting: false, epoch: null, error: null },
-});
-const publication = (phase = "unauthorized") => ({
-  ...status(),
   management: {
-    ...status().management,
+    mode: "managed",
+    autonomous: true,
     phase,
     binding: ["unauthorized", "disconnected"].includes(phase) ? null : { server_id: "first" },
   },
@@ -95,7 +89,6 @@ const publication = (phase = "unauthorized") => ({
       rejected: null,
     },
   },
-  relay: status().status,
 });
 const authorization = {
   kind: "device_code",
@@ -118,7 +111,6 @@ beforeEach(() => {
   mocks.daemonStatus.mockResolvedValue({ status: "running", serverId: "first" });
   reconcileOnlineServiceHostsAfterLogout([]);
   useOnlineServiceHostSync.setState({ hosts: {} });
-  mocks.status.mockResolvedValue(status());
   mocks.publication.mockResolvedValue(publication());
   mocks.invoke.mockResolvedValue(authorization);
   mocks.authorizeHost.mockResolvedValue(authorization);
@@ -207,7 +199,6 @@ describe("daemon-owned publication", () => {
       enabled: false,
       publication: {
         hub: { status: { online: false } },
-        relay: { online: false },
         management: { phase: "disconnected", binding: null },
       },
     });
@@ -281,22 +272,22 @@ describe("daemon-owned publication", () => {
     expect(mocks.disconnect).not.toHaveBeenCalled();
   });
 
-  it("clears a cached publication when the host no longer supports autonomous publication", async () => {
+  it("replaces a cached publication when the host no longer supports autonomous publication", async () => {
     mocks.publication.mockResolvedValue(publication("running"));
     await synchronizeOnlineServiceHost("first", "SHLP");
-    mocks.status.mockResolvedValue({ ...status(), management: { mode: "managed" } });
+    mocks.publication.mockResolvedValue({ ...publication(), management: { mode: "managed" } });
     await synchronizeOnlineServiceHost("first", "SHLP");
     expect(useOnlineServiceHostSync.getState().hosts.first).toMatchObject({
       enabled: false,
-      publication: undefined,
+      publication: { management: { mode: "managed" }, hub: { status: { online: false } } },
     });
   });
 
   it("does not authorize a changed identity or an old daemon", async () => {
-    mocks.status.mockResolvedValueOnce({ ...status(), serverId: "other" });
+    mocks.publication.mockResolvedValueOnce({ ...publication(), serverId: "other" });
     await synchronizeOnlineServiceHost("first", "SHLP", true);
     expect(useOnlineServiceHostSync.getState().hosts.first?.error).toContain("identity");
-    mocks.status.mockResolvedValueOnce({ ...status(), management: { mode: "managed" } });
+    mocks.publication.mockResolvedValueOnce({ ...publication(), management: { mode: "managed" } });
     await synchronizeOnlineServiceHost("first", "SHLP", true);
     expect(useOnlineServiceHostSync.getState().hosts.first?.error).toContain("Update");
     expect(mocks.invoke).not.toHaveBeenCalled();
@@ -308,7 +299,9 @@ describe("background refresh", () => {
   /** Hold the next status reply until the returned function is called. */
   const deferStatus = () => {
     let release!: () => void;
-    mocks.status.mockReturnValueOnce(new Promise((resolve) => (release = () => resolve(status()))));
+    mocks.publication.mockReturnValueOnce(
+      new Promise((resolve) => (release = () => resolve(publication()))),
+    );
     return release;
   };
 
@@ -329,7 +322,7 @@ describe("background refresh", () => {
   });
 
   it("keeps an error visible during a refresh and clears it once the refresh succeeds", async () => {
-    mocks.status.mockRejectedValueOnce(new Error("Connection lost"));
+    mocks.publication.mockRejectedValueOnce(new Error("Connection lost"));
     await synchronizeOnlineServiceHost("first", "SHLP");
     const release = deferStatus();
     const refresh = synchronizeOnlineServiceHost("first", "SHLP");
@@ -349,10 +342,10 @@ describe("background refresh", () => {
     await synchronizeOnlineServiceHost("first", "SHLP");
     const action = synchronizeOnlineServiceHost("first", "SHLP", true);
     expect(busy()).toBe(true);
-    expect(mocks.status).toHaveBeenCalledTimes(2);
+    expect(mocks.publication).toHaveBeenCalledTimes(2);
     release();
     await Promise.all([refresh, action]);
-    expect(mocks.status).toHaveBeenCalledTimes(3);
+    expect(mocks.publication).toHaveBeenCalledTimes(3);
     expect(mocks.authorize).toHaveBeenCalledExactlyOnceWith(authorization, "explicit");
     expect(busy()).toBe(false);
   });
@@ -383,15 +376,15 @@ describe("platform and host guards", () => {
     mocks.connected = false;
     await synchronizeOnlineServiceHost("first", "SHLP", true);
     await disconnectOnlineServiceHost("first");
-    expect(mocks.status).not.toHaveBeenCalled();
+    expect(mocks.publication).not.toHaveBeenCalled();
     expect(host("first")).toBeUndefined();
   });
 
   it("refuses to disconnect a changed identity or an old daemon", async () => {
-    mocks.status.mockResolvedValueOnce({ ...status(), serverId: "other" });
+    mocks.publication.mockResolvedValueOnce({ ...publication(), serverId: "other" });
     await disconnectOnlineServiceHost("first");
     expect(host("first")?.error).toBe("The host identity has changed. Reconnect first.");
-    mocks.status.mockResolvedValueOnce({ ...status(), management: { mode: "managed" } });
+    mocks.publication.mockResolvedValueOnce({ ...publication(), management: { mode: "managed" } });
     await disconnectOnlineServiceHost("first");
     expect(host("first")?.error).toBe("Update the host to control its server connection.");
     expect(mocks.disconnect).not.toHaveBeenCalled();
@@ -416,19 +409,18 @@ describe("platform and host guards", () => {
     await synchronizeDefaultDesktopHost();
     mocks.supported = false;
     await synchronizeDefaultDesktopHost();
-    expect(mocks.status).not.toHaveBeenCalled();
+    expect(mocks.publication).not.toHaveBeenCalled();
   });
 
   it("enables and refreshes the hosts an account synchronizes", async () => {
     mocks.desktop = false;
     mocks.synchronizedHosts = ["remote"];
-    mocks.status.mockResolvedValue({ ...status(), serverId: "remote" });
     mocks.publication.mockResolvedValue({ ...publication("running"), serverId: "remote" });
     render(React.createElement(OnlineServiceHostSyncLifecycle));
 
     expect(host("remote")?.enabled).toBe(true);
     await waitFor(() => expect(host("remote")?.publication?.serverId).toBe("remote"));
-    expect(mocks.status).toHaveBeenCalled();
+    expect(mocks.publication).toHaveBeenCalled();
   });
 
   it("re-enables the account's hosts after sign-out", () => {

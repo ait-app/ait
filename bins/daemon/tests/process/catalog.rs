@@ -2,10 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{TOKEN, ready, start};
 
-const API_CONTROL_METHODS: [&str; 14] = [
-    "relay.status.request",
-    "relay.start.request",
-    "relay.stop.request",
+const API_CONTROL_METHODS: [&str; 11] = [
     "publication.status.request",
     "publication.authorize.request",
     "publication.stop.request",

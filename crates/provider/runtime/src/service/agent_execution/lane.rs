@@ -14,7 +14,8 @@ const IDLE_EXPIRY: Duration = Duration::from_secs(30);
 
 pub(super) struct Fence {
     pub(super) ready: oneshot::Sender<()>,
-    pub(super) resume: oneshot::Receiver<()>,
+    /// Ends the wait and names Workspaces whose native sessions the lane closes.
+    pub(super) resume: oneshot::Receiver<Vec<String>>,
     pub(super) done: oneshot::Sender<Result<(), ErrorCode>>,
     pub(super) complete: oneshot::Receiver<()>,
 }
@@ -42,8 +43,8 @@ pub(super) async fn serve(
                 Some(Message::Fence(fence)) => {
                     let _ = state.owners.pending(&state.manager.owned_agents());
                     let _ = fence.ready.send(());
-                    let _ = fence.resume.await;
-                    match reconcile(state).await {
+                    let close = fence.resume.await.unwrap_or_default();
+                    match reconcile(state, close).await {
                         Ok((next, result)) => {
                             let _ = fence.done.send(result);
                             let _ = fence.complete.await;
@@ -73,7 +74,7 @@ pub(super) async fn serve(
                     let _ = close(state).await;
                     break;
                 }
-                (poll(state).await, true)
+                (poll(state, commands.is_empty()).await, true)
             }
         };
         match step {
@@ -99,17 +100,19 @@ pub(super) async fn serve(
 
 async fn reconcile(
     mut state: ExecutionState,
+    close: Vec<String>,
 ) -> Result<(ExecutionState, Result<(), ErrorCode>), ErrorCode> {
     let handle = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
         handle.block_on(async move {
             state.manager.hold_events();
             state.observe_messages();
-            let result = state
-                .manager
-                .reconcile()
-                .await
-                .map_err(|_| ErrorCode::AgentIo);
+            let result = async {
+                state.manager.reconcile().await?;
+                state.manager.close_workspaces(&close).await
+            }
+            .await
+            .map_err(|_| ErrorCode::AgentIo);
             let _ = state.commit();
             (state, result)
         })
@@ -183,7 +186,10 @@ pub(super) async fn request(
     .map_err(|_| ErrorCode::AgentIo)
 }
 
-async fn poll(mut state: ExecutionState) -> Result<ExecutionState, ErrorCode> {
+async fn poll(
+    mut state: ExecutionState,
+    commands_empty: bool,
+) -> Result<ExecutionState, ErrorCode> {
     let handle = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
         handle.block_on(async move {
@@ -222,6 +228,16 @@ async fn poll(mut state: ExecutionState) -> Result<ExecutionState, ErrorCode> {
             }
             if let Err(error) = state.manager.dispatch_pending_inputs().await {
                 tracing::warn!(error = ?error, "Queued Agent input dispatch failed");
+            }
+            if commands_empty
+                && state.preset_lookups.is_empty()
+                && state.pending_voices.is_empty()
+                && state.pending_creations.is_empty()
+                && state.pending_preparations.is_empty()
+                && state.child_controls.is_empty()
+                && let Err(error) = state.manager.release_idle_sessions().await
+            {
+                tracing::warn!(error = ?error, "Idle Agent transport release failed");
             }
             if let Err(error) = state.commit_drain(!pending.is_empty()) {
                 tracing::warn!(error = ?error, "Agent state publication failed");

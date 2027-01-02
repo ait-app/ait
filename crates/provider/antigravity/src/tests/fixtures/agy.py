@@ -33,7 +33,12 @@ if scenario == 'signed-out':
     # launch OAuth.
     if args not in (['models'], USAGE):
         log({'loginAttempt': True})
-    sys.stderr.write('authentication required\n')
+    # The output of AGY 1.6.4.
+    if args == ['models']:
+        sys.stderr.write('Fetching available models...\n')
+    subject = 'account usage' if args == USAGE else 'available models'
+    sys.stderr.write(f'Error: Please sign in to view {subject}. '
+                     'Launch the CLI without arguments to sign in.\n')
     sys.exit(1)
 if scenario == 'hung':
     time.sleep(600)

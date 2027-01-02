@@ -20,6 +20,7 @@ mod environment;
 mod generated_titles;
 mod host_instructions;
 mod idle_delivery;
+mod idle_release;
 mod ledger;
 mod mcp;
 mod observed;
@@ -53,6 +54,23 @@ fn provider_rejections_remain_distinct_from_provider_failures() {
         map_session(AgentSessionError::Failed),
         AgentManagerError::Session
     );
+}
+
+#[test]
+fn a_selection_check_reports_a_missing_login_apart_from_a_refused_selection() {
+    for (error, expected) in [
+        (
+            AgentSessionError::SignInRequired,
+            AgentManagerError::SignInRequired,
+        ),
+        (
+            AgentSessionError::Rejected,
+            AgentManagerError::InvalidRequest,
+        ),
+        (AgentSessionError::Failed, AgentManagerError::InvalidRequest),
+    ] {
+        assert_eq!(map_selection(error), expected);
+    }
 }
 
 #[derive(Debug, Default)]
@@ -174,6 +192,9 @@ struct FakeState {
     resume_specs: Vec<AgentSessionSpec>,
     resume_error: Option<AgentSessionError>,
     close_calls: usize,
+    release_idle_calls: usize,
+    release_idle_result: Result<(), AgentSessionError>,
+    session_hold: SessionHold,
     subagents: Vec<provider_core::ports::controls::NativeSubagent>,
     inspected_history: Option<provider_core::ports::native_history::SessionHistory>,
     inspect_calls: usize,
@@ -217,6 +238,15 @@ enum SystemPrompt {
     Refused,
 }
 
+/// Active host-checked condition that keeps the fake session from releasing idle transport.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum SessionHold {
+    #[default]
+    None,
+    PendingForeground,
+    RealtimeActive,
+}
+
 impl Default for FakeState {
     fn default() -> Self {
         Self {
@@ -238,6 +268,9 @@ impl Default for FakeState {
             resume_specs: Vec::new(),
             resume_error: None,
             close_calls: 0,
+            release_idle_calls: 0,
+            release_idle_result: Ok(()),
+            session_hold: SessionHold::None,
             subagents: Vec::new(),
             inspected_history: None,
             inspect_calls: 0,
@@ -646,6 +679,20 @@ impl AgentSession for FakeSession {
             native_handle: None,
             metadata: None,
         })
+    }
+
+    fn pending_foreground(&self) -> bool {
+        self.0.lock().expect("state").session_hold == SessionHold::PendingForeground
+    }
+
+    fn realtime_active(&self) -> bool {
+        self.0.lock().expect("state").session_hold == SessionHold::RealtimeActive
+    }
+
+    async fn release_idle(&mut self) -> Result<(), AgentSessionError> {
+        let mut state = self.0.lock().expect("state");
+        state.release_idle_calls += 1;
+        state.release_idle_result
     }
 
     async fn close(&mut self) -> Result<(), AgentSessionError> {

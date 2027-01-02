@@ -8,7 +8,9 @@ use super::{
 use crate::transport::Transport;
 use domain::agent_runtime::{AgentPersistenceHandle, StoredAgentConfig, StoredAgentRuntimeInfo};
 use domain::workspace::sandbox::WriteConfinement;
-use provider_core::ports::agent_session::{AgentSession, AgentSessionError, AgentTurnEvent};
+use provider_core::ports::agent_session::{
+    AgentResumePurpose, AgentSession, AgentSessionError, AgentTurnEvent,
+};
 use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::time::Duration;
@@ -252,6 +254,9 @@ impl CodexSession {
 
     /// Start a new app-server and resume this thread in it under `config`.
     ///
+    /// An unsaved thread that Codex no longer knows is replaced, updating the session's native
+    /// identity; a saved thread or any other error still fails.
+    ///
     /// # Errors
     /// Returns the close, launch or resume failure; the session then has no app-server and a
     /// retired one stays retired, so the next prompt tries again.
@@ -268,32 +273,47 @@ impl CodexSession {
             confinement: self.confinement.as_ref(),
             workspace_id: self.workspace_id.as_deref(),
         })?;
+        let handle = self.persistence();
+        let resume = handle
+            .as_ref()
+            .map(|handle| (handle, AgentResumePurpose::Interactive));
         let result = async {
             transport.initialize().await?;
             let mut resolved_sandbox =
                 sandbox::Sandbox::load(&mut transport, &self.cwd, confined).await?;
             let (approval, sandbox, _) = controls::policy(config, confined);
             let native = native_config(&mut transport, config, &self.cwd).await?;
-            let response = native_sessions::resume(
+            let (response, replaced) = native_sessions::open_thread(
                 &mut transport,
+                "thread/resume",
                 json!({"threadId":self.id,
                 "cwd":self.cwd,"model":config.model,"approvalPolicy":approval,"sandbox":sandbox,
                 "config":native,
                 "approvalsReviewer":workflows::reviewer(config),
                 "developerInstructions":config.system_prompt}),
+                resume,
             )
             .await?;
-            if response["thread"]["id"] != self.id {
+            let id = native_sessions::text(&response["thread"], "id")?.to_owned();
+            // A resume keeps the requested thread; a replacement must have a new identity.
+            if (replaced && id == self.id) || (!replaced && id != self.id) {
                 return Err(AgentSessionError::Failed);
             }
             resolved_sandbox.observe(&response);
-            self.sandbox = resolved_sandbox;
-            Ok(())
+            Ok((resolved_sandbox, replaced.then_some(id)))
         }
         .await;
-        if let Err(error) = result {
-            let _ = transport.close().await;
-            return Err(error);
+        let (sandbox, replacement) = match result {
+            Ok(state) => state,
+            Err(error) => {
+                let _ = transport.close().await;
+                return Err(error);
+            }
+        };
+        self.sandbox = sandbox;
+        if let Some(id) = replacement {
+            self.id.clone_from(&id);
+            self.info.session_id = Some(id);
         }
         self.transport = Some(transport);
         self.stop = Stop::Idle;

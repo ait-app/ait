@@ -371,20 +371,12 @@ fn prepare(
     let name = params["name"]
         .as_str()
         .ok_or((-32602, "Tool name is required"))?;
-    // A retired name resolves to its tool before the grant is checked, so every later table
-    // knows current names only (ADR-295).
-    let (tool, alias) = catalog::resolve(name)
-        .filter(|(resolved, _)| {
-            catalog::granted(state, scope, browser_enabled).any(|tool| tool.name == resolved.name)
-        })
+    let tool = catalog::granted(state, scope, browser_enabled)
+        .find(|tool| tool.name == name)
         .ok_or((-32602, "Unknown or unavailable tool"))?;
-    let mut arguments = params
+    let arguments = params
         .get_mut("arguments")
         .map_or_else(|| json!({}), Value::take);
-    if let Some(alias) = alias {
-        alias.rewrite(&mut arguments);
-        alias.record(&tool.name);
-    }
     if scope.is_some() && arguments.get("cwd").is_some() {
         return Err((
             -32602,

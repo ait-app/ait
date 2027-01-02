@@ -10,7 +10,7 @@ use secrecy::SecretString;
 use serde_json::json;
 use tokio::{sync::oneshot, task::JoinHandle};
 
-use super::{client::OpenCodeClient, config};
+use super::{client::OpenCodeClient, config, launcher};
 use provider_core::ports::agent_session::AgentSessionError;
 use provider_core::ports::side_questions::{
     SideAsk, SideAskReceipt, SideCancelOutcome, SideCapability, SideQuestions, SideRunnerSpec,
@@ -49,6 +49,7 @@ impl Runner {
         if !cfg!(unix) || spec.session.config.model.is_none() {
             return Err(AgentSessionError::Unavailable);
         }
+        launcher::version(&client, &spec.session.cwd).await?;
         let mut native = native::Server::open(&client, &spec, None).await?;
         let configuration = native.model_configuration(&spec).await;
         native.close().await?;

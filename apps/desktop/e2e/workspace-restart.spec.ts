@@ -2,8 +2,6 @@ import { buildHostWorkspaceRoute } from "../../mobile/src/utils/host-routes";
 import { expect, test, type Page } from "../../mobile/e2e/support/fixtures";
 import { gotoAppShell } from "../../mobile/e2e/support/helpers/app";
 import { expectWorkspaceTabVisible } from "../../mobile/e2e/support/helpers/archive-tab";
-import { getE2EDaemonPort } from "../../mobile/e2e/support/helpers/daemon-port";
-import { installDaemonWebSocketGate } from "../../mobile/e2e/support/helpers/daemon-websocket-gate";
 import { expectAppRoute } from "../../mobile/e2e/support/helpers/route-assertions";
 import { seedWorkspace } from "../../mobile/e2e/support/helpers/seed-client";
 import { getServerId } from "../../mobile/e2e/support/helpers/server-id";
@@ -77,24 +75,20 @@ test("refresh keeps one continuous splash before restoring the desktop workspace
   page,
 }) => {
   const serverId = getServerId();
-  const daemonGate = await installDaemonWebSocketGate(page);
+  const daemonGate = await installDesktopRuntime(page, {
+    serverId,
+    manageBuiltInDaemon: true,
+    desktopSettingsDelayMs: 250,
+  });
   const workspace = await seedWorkspace({ repoPrefix: "workspace-refresh-route-" });
 
   try {
     const agent = await workspace.client.createAgent({
-      provider: "mock",
-      model: "ten-second-stream",
-      modeId: "load-test",
+      provider: "codex",
+      model: "offline-model",
       cwd: workspace.repoPath,
       workspaceId: workspace.workspaceId,
       title: `workspace-refresh-route-${Date.now()}`,
-    });
-    await installDesktopRuntime(page, {
-      serverId,
-      manageBuiltInDaemon: true,
-      hangDaemonStart: true,
-      desktopSettingsDelayMs: 250,
-      daemonListen: `127.0.0.1:${getE2EDaemonPort()}`,
     });
     await gotoAppShell(page);
     await waitForSidebarHydration(page);
@@ -104,9 +98,10 @@ test("refresh keeps one continuous splash before restoring the desktop workspace
     await expectWorkspaceLocation(page, { serverId, workspace });
 
     await observeStartupPresentation(page);
-    await daemonGate.drop();
+    daemonGate.drop();
     await page.reload();
     await waitForDesktopDaemonStartRequest(page);
+    expect(await getStartupPresentation(page)).toEqual(["splash"]);
     daemonGate.restore();
     await waitForSidebarHydration(page);
 

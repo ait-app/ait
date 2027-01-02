@@ -2,43 +2,48 @@ use super::*;
 
 #[test]
 fn protects_state_but_not_user_content_or_siblings() {
-    let state = DaemonState::new(Path::new("/home/user/.ait"));
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    let state = DaemonState::new(&home.join(".ait"));
     for path in [
-        "/home/user/.ait",
-        "/home/user/.ait/local-api.token",
-        "/home/user/.ait/agents/timeline.sqlite3",
-        "/home/user/.ait/workspace-bots/credentials/bot",
-        "/home/user/.ait/worktrees-old/file",
-        "/home/user/.ait/agents",
-        "/home/user/.ait/agents/provider-images-old/picture.png",
-        "/home/user/.ait/notepads-old/wks_1/notepad.md",
+        ".ait",
+        ".ait/local-api.token",
+        ".ait/agents/timeline.sqlite3",
+        ".ait/workspace-bots/credentials/bot",
+        ".ait/worktrees-old/file",
+        ".ait/agents",
+        ".ait/agents/provider-images-old/picture.png",
+        ".ait/notepads-old/wks_1/notepad.md",
     ] {
-        assert!(state.protects(Path::new(path)), "{path}");
+        assert!(state.protects(&home.join(path)), "{path}");
     }
     for path in [
-        "/home/user",
-        "/home/user/.ait-other/file",
-        "/home/user/.ait/worktrees",
-        "/home/user/.ait/worktrees/repo/src/main.rs",
-        "/home/user/.ait/uploads/upload_1/photo.png",
-        "/home/user/.ait/agents/provider-images/picture.png",
-        "/home/user/.ait/notepads/wks_1/notepad.md",
+        "",
+        ".ait-other/file",
+        ".ait/worktrees",
+        ".ait/worktrees/repo/src/main.rs",
+        ".ait/uploads/upload_1/photo.png",
+        ".ait/agents/provider-images/picture.png",
+        ".ait/notepads/wks_1/notepad.md",
     ] {
-        assert!(!state.protects(Path::new(path)), "{path}");
+        assert!(!state.protects(&home.join(path)), "{path}");
     }
 }
 
 #[test]
 fn tree_guard_refuses_only_ancestors_of_the_data_directory() {
-    let state = DaemonState::new(Path::new("/home/user/.ait"));
-    for path in ["/", "/home", "/home/user", "/home/user/.ait"] {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    let data = home.join(".ait");
+    let state = DaemonState::new(&data);
+    for path in data.ancestors() {
         assert_eq!(
-            state.guard_tree(Path::new(path), "delete").unwrap_err().0,
+            state.guard_tree(path, "delete").unwrap_err().0,
             "Cannot delete a folder that contains daemon state"
         );
     }
-    for path in ["/home/user/project", "/home/user/.ait/worktrees/repo"] {
-        assert!(state.guard_tree(Path::new(path), "delete").is_ok());
+    for path in ["project", ".ait/worktrees/repo"] {
+        assert!(state.guard_tree(&home.join(path), "delete").is_ok());
     }
 }
 

@@ -24,7 +24,10 @@ import {
 import { compactProviderSnapshot } from "@ait/protocol/provider-snapshot-codec";
 import { sessionEventMethod } from "@ait/protocol/session-event-kinds";
 import { WORKSPACE_NOTEPAD_METHODS } from "@ait/protocol/workspace-notepad";
-import { WORKSPACE_STORAGE_METHODS } from "@ait/protocol/workspace-storage";
+import {
+  WORKSPACE_STORAGE_MAINTENANCE_METHODS,
+  WORKSPACE_STORAGE_METHODS,
+} from "@ait/protocol/workspace-storage";
 import { object, type Payload } from "./types.js";
 import type { HubShareResourceKind } from "../hub/index.js";
 
@@ -107,6 +110,7 @@ export function serverInfo(
     workspaceNotepad: supports(WORKSPACE_NOTEPAD_METHODS),
     // Sizes and paths of every Workspace on the host: whole-host operators only.
     workspaceStorage: !scopedGuest && supports(WORKSPACE_STORAGE_METHODS),
+    workspaceStorageMaintenance: !scopedGuest && supports(WORKSPACE_STORAGE_MAINTENANCE_METHODS),
     workspaceBotFeishuSetup:
       serverFeatures.has("workspace-bots-v2") &&
       BOT_METHODS.every(has) &&
@@ -189,6 +193,25 @@ export function serverInfo(
     checkoutForgeSetAutoMerge: has("checkout.forge.set_auto_merge.request"),
     checkoutRebase: has("checkout.rebase.request"),
     checkoutPrUpdate: has("checkout.pr.update.request"),
+    checkoutGithubBrowse: has("checkout.github.browse.request"),
+    githubCommits: has("checkout.github.browse.request") && serverFeatures.has("github-commits-v1"),
+    githubChoices: has("checkout.github.browse.request") && serverFeatures.has("github-choices-v1"),
+    githubEvents:
+      !scopedGuest &&
+      has("checkout.github.browse.request") &&
+      serverFeatures.has("github-events-v1"),
+    githubEditDeltas:
+      has("checkout.github.change.request") && serverFeatures.has("github-edit-deltas-v1"),
+    githubCheckParts:
+      has("checkout.forge.get_check_details.request") &&
+      serverFeatures.has("github-check-parts-v1"),
+    githubCache: has("checkout.github.browse.request") && serverFeatures.has("github-cache-v1"),
+    githubMerge: has("checkout.github.change.request") && serverFeatures.has("github-merge-v1"),
+    checkoutGithubChange: has("checkout.github.change.request"),
+    githubAccount: has("github.account.request"),
+    workspacePrFollowSet: has("workspace.pr_follow.set.request"),
+    checkoutPrDiff: has("checkout.pr.diff.request"),
+    checkoutPrRerun: has("checkout.pr.rerun.request"),
     checkoutSetBase: has("checkout.set_base.request"),
     // Keep the legacy GitHub flags populated for clients that still select the
     // GitHub-specific RPCs while the forge-neutral aliases roll out.
@@ -196,9 +219,12 @@ export function serverInfo(
     githubCheckDetails: has("checkout.github.get_check_details.request"),
     forgeCheckDetails: has("checkout.forge.get_check_details.request"),
     forgeSearch: has("forge.search.request"),
-    daemonStatusRpc: has("daemon.get_status.request"),
     hostStats: !scopedGuest && has("daemon.host_stats.request"),
-    onlineServiceSync: has("relay.status.request"),
+    onlineServiceSync: supports([
+      "publication.status.request",
+      "publication.authorize.request",
+      "publication.stop.request",
+    ]),
     daemonConfigReload: has("daemon.config.reload.request"),
     relayConfig: supports(["daemon.config.get.request", "daemon.config.set.request"]),
     pushTokenRevocation: has("push.unregister.request"),
@@ -206,7 +232,6 @@ export function serverInfo(
     // explicit so it cannot disappear from the producer silently.
     pluginTimelineItems: false,
     skillManagement: has("agent.skills.get_status.request"),
-    "terminal-restore-modes": has("terminal.subscribe.request"),
     "terminal-input-mode-replay": has("terminal.subscribe.request"),
     "terminal-size-ownership": has("terminal.input"),
     rewind: has("agent.rewind.request"),
@@ -228,7 +253,6 @@ export function serverInfo(
       has("agent.timeline.export.request") && has("agent.timeline.export.cancel.request"),
     agentThinkingUpdate: has("agent.thinking.set.request"),
     daemonDiagnostics: has("diagnostics.request"),
-    daemonSelfUpdate: has("daemon.update.request"),
     agentForkContext: has("agent.fork_context.request"),
     agentForkContextCursor: has("agent.fork_context.request"),
     unifiedSubagentAgents: has("agent.subagents.list.request"),
@@ -257,6 +281,10 @@ export function serverInfo(
     workspaceSuperMembers:
       serverFeatures.has("workspace-super-members-v1") &&
       supports(["workspace.member.add.request", "workspace.member.remove.request"]),
+    workspaceDirectoryApply: has("workspace.directory.apply.request"),
+    workspaceTurnCheckpoints:
+      serverFeatures.has("workspace-turn-checkpoints-v1") &&
+      supports(["workspace.turn.rewind.request", "workspace.turn.fork.request"]),
     selectiveAgentTimeline: has("agent.timeline.set_subscription.request"),
     agentTimelineCachedReads:
       has("agent.timeline.get.request") && serverFeatures.has("agent-timeline-cached-reads-v1"),
@@ -395,6 +423,7 @@ export function eventMessage(method: string, params: unknown): Payload {
       return session(method, { ...payload, timestamp: new Date().toISOString() });
     }
   }
+  if (method === "checkout.github.changed") return session(method, payload);
   if (method === "checkout.status.update") {
     // The SDK reuses the correlated status schema for unsolicited updates.
     return session("checkout.status.update", { requestId: "", ...payload });

@@ -132,6 +132,55 @@ fn worktree_subcommand_preserves_arguments_through_create_remove_and_restore() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn custom_subcommand_remove_failure_stops_without_deleting_worktree() {
+    use persistence::storage::daemon_config::FileDaemonConfigStore;
+    use serde_json::json;
+
+    let fixture = Fixture::new();
+    let root = fixture.root.path().canonicalize().unwrap();
+    let managed_root = root.join("managed");
+    let config = Arc::new(FileDaemonConfigStore::with_defaults(
+        root.join("config.json"),
+    ));
+    let adapter = managed(managed_root.clone()).with_daemon_config(config.clone());
+    run(
+        &fixture.repository,
+        &[
+            "config",
+            "alias.ait-busy-sub",
+            r#"!f() { if [ "$1" = "remove" ]; then echo "busy" >&2; exit 1; fi; git worktree "$@"; }; f"#,
+        ],
+    );
+    config
+        .patch(&json!({"gitWorktreeSubcommand":"ait-busy-sub"}))
+        .unwrap();
+    let created = adapter
+        .create(&ManagedWorktreeCreate {
+            cwd: path(&fixture.repository),
+            slug: "busy-topic".to_owned(),
+            mode: WorktreeCreateMode::BranchOff {
+                base_ref: Some("main".to_owned()),
+                branch_name: "busy-topic".to_owned(),
+            },
+        })
+        .unwrap();
+    let target = Path::new(&created.worktree_path);
+    std::fs::write(target.join("precious.txt"), "keep me\n").unwrap();
+    // Force in-place removal path (as when rename fails with EBUSY on a live mount).
+    std::fs::write(managed_root.join(".trash"), "").unwrap();
+
+    let error = adapter
+        .remove(&adapter.owned(&created.worktree_path).unwrap())
+        .unwrap_err();
+    assert!(matches!(error, WorktreeError::Io(_)), "{error:?}");
+    assert_eq!(
+        std::fs::read_to_string(target.join("precious.txt")).unwrap(),
+        "keep me\n"
+    );
+}
+
 #[test]
 fn creates_from_nested_cwd_maps_directory_and_seeds_untracked_config() {
     let fixture = Fixture::new();
@@ -560,47 +609,18 @@ fn path(path: &Path) -> String {
 }
 
 #[test]
-fn seeds_legacy_config_under_ait_name_and_prefers_existing_ait_config() {
+fn seeds_only_ait_json_and_preserves_the_target_configuration() {
     let source = tempfile::tempdir().unwrap();
     let target = tempfile::tempdir().unwrap();
-    std::fs::write(
-        source.path().join(LEGACY_PROJECT_CONFIG_FILE_NAME),
-        "legacy",
-    )
-    .unwrap();
+    let config = target.path().join(PROJECT_CONFIG_FILE_NAME);
+    std::fs::write(source.path().join("paseo.json"), "ignored").unwrap();
     seed_config(source.path(), target.path()).unwrap();
-    assert_eq!(
-        std::fs::read_to_string(target.path().join(PROJECT_CONFIG_FILE_NAME)).unwrap(),
-        "legacy"
-    );
-    assert!(!target.path().join(LEGACY_PROJECT_CONFIG_FILE_NAME).exists());
-    std::fs::write(source.path().join(PROJECT_CONFIG_FILE_NAME), "ait").unwrap();
-    let next = tempfile::tempdir().unwrap();
-    seed_config(source.path(), next.path()).unwrap();
-    assert_eq!(
-        std::fs::read_to_string(next.path().join(PROJECT_CONFIG_FILE_NAME)).unwrap(),
-        "ait"
-    );
-}
+    assert!(!config.exists());
 
-#[test]
-fn legacy_config_checked_out_at_target_is_not_shadowed_by_uncommitted_source() {
-    let source = tempfile::tempdir().unwrap();
-    let target = tempfile::tempdir().unwrap();
-    std::fs::write(
-        source.path().join(LEGACY_PROJECT_CONFIG_FILE_NAME),
-        "local edit",
-    )
-    .unwrap();
-    std::fs::write(
-        target.path().join(LEGACY_PROJECT_CONFIG_FILE_NAME),
-        "committed",
-    )
-    .unwrap();
+    std::fs::write(source.path().join(PROJECT_CONFIG_FILE_NAME), "current").unwrap();
     seed_config(source.path(), target.path()).unwrap();
-    assert!(!target.path().join(PROJECT_CONFIG_FILE_NAME).exists());
-    assert_eq!(
-        std::fs::read_to_string(target.path().join(LEGACY_PROJECT_CONFIG_FILE_NAME)).unwrap(),
-        "committed"
-    );
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), "current");
+    std::fs::write(&config, "committed").unwrap();
+    seed_config(source.path(), target.path()).unwrap();
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), "committed");
 }

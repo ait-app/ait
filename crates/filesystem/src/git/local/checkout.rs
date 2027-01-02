@@ -58,10 +58,12 @@ const OUTPUT_EXCEEDED: &str = "Git output exceeded the configured limit";
 pub struct LocalCheckout {
     managed_worktrees_root: PathBuf,
     config: Option<Arc<dyn DaemonConfigStore>>,
+    layerfs_program: Option<PathBuf>,
     highlighter: Arc<highlight::DiffHighlighter>,
     memo: Arc<memo::DiffMemo>,
     untracked: Arc<untracked::UntrackedPatches>,
     renames: Arc<renames::RenameCache>,
+    clean_summary: Arc<summary::CleanSummaryCache>,
 }
 
 impl LocalCheckout {
@@ -71,10 +73,12 @@ impl LocalCheckout {
         Self {
             managed_worktrees_root,
             config: None,
+            layerfs_program: None,
             highlighter: Arc::new(highlight::DiffHighlighter::default()),
             memo: Arc::new(memo::DiffMemo::default()),
             untracked: Arc::new(untracked::UntrackedPatches::default()),
             renames: Arc::new(renames::RenameCache::default()),
+            clean_summary: Arc::new(summary::CleanSummaryCache::default()),
         }
     }
 
@@ -85,11 +89,26 @@ impl LocalCheckout {
         self
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_layerfs_program(mut self, program: PathBuf) -> Self {
+        self.layerfs_program = Some(program);
+        self
+    }
+
     fn inspect(&self, cwd: &str) -> Result<CheckoutStatus, CheckoutRuntimeError> {
         let cwd = expanded_directory(cwd)?;
         let repo_root = match git_optional(&cwd, &["rev-parse", "--show-toplevel"])? {
             Some(root) => canonical_git_path(&root)?,
-            None => return Ok(CheckoutStatus::default()),
+            None => {
+                return Ok(CheckoutStatus {
+                    can_isolate_directory: super::worktrees::can_isolate(
+                        &self.managed_worktrees_root,
+                        self.config.as_deref(),
+                        &cwd,
+                    ),
+                    ..CheckoutStatus::default()
+                });
+            }
         };
         let git_dirs = git_required(
             &cwd,
@@ -112,7 +131,7 @@ impl LocalCheckout {
         let remotes = lines(&git_required(&cwd, &["remote"], SMALL_OUTPUT_LIMIT)?);
         let preferred_remote = preferred_remote(&remotes);
         let remote_url = preferred_remote
-            .map(|remote| git_optional(&cwd, &["remote", "get-url", remote]))
+            .map(|remote| checkout_remote_url(&cwd, remote))
             .transpose()?
             .flatten();
         let branch_status = branch_status::read(
@@ -171,6 +190,7 @@ impl LocalCheckout {
             has_remote: !remotes.is_empty(),
             remote_url,
             is_managed_worktree: managed,
+            can_isolate_directory: false,
         })
     }
 }
@@ -865,6 +885,25 @@ fn path_text(path: &Path) -> Result<String, CheckoutRuntimeError> {
     })
 }
 
+// Keep the repository identity available to pasted GitHub links when
+// insteadOf points Git at a local cache. A network rewrite still wins.
+fn checkout_remote_url(cwd: &Path, remote: &str) -> Result<Option<String>, CheckoutRuntimeError> {
+    let expanded = git_optional(cwd, &["remote", "get-url", remote])?;
+    if expanded
+        .as_deref()
+        .is_some_and(|url| Path::new(url).is_absolute() || url.starts_with("file://"))
+        && let Some(configured) =
+            git_optional(cwd, &["config", "--get", &format!("remote.{remote}.url")])?
+        && (configured.starts_with("https://github.com/")
+            || configured.starts_with("git@github.com:")
+            || configured.starts_with("ssh://git@github.com/"))
+        && !configured.contains(['?', '#', '\n', '\r'])
+    {
+        return Ok(Some(configured));
+    }
+    Ok(expanded)
+}
+
 /// Remote whose same-named branch workspace actions compare with: `origin`, else the first.
 fn preferred_remote(remotes: &[String]) -> Option<&String> {
     remotes
@@ -1127,9 +1166,10 @@ fn worktree_for_branch(
 ) -> Result<Option<PathBuf>, CheckoutRuntimeError> {
     let subcommand = super::worktree_subcommand(config)
         .map_err(|error| checkout_error(CheckoutFailureKind::Unknown, error.to_string()))?;
+    let list_subcommand = super::worktrees::list_subcommand(subcommand.as_str());
     let output = git_required(
         cwd,
-        &[subcommand.as_str(), "list", "--porcelain"],
+        &[list_subcommand, "list", "--porcelain"],
         COMMIT_OUTPUT_LIMIT,
     )?;
     let wanted = format!("refs/heads/{branch}");
@@ -1549,6 +1589,18 @@ fn all_changes_start(
         None => None,
     };
     Ok(merge_base.unwrap_or(head))
+}
+
+impl CheckoutDiff {
+    /// Parse a bounded PR patch and highlight its committed sides, never the working tree.
+    pub(crate) fn from_review_patch(cwd: &Path, patch: &str, base: &str, head: &str) -> Self {
+        let mut files = parse_diff(patch);
+        highlight::DiffHighlighter::default().highlight(&mut files, cwd, base, Some(head));
+        Self {
+            files,
+            diff_too_large: false,
+        }
+    }
 }
 
 #[cfg(test)]

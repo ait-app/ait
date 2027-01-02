@@ -355,3 +355,167 @@ async fn legacy_unfinished_tool_keeps_the_upgrade_hint_without_retry() {
     session.close().await.unwrap();
     assert_eq!(request_count(&directory, "session/prompt"), 1);
 }
+
+#[tokio::test]
+async fn daemon_schedule_detaches_cleanly_and_merges_late_completion() {
+    let (directory, mut client, spec) = fixture("");
+    recovery::set_version(&mut client, "1.6.4");
+    let mut session = open(&client, &spec, None).await.unwrap();
+
+    let turn = session
+        .start_turn("daemon-schedule", &spec.config)
+        .await
+        .unwrap();
+    let events = finish(&mut session).await;
+    assert_eq!(
+        events.last(),
+        Some(&AgentTurnEvent::Completed(Some("cron armed".into())))
+    );
+    assert!(session.failure_diagnostic().is_none());
+    let launch = events
+        .iter()
+        .find_map(|event| match event {
+            AgentTurnEvent::Timeline(entry) if entry.item["callId"] == "cron-1" => Some(entry),
+            _ => None,
+        })
+        .expect("daemon schedule card");
+    assert_eq!(launch.item["status"], "completed");
+    assert!(
+        launch.item["detail"]["output"]
+            .as_str()
+            .unwrap()
+            .contains("schedule")
+    );
+
+    session
+        .start_turn("daemon-schedule-exit", &spec.config)
+        .await
+        .unwrap();
+    let next = finish(&mut session).await;
+    assert_eq!(
+        next.last(),
+        Some(&AgentTurnEvent::Completed(Some("cron done ok".into())))
+    );
+    let exit = next
+        .iter()
+        .find_map(|event| match event {
+            AgentTurnEvent::Timeline(entry) if entry.item["callId"] == "cron-1" => Some(entry),
+            _ => None,
+        })
+        .expect("daemon schedule exit");
+    assert_eq!(exit.turn_id.as_deref(), Some(turn.as_str()));
+    assert_eq!(exit.item["status"], "completed");
+    assert_eq!(exit.item["detail"]["output"], "schedule finished");
+    session.close().await.unwrap();
+    assert_eq!(request_count(&directory, "initialize"), 1);
+}
+
+#[test]
+fn non_daemon_or_one_shot_schedules_never_detach() {
+    for input in [
+        json!({"DurationSeconds": 3600, "Prompt": "check"}),
+        json!({"DurationSeconds": 3600, "IsDaemon": true, "Prompt": "check"}),
+        json!({"CronExpression": "*/5 * * * *", "IsDaemon": false, "Prompt": "check"}),
+        json!({"CronExpression": "   ", "IsDaemon": true, "Prompt": "check"}),
+    ] {
+        let mut projection = projection::Projection::new("turn", ImageStore::default());
+        projection
+            .update(&json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "sched-1",
+                "name": "schedule",
+                "status": "in_progress",
+                "rawInput": input,
+            }))
+            .unwrap();
+        projection.detach_daemons();
+        assert!(projection.has_running_tools(), "{input}");
+    }
+}
+
+#[tokio::test]
+async fn clean_cancel_reuses_transport_marks_tool_canceled_and_absorbs_late_updates() {
+    let (directory, mut client, spec) = fixture("");
+    recovery::set_version(&mut client, "1.6.4");
+    let mut session = open(&client, &spec, None).await.unwrap();
+
+    let turn = session
+        .start_turn("wait-late-cancel", &spec.config)
+        .await
+        .unwrap();
+    loop {
+        if matches!(next(&mut session).await, AgentTurnEvent::Progress { entry, .. } if entry.item["callId"] == "timer-1")
+        {
+            break;
+        }
+    }
+    session.cancel_turn(&turn).await.unwrap();
+    let cancelled_events = finish(&mut session).await;
+    assert_eq!(cancelled_events.last(), Some(&AgentTurnEvent::Cancelled));
+    let cancelled_tool = cancelled_events
+        .iter()
+        .find_map(|event| match event {
+            AgentTurnEvent::Timeline(entry) if entry.item["callId"] == "timer-1" => Some(entry),
+            _ => None,
+        })
+        .expect("cancelled schedule timeline entry");
+    assert_eq!(cancelled_tool.item["status"], "canceled");
+    assert!(cancelled_tool.item["error"].is_null());
+
+    // Transport stays open and reusable; the late `completed` update for `timer-1` must NOT leak
+    // as a phantom tool card in the next turn.
+    session
+        .start_turn("after-cancel", &spec.config)
+        .await
+        .unwrap();
+    let next_events = finish(&mut session).await;
+    assert_eq!(
+        next_events.last(),
+        Some(&AgentTurnEvent::Completed(Some("after-cancel".into())))
+    );
+    assert!(
+        next_events.iter().all(|event| {
+            !matches!(event, AgentTurnEvent::Timeline(entry) | AgentTurnEvent::Progress { entry, .. } if entry.item["callId"] == "timer-1")
+        }),
+        "late update from cancelled tool leaked into next turn: {next_events:?}"
+    );
+    session.close().await.unwrap();
+    assert_eq!(request_count(&directory, "initialize"), 1);
+    assert_eq!(request_count(&directory, "session/resume"), 0);
+}
+
+#[test]
+fn cancelling_schedule_with_null_completed_output_projects_to_canceled() {
+    let mut projection = projection::Projection::new("turn-1", ImageStore::default());
+    projection
+        .update(&json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "sched-1",
+            "name": "schedule",
+            "status": "in_progress",
+            "rawInput": {"DurationSeconds": 60, "Prompt": "ping"}
+        }))
+        .unwrap();
+    projection.stream.events.clear();
+    projection.cancelling = true;
+    projection
+        .update(&json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "sched-1",
+            "name": "schedule",
+            "status": "completed",
+            "rawOutput": null
+        }))
+        .unwrap();
+    let card = projection
+        .stream
+        .events
+        .iter()
+        .find_map(|event| match event {
+            AgentTurnEvent::Timeline(entry) if entry.item["callId"] == "sched-1" => Some(entry),
+            _ => None,
+        })
+        .expect("canceled schedule card");
+    assert_eq!(card.item["status"], "canceled");
+    assert_eq!(card.item["error"], Value::Null);
+}

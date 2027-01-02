@@ -515,10 +515,10 @@ export const settings = {
     },
     workspaces: {
       unavailable: "ワークスペースを管理するにはこのホストに接続してください",
-      worktreeSubcommand: {
-        title: "Git ワークツリーのサブコマンド",
-        hint: "cow と入力すると、引数はそのままで git cow を使います。既定値に戻すには worktree と入力してください。",
-        invalid: "cow のようにサブコマンド名だけを入力してください。",
+      worktrees: {
+        title: "Git ワークツリー",
+        hint: "ワークツリーの作成と管理の方法",
+        gitDefault: "Git（既定）",
       },
       archiveMergedPr: {
         title: "マージ済みの PR のワークスペースをアーカイブ",

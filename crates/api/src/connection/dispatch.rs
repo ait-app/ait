@@ -12,9 +12,9 @@ enum Owner {
     WorkspaceCreation,
     WorkspaceArchive,
     WorkspaceMembers,
+    WorkspaceTurns,
     Shares,
     Publication,
-    Relay,
     Schedule,
     Bot,
     Browser,
@@ -30,11 +30,10 @@ enum Owner {
 /// # Arguments
 /// * `method` - The admitted request's method, split on entry.
 /// * `params` - Its parameters; `workspace.create` depends on whether it launches an Agent.
-/// * `publication` - Whether publication control is installed and takes over `relay.stop`.
 ///
 /// # Returns
 /// The owning component, or `None` when no component implements the namespace.
-fn owner(method: &Method, params: &serde_json::Value, publication: bool) -> Option<Owner> {
+fn owner(method: &Method, params: &serde_json::Value) -> Option<Owner> {
     let (root, path) = method.split();
     Some(match (root, split(path)) {
         ("workspace", ("create", "")) if super::workspace_creation::launches_agent(params) => {
@@ -44,11 +43,9 @@ fn owner(method: &Method, params: &serde_json::Value, publication: bool) -> Opti
             Owner::WorkspaceArchive
         }
         ("workspace", ("member", _)) => Owner::WorkspaceMembers,
+        ("workspace", ("turn", _)) => Owner::WorkspaceTurns,
         ("share" | "rules", _) => Owner::Shares,
-        // Retired with the other Relay control methods in 0.4.0 (see `relay::rpc::METHODS`).
-        ("relay", ("stop", "")) if publication => Owner::Publication,
         ("publication", _) => Owner::Publication,
-        ("relay", _) => Owner::Relay,
         ("schedule", _) => Owner::Schedule,
         ("bot", _) => Owner::Bot,
         ("browser", _) => Owner::Browser,
@@ -57,8 +54,8 @@ fn owner(method: &Method, params: &serde_json::Value, publication: bool) -> Opti
         ("agent" | "provider", _) => Owner::Provider,
         ("terminal", _) => Owner::Terminal,
         (
-            "connection" | "creation" | "daemon" | "diagnostics" | "editor" | "project" | "push"
-            | "server" | "session" | "subscription" | "workspace",
+            "connection" | "creation" | "daemon" | "diagnostics" | "project" | "push" | "server"
+            | "session" | "subscription" | "workspace",
             _,
         ) => Owner::Metadata,
         _ => return None,
@@ -83,11 +80,7 @@ pub(super) async fn request(
     state: &Shared,
     subscriptions: &mut ConnectionSubscriptions,
 ) -> Result<(), QueueError> {
-    let Some(owner) = owner(
-        &method,
-        &context.request.params,
-        state.publication_control.is_some(),
-    ) else {
+    let Some(owner) = owner(&method, &context.request.params) else {
         return context.respond(Err(ErrorCode::NotImplemented));
     };
     if owner == Owner::Metadata
@@ -100,14 +93,9 @@ pub(super) async fn request(
         Owner::WorkspaceCreation => super::workspace_creation::request(context, state).await,
         Owner::WorkspaceArchive => super::workspace_archive::request(method, context, state).await,
         Owner::WorkspaceMembers => super::workspace_members::request(&method, context, state),
+        Owner::WorkspaceTurns => super::workspace_turns::request(&method, context, state),
         Owner::Shares => crate::shares::rpc::request(&method, context, state).await,
-        Owner::Publication => crate::publication::request(&method, context, state).await,
-        Owner::Relay => relay::rpc::request(
-            &method.rest(),
-            context,
-            &state.relay,
-            Some(state.relay_management()),
-        ),
+        Owner::Publication => crate::publication::request(&method.rest(), context, state).await,
         Owner::Schedule => {
             schedule::dispatch::dispatch(method.rest(), context, &state.schedule).await
         }

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { RelayStatusSchema } from "./relay.js";
 
 /** Write-only authorization; the daemon persists it before consuming the one-use code. */
 export const DeviceAuthorizationSchema = z.object({
@@ -34,7 +33,26 @@ export const PublicationAuthorizationSchema = z.discriminatedUnion("kind", [
 ]);
 export type PublicationAuthorization = z.infer<typeof PublicationAuthorizationSchema>;
 
-export const PublicationStatusSchema = RelayStatusSchema.omit({ status: true }).extend({
+export const PublicationStatusSchema = z.object({
+  serverId: z.string(),
+  instanceId: z.string(),
+  platform: z.string(),
+  management: z
+    .object({
+      mode: z.enum(["external", "managed"]),
+      autonomous: z.boolean().optional(),
+      phase: z.string().optional(),
+      binding: z
+        .object({
+          node_id: z.string().uuid(),
+          host_id: z.string().uuid(),
+          server_id: z.string().uuid(),
+          grant_id: z.string().uuid(),
+        })
+        .nullable()
+        .optional(),
+    })
+    .optional(),
   hub: z.object({
     status: z.object({
       online: z.boolean(),
@@ -43,7 +61,6 @@ export const PublicationStatusSchema = RelayStatusSchema.omit({ status: true }).
       rejected: z.string().nullable(),
     }),
   }),
-  relay: RelayStatusSchema.shape.status,
 });
 export type PublicationStatus = z.infer<typeof PublicationStatusSchema>;
 

@@ -1,5 +1,6 @@
 // Keep the built-in daemon after quit, then reattach to the same process on the next launch.
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -69,7 +70,15 @@ try {
       daemon: { keepRunningAfterQuit: true },
     }),
   );
-  await app.close();
+  // A retained daemon can inherit the inspector pipes on Linux. Playwright's
+  // close waits for EOF on those pipes, even after the Electron process exits.
+  // Verify the actual exit now and finish waiting for EOF after reattachment.
+  const exited = once(app.process(), "exit");
+  const closing = app.close();
+  await Promise.race([exited, closing]);
+  const [code, signal] = await exited;
+  assert.equal(signal, null);
+  assert.equal(code, 0);
   app = null;
   assert(isAlive(pid), "Daemon stopped although keep-running was enabled");
   assert(existsSync(record), "Daemon handover record was not written");
@@ -91,6 +100,7 @@ try {
     }),
   );
   await app.close();
+  await closing;
   app = null;
   const deadline = Date.now() + 20_000;
   while (isAlive(pid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));

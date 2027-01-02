@@ -18,11 +18,6 @@ fn live_profile() -> (TempDir, OpenCodeClient, AgentSessionSpec) {
         .unwrap()
         .to_owned();
     std::fs::copy(configuration, root.path().join("opencode.jsonc")).unwrap();
-    if let Some(auth) = std::env::var_os("AIT_TEST_OPENCODE_LIVE_AUTH") {
-        let data = root.path().join("data/opencode");
-        std::fs::create_dir_all(&data).unwrap();
-        std::fs::copy(auth, data.join("auth.json")).unwrap();
-    }
     let mut client = OpenCodeClient::new(PathBuf::from(binary));
     client.environment = BTreeMap::from([
         ("XDG_DATA_HOME".into(), format!("{cwd}/data")),

@@ -113,7 +113,7 @@ describe("useGlobalNewWorkspaceAction", () => {
   });
 
   it("keeps only the host when the active project cannot take another workspace", () => {
-    setWorkspace({ ...gitWorkspace, projectKind: "directory" });
+    setWorkspace({ ...gitWorkspace, projectKind: "non_git" });
     const { result } = mount();
 
     result.current.dispatch(NEW_WORKSPACE);
@@ -122,7 +122,7 @@ describe("useGlobalNewWorkspaceAction", () => {
   });
 
   it("uses a plain directory's project on a host that allows several workspaces per project", () => {
-    setWorkspace({ ...gitWorkspace, projectKind: "directory" });
+    setWorkspace({ ...gitWorkspace, projectKind: "non_git" });
     env.features.add("workspaceMultiplicity");
     const { result } = mount();
 

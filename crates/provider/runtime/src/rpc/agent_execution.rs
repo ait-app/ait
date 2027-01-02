@@ -1311,6 +1311,7 @@ const fn map_manager(error: &AgentManagerError) -> ErrorCode {
         AgentManagerError::Session
         | AgentManagerError::History(_)
         | AgentManagerError::Registry => ErrorCode::AgentIo,
+        AgentManagerError::SignInRequired => ErrorCode::ProviderSignInRequired,
     }
 }
 
@@ -1364,7 +1365,7 @@ fn parse_creation(
         }
     }
     let mut request: CreateRequest = decode(params)?;
-    labels::migrate(&mut request.labels);
+    labels::normalize_rpc_input(&mut request.labels);
     worktrees::intent(&request)?;
     // Worktree setup still reads the initial text; the remaining input moves into the prompt.
     let prompt = (request.initial_prompt.is_some()

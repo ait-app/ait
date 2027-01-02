@@ -351,6 +351,7 @@ fn parse_page(
                 AgentSessionError::Failed => "transport or provider failure",
                 AgentSessionError::Rejected => "request rejected",
                 AgentSessionError::Busy => "session busy",
+                AgentSessionError::SignInRequired => "sign-in required",
                 AgentSessionError::CommandCatalogChanged => "command catalog changed",
                 AgentSessionError::History(_) => return Err(error),
             };

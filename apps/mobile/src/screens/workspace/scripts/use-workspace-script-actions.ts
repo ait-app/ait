@@ -77,7 +77,8 @@ export function useWorkspaceScriptActions({
       );
     },
     onSuccess: (result) => {
-      if (result.script?.terminalId) {
+      // ADR-229 hosts return a logical process id, not an attachable PTY.
+      if (result.script?.terminalId && !result.script.runId) {
         onScriptTerminalStarted?.(result.script?.terminalId);
       }
     },
@@ -89,7 +90,13 @@ export function useWorkspaceScriptActions({
       if (!client) {
         throw new Error(t("common.errors.daemonClientUnavailable"));
       }
-      const terminalId = scripts.find((s) => s.scriptName === scriptName)?.terminalId;
+      const script = scripts.find((s) => s.scriptName === scriptName);
+      if (script?.runId) {
+        const result = await client.stopWorkspaceScript(workspaceId, scriptName);
+        if (result.error) throw new Error(result.error);
+        return;
+      }
+      const terminalId = script?.terminalId;
       if (!terminalId) {
         throw new Error(t("workspace.scripts.states.stopFailed", { scriptName }));
       }
@@ -112,8 +119,7 @@ export function useWorkspaceScriptActions({
   });
   const stopScript = stopScriptMutation.mutate;
 
-  // Restart = kill the script terminal, then start again once the daemon
-  // reports the script as stopped (it tears the runtime entry down on exit).
+  // Start again once the daemon reports that the previous run stopped.
   useEffect(() => {
     const pending = pendingRestartRef.current;
     if (pending.size === 0) return;

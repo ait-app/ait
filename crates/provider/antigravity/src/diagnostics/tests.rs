@@ -16,6 +16,10 @@ fn exposes_only_classified_messages_and_prefers_specific_failures() {
             Some(Failure::Quota),
         ),
         ("authentication required", Some(Failure::Authentication)),
+        (
+            "Error: Please sign in to view available models. Launch the CLI without arguments to sign in.",
+            Some(Failure::Authentication),
+        ),
         ("AGY_ERROR: provider unavailable", Some(Failure::Native)),
         ("Authorization: Bearer fixture-secret", None),
     ] {

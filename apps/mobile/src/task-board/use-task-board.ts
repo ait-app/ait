@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { useShallow } from "zustand/shallow";
-import { useAggregatedAgents } from "@/hooks/use-aggregated-agents";
+import { useAgentDirectoryDemand } from "@/hooks/use-aggregated-agents";
 import {
   getHostRuntimeStore,
   isSharedResourceHost,
@@ -9,6 +9,17 @@ import {
 } from "@/runtime/host-runtime";
 import { useSessionStore } from "@/stores/session-store";
 import { buildTaskBoard, type TaskBoardHost } from "./model";
+
+// The sidebar, status bar and board share an immutable host-list snapshot.
+// Keep only its latest projection and release it when the host list goes away.
+const boards = new WeakMap<
+  ReturnType<typeof useHosts>,
+  {
+    agents: (TaskBoardHost["agents"] | undefined)[];
+    workspaces: (TaskBoardHost["workspaces"] | undefined)[];
+    model: ReturnType<typeof buildTaskBoard> & { hasCachedAgents: boolean };
+  }
+>();
 
 /** Read the shared directory snapshot without starting a second directory demand. */
 export function useTaskBoardModel() {
@@ -21,6 +32,14 @@ export function useTaskBoardModel() {
     useShallow((state) => hostIds.map((id) => state.sessions[id]?.workspaces)),
   );
   const model = useMemo(() => {
+    const cached = boards.get(hosts);
+    if (
+      cached &&
+      hosts.every(
+        (_, i) => cached.agents[i] === agentMaps[i] && cached.workspaces[i] === workspaceMaps[i],
+      )
+    )
+      return cached.model;
     const inputs: TaskBoardHost[] = hosts.map((host, index) => ({
       serverId: host.serverId,
       label: host.label,
@@ -28,7 +47,15 @@ export function useTaskBoardModel() {
       agents: agentMaps[index] ?? new Map(),
       workspaces: workspaceMaps[index] ?? new Map(),
     }));
-    return buildTaskBoard(inputs);
+    const board = {
+      ...buildTaskBoard(inputs),
+      // The tree also drops agents of archiving workspaces; they are still loaded data.
+      hasCachedAgents: inputs.some((input) =>
+        [...input.agents.values()].some((agent) => !agent.archivedAt),
+      ),
+    };
+    boards.set(hosts, { agents: agentMaps, workspaces: workspaceMaps, model: board });
+    return board;
   }, [agentMaps, workspaceMaps, hosts]);
   return { ...model, hosts, hostIds };
 }
@@ -37,7 +64,7 @@ export function useTaskBoardModel() {
 export function useTaskBoard() {
   const model = useTaskBoardModel();
   const { hosts, hostIds } = model;
-  const directory = useAggregatedAgents();
+  const { loading, refreshAll } = useAgentDirectoryDemand(hostIds);
   const statuses = useHostRuntimeConnectionStatuses(hostIds);
   // The directory hook subscribes to runtime changes, including errors while a
   // connection remains online. Do not present failed loads as an empty board.
@@ -56,15 +83,15 @@ export function useTaskBoard() {
       if (runtime.getSnapshot(host.serverId)?.connectionStatus !== "online")
         runtime.retryConnection(host.serverId);
     }
-    directory.refreshAll();
-  }, [hosts, directory.refreshAll]);
+    refreshAll();
+  }, [hosts, refreshAll]);
   return {
     ...model,
     hosts,
     statuses,
     unavailableHosts,
     allUnavailable,
-    isInitialLoad: directory.isInitialLoad && (!allUnavailable || connecting),
+    isInitialLoad: loading && !model.hasCachedAgents && (!allUnavailable || connecting),
     refresh,
   };
 }

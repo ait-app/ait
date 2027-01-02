@@ -11,8 +11,9 @@ use super::{
     CommandFamily, ForgeAuthState, ForgeContext, ForgeFailureKind, ForgeRuntimeError, ForgeSearch,
     ForgeSearchItem, ForgeSearchKind, ForgeSearchStates, LocalForge, PullRequestAction,
     PullRequestCreated, PullRequestMergeMethod, PullRequestStatusRead, PullRequestTarget,
-    READ_TIMEOUT, WRITE_TIMEOUT, author_field, current_number, forge_error, git_optional, integer,
-    malformed, optional_string, parse_json, run_command, string, strings, unavailable_search,
+    READ_TIMEOUT, WRITE_TIMEOUT, author_field, current_number, encode_segment, forge_error,
+    git_optional, integer, malformed, optional_string, parse_json, run_command, string, strings,
+    unavailable_search,
 };
 
 pub(super) mod checkout;
@@ -79,19 +80,6 @@ fn project_path<'a>(value: &'a Value, context: &'a ForgeContext) -> &'a str {
         .and_then(|reference| reference.split(['!', '#']).next())
         .filter(|path| !path.is_empty())
         .unwrap_or(&context.project_path)
-}
-
-fn encode_segment(value: &str) -> String {
-    let mut result = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            result.push(char::from(byte));
-        } else {
-            use std::fmt::Write;
-            write!(result, "%{byte:02X}").expect("writing to a String cannot fail");
-        }
-    }
-    result
 }
 
 fn mr_endpoint(mr: &Value, context: &ForgeContext) -> Result<String, ForgeRuntimeError> {

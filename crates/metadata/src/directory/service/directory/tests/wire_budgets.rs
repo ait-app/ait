@@ -173,7 +173,7 @@ fn populated() -> Directory {
             record.branch = Some(branch);
             record.worktree_root = Some(cwd.clone());
             record.base_branch = Some("main".to_owned());
-            record.is_paseo_owned_worktree = true;
+            record.is_managed_worktree = true;
             record.main_repo_root = Some(format!("/src/repository-{project:02}"));
             record.cwd = cwd;
             record

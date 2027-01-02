@@ -31,7 +31,8 @@ PTY 由独立于 daemon 的终端宿主进程持有，所以终端跨 daemon 重
 
 - **终端属于且只属于一个 Workspace。** 创建时给出 `workspaceId` 就用它；没给时取包含 `cwd` 的、
   根目录最深的活动 Workspace。`cwd` 必须在该 Workspace 的目录之内。归属在创建时确定，之后不变。
-- **终端不属于 Agent。** 创建请求里带非空的 `agentId` 会被拒绝。Agent 经 MCP 可以创建、读取和写入终端，
+- **终端不属于 Agent。** 0.4.0 起，SDK 的 `createTerminal` 不再接受 `agentId`。旧调用会在发送前报错，
+  daemon 仍拒绝直接请求中的非空 `agentId`。Agent 经 MCP 可以创建、读取和写入终端，
   但得到的仍是 Workspace 的终端，不随那个 Agent 结束。
 - 访客终端的 `createdBy` 由 daemon 从已准入的账号和分享写入，随终端宿主记录一同接管。
   Workspace 和 Project 访客遇到缺少该字段的旧终端只能观看，不能认领。

@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { buildHostWorkspaceRoute } from "@/utils/host-routes";
 import { expect, test } from "../support/fixtures";
-import { gotoAppShell } from "../support/helpers/app";
+import { gotoAppShell, selectModel } from "../support/helpers/app";
 import {
   archiveWorkspaceFromDaemon,
   archiveLocalWorkspaceFromDaemon,
@@ -40,7 +40,6 @@ import {
   commitLocalOnly,
   createTempGitRepo,
   readRepoRef,
-  readWorktreeBaseMetadata,
   readWorktreeBranchInfo,
   trackForkUpstream,
 } from "../support/helpers/workspace";
@@ -613,6 +612,8 @@ test.describe("New workspace flow", () => {
 
       await openGlobalNewWorkspaceComposer(page);
       await expectNewWorkspaceProjectSelected(page, openedProject.projectDisplayName);
+      // Keep the turn active while the status grouping is observed.
+      await selectModel(page, "Ten second stream");
       await submitNewWorkspacePrompt(page);
 
       const createdWorkspace = await assertNewWorkspaceSidebarAndHeader(page, {
@@ -915,7 +916,7 @@ test.describe("New workspace flow", () => {
       }
     });
 
-    test("branches off a fork's upstream remote and records the branch name", async ({
+    test("branches off a fork's upstream without recording a misleading origin base", async ({
       page,
     }, testInfo) => {
       const tempRepo = await createTempGitRepo("ref-default-fork-", { withRemote: true });
@@ -947,11 +948,16 @@ test.describe("New workspace flow", () => {
 
         expect(created.branchInfo.hasAncestor(upstreamHead)).toBe(true);
         expect(upstreamHead).not.toBe(originHead);
-        // The name is what the UI shows; the ref is what resolves back to this commit.
-        expect(await readWorktreeBaseMetadata(created.workspaceDirectory)).toEqual({
-          baseRefName: "main",
-          baseRef: "refs/remotes/upstream/main",
-        });
+        const gitDir = execFileSync("git", ["rev-parse", "--absolute-git-dir"], {
+          cwd: created.workspaceDirectory,
+          encoding: "utf8",
+        }).trim();
+        // The checkout base file only names local or origin branches. A bare
+        // "main" here would compare against a different commit on this fork.
+        expect(existsSync(path.join(gitDir, "ait-base"))).toBe(false);
+        expect(readRepoRef(created.workspaceDirectory, "HEAD")).toBe(
+          readRepoRef(tempRepo.path, "refs/remotes/upstream/main"),
+        );
       } finally {
         await tempRepo.cleanup();
       }

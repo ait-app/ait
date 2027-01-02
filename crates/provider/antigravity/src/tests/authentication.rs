@@ -24,7 +24,7 @@ async fn repeated_usage_refreshes_stop_before_interactive_authentication() {
     sign_out(&directory, &mut client);
 
     for _ in 0..3 {
-        assert!(client.usage().await.is_err());
+        assert_eq!(client.usage().await, Err(AgentSessionError::SignInRequired));
     }
 
     let calls = logs(&directory);
@@ -41,12 +41,16 @@ async fn signed_out_creation_and_restore_stop_before_interactive_authentication(
     let initial_calls = logs(&directory).len();
     sign_out(&directory, &mut client);
 
-    assert!(client.create_session(&spec).await.is_err());
-    assert!(
+    assert_eq!(
+        client.create_session(&spec).await.err(),
+        Some(AgentSessionError::SignInRequired)
+    );
+    assert_eq!(
         client
             .resume_session(&handle, &spec, AgentResumePurpose::Interactive)
             .await
-            .is_err()
+            .err(),
+        Some(AgentSessionError::SignInRequired)
     );
 
     let calls = logs(&directory);

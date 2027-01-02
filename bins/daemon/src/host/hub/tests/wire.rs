@@ -94,8 +94,7 @@ async fn composed_host_publishes_current_attention_and_three_directories_over_se
     let listener = TcpListener::bind(config.listen).await.unwrap();
     let address = listener.local_addr().unwrap();
     let instance = Arc::new(InstanceLease::acquire(directory.path()).unwrap());
-    let (services, sources, _agent_status) =
-        compose_services(&config, address, &instance, AgentTokens::new(), None).unwrap();
+    let composed = compose_services(&config, address, &instance, AgentTokens::new(), None).unwrap();
     // Exercise real publication and wire transport without the autonomous owner's fixed center.
     // The full daemon's rejection of external tickets is covered in host::tests::publication.
     let api = api::Api::new(
@@ -103,10 +102,10 @@ async fn composed_host_publishes_current_attention_and_three_directories_over_se
         instance.server_id.to_string(),
         instance.instance_id.to_string(),
         config.token,
-        services,
+        composed.services,
     )
     .unwrap();
-    let publication = super::super::start(&api, sources, directory.path(), instance, true)
+    let publication = super::super::start(&api, composed.sources, directory.path(), instance, true)
         .await
         .unwrap();
     let (stop, signal) = tokio::sync::oneshot::channel();

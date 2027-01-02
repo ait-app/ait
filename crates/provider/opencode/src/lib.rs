@@ -5,7 +5,6 @@ mod config;
 mod discovery;
 mod history;
 mod launcher;
-mod observation;
 mod quota;
 mod rewind;
 mod session;

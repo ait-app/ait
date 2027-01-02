@@ -196,6 +196,23 @@ describe("useAggregatedAgents", () => {
     expect(result.current.agents.find((entry) => entry.id === "b")?.title).toBe("Renamed");
   });
 
+  it("does no directory work while closed and reads the latest rows on reopen", () => {
+    const { result, rerender } = renderHook(
+      (enabled: boolean) => useAggregatedAgents({ enabled }),
+      { initialProps: false },
+    );
+    expect(runtime.listeners.size).toBe(0);
+    act(() => seedAgents("local", [agent("late")]));
+    expect(result.current.agents).toEqual([]);
+    expect(runtime.demand).toEqual([]);
+    rerender(true);
+    expect(result.current.agents.map((entry) => entry.id)).toEqual(["late"]);
+    rerender(false);
+    expect(result.current.agents).toEqual([]);
+    expect(runtime.listeners.size).toBe(0);
+    expect(runtime.demand).toEqual([]);
+  });
+
   it("holds directory demand on every host while mounted and refreshes them on request", () => {
     const view = renderHook(() => useAggregatedAgents());
     expect(runtime.demand.toSorted()).toEqual(["laptop", "local"]);

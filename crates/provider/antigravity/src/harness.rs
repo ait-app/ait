@@ -1,6 +1,7 @@
 //! A bounded connection to the native server inside our own ACP process.
 //! Endpoint discovery reads only the private log supplied when launching that process.
 
+pub(super) mod background;
 pub(super) mod bridge;
 mod children;
 pub(super) mod history;
@@ -11,7 +12,7 @@ mod stream;
 
 use std::{io::Read, path::Path, sync::Arc, time::Duration};
 
-use provider_core::ports::agent_session::AgentSessionError;
+use provider_core::{ports::agent_session::AgentSessionError, protocol::prompt::PROMPT_TEXT_BYTES};
 use reqwest::{
     Client as HttpClient, Response,
     header::{HeaderMap, HeaderName, HeaderValue},
@@ -37,8 +38,13 @@ pub(super) struct Prepared {
 
 impl Prepared {
     /// Create an owner-only log in the native state directory already allowed by confinement.
+    /// Creates the `log` subdirectory if the AGY state root already exists.
     pub(super) fn new(home: &Path) -> Result<Self, AgentSessionError> {
-        let directory = home.join(".gemini/antigravity-cli/log");
+        let root = home.join(".gemini/antigravity-cli");
+        let directory = root.join("log");
+        if root.is_dir() {
+            let _ = std::fs::create_dir_all(&directory);
+        }
         let log = tempfile::Builder::new()
             .prefix("ait-harness-")
             .suffix(".log")
@@ -111,10 +117,11 @@ impl Prepared {
             .map_err(|_| {
                 BindFailure::new(AgentSessionError::Failed, "failed to build HTTP client")
             })?;
-        let client = Client {
+        let mut client = Client {
             http,
             origin: format!("http://127.0.0.1:{port}/{SERVICE}"),
             root: root.to_owned(),
+            initial_num_steps: None,
             _log: self.log,
         };
         let metadata = client
@@ -126,6 +133,13 @@ impl Prepared {
                 "GetConversationMetadata rootConversationId did not match session",
             ));
         }
+        client.initial_num_steps = Some(
+            metadata
+                .get("numSteps")
+                .and_then(Value::as_u64)
+                .and_then(|count| usize::try_from(count).ok())
+                .unwrap_or(0),
+        );
         Ok(client)
     }
 }
@@ -133,6 +147,7 @@ impl Prepared {
 #[derive(Debug)]
 struct BindFailure {
     error: AgentSessionError,
+    status: Option<reqwest::StatusCode>,
     detail: String,
 }
 
@@ -140,6 +155,19 @@ impl BindFailure {
     fn new(error: AgentSessionError, detail: impl Into<String>) -> Self {
         Self {
             error,
+            status: None,
+            detail: detail.into(),
+        }
+    }
+
+    fn with_status(
+        error: AgentSessionError,
+        status: reqwest::StatusCode,
+        detail: impl Into<String>,
+    ) -> Self {
+        Self {
+            error,
+            status: Some(status),
             detail: detail.into(),
         }
     }
@@ -170,12 +198,72 @@ fn sanitize_detail(text: &str, max_chars: usize) -> String {
         .collect()
 }
 
+/// Opaque native `CascadeConfig` captured from the owned process's own trajectory.
+///
+/// Kept in memory only so `SendUserCascadeMessage` preserves the session's ACP permissions,
+/// sandbox overrides, MCP servers, workspace URI and model selection. Debug formatting is
+/// redacted because `cascadeConfig` may include session HTTP MCP authorization headers.
+#[derive(Clone)]
+pub(super) struct CascadeConfig(Arc<Value>);
+
+impl std::fmt::Debug for CascadeConfig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("CascadeConfig(<redacted>)")
+    }
+}
+
+impl CascadeConfig {
+    /// Admit a non-empty native `cascadeConfig` object without inspecting or mutating its fields.
+    pub(super) fn from_value(value: &Value) -> Option<Self> {
+        value
+            .as_object()
+            .filter(|object| !object.is_empty())
+            .map(|_| Self(Arc::new(value.clone())))
+    }
+
+    /// Borrow the retained native JSON object for `SendUserCascadeMessage`.
+    pub(super) fn as_value(&self) -> &Value {
+        &self.0
+    }
+}
+
+/// One inline raster image forwarded alongside a root steering message.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct SteerMedia {
+    /// Validated raster media type (e.g. `image/png`).
+    pub(crate) mime_type: String,
+    /// Strict base64 payload matching `mime_type`.
+    pub(crate) inline_data: String,
+}
+
+impl std::fmt::Debug for SteerMedia {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SteerMedia")
+            .field("mime_type", &self.mime_type)
+            .field("bytes", &self.inline_data.len())
+            .finish()
+    }
+}
+
+/// Validated text and inline media submitted to `SendUserCascadeMessage`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SteerInput<'a> {
+    /// Combined user text and rendered text attachments (may be empty when `media` is non-empty).
+    pub(crate) text: &'a str,
+    /// Inline images attached to this mid-turn steer.
+    pub(crate) media: &'a [SteerMedia],
+    /// Optional client idempotency ID forwarded as `clientMessageId`.
+    pub(crate) client_message_id: Option<&'a str>,
+}
+
 /// The endpoint is private and carries no account credentials or persisted network locator.
 #[derive(Clone, Debug)]
 pub(super) struct Client {
     http: HttpClient,
     origin: String,
     root: String,
+    initial_num_steps: Option<usize>,
     _log: Arc<NamedTempFile>,
 }
 
@@ -208,15 +296,14 @@ impl Client {
             } else {
                 AgentSessionError::Rejected
             };
-            let bytes = bounded(response).await.unwrap_or_default();
-            return Err(BindFailure::new(
+            let bytes = bounded(response, method).await.unwrap_or_default();
+            return Err(BindFailure::with_status(
                 error,
+                status,
                 connect_error_detail(method, status, &bytes),
             ));
         }
-        let bytes = bounded(response).await.map_err(|error| {
-            BindFailure::new(error, format!("{method} failed to read response"))
-        })?;
+        let bytes = bounded(response, method).await?;
         serde_json::from_slice(&bytes).map_err(|_| {
             BindFailure::new(
                 AgentSessionError::Failed,
@@ -235,8 +322,121 @@ impl Client {
     /// Read a verified descendant's native trajectory and lifecycle snapshot.
     async fn trajectory(&self, id: &str) -> Result<Value, AgentSessionError> {
         self.verify(id).await?;
-        self.request("GetCascadeTrajectory", json!({"cascadeId":id}))
+        self.request_detailed("GetCascadeTrajectory", json!({"cascadeId":id}))
             .await
+            .map_err(|failure| {
+                tracing::debug!(
+                    conversation_id = %id,
+                    detail = %failure.detail,
+                    "Antigravity GetCascadeTrajectory failed"
+                );
+                failure.error
+            })
+    }
+
+    /// Read `executorMetadata` entries via the lightweight paginated RPC when supported.
+    ///
+    /// Returns `Ok(None)` when the native server reports the RPC as unimplemented (HTTP 404/501)
+    /// so callers can fall back to `GetCascadeTrajectory` on older AGY builds.
+    async fn try_executor_metadatas(
+        &self,
+        id: &str,
+        offset: usize,
+    ) -> Result<Option<Vec<Value>>, AgentSessionError> {
+        self.verify(id).await?;
+        let mut body = json!({"cascadeId": id});
+        if let Some(offset) = u32::try_from(offset).ok().filter(|&offset| offset > 0) {
+            body["executorMetadataOffset"] = json!(offset);
+        }
+        match self
+            .request_detailed("GetCascadeTrajectoryExecutorMetadatas", body)
+            .await
+        {
+            Ok(response) => match response.get("executorMetadata") {
+                None | Some(Value::Null) => Ok(Some(Vec::new())),
+                Some(Value::Array(items)) => Ok(Some(items.clone())),
+                Some(_) => Err(AgentSessionError::Failed),
+            },
+            Err(failure)
+                if matches!(
+                    failure.status,
+                    Some(reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::NOT_IMPLEMENTED)
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(failure) => {
+                tracing::debug!(
+                    conversation_id = %id,
+                    detail = %failure.detail,
+                    "Antigravity GetCascadeTrajectoryExecutorMetadatas failed"
+                );
+                Err(failure.error)
+            }
+        }
+    }
+
+    /// Read `steps` entries via the lightweight paginated RPC when supported.
+    ///
+    /// Returns `Ok(None)` when the native server reports the RPC as unimplemented (HTTP 404/501)
+    /// so callers can continue falling back on older AGY builds.
+    async fn try_steps(
+        &self,
+        id: &str,
+        offset: usize,
+    ) -> Result<Option<Vec<Value>>, AgentSessionError> {
+        self.verify(id).await?;
+        let mut body = json!({"cascadeId": id});
+        if let Some(offset) = u32::try_from(offset).ok().filter(|&offset| offset > 0) {
+            body["stepOffset"] = json!(offset);
+        }
+        match self
+            .request_detailed("GetCascadeTrajectorySteps", body)
+            .await
+        {
+            Ok(response) => match response.get("steps") {
+                None | Some(Value::Null) => Ok(Some(Vec::new())),
+                Some(Value::Array(items)) => Ok(Some(items.clone())),
+                Some(_) => Err(AgentSessionError::Failed),
+            },
+            Err(failure)
+                if matches!(
+                    failure.status,
+                    Some(reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::NOT_IMPLEMENTED)
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(failure) => {
+                tracing::debug!(
+                    conversation_id = %id,
+                    detail = %failure.detail,
+                    "Antigravity GetCascadeTrajectorySteps failed"
+                );
+                Err(failure.error)
+            }
+        }
+    }
+
+    /// Read `executorMetadata` entries, falling back to `GetCascadeTrajectory` only when
+    /// the lightweight RPC is unavailable on an older AGY build.
+    ///
+    /// The boolean reports whether the result came from the paginated RPC (so the caller can
+    /// advance its `executorMetadataOffset`).
+    async fn executor_metadatas(
+        &self,
+        id: &str,
+        offset: usize,
+    ) -> Result<(Vec<Value>, bool), AgentSessionError> {
+        if let Some(items) = self.try_executor_metadatas(id, offset).await? {
+            return Ok((items, true));
+        }
+        let snapshot = self.trajectory(id).await?;
+        let items = snapshot
+            .get("trajectory")
+            .and_then(|trajectory| trajectory["executorMetadatas"].as_array())
+            .map_or_default(|items| items.iter().skip(offset).cloned().collect());
+        Ok((items, false))
     }
 
     async fn verify(&self, id: &str) -> Result<(), AgentSessionError> {
@@ -253,37 +453,68 @@ impl Client {
     /// Ask the owning harness to steer the root conversation once; transport errors are never retried.
     pub(crate) async fn steer_root(
         &self,
-        message: &str,
-        client_message_id: Option<&str>,
+        input: &SteerInput<'_>,
+        cascade_config: &CascadeConfig,
     ) -> Result<(), AgentSessionError> {
-        if message.trim().is_empty() || message.len() > 64 * 1024 {
+        let has_text = !input.text.trim().is_empty();
+        if (!has_text && input.media.is_empty())
+            || input.text.len() > PROMPT_TEXT_BYTES
+            || input.media.len() > 50
+        {
             return Err(AgentSessionError::Rejected);
         }
-        let request_id = client_message_id
+        let request_id = input
+            .client_message_id
             .filter(|id| !id.is_empty() && id.len() <= 128 && !id.chars().any(char::is_control))
             .map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned);
-        self.request(
-            "SendUserCascadeMessage",
-            json!({
-                "cascadeId": self.root,
-                "items": [{"text": message}],
-                "clientMessageId": request_id,
-            }),
-        )
-        .await?;
+        let items = if has_text {
+            json!([{"text": input.text}])
+        } else {
+            json!([])
+        };
+        let mut body = json!({
+            "cascadeId": self.root,
+            "items": items,
+            "clientMessageId": request_id,
+            "cascadeConfig": cascade_config.as_value(),
+        });
+        if !input.media.is_empty() {
+            body["media"] = Value::Array(
+                input
+                    .media
+                    .iter()
+                    .map(|item| {
+                        json!({
+                            "mimeType": item.mime_type,
+                            "inlineData": item.inline_data,
+                        })
+                    })
+                    .collect(),
+            );
+        }
+        self.request("SendUserCascadeMessage", body).await?;
         Ok(())
     }
 
     /// Ask the owning harness to deliver guidance once; transport errors are never retried.
-    async fn guide(&self, id: &str, message: &str) -> Result<(), AgentSessionError> {
+    async fn guide(
+        &self,
+        id: &str,
+        message: &str,
+        cascade_config: &CascadeConfig,
+    ) -> Result<(), AgentSessionError> {
         self.verify(id).await?;
         if id == self.root || message.is_empty() || message.len() > 64 * 1024 {
             return Err(AgentSessionError::Rejected);
         }
         self.request(
             "SendUserCascadeMessage",
-            json!({"cascadeId":id,
-            "items":[{"text":message}],"clientMessageId":uuid::Uuid::new_v4().to_string()}),
+            json!({
+                "cascadeId": id,
+                "items": [{"text": message}],
+                "clientMessageId": uuid::Uuid::new_v4().to_string(),
+                "cascadeConfig": cascade_config.as_value(),
+            }),
         )
         .await?;
         Ok(())
@@ -342,15 +573,19 @@ fn http_port(log: &str) -> Option<u16> {
     })
 }
 
-async fn bounded(mut response: Response) -> Result<Vec<u8>, AgentSessionError> {
+async fn bounded(mut response: Response, method: &str) -> Result<Vec<u8>, BindFailure> {
     let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_| AgentSessionError::Failed)?
-    {
+    while let Some(chunk) = response.chunk().await.map_err(|_| {
+        BindFailure::new(
+            AgentSessionError::Failed,
+            format!("{method} failed to read response"),
+        )
+    })? {
         if bytes.len().saturating_add(chunk.len()) > MAX_BODY {
-            return Err(AgentSessionError::Failed);
+            return Err(BindFailure::new(
+                AgentSessionError::Failed,
+                format!("{method} response exceeded {MAX_BODY} bytes"),
+            ));
         }
         bytes.extend_from_slice(&chunk);
     }

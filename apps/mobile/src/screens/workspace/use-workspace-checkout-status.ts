@@ -43,7 +43,8 @@ export function useWorkspaceCheckoutStatus(input: UseWorkspaceCheckoutStatusInpu
         cwd: input.workspaceDirectory,
       });
     },
-    staleTime: Infinity,
+    // A checkout missing while archived can become readable after restore.
+    staleTime: (query) => (query.state.data?.error ? 0 : Infinity),
     refetchOnMount: true,
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,

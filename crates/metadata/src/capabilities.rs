@@ -7,8 +7,6 @@ const CONNECTION_METHODS: &[MethodSpec] = &[
     MethodSpec::request("connection.ping").connect(GuestTarget::Handshake),
     MethodSpec::request("server.status.subscribe").read(GuestTarget::Open),
     MethodSpec::request("subscription.release.request").read(GuestTarget::Open),
-    MethodSpec::request("editor.available.list.request").read(GuestTarget::HostOperator),
-    MethodSpec::request("editor.open.request").write(GuestTarget::HostOperator),
     MethodSpec::event("session.heartbeat"),
     MethodSpec::request("session.events.set_subscription.request").read(GuestTarget::HostOperator),
     MethodSpec::request("creation.subscribe.request").read(GuestTarget::HostOperator),

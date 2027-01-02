@@ -12,6 +12,8 @@ paths:
 
 # ADR-031：拆出 provider 并统一 Workspace 自动化与 state 入口
 
+- 修订说明（2026-12-27）：0.4.0 项目配置只使用 `ait.json`，不再回退读取或复制 `paseo.json`。见[读取规则](../../operations/workspace-automation.md#文件位置与读取规则)。
+
 > metadata 的 Tokio 依赖限制已由 [ADR-037](../daemon/adr-037-daemon-model-context.md) 修订。
 
 > 后续 [ADR-032](adr-032-daemon-native-provider-execution.md) 已组装原生 Provider worker；

@@ -1,3 +1,4 @@
+import { readClientRequest } from "../support/helpers/ait-frames";
 import { test, expect, type Page } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import { daemonWsRoutePattern } from "../support/helpers/daemon-port";
@@ -68,21 +69,6 @@ async function collapseStatusGroupContaining(page: Page, workspaceId: string): P
   await expect(workspaceRow(page, workspaceId)).toHaveCount(0, { timeout: 10_000 });
 }
 
-function readSessionMessage(
-  message: string | Buffer,
-): { type?: unknown; requestId?: unknown } | null {
-  const raw = typeof message === "string" ? message : message.toString("utf8");
-  try {
-    const envelope = JSON.parse(raw) as { type?: unknown; message?: unknown };
-    if (envelope.type !== "session" || typeof envelope.message !== "object") {
-      return null;
-    }
-    return envelope.message as { type?: unknown; requestId?: unknown };
-  } catch {
-    return null;
-  }
-}
-
 const PIN_REJECTION_MESSAGE = "Pin rejected by test.";
 
 interface PinRpcGate {
@@ -105,25 +91,16 @@ async function installPinRpcGate(
     const server = ws.connectToServer();
 
     ws.onMessage((message) => {
-      const sessionMessage = readSessionMessage(message);
-      if (
-        sessionMessage?.type === "workspace.pin.set.request" &&
-        typeof sessionMessage.requestId === "string"
-      ) {
+      const request = readClientRequest(message);
+      if (request?.type === "workspace.pin.set.request" && typeof request.requestId === "string") {
         sent += 1;
         if (sent <= rejectFirst) {
           ws.send(
             JSON.stringify({
-              type: "session",
-              message: {
-                type: "rpc_error",
-                payload: {
-                  requestId: sessionMessage.requestId,
-                  requestType: "workspace.pin.set.request",
-                  error: PIN_REJECTION_MESSAGE,
-                  code: "transport",
-                },
-              },
+              type: "error",
+              request_id: request.requestId,
+              message: PIN_REJECTION_MESSAGE,
+              code: "transport",
             }),
           );
           return;

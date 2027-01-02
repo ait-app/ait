@@ -316,3 +316,27 @@ fn hiding_daemon_state_keeps_revealed_trees_inside_it_readable() {
         [PathBuf::from("/data/readable.json")]
     );
 }
+
+#[test]
+fn an_isolated_directory_opens_only_its_own_copy() {
+    let mut workspace = record(
+        Some(WorkspaceSandbox::WorktreeWrites),
+        Some("/data/worktrees/copy"),
+    );
+    let of_worktree = WriteConfinement::for_workspace(&workspace).expect("sandboxed");
+    assert!(!of_worktree.is_isolated_directory());
+    workspace.kind = crate::workspace::records::PersistedWorkspaceKind::Directory;
+    workspace.is_managed_worktree = true;
+    workspace.main_repo_root = Some("/notes".to_owned());
+
+    let confinement = WriteConfinement::for_workspace(&workspace).expect("sandboxed");
+    let policy = WritePolicy::isolated_directory(confinement.root());
+
+    assert!(confinement.is_isolated_directory());
+    assert_eq!(policy.trees(), [PathBuf::from("/data/worktrees/copy")]);
+    assert_eq!(
+        policy.protected(),
+        [PathBuf::from("/data/worktrees/copy/.git")]
+    );
+    assert!(policy.reopened().is_empty());
+}

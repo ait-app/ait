@@ -5,6 +5,214 @@
 - The Host daemon does less work while agents reply. In a local test with eight agents streaming
   at once, it wrote about half as much to disk and used about 30% less CPU. Update the Host
   daemon to use it.
+- Fixed **Codex** rejecting the first message after a permission mode change. Update the Host daemon
+  to get the fix.
+- Keep reviews and CI logs tied to the selected PR revision. Send feedback to the linked
+  workspace using your queue preference. Automatic fixes wait for an idle agent and keep their
+  per-PR limit across notification history changes.
+- Run the usual agent, bot and worktree cleanup when automatically archiving a merged PR.
+- Read Actions logs for jobs beyond the first 100 in a run and honor rate limits on CLI reads.
+  Return to linked PRs from issue references and jump from an issue’s comment count to the discussion.
+- Create a workspace from a GitHub pull request even when Git uses a local mirror or
+  the checkout was cloned with only the default branch.
+- Keep new workspaces in progress while the first agent starts and retry checkout status
+  after restoring an archived worktree. Detect uncommitted changes to setup commands.
+- Codex commands such as `/goal clear` now finish sending and remain visible after reload.
+- Fix an Android freeze that could leave the sidebar unresponsive in long conversations.
+  Reduce stutter when scrolling or switching chats during background sync.
+- Keep generated links out of copied inline code and reduce cache writes during long replies.
+- Reuse connections when loading GitHub.com pull requests, issues and check logs. The host uses your
+  existing GitHub CLI sign-in and falls back to the CLI if it cannot connect directly.
+  Forks with several remotes follow the CLI’s repository selection even without a configured default.
+  Slow credential rotation only sends the waiting request to the CLI.
+- Prefetch the first GitHub commits page, keep short hashes monospaced and return to the previous discussion from a reference. Slow repeated failures of the optional event listener.
+- Open same-repository PR and Issue references in Ait and link commit hashes in GitHub discussions.
+- Preserve concurrent GitHub edits, request reviews from collaborators and reconnect PR event streams.
+- Keep GitHub reviews in place on resize, distinguish pending data from empty results and reuse completed Actions logs.
+- Interleave GitHub activity and grouped changes with PR discussions and reviews.
+- Browse PR commits by date with per-commit checks, copyable SHAs and cursor pagination.
+- Pick reviewers, assignees and colored labels in searchable GitHub sidebar menus.
+- Show PR creation time, commit counts, branch owners and author roles on GitHub reviews.
+- Share GitHub event streams between open reviews and background PR follow-up. Opening a fourth PR
+  keeps the other listeners running. Polling covers missed events, subscription limits and older gh versions.
+- Prefetch GitHub reviews and file changes within a bounded queue and a GraphQL quota budget.
+- Open the saved GitHub list and recent discussions in one host read while the host refreshes them.
+  Stale snapshots are read-only.
+- Review and confirm GitHub merges from Tasks or a workspace. Choose an allowed merge method,
+  edit the commit message, or update a behind branch. A changed head requires a fresh review.
+- Open a GitHub pull request in its workspace to review the conversation, inspect failing
+  checks and compare committed files side by side or in one column. Expand hidden lines or
+  a review thread’s original patch, rerun failed jobs, or select feedback and logs to preview
+  before sending them to an agent. Update the Host daemon to use the new view.
+- In **Tasks → GitHub**, filter open issues and pull requests by project, attach an item to a chat
+  or use it to start a worktree. Choose whether to assign the issue to yourself and include a
+  closing reference when opening a pull request.
+- Post comments, reply to threads, submit a review and mark files as viewed from the PR page.
+  **Host settings** shows GitHub usage and lets you opt into PR notifications, local CI repairs
+  and automatic archive after merge. Cancel a pending archive in the sidebar.
+
+## 0.4.5 - 2027-01-02
+
+- No user-visible changes since 0.4.4. This release only updates version numbers, lockfiles and
+  the committed iOS native metadata; the source is identical to 0.4.4.
+
+## 0.4.4 - 2027-01-01
+
+- **ACP providers (Antigravity, MiniMax Code, DeepSeek Harness ACP mode, and OpenCode)** now
+  close and reap idle native ACP child processes (`session/close`) once a session is completely
+  idle (no active turn, queued input, pending approvals/questions, running `IsDaemon: true`
+  daemons, or active background subagents), while keeping the Agent registered as `idle` and
+  transparently reconnecting to the same native conversation (`session/resume` or `session/load`)
+  on the next message. This prevents idle `agy acp` and other ACP processes from staying resident
+  and blocking account switching or upgrades. Update the Host daemon to use it.
+
+## 0.4.3 - 2026-12-31
+
+- **LayerFS** workspaces now save their files at both ends of every turn and when an agent asks for
+  approval. Expand a turn's changed files in the conversation to **rewind files to this turn** or
+  **fork the workspace from this turn**. A rewind replaces all files of the workspace, including
+  ignored ones, and leaves Git commits and the conversation alone; it needs idle agents and closed
+  terminals. A fork opens a new workspace on its own branch. Update the Host daemon and clients to
+  use it.
+- Projects outside Git can now have isolated workspaces. When a Linux or macOS Host uses
+  **LayerFS** for Git worktrees, **New workspace** offers **Isolated copy** and **Sandboxed copy**
+  for a plain folder: agents work on a copy-on-write copy, and the sandboxed one keeps them from
+  writing to the original. **Apply changes to original folder** in the workspace menu writes the
+  changes back. If a file also changed in the original folder, nothing is written until you review
+  the list and confirm. Archiving deletes only the copy, and asks first because changes that were
+  not applied are lost. The MCP tool `workspace_create` accepts these folders too. Update the Host
+  daemon and clients to use it.
+- **LayerFS worktrees** now automatically share build and dependency caches across worktrees of the
+  same repository. Once a workspace finishes compiling and becomes idle—with no active Agent turn,
+  running script, setup, or foreground terminal command—the Host updates the repository's shared
+  cache in the background so new worktrees start with pre-warmed builds right away while keeping
+  their source files clean, with no extra settings or manual steps required. Update the Host daemon
+  to use it.
+- **Workspace storage**: when workspaces share deduplicated storage, Host Settings → Storage now
+  opens with a summary of their logical size, actual disk usage, savings and reclaimable space,
+  with **Compact & reclaim space** (`workspace.storage.compact.request`) and **Health check**
+  (`workspace.storage.doctor.request`). A workspace in shared storage says that archiving it alone
+  does not free its full size at once, and is measured without walking its files. Linux hosts also
+  spend less on polling the Git status of such workspaces while they are clean and unchanged.
+  Update the Host daemon and clients to use it.
+- Updated the composer background tasks pill to show natural localized counts (for example,
+  `1 task waiting` / `等待 1 个后台任务` and `1 background task` / `1 个后台任务`) instead of
+  parenthesized numbers like `Waiting (1)` or `等待后台任务（1）`, matching the sibling track
+  pills. Update clients to use it.
+
+## 0.4.2 - 2026-12-30
+
+- **Claude Code** approval requests now show why Claude Code asked. When one of its safety checks
+  asks although the session bypasses permissions, for example for an `rm` it cannot analyze, the
+  card says that the check still needs your approval in that mode. Update the Host daemon and
+  clients to use it.
+- **Git worktrees** in the Host settings is now a choice of Git, LayerFS and cow instead of a text
+  field for the subcommand. **LayerFS** is new, on Linux and macOS. Ait includes the `git-layerfs`
+  library for this, so a Host only needs the official `layerfs` CLI (2.0.1+) on `PATH`, not the
+  `git layerfs` command. Ait isolates its LayerFS stores under the managed worktrees directory,
+  shares a clean base per repository, guards mounts across both Linux FUSE and macOS loopback NFS,
+  remounts worktrees on daemon startup, periodically checkpoints live worktrees and compacts idle
+  stores, and continues to unmount existing LayerFS worktrees safely even if you switch back to Git.
+  A LayerFS that hangs does not keep the daemon from starting, and removing a worktree stops,
+  keeping its files, when it cannot be unmounted. Update the Host daemon and clients to use it.
+- Improved native **Antigravity (`agy`)** integration for background tasks, rich mid-turn steering,
+  and cancellation. Mid-turn steering now supports text attachments, inline images, and image-only
+  prompts over the local harness—including waking an AGY session that is waiting on a `schedule`
+  timer or background command without pressing `Esc`. Active background tasks and waiting states
+  are projected to the composer pill and running turn footer, daemon `schedule` tasks
+  (`IsDaemon: true`) detach cleanly across turns, and clean `session/cancel` completions reuse the
+  existing ACP connection while displaying interrupted tools with neutral `canceled` status instead
+  of errors. Update the Host daemon and clients to use it.
+
+- Fixed **Antigravity** showing `agent_io` or `provider session failed` when AGY 1.6.4 is signed
+  out. Creating or restoring an Agent, switching its model, sending a queued message, the model
+  list and the usage page now say that the provider is signed out on this Host and needs a
+  sign-in with its CLI. Custom clients receive the new error code `provider_sign_in_required`.
+  Update the Host daemon to use it.
+- Fixed **Antigravity** showing every MCP call as `Call mcp tool` with only the server name. Tool
+  cards now name the tool that ran, such as an Ait agent prompt or status check, and show its own
+  arguments. Calls recorded before the update keep the old card until the Agent is reloaded, and
+  calls inside native subagents keep it. Update the Host daemon to use it.
+
+## 0.4.1 - 2026-12-29
+
+- Fixed **Antigravity** mid-turn steering stalling in the queue while a command is still running,
+  and stopped the steer send button from turning disabled mid-turn. Ait now captures the active
+  turn's ACP `userConfig` from AGY's streamed or paged steps while `executorMetadatas` is not yet
+  written, preserves cached live `supportsSteer` capabilities across mid-turn usage and telemetry
+  updates, and creates a missing `~/.gemini/antigravity-cli/log` directory before binding the
+  local harness. Update the Host daemon to use it.
+
+- Fixed **Claude Code** conversation and file rewind failing with `AgentIo` when reverting a
+  mid-turn follow-up message (whether absorbed by Claude Code or cancelled before absorption) or
+  when a prior tool call was interrupted. Absorbed mid-turn prompts now replay with their message
+  ID, newly submitted prompts record a bounded rewind anchor until confirmed, and rejected rewind
+  targets report `InvalidMessage` instead of `AgentIo`. Update the Host daemon to use it.
+
+## 0.4.0 - 2026-12-27
+
+- **Before upgrading**, stop Ait and back up your Host data directory. If you are coming from
+  an older release, start 0.3.30 once with that same directory. Open each workspace notepad
+  whose contents still live in `.ait-notebook.md` so 0.3.30 can import it. Shut down cleanly,
+  then upgrade your clients before your Hosts. Version 0.4.0 no longer imports those files,
+  rewrites stored Agent labels, reads bare arrays in `agents.json`, or removes hidden Agents
+  from the v1 multi-Bot store. If startup fails with `invalid Agent runtime registry`,
+  keep the original file and check whether it is still a bare array before retrying the upgrade.
+- **Move project automation to `ait.json`** in each project and checkout. Save the settings
+  with 0.3.30 or rename `paseo.json` before upgrading. If both files exist, merge any settings
+  you want to keep into `ait.json`. Ait only reads, protects and copies the new file.
+- **OpenCode requires 2.x from 2.0.25 onward.** Follow the
+  [OpenCode installation guide](https://opencode.ai/docs/) and check `opencode --version`
+  on the Host. For CLI-managed credentials, sign in with `opencode auth login`. Quota checks
+  now use the CLI's credential export and no longer read `auth.json` directly.
+- Update MCP prompts, scripts and allowlists, then refresh `tools/list`. Use `agent_create`
+  for `create_agent` and `agent_archive` for `kill_agent`. Pass `title` to `agent_update`,
+  `scheduleId` or `heartbeatId` to target the corresponding resource, and `modeId` to
+  `schedule_update`. The Host no longer translates old names or arguments.
+- Update bookmarks for Sessions and Open Project to `/sessions` and `/open-project`.
+  The old `/h/<serverId>/sessions` and `/h/<serverId>/open-project` redirects have been removed.
+- For custom clients, use `publication.*` or `/api/device/authorization` for machine
+  authorization, and the desktop bridge for editors. The old Relay control API and daemon
+  editor stubs have been removed. Daemon status no longer includes the empty `relay` field.
+  Send `focusedTerminalId` as `null` when no terminal is focused.
+  Pass `workspaceId` or let the Host resolve `cwd` when calling `createTerminal`. The SDK now
+  rejects the obsolete `agentId` option before sending a command.
+- Workspace responses use `isManagedWorktree`. Use `git` or `non_git` for projects and
+  `local_checkout`, `worktree` or `directory` for workspaces. Supply `workspaceDirectory`
+  explicitly and include both `worktreeRoot` and `mainRepoRoot` in checkout summaries,
+  using `null` when a root is unavailable. For worktree creation, put the initial prompt and
+  attachments in `firstAgentContext`. Archive requests use `scope` and `workspaceId`. The Host
+  decides whether to remove a managed checkout from its remaining active references.
+
+- **DeepSeek Harness** agents no longer mix up replies after a background subagent finishes.
+  DeepSeek Harness then starts a turn of its own to handle the result, and a message you sent
+  during that turn was marked finished or failed with that turn's outcome, which also shifted
+  every later reply by one. That follow-up turn now appears in the conversation as it runs, and
+  its approval requests reach you. If it fails or you stop it while your message is still
+  waiting, your message is withdrawn and marked failed or cancelled; send it again to run it.
+  Update the Host daemon to use it.
+
+- You can now choose a model for a new **CodexCloud** agent before sending the first message.
+  Update the Host daemon to see the models listed by its Codex CLI, or keep **Cloud default** to
+  let Cloud choose. Existing Cloud threads keep their original model.
+
+- Fixed a client validation error that could prevent **CodexCloud** agents from opening after
+  creation. Existing drafts and threads can still be resumed.
+
+## 0.3.30 - 2026-12-27
+
+- Long Antigravity conversations (whose full trajectory exceeds 16 MiB) no longer lose mid-turn
+  steering, subagent controls, or live orchestration updates after reconnecting. Ait now skips
+  oversized initial stream snapshot frames in constant memory instead of dropping the harness
+  stream, and reads execution metadata through AGY's paginated
+  `GetCascadeTrajectoryExecutorMetadatas` RPC (falling back to `GetCascadeTrajectory` on older
+  AGY builds). Update the Host daemon to use it.
+
+- Antigravity agents in Full Access (and other non-default modes) no longer fall back to asking
+  for tool approval or drop session HTTP MCP servers after you send a mid-turn follow-up message.
+  Ait now forwards the active turn's ACP `cascadeConfig` when steering through the local harness
+  (and when guiding native subagents), and keeps the message queued if that configuration is not
+  yet available. Update the Host daemon to use it.
 
 ## 0.3.29 - 2026-12-26
 
@@ -223,6 +431,10 @@
 
 ## 0.3.25 - 2026-12-22
 
+- Agents in a sandboxed Workspace can no longer read the Host's daemon data directory:
+  `local-api.token`, Bot and Hub credentials and timeline databases are hidden. Managed
+  worktrees, uploaded files, provider images and notepads stay readable. Restart running
+  Agents after upgrading the Host daemon.
 - Hover over or click the context indicator in a chat or on the desktop status bar to see
   token usage and cache reads and writes for the current session, plus generation speed
   and response times for the current or last turn. On mobile, tap the context ring.
@@ -260,10 +472,6 @@
 
 ## 0.3.24 - 2026-12-20
 
-- Agents in a sandboxed Workspace can no longer read the Host's daemon data directory:
-  `local-api.token`, Bot and Hub credentials and timeline databases are hidden. Managed
-  worktrees, uploaded files, provider images and notepads stay readable. Restart running
-  Agents after upgrading the Host daemon.
 - **Oh My Pi** turns that stop producing output now fail after ten minutes instead of
   staying running forever. Extension requests Ait cannot show are cancelled so they no
   longer leave the turn waiting.

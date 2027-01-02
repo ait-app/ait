@@ -219,7 +219,7 @@ fn record(worktree_root: &str, saved_base: &str) -> PersistedWorkspaceRecord {
         "branch": "renamed",
         "worktreeRoot": worktree_root,
         "baseBranch": saved_base,
-        "isPaseoOwnedWorktree": true,
+        "isManagedWorktree": true,
         "createdAt": "2026-10-05T00:00:00Z",
         "updatedAt": "2026-10-05T00:00:00Z",
         "archivedAt": null
@@ -315,7 +315,7 @@ fn adoption_leaves_recorded_archived_unmanaged_and_missing_worktrees_alone() {
     let mut archived_record = record(&archived, "develop");
     archived_record.archived_at = Some("2026-10-06T00:00:00Z".to_owned());
     let mut unmanaged_record = record(&unmanaged, "develop");
-    unmanaged_record.is_paseo_owned_worktree = false;
+    unmanaged_record.is_managed_worktree = false;
     let mut rootless_record = record(&unmanaged, "develop");
     rootless_record.worktree_root = None;
     let records = [
