@@ -358,6 +358,10 @@ for line in sys.stdin:
         goal_path.write_text(json.dumps(goal))
         result = {"goal": goal}
     elif method in ("thread/start", "thread/resume", "thread/read"):
+        if method == "thread/start" and (root / "reject-thread-start").exists():
+            emit({"id": request["id"], "error": {"code": -32600,
+                  "message": "thread start rejected"}})
+            continue
         agent_mcp = params.get("config", {}).get("mcp_servers", {}).get("ait")
         if method == "thread/resume" and mode == "realtime-writer-busy":
             emit({"id": request["id"], "error": {"code": -32600, "message": "thread " + params["threadId"] + " already has an active writer"}})

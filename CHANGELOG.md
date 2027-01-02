@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed **Codex** rejecting the first message after a permission mode change. Update the Host daemon
+  to get the fix.
 - Keep reviews and CI logs tied to the selected PR revision. Send feedback to the linked
   workspace using your queue preference. Automatic fixes wait for an idle agent and keep their
   per-PR limit across notification history changes.
