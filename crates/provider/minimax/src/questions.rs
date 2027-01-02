@@ -16,6 +16,9 @@ use provider_native::{
     acp_questions::{self, choices},
 };
 
+/// Step identity of the questionnaire that asks to approve a plan.
+const PLAN_REVIEW: &str = "plan-review";
+
 /// Whether every property has a shape `ask_user` emits: one choice, several choices, or text.
 ///
 /// Other forms keep the shared projection, whose answers are coerced to the property type.
@@ -70,6 +73,32 @@ fn options(property: &Value, raw: &Value) -> Vec<Value> {
             option
         })
         .collect()
+}
+
+/// Move the plan of a native plan review from the request title into its question.
+///
+/// Since 0.9.3 `mcode` appends the plan to the form message, after the title and a blank line.
+/// The question UI shows question descriptions but not that message.
+fn show_plan(pending: &mut Pending, questions: &mut [Value]) {
+    let [question] = questions else {
+        return;
+    };
+    if question["id"] != PLAN_REVIEW {
+        return;
+    }
+    let Some((title, plan)) = pending.request["title"]
+        .as_str()
+        .and_then(|message| message.split_once("\n\n"))
+        .map(|(title, plan)| (title.to_owned(), plan.to_owned()))
+    else {
+        return;
+    };
+    // The native description warns that a long plan was truncated.
+    question["description"] = match question["description"].as_str() {
+        Some(note) => json!(format!("{note}\n\n{plan}")),
+        None => json!(plan),
+    };
+    pending.request["title"] = json!(title);
 }
 
 /// Replace the host questions of an admitted native form with one question per step.
@@ -146,7 +175,7 @@ pub(super) fn project(pending: &mut Pending, message: &Value, asked: Option<&Val
     questions.sort_by_key(|(step, _)| *step);
     let matched = questions.iter().any(|(step, _)| *step != usize::MAX);
     let mut headers = BTreeSet::new();
-    let questions = questions
+    let mut questions = questions
         .into_iter()
         .map(|(_, mut question)| {
             // Answers come back under the header, so it must name exactly one question.
@@ -161,6 +190,7 @@ pub(super) fn project(pending: &mut Pending, message: &Value, asked: Option<&Val
             question
         })
         .collect::<Vec<_>>();
+    show_plan(pending, &mut questions);
     pending.request["input"]["questions"] = json!(questions);
     if matched && let Some(call) = asked.and_then(|asked| asked.get("toolCallId")) {
         pending.request["metadata"]["toolCallId"] = call.clone();

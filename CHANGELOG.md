@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **MiniMax Code** plan reviews now show the plan you are asked to approve, above the Approve choice
+  and the field for feedback. Before, Ait showed only the question. This needs MiniMax Code 0.9.3
+  or newer, which sends the plan with the review. Update the Host daemon to use it.
 - The Host daemon does less work while agents reply. In a local test with eight agents streaming
   at once, it wrote about half as much to disk and used about 30% less CPU. Update the Host
   daemon to use it.
