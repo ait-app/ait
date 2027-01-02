@@ -16,6 +16,7 @@ const withAccountRelayWebSocket = require("./plugins/with-account-relay-websocke
 const withFdroidAutolinking = require("./plugins/with-fdroid-autolinking");
 const withPasteInput = require("./plugins/with-paste-input");
 const withIosSceneLifecycle = require("./plugins/with-ios-scene-lifecycle");
+const withIosFabricCommits = require("./plugins/with-ios-fabric-commits");
 const withIosPodDeploymentTarget = require("./plugins/with-ios-pod-deployment-target");
 const withAndroidScroll = require("./modules/paseo-scroll/app.plugin");
 const { getNativeReleaseVersion } = require("./native-release-version");
@@ -148,6 +149,7 @@ export default {
       withAndroidOptionalPortrait,
       withPasteInput,
       withIosSceneLifecycle,
+      withIosFabricCommits,
       withIosPodDeploymentTarget,
       withAndroidScroll,
       withAccountRelayWebSocket,
