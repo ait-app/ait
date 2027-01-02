@@ -1,5 +1,5 @@
 import { getHostGroupServerIds } from "@/hosts/host-groups";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useStoreWithEqualityFn } from "zustand/traditional";
 import { useCreateFlowStore } from "@/stores/create-flow-store";
 import { useSessionStore } from "@/stores/session-store";
@@ -10,9 +10,8 @@ import { getHostRuntimeStore, useHostRegistryLoaded, useHosts } from "@/runtime/
 import { useSidebarViewStore } from "@/stores/sidebar-view-store";
 import {
   buildSidebarWorkspacePlacementModel,
-  deriveProjectStatusBucket,
+  createProjectStatusSelector,
   deriveSidebarLoadingState,
-  type ProjectStatusSession,
   type SidebarProjectEntry,
   type SidebarWorkspacePlacement,
 } from "./sidebar-workspaces-view-model";
@@ -47,15 +46,8 @@ export function useSidebarProjectStatusBucket(input: {
     workspaceEqualityFns.deep,
   );
 
-  const selector = useCallback(
-    (state: { sessions: Record<string, ProjectStatusSession | undefined> }) => {
-      if (!enabled) return null;
-      return deriveProjectStatusBucket({
-        workspaces,
-        sessions: state.sessions,
-        pendingCreateAttempts,
-      });
-    },
+  const selector = useMemo(
+    () => (enabled ? createProjectStatusSelector(workspaces, pendingCreateAttempts) : () => null),
     [enabled, pendingCreateAttempts, workspaces],
   );
 
@@ -74,6 +66,38 @@ export interface SidebarWorkspacesListResult {
   isInitialLoad: boolean;
   /** Refreshes every visible host; settles once each host's refresh has finished or failed. */
   refreshAll: () => Promise<void>;
+}
+
+// Closing the last directory consumer releases all three host subscriptions.
+// A quick reopen would then re-fetch the whole directory during the next tap.
+const SIDEBAR_RELEASE_DELAY_MS = 1500;
+
+function useSidebarDirectoryDemand(serverIds: readonly string[], active: boolean) {
+  const runtime = getHostRuntimeStore();
+  const release = useRef<(() => void) | null>(null);
+  // A host/filter change or unmount must always retire the old leases immediately.
+  useEffect(
+    () => () => {
+      release.current?.();
+      release.current = null;
+    },
+    [runtime, serverIds],
+  );
+
+  useEffect(() => {
+    if (active) {
+      if (release.current) return;
+      const leases = serverIds.map((id) => runtime.acquireDirectoryDemand(id));
+      release.current = () => leases.forEach((stop) => stop());
+      return;
+    }
+    if (!release.current) return;
+    const timer = setTimeout(() => {
+      release.current?.();
+      release.current = null;
+    }, SIDEBAR_RELEASE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [active, runtime, serverIds]);
 }
 
 export function useSidebarWorkspacesList(options?: {
@@ -110,11 +134,7 @@ export function useSidebarWorkspacesList(options?: {
     }
     return availableServerIds.filter((id) => selected.has(id));
   }, [allHosts, allServerIds, availableServerIds, hostFilters, hostRegistryLoaded]);
-  useEffect(() => {
-    if (!isActive) return;
-    const releases = serverIds.map((serverId) => runtime.acquireDirectoryDemand(serverId));
-    return () => releases.forEach((release) => release());
-  }, [isActive, runtime, serverIds]);
+  useSidebarDirectoryDemand(serverIds, isActive);
 
   useEffect(() => {
     if (!hostRegistryLoaded) {

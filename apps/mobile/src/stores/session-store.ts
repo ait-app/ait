@@ -601,6 +601,7 @@ interface SessionStoreActions {
 
   // Queued messages
   setQueuedMessages: (serverId: string, value: SessionFieldUpdate<"queuedMessages">) => void;
+  setAgentInputQueues: (serverId: string, queues: SessionFieldUpdate<"agentInputQueues">) => void;
   setAgentInputQueue: (serverId: string, agentId: string, queue: AgentInputQueue) => void;
   removeAgentInputQueue: (serverId: string, agentId: string) => void;
 
@@ -1551,6 +1552,9 @@ export const useSessionStore = create<SessionStore>()(
       // Queued messages
       setQueuedMessages: (serverId, value) => {
         set((prev) => updateSessionField(prev, serverId, "queuedMessages", value));
+      },
+      setAgentInputQueues: (serverId, queues) => {
+        set((prev) => updateSessionField(prev, serverId, "agentInputQueues", queues));
       },
       setAgentInputQueue: (serverId, agentId, queue) => {
         set((prev) => {

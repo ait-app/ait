@@ -13,6 +13,8 @@
 - Keep new workspaces in progress while the first agent starts and retry checkout status
   after restoring an archived worktree. Detect uncommitted changes to setup commands.
 - Codex commands such as `/goal clear` now finish sending and remain visible after reload.
+- Fix an Android freeze that could leave the sidebar unresponsive in long conversations.
+  Reduce stutter when scrolling or switching chats during background sync.
 - Keep generated links out of copied inline code and reduce cache writes during long replies.
 - Reuse connections when loading GitHub.com pull requests, issues and check logs. The host uses your
   existing GitHub CLI sign-in and falls back to the CLI if it cannot connect directly.

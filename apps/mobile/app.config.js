@@ -7,6 +7,7 @@ const easProjectIdentity = require("./eas.json").build.ait.env;
 const { colors: brandColors } = require("../../assets/brand/ait-mark.json");
 const withAndroidAsyncStorageSize = require("./plugins/with-android-async-storage-size");
 const withAndroidHermesO0 = require("./plugins/with-android-hermes-o0");
+const withAndroidFabricCommits = require("./plugins/with-android-fabric-commits");
 const withAndroidFoldableConfig = require("./plugins/with-android-foldable-config");
 const withAndroidOptionalPortrait = require("./plugins/with-android-optional-portrait");
 const withAndroidProfileable = require("./plugins/with-android-profileable");
@@ -143,6 +144,7 @@ export default {
     plugins: [
       "expo-router",
       withAndroidReleaseOptimization,
+      withAndroidFabricCommits,
       withAndroidFoldableConfig,
       withAndroidOptionalPortrait,
       withPasteInput,
