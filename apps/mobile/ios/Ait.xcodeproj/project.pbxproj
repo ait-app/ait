@@ -14,6 +14,7 @@
 		BB2F792D24A3F905000567C9 /* Expo.plist in Resources */ = {isa = PBXBuildFile; fileRef = BB2F792C24A3F905000567C9 /* Expo.plist */; };
 		CA11D627816B728B5334805B /* libPods-Ait.a in Frameworks */ = {isa = PBXBuildFile; fileRef = C3039FA871C46062EC46023B /* libPods-Ait.a */; };
 		F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11748412D0307B40044C1D9 /* AppDelegate.swift */; };
+		968BFFFD756C47A1A36C834C /* AitFabricCommits.mm in Sources */ = {isa = PBXBuildFile; fileRef = 38B7BC633D9B4E0CB991A157 /* AitFabricCommits.mm */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -30,6 +31,7 @@
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 		F11748412D0307B40044C1D9 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = Ait/AppDelegate.swift; sourceTree = "<group>"; };
 		F11748442D0722820044C1D9 /* Ait-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = "Ait-Bridging-Header.h"; path = "Ait/Ait-Bridging-Header.h"; sourceTree = "<group>"; };
+		38B7BC633D9B4E0CB991A157 /* AitFabricCommits.mm */ = {isa = PBXFileReference; name = "AitFabricCommits.mm"; path = "Ait/AitFabricCommits.mm"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; includeInIndex = 0; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -54,6 +56,7 @@
 				13B07FB61A68108700A75B9A /* Info.plist */,
 				AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */,
 				E812B140ADAAF68C4E4DEB0E /* PrivacyInfo.xcprivacy */,
+				38B7BC633D9B4E0CB991A157 /* AitFabricCommits.mm */,
 			);
 			name = Ait;
 			sourceTree = "<group>";
@@ -342,6 +345,7 @@
 			files = (
 				F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */,
 				3ADDD48EB66F16610ACA2B0D /* ExpoModulesProvider.swift in Sources */,
+				968BFFFD756C47A1A36C834C /* AitFabricCommits.mm in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
