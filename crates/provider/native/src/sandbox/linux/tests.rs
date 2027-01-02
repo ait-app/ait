@@ -646,3 +646,37 @@ if mv "$HOME/.omp/agent" "$HOME/.omp/moved"; then exit 12; fi
         "{}\n"
     );
 }
+
+#[tokio::test]
+async fn sandbox_on_an_isolated_directory_closes_the_original_and_git_metadata() {
+    let root = scratch();
+    let base = root.path().canonicalize().expect("real scratch");
+    let (copy, source) = (base.join("copy"), base.join("source"));
+    for directory in [&copy, &source] {
+        fs::create_dir(directory).expect("directory");
+    }
+    let policy = WritePolicy::isolated_directory(&copy);
+    let script = "echo new > \"$1/new\" || exit 1
+        if echo no > \"$2/new\"; then exit 2; fi
+        if echo no > \"$1/.git/config\"; then exit 3; fi
+        if mv \"$1/.git\" \"$1/moved\"; then exit 4; fi";
+
+    let status = command(OsStr::new("/bin/sh"), &policy)
+        .expect("sandboxed command")
+        .args(["-c", script, "sh"])
+        .args([&copy, &source])
+        .status()
+        .await
+        .expect("run sandbox");
+
+    assert!(status.success(), "{status}");
+    assert!(copy.join("new").is_file());
+    assert!(!source.join("new").exists());
+    // Git must still see a directory outside any repository of its own.
+    assert_eq!(
+        fs::read_dir(copy.join(".git"))
+            .expect("placeholder")
+            .count(),
+        0
+    );
+}

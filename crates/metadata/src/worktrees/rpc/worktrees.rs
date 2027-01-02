@@ -1,17 +1,23 @@
 //! Worktree request validation and response projection.
 
-/// Client methods implemented by this component; consumed by capability discovery.
+/// Client methods implemented by this component; consumed by capability discovery. The host
+/// composes the member and turn methods with other components.
 ///
 /// A member of a super workspace is a checkout of another project, so only a whole-Host share
-/// reaches the `workspace.member` methods.
+/// reaches the `workspace.member` methods. `workspace.directory.apply` writes to the original
+/// directory of a Workspace, which can hold configuration that runs commands on the Host.
 pub const METHODS: &[MethodSpec] = &[
     MethodSpec::request("workspace.worktree.list.request").read(GuestTarget::WorktreePaths),
     MethodSpec::request("workspace.worktree.create.request").write(GuestTarget::WorktreeCreate),
     MethodSpec::request("workspace.worktree.archive.request").write(GuestTarget::WorktreeArchive),
+    MethodSpec::request("workspace.turn.rewind.request").write(GuestTarget::WorkspaceManage),
+    MethodSpec::request("workspace.turn.fork.request").write(GuestTarget::WorkspaceFork),
     MethodSpec::request("workspace.member.add.request").write(GuestTarget::Node),
     MethodSpec::request("workspace.member.remove.request").write(GuestTarget::Node),
+    MethodSpec::request("workspace.directory.apply.request").write(GuestTarget::HostOperator),
 ];
 
+use domain::workspace::worktrees::AppliedDirectory;
 use model::methods::{GuestTarget, Method, MethodSpec, split};
 use serde::Serialize;
 use serde_json::Value;
@@ -19,14 +25,17 @@ use serde_json::Value;
 use crate::support::error::ErrorCode;
 use crate::support::time::now_timestamp;
 use crate::worktrees::protocol::worktrees::{
-    CheckoutError, CheckoutErrorCode, WorkspaceMemberRequest, WorkspaceMemberResult,
+    CheckoutError, CheckoutErrorCode, WorkspaceDirectoryApplyRequest,
+    WorkspaceDirectoryApplyResult, WorkspaceMemberRequest, WorkspaceResult,
+    WorkspaceTurnForkRequest, WorkspaceTurnRewindRequest, WorkspaceTurnRewindResult,
     WorktreeArchiveRequest, WorktreeArchiveResult, WorktreeArchiveScope, WorktreeCreateAction,
     WorktreeCreateRequest, WorktreeCreateResult, WorktreeListEntry, WorktreeListRequest,
     WorktreeListResult,
 };
+use crate::worktrees::service::worktrees::turns::ForkWorkspace;
 use crate::worktrees::service::worktrees::{
-    ArchiveScope, ArchiveWorktree, CreateAction, CreateWorktree, WorktreeFailureKind, Worktrees,
-    WorktreesError,
+    ArchiveScope, ArchiveWorktree, CreateAction, CreateWorktree, CreatedWorkspace,
+    WorktreeFailureKind, Worktrees, WorktreesError,
 };
 use model::rpc::{decode, encode};
 
@@ -56,6 +65,7 @@ pub(crate) fn execute(
         ("worktree", "list") => list(worktrees, decode(params)?),
         ("worktree", "create") => create(worktrees, decode(params)?),
         ("worktree", "archive") => archive(worktrees, decode(params)?),
+        ("directory", "apply") => apply_directory(worktrees, decode(params)?),
         _ => Err(ErrorCode::MethodNotFound),
     }
 }
@@ -93,6 +103,7 @@ fn list(worktrees: &Worktrees, request: WorktreeListRequest) -> Result<Dispatche
 fn create(worktrees: &Worktrees, request: WorktreeCreateRequest) -> Result<Dispatched, ErrorCode> {
     let context = request.first_agent_context;
     let input = CreateWorktree {
+        linked_work: None,
         workspace_id: None,
         title: None,
         branch_name: None,
@@ -186,6 +197,33 @@ fn archive(
     }
 }
 
+fn apply_directory(
+    worktrees: &Worktrees,
+    request: WorkspaceDirectoryApplyRequest,
+) -> Result<Dispatched, ErrorCode> {
+    let outcome = worktrees.apply_directory(&request.workspace_id, request.force);
+    let (applied, error) = match outcome {
+        Ok(applied) => (applied, None),
+        Err(error) => (AppliedDirectory::default(), Some(error)),
+    };
+    value(apply_reply(request.workspace_id, applied, error))
+}
+
+fn apply_reply(
+    workspace_id: String,
+    applied: AppliedDirectory,
+    error: Option<WorktreesError>,
+) -> WorkspaceDirectoryApplyResult {
+    WorkspaceDirectoryApplyResult {
+        workspace_id,
+        written: applied.written,
+        deleted: applied.deleted,
+        conflicts: applied.conflicts,
+        error_code: error.as_ref().map(WorktreesError::code),
+        error: error.map(|error| error.to_string()),
+    }
+}
+
 /// Translate a decoded archive request for the host's resource-close coordination.
 #[must_use]
 pub fn archive_input(request: WorktreeArchiveRequest) -> ArchiveWorktree {
@@ -209,22 +247,70 @@ pub fn member_request(params: Value) -> Result<WorkspaceMemberRequest, ErrorCode
     Ok(decode(params)?)
 }
 
-/// Encode the reply to a member change: the updated workspace descriptor, or why the members
-/// did not change.
-///
-/// The host composes these requests, because a member's setup and teardown run between calls
-/// to the worktree service.
+/// Decode a request to go back to the files of a turn.
+/// # Errors
+/// Returns `InvalidMessage` for parameters that do not name a Workspace and a commit.
+pub fn rewind_request(params: Value) -> Result<WorkspaceTurnRewindRequest, ErrorCode> {
+    Ok(decode(params)?)
+}
+
+/// Encode the reply to a rewind: the checkpoint `commit`, or why the files stayed.
 /// # Errors
 /// Returns `RegistryIo` when the reply cannot be encoded.
-pub fn member_reply(outcome: Result<Value, WorktreesError>) -> Result<Value, ErrorCode> {
+pub fn rewind_reply(
+    commit: String,
+    outcome: Result<(), WorktreesError>,
+) -> Result<Value, ErrorCode> {
+    let error = outcome.err();
+    encode(
+        WorkspaceTurnRewindResult {
+            commit: error.is_none().then_some(commit),
+            error_code: error.as_ref().map(WorktreesError::code),
+            error: error.map(|error| error.to_string()),
+        },
+        ErrorCode::RegistryIo,
+    )
+}
+
+/// Decode a request for a Workspace with the files of a turn.
+/// # Errors
+/// Returns `InvalidMessage` for parameters that do not name a Workspace and a commit.
+pub fn fork_request(params: Value) -> Result<ForkWorkspace, ErrorCode> {
+    let request: WorkspaceTurnForkRequest = decode(params)?;
+    Ok(ForkWorkspace {
+        source_workspace_id: request.source_workspace_id,
+        commit: request.commit,
+        branch_name: request.branch_name,
+        title: request.title,
+    })
+}
+
+/// Descriptor of a Workspace that was just created, for [`workspace_reply`].
+/// # Errors
+/// Returns `RegistryIo` when the descriptor cannot be encoded.
+pub fn created_descriptor(created: &CreatedWorkspace) -> Result<Value, ErrorCode> {
+    encode(
+        domain::workspace::protocol::projection::workspace_descriptor(
+            &created.workspace,
+            Some(&created.project),
+        ),
+        ErrorCode::RegistryIo,
+    )
+}
+
+/// Encode the reply to a request that changed or created one workspace: its descriptor, or why
+/// nothing changed.
+/// # Errors
+/// Returns `RegistryIo` when the reply cannot be encoded.
+pub fn workspace_reply(outcome: Result<Value, WorktreesError>) -> Result<Value, ErrorCode> {
     encode(
         match outcome {
-            Ok(workspace) => WorkspaceMemberResult {
+            Ok(workspace) => WorkspaceResult {
                 workspace: Some(workspace),
                 error: None,
                 error_code: None,
             },
-            Err(error) => WorkspaceMemberResult {
+            Err(error) => WorkspaceResult {
                 workspace: None,
                 error_code: Some(error.code()),
                 error: Some(error.to_string()),

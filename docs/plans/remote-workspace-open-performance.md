@@ -31,6 +31,8 @@
 - [ ] 分开测量完整导入、已登记会话无缓存时的首次打开和缓存命中后的重开。分别记录首屏、最近窗口校验、向前补页和模型目录预热的耗时。
       [OpenCode](../../crates/provider/opencode/src/history.rs) 仍需接收完整 ACP 回放，[Oh My Pi](../../crates/provider/omp/src/history/reader.rs) 仍需扫描文件建立分支索引。
 - [ ] 根据实测决定标题和 Git 状态渐进呈现、目录增量分页的优先级。
+      Linux 上未改动的 LayerFS 工作树可[复用侧栏 Git 摘要](../decisions/workspace/adr-1279-layerfs-storage-usage-and-compaction.md)。
+      采样时区分摘要复用和完整读取，避免把轮询时的缓存命中计作首次打开。
 - [x] 本地线路预算测试覆盖目录规模、每页返回条目与响应字节：目录读取见
       [Workspace 规格](../architecture/workspace.md#登记与生命周期)，Agent 目录与 Timeline 页见
       [Provider 规格](../architecture/provider.md#时间线与历史投影)。

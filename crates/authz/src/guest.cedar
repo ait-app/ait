@@ -67,8 +67,9 @@ when { context.target == "Node" && context.scope != "node" };
 forbid(principal, action, resource)
 when {
     !["node", "project"].contains(context.scope) &&
-    ["WorkspaceManage", "WorkspaceCreate", "WorktreeCreate", "WorktreeArchive",
-     "WorkspaceOpen", "ProjectList", "Project", "WorktreePaths", "RepoRoot"].contains(context.target)
+    ["WorkspaceManage", "WorkspaceCreate", "WorktreeCreate", "WorkspaceFork",
+     "WorktreeArchive", "WorkspaceOpen", "ProjectList", "Project", "WorktreePaths",
+     "RepoRoot"].contains(context.target)
 };
 
 // Submission-only guests see just their own receipts. They cannot receive shared content.

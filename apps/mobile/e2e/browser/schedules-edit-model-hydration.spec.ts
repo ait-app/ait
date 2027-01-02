@@ -123,7 +123,7 @@ test.describe("Schedules", () => {
       "true",
     );
     await expect(page.getByTestId("cadence-timezone")).not.toBeEmpty();
-    await expect(page.getByTestId("schedule-cadence-kind-cron")).toHaveAttribute(
+    await expect(page.getByRole("radio", { name: "Daily", exact: true })).toHaveAttribute(
       "aria-selected",
       "true",
     );

@@ -9,12 +9,12 @@ use crate::timeline_projection::{
     merge_continued, merge_identity,
 };
 
-use super::{ErrorCode, Row, Timeline, epoch, io};
+use super::{ErrorCode, Row, Timeline, cached, epoch, io};
 
 mod query;
 
 // Oversized text groups always use the bounded source fallback. Avoid rewriting their entire
-// accumulated text for every delta; the complete source text stays in display_sources.
+// accumulated text for every run; the complete source text stays in display_sources.
 const MAX_GROUP_BYTES: usize = 900 * 1024;
 
 impl Timeline {
@@ -72,25 +72,30 @@ pub(super) fn clear(database: &Connection, agent: &str) -> Result<(), ErrorCode>
     Ok(())
 }
 
-/// Rebuild `agent`'s derived state only if its persisted epoch differs from canonical storage.
+/// Bring `agent`'s derived state up to its canonical rows: rebuild it when its persisted epoch
+/// differs, otherwise project only the incremental rows committed since the last call.
+/// Incremental rows are the only ones stored ahead of their projection, so the last projected
+/// source row marks where to continue.
 /// Uses the caller's transaction and returns storage or source decoding errors.
 pub(super) fn ensure(database: &Connection, agent: &str) -> Result<(), ErrorCode> {
     let epoch = epoch(database, agent)?;
-    let indexed: Option<String> = database
-        .query_row(
-            "SELECT epoch FROM projection_heads WHERE agent=?",
-            [agent],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(io)?;
+    let indexed: Option<String> =
+        cached(database, "SELECT epoch FROM projection_heads WHERE agent=?")?
+            .query_row([agent], |row| row.get(0))
+            .optional()
+            .map_err(io)?;
     if indexed.as_deref() == Some(epoch.as_str()) {
-        return Ok(());
+        let pending = super::select_rows(
+            database,
+            [agent],
+            "SELECT seq,provider,entry FROM progress WHERE agent=?1
+             AND seq>(SELECT COALESCE(MAX(seq),0) FROM display_sources WHERE agent=?1)
+             ORDER BY seq",
+        )?;
+        return append(database, agent, &pending);
     }
     clear(database, agent)?;
-    for row in super::progress::read(database, agent)? {
-        append(database, agent, &row)?;
-    }
+    append(database, agent, &super::progress::read(database, agent)?)?;
     database
         .execute(
             "INSERT INTO projection_heads VALUES(?,?)",
@@ -100,97 +105,171 @@ pub(super) fn ensure(database: &Connection, agent: &str) -> Result<(), ErrorCode
     Ok(())
 }
 
-/// Incrementally project a normalized source `row` for `agent` in the caller's transaction.
+/// Project the normalized source `rows` of `agent`, in sequence order, in the caller's
+/// transaction. A run of adjacent text fragments is merged in memory and stored once.
 /// Returns storage or derived-entry decoding errors; transaction rollback undoes all changes.
-pub(super) fn append(database: &Connection, agent: &str, row: &Row) -> Result<(), ErrorCode> {
-    let incoming = Entry::from(row);
-    let key = identity(&incoming.item);
-    let previous = if let Some(key) = &key {
-        database
-            .query_row(
+pub(super) fn append(database: &Connection, agent: &str, rows: &[Row]) -> Result<(), ErrorCode> {
+    let mut open: Option<Group> = None;
+    for row in rows {
+        let incoming = Entry::from(row);
+        append_source(database, agent, row, &incoming)?;
+        if open.as_mut().is_some_and(|group| group.extend(&incoming)) {
+            continue;
+        }
+        if let Some(group) = open.take() {
+            group.store(database, agent)?;
+        }
+        open = Some(Group::open(database, agent, incoming)?);
+    }
+    open.map_or(Ok(()), |group| group.store(database, agent))
+}
+
+/// A display group being extended by a run of source rows that is not stored yet.
+#[derive(Debug)]
+struct Group {
+    entry: Entry,
+    /// Lifecycle identity; `None` for text and independent rows.
+    key: Option<String>,
+    /// The text outgrew [`MAX_GROUP_BYTES`] and is no longer kept in the group.
+    oversized: bool,
+    /// First source position of the run.
+    first: u64,
+}
+
+impl Group {
+    /// Merge the first row of a run, `incoming`, into the stored group it continues, or start a
+    /// new group.
+    /// # Errors
+    /// Returns storage or derived-entry decoding errors.
+    fn open(database: &Connection, agent: &str, incoming: Entry) -> Result<Self, ErrorCode> {
+        let key = identity(&incoming.item);
+        let previous = if let Some(key) = &key {
+            cached(
+                database,
                 "SELECT entry,bytes FROM display_entries WHERE agent=? AND identity=? AND seq_start<?
-             ORDER BY seq_start DESC LIMIT 1",
-                params![agent, key, row.seq],
-                stored,
-            )
+                 ORDER BY seq_start DESC LIMIT 1",
+            )?
+            .query_row(params![agent, key, incoming.seq_start], stored)
             .optional()
             .map_err(io)?
             .map(decoded)
             .transpose()?
-    } else {
-        text_predecessor(database, agent, &incoming)?
-    };
-    let mut entry = incoming.clone();
-    let mut oversized = false;
-    if let Some(Stored {
-        entry: mut previous,
-        bytes,
-        interruptions,
-    }) = previous
-    {
-        let merged = if key.is_some() {
-            merge_identity(&mut previous, &incoming)
         } else {
-            oversized = bytes > MAX_GROUP_BYTES;
-            let mut fragment = incoming.clone();
-            if oversized {
-                fragment.item["text"] = serde_json::json!("");
-            }
-            merge_adjacent(&mut previous, &fragment)
-                || merge_continued(&mut previous, &fragment, interruptions)
+            text_predecessor(database, agent, &incoming)?
         };
-        if merged {
-            entry = previous;
-        } else {
-            oversized = false;
+        let first = incoming.seq_start;
+        if let Some(Stored {
+            mut entry,
+            bytes,
+            interruptions,
+        }) = previous
+        {
+            let oversized = key.is_none() && bytes > MAX_GROUP_BYTES;
+            let merged = if key.is_some() {
+                merge_identity(&mut entry, &incoming)
+            } else {
+                merge_fragment(&mut entry, &incoming, oversized, interruptions)
+            };
+            if merged {
+                return Ok(Self {
+                    entry,
+                    key,
+                    oversized,
+                    first,
+                });
+            }
         }
+        Ok(Self {
+            entry: incoming,
+            key,
+            oversized: false,
+            first,
+        })
     }
-    let encoded = serde_json::to_string(&entry).map_err(io)?;
-    let bytes = encoded.len();
-    let encoded = if (oversized || bytes > MAX_GROUP_BYTES)
-        && matches!(
-            entry.item["type"].as_str(),
-            Some("assistant_message" | "reasoning")
-        ) {
-        oversized = true;
-        entry.item["text"] = serde_json::json!("");
-        serde_json::to_string(&entry).map_err(io)?
-    } else {
-        encoded
-    };
-    database
-        .execute(
+
+    /// Merge the text fragment directly after this group. Returns whether it was merged.
+    fn extend(&mut self, incoming: &Entry) -> bool {
+        merge_fragment(&mut self.entry, incoming, self.oversized, 0)
+    }
+
+    /// Store the group and the source positions of its run.
+    /// # Errors
+    /// Returns encoding or storage errors.
+    fn store(mut self, database: &Connection, agent: &str) -> Result<(), ErrorCode> {
+        let mut encoded = serde_json::to_string(&self.entry).map_err(io)?;
+        let mut bytes = encoded.len();
+        if (self.oversized || bytes > MAX_GROUP_BYTES)
+            && matches!(
+                self.entry.item["type"].as_str(),
+                Some("assistant_message" | "reasoning")
+            )
+        {
+            self.entry.item["text"] = serde_json::json!("");
+            encoded = serde_json::to_string(&self.entry).map_err(io)?;
+            bytes = MAX_GROUP_BYTES + 1;
+        }
+        cached(
+            database,
             "INSERT INTO display_entries VALUES(?,?,?,?,?,?)
-         ON CONFLICT(agent,seq_start) DO UPDATE SET seq_end=excluded.seq_end,
-             entry=excluded.entry,bytes=excluded.bytes",
-            params![
-                agent,
-                entry.seq_start,
-                entry.seq_end,
-                key,
-                encoded,
-                if oversized {
-                    MAX_GROUP_BYTES + 1
-                } else {
-                    bytes
-                }
-            ],
-        )
+             ON CONFLICT(agent,seq_start) DO UPDATE SET seq_end=excluded.seq_end,
+                 entry=excluded.entry,bytes=excluded.bytes",
+        )?
+        .execute(params![
+            agent,
+            self.entry.seq_start,
+            self.entry.seq_end,
+            self.key,
+            encoded,
+            bytes
+        ])
         .map_err(io)?;
-    let source_bytes = serde_json::to_string(&incoming).map_err(io)?.len();
-    database
-        .execute(
-            "INSERT INTO display_sources VALUES(?,?,?,?,?)",
-            params![
-                agent,
-                row.seq,
-                row.provider,
-                serde_json::to_string(&row.entry).map_err(io)?,
-                source_bytes
-            ],
+        append_range(
+            database,
+            agent,
+            (self.first, self.entry.seq_end),
+            self.entry.seq_start,
         )
+    }
+}
+
+/// Merge the text row `incoming` into the text group `previous`, with `interruptions` source
+/// rows of interrupting groups between them. An `oversized` group only extends its coverage.
+/// Returns whether the row was merged.
+fn merge_fragment(
+    previous: &mut Entry,
+    incoming: &Entry,
+    oversized: bool,
+    interruptions: u64,
+) -> bool {
+    let emptied = oversized.then(|| {
+        let mut fragment = incoming.clone();
+        fragment.item["text"] = serde_json::json!("");
+        fragment
+    });
+    let fragment = emptied.as_ref().unwrap_or(incoming);
+    merge_adjacent(previous, fragment) || merge_continued(previous, fragment, interruptions)
+}
+
+/// Store the normalized source `row` whose display form is `incoming`.
+/// # Errors
+/// Returns encoding or storage errors.
+fn append_source(
+    database: &Connection,
+    agent: &str,
+    row: &Row,
+    incoming: &Entry,
+) -> Result<(), ErrorCode> {
+    let bytes = serde_json::to_string(incoming).map_err(io)?.len();
+    cached(database, "INSERT INTO display_sources VALUES(?,?,?,?,?)")?
+        .execute(params![
+            agent,
+            row.seq,
+            row.provider,
+            serde_json::to_string(&row.entry).map_err(io)?,
+            bytes
+        ])
         .map_err(io)?;
-    append_range(database, agent, row.seq, entry.seq_start)
+    Ok(())
 }
 
 /// The stored display group that the text row `incoming` of `agent` may extend: the group
@@ -213,12 +292,11 @@ fn text_predecessor(
 ) -> Result<Option<Stored>, ErrorCode> {
     let reply = incoming.item["type"] == "assistant_message";
     let limit = if reply { MAX_INTERRUPTIONS + 1 } else { 1 };
-    let mut query = database
-        .prepare_cached(
-            "SELECT entry,bytes FROM display_entries WHERE agent=? AND seq_start<?
-             ORDER BY seq_start DESC LIMIT ?",
-        )
-        .map_err(io)?;
+    let mut query = cached(
+        database,
+        "SELECT entry,bytes FROM display_entries WHERE agent=? AND seq_start<?
+         ORDER BY seq_start DESC LIMIT ?",
+    )?;
     let mut groups = query
         .query(params![agent, incoming.seq_start, limit])
         .map_err(io)?;
@@ -289,26 +367,32 @@ fn decoded((encoded, bytes): (String, usize)) -> Result<Stored, ErrorCode> {
     })
 }
 
+/// Record that the source positions `first..=last` belong to the group starting at `entry_seq`,
+/// extending the range before them when it is the same group's.
 fn append_range(
     database: &Connection,
     agent: &str,
-    seq: u64,
+    (first, last): (u64, u64),
     entry_seq: u64,
 ) -> Result<(), ErrorCode> {
-    let extended = database
-        .execute(
-            "UPDATE display_ranges SET end_seq=? WHERE agent=?
+    let extended = cached(
+        database,
+        "UPDATE display_ranges SET end_seq=? WHERE agent=?
          AND start_seq=(SELECT MAX(start_seq) FROM display_ranges WHERE agent=? AND start_seq<? )
          AND end_seq=? AND entry_seq=?",
-            params![seq, agent, agent, seq, seq.saturating_sub(1), entry_seq],
-        )
-        .map_err(io)?;
+    )?
+    .execute(params![
+        last,
+        agent,
+        agent,
+        first,
+        first.saturating_sub(1),
+        entry_seq
+    ])
+    .map_err(io)?;
     if extended == 0 {
-        database
-            .execute(
-                "INSERT INTO display_ranges VALUES(?,?,?,?)",
-                params![agent, seq, seq, entry_seq],
-            )
+        cached(database, "INSERT INTO display_ranges VALUES(?,?,?,?)")?
+            .execute(params![agent, first, last, entry_seq])
             .map_err(io)?;
     }
     Ok(())

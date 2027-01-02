@@ -23,6 +23,35 @@ pub(crate) struct Status {
 pub(super) struct ActivityProjection {
     sources: Vec<Arc<dyn WorkspaceActivitySource>>,
     history: Arc<Mutex<BTreeMap<String, Status>>>,
+    starting: Arc<Mutex<BTreeMap<String, usize>>>,
+}
+
+/// Keeps the workspace active between checkout creation and initial agent dispatch.
+/// The coordinator holds this guard across await points, including error paths.
+#[derive(Debug)]
+pub(crate) struct InitialAgent {
+    id: String,
+    starting: Arc<Mutex<BTreeMap<String, usize>>>,
+    changes: Option<model::changes::Changes>,
+}
+
+impl Drop for InitialAgent {
+    fn drop(&mut self) {
+        let mut starting = self
+            .starting
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(count) = starting.get_mut(&self.id) {
+            *count -= 1;
+            if *count == 0 {
+                starting.remove(&self.id);
+            }
+        }
+        drop(starting);
+        if let Some(changes) = &self.changes {
+            changes.notify();
+        }
+    }
 }
 
 impl ActivityProjection {
@@ -32,6 +61,21 @@ impl ActivityProjection {
 }
 
 impl Directory {
+    /// Record the reserved identity before the registry publishes the new workspace.
+    pub(crate) fn starting_agent(&self, id: &str) -> InitialAgent {
+        let starting = &self.activity.starting;
+        *starting
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(id.to_owned())
+            .or_default() += 1;
+        InitialAgent {
+            id: id.to_owned(),
+            starting: starting.clone(),
+            changes: self.workspace_changes(),
+        }
+    }
+
     /// Aggregate active Workspace contributions and preserve entry times between snapshots.
     ///
     /// # Errors
@@ -64,6 +108,20 @@ impl Directory {
         complete: bool,
     ) -> Result<BTreeMap<String, Status>, DirectoryError> {
         let mut contributions = Vec::new();
+        // Snapshot starters first. A completed dispatch hands off to the agent
+        // activity source below without an intermediate idle snapshot.
+        contributions.extend(
+            self.activity
+                .starting
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .keys()
+                .map(|id| WorkspaceActivity {
+                    workspace_id: id.clone(),
+                    bucket: WorkspaceStateBucket::Running,
+                    changed_at: None,
+                }),
+        );
         for source in &self.activity.sources {
             contributions.extend(source.snapshot().map_err(|_| DirectoryError::Registry)?);
         }

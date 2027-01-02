@@ -69,6 +69,7 @@ export function PullRequestContent(input: {
   if (input.prPane.data) {
     return (
       <PullRequestPane
+        workspaceId={input.workspaceId}
         serverId={input.serverId}
         cwd={input.cwd}
         data={input.prPane.data}

@@ -47,7 +47,8 @@ workspace = true
 # Drive the adapter through the runtime's execution worker and AgentManager test entry points.
 provider = { workspace = true, features = ["test-support"] }
 persistence.workspace = true
-# Replay transcripts recorded from the real Codex CLI through the shared stdio peer.
+# Replay transcripts recorded from the real Codex CLI through the shared stdio peer, and hold a
+# conversation between the installed CLI and a loopback model.
 provider-native = { workspace = true, features = ["test-support"] }
 # Encode image payloads in history fixtures.
 base64.workspace = true

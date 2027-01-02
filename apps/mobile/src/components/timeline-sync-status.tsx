@@ -13,10 +13,12 @@ const keepUntilSynchronized = () => {};
 
 export function TimelineSyncStatus({
   sync,
+  disconnectedAt = null,
   toast,
   onDismiss,
 }: {
   sync: AgentScreenReadySyncState | null;
+  disconnectedAt?: number | null;
   toast: ToastState | null;
   onDismiss: () => void;
 }) {
@@ -31,9 +33,14 @@ export function TimelineSyncStatus({
       setElapsed(false);
       return;
     }
-    const timer = setTimeout(() => setElapsed(true), 2_000);
+    const pending = disconnectedAt === null ? 0 : Math.max(0, Date.now() - disconnectedAt);
+    if (pending >= 2_000) {
+      setElapsed(true);
+      return;
+    }
+    const timer = setTimeout(() => setElapsed(true), 2_000 - pending);
     return () => clearTimeout(timer);
-  }, [recovering]);
+  }, [recovering, disconnectedAt]);
   let state: "reconnecting" | "updating" | null = null;
   if (elapsed && !combinedNotice) {
     if (sync?.status === "reconnecting") state = "reconnecting";

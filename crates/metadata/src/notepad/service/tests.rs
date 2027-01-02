@@ -69,6 +69,7 @@ fn workspace(id: &str, checkout: &Path) -> PersistedWorkspaceRecord {
         created_at: NOW.to_owned(),
         updated_at: NOW.to_owned(),
         archived_at: None,
+        github: None,
         auto_archived_change_request_url: None,
         pinned_at: None,
         labels: None,

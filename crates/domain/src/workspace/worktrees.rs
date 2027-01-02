@@ -46,6 +46,8 @@ pub struct WorktreeChangeRequest {
 /// Creation intent, including the identity reserved by the creation coordinator.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorktreeCreation {
+    /// GitHub work item to persist with the new workspace.
+    pub linked_work: Option<crate::workspace::records::LinkedWork>,
     /// Source directory, or the selected project's root when omitted.
     pub cwd: Option<String>,
     /// Explicit active owning project.
@@ -192,6 +194,19 @@ pub struct ChangeRequestCheckoutRef {
     pub reference: String,
 }
 
+/// Inputs for starting a managed checkout from a saved state of another one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManagedWorktreeFork {
+    /// Directory inside the managed checkout that made the checkpoint.
+    pub cwd: String,
+    /// Checkpoint to take the files from.
+    pub commit: String,
+    /// Wanted name of the new branch; a numeric suffix is added when it is taken.
+    pub branch_name: String,
+    /// Validated single path component below the managed project root.
+    pub slug: String,
+}
+
 /// Input to the atomic Git portion of managed worktree creation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ManagedWorktreeCreate {
@@ -201,6 +216,40 @@ pub struct ManagedWorktreeCreate {
     pub slug: String,
     /// Branch creation or checkout behavior.
     pub mode: WorktreeCreateMode,
+}
+
+/// Input to the creation of an isolated copy of a directory outside Git.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IsolatedDirectoryCreate {
+    /// Directory whose files are copied and that later takes the changes back.
+    pub source: String,
+    /// `source` or a directory below it, whose copy the Workspace opens.
+    pub cwd: String,
+    /// Validated managed directory name.
+    pub slug: String,
+}
+
+/// Placement of an isolated copy, before a Workspace on it is recorded in the registry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreatedIsolatedDirectory {
+    /// Canonical original directory.
+    pub source: String,
+    /// Root of the managed copy.
+    pub root: String,
+    /// Selected directory inside the copy.
+    pub workspace_cwd: String,
+}
+
+/// Outcome of applying an isolated directory's changes to its original directory.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AppliedDirectory {
+    /// Files written to the original directory.
+    pub written: usize,
+    /// Files deleted from the original directory.
+    pub deleted: usize,
+    /// Paths relative to the original directory that changed on both sides. When there are any,
+    /// nothing was written or deleted.
+    pub conflicts: Vec<String>,
 }
 
 /// Where a member worktree of a super workspace is placed: `<directory>/<name>` instead of
@@ -259,6 +308,9 @@ pub enum WorktreeError {
     /// The selected path is outside a Git repository.
     #[error("Not in a git repository")]
     NotGitRepository,
+    /// The selected directory is outside Git and this host cannot make an isolated copy of it.
+    #[error("Isolating a directory outside Git is not supported by this host's worktree setting")]
+    DirectoryIsolationUnavailable,
     /// The target path is not inside the server-managed root.
     #[error("Ait does not manage this worktree")]
     NotAllowed,
@@ -312,4 +364,63 @@ pub enum WorkspaceRecoveryRuntimeError {
     /// Git or filesystem work failed.
     #[error("{0}")]
     Io(String),
+}
+
+/// Logical usage of one workspace whose files are kept in a shared, deduplicated pool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedWorkspaceUsage {
+    /// Identifier of the backing pool, opaque outside the storage adapter.
+    pub pool: String,
+    /// Logical bytes of the workspace's files.
+    pub logical_bytes: u64,
+    /// Number of files in the workspace.
+    pub file_count: u64,
+    /// Whether the workspace has edits that its pool has not saved yet.
+    pub dirty: bool,
+}
+
+/// Physical and deduplicated usage of one shared storage pool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedStoragePoolUsage {
+    /// Pool identifier, opaque outside the storage adapter.
+    pub pool: String,
+    /// Physical bytes the pool occupies on disk.
+    pub physical_bytes: u64,
+    /// Logical bytes of everything the pool holds.
+    pub logical_bytes: u64,
+    /// Bytes of the pool's contents after deduplication and compression.
+    pub stored_bytes: u64,
+    /// Bytes that compaction can reclaim.
+    pub reusable_bytes: u64,
+    /// Number of active workspaces backed by this pool.
+    pub active_workspaces: usize,
+    /// Whether deleted contents or reclaimable space await compaction.
+    pub needs_compact: bool,
+}
+
+/// Outcome of compacting one shared storage pool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedStorageCompactOutcome {
+    /// Pool identifier, opaque outside the storage adapter.
+    pub pool: String,
+    /// Bytes freed by compaction.
+    pub freed_bytes: u64,
+    /// Physical pool size before compaction.
+    pub physical_bytes_before: u64,
+    /// Physical pool size after compaction.
+    pub physical_bytes_after: u64,
+    /// Number of busy workspaces that prevented compaction (`0` when compacted).
+    pub busy_workspaces: usize,
+}
+
+/// Outcome of checking the health of one shared storage pool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedStorageDoctorOutcome {
+    /// Pool identifier, opaque outside the storage adapter.
+    pub pool: String,
+    /// Whether the pool passed all health checks.
+    pub ok: bool,
+    /// Diagnostic for the user, naming neither the storage backend nor its identifiers. Absent
+    /// when the adapter has nothing it can show.
+    pub message: Option<String>,
 }

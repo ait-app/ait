@@ -35,8 +35,9 @@
 - 同一 Bot 各入口**共享执行上下文与记忆**，见
   [ADR-306](../decisions/bot/adr-306-shared-bot-context-and-chat-reception.md)。
   需决定是否保留所有者专用记忆，以及如何显示外部聊天和发送者的名称。目前只显示 Channel 种类与标识。
-- **PR 跟随**仍依赖轮询，[GitHub App 审阅](../operations/github-bot-review.md)的
-  Webhook 尚未接入工单跟随。需改进本账号评论的识别，尤其是通过文件或转义文本提交的评论。
+- **PR 跟随**需区分工作区与 Bot 工单。[工作区跟进](../decisions/workspace/adr-1192-github-review.md)可用 GitHub 事件触发回读，
+  [工单跟随](../../crates/bot/src/follow.rs)仍依赖轮询。验收工单时应核对审查意见是否送达工单的工作者。
+  [GitHub App 审阅](../operations/github-bot-review.md)的 Webhook 尚未接入工单跟随。需改进本账号评论的识别，尤其是通过文件或转义文本提交的评论。
   连续 8 次找不到 PR 时已有处理规则，其他读取错误长期重试时是否主动提醒仍未决定。
 - **降级后**旧 daemon 可能无法读取通知、工单枚举及共享上下文。还需考虑旧版无法解析的
   [管理范围](../decisions/bot/adr-1075-bot-manage-scope.md)、Channel 权限和 Agent 配置。

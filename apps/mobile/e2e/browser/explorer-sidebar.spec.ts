@@ -26,14 +26,21 @@ test.describe("Explorer sidebar", () => {
         .count();
 
       const explorer = await ensureExplorerSidebar(page);
-      await expect(explorer.getByTestId("explorer-sidebar-tab-files")).toBeVisible();
-      await expect(explorer.getByTestId("explorer-sidebar-tab-changes_tree")).toBeVisible();
-      await expect(explorer.getByTestId("workspace-new-tab-button")).toHaveCount(0);
+      await expect(explorer.getByTestId("workspace-tab-files")).toBeVisible();
+      await expect(explorer.getByTestId("workspace-tab-changes_tree")).toBeVisible();
+      await explorer.getByTestId("workspace-new-tab-button").click();
+      const menu = page.getByTestId("workspace-new-tab-menu");
+      await expect(menu.getByTestId("workspace-new-tab-menu-terminal")).toBeVisible();
+      await expect(menu.getByTestId("workspace-new-tab-menu-agent")).toHaveCount(0);
+      await expect(menu.getByTestId("workspace-new-tab-menu-files")).toHaveCount(0);
+      await expect(menu.getByTestId("workspace-new-tab-menu-changes")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
 
       await openFilesPanel(page);
       await expect(explorer.getByTestId("file-explorer-tree-scroll")).toBeVisible();
 
-      await explorer.getByTestId("explorer-sidebar-tab-changes_tree").click();
+      await explorer.getByTestId("workspace-tab-changes_tree").click();
       await expect(explorer.getByTestId("changes-tree-panel")).toBeVisible();
 
       await page.getByTestId("workspace-explorer-toggle").first().click();

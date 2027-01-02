@@ -45,6 +45,16 @@ pub struct WorkspaceRuntime {
     inner: Arc<Inner>,
 }
 
+/// One checkout observation and the optional lease for later GitHub invalidations.
+#[derive(Debug)]
+pub struct FollowStatus {
+    /// Current status using the checkout PR response schema.
+    pub status: serde_json::Value,
+    /// Each new value marks the earliest read that can reflect the latest event.
+    /// Dropping the receiver releases this checkout's interest in the listener.
+    pub changes: Option<tokio::sync::watch::Receiver<Instant>>,
+}
+
 #[derive(Debug)]
 struct Inner {
     git: Box<dyn SummaryRuntime>,
@@ -121,6 +131,8 @@ struct Entry {
 
 #[derive(Debug, Default)]
 struct ReadState {
+    /// An event supersedes reads started before it, even if they finished afterwards.
+    started_at: Option<Instant>,
     completed_at: Option<Instant>,
     running: bool,
     /// Consecutive completed reads that left the cached value unchanged.
@@ -143,6 +155,7 @@ impl ReadState {
 
     /// Admit a read; events arriving while it runs mark the state dirty again.
     fn start(&mut self) {
+        self.started_at = Some(Instant::now());
         self.running = true;
         self.dirty = false;
     }

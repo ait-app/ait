@@ -107,7 +107,8 @@ test.describe("Workspace agent title handoff", () => {
 
       const promptTitle = "Investigate optimistic tab title handoff";
       const generatedTitle = "Generated Handoff Title";
-      await submitMessage(page, `${promptTitle}\n\nMake the UI state deterministic.`);
+      const promptDetail = "Make the UI state deterministic.";
+      await submitMessage(page, `${promptTitle}\n\n${promptDetail}`);
       await agentCreatedDelay.waitForCreateRequest();
       await agentCreatedDelay.waitForDelayedCreatedStatus();
 
@@ -130,7 +131,7 @@ test.describe("Workspace agent title handoff", () => {
       await expect(agentTab).toBeVisible({ timeout: 15_000 });
       await expect
         .poll(() => fetchActiveAgentTitle(workspace.client, agentId), { timeout: 10_000 })
-        .toBe(promptTitle);
+        .toBe(`${promptTitle} ${promptDetail}`);
       await expect(agentTab).toContainText(promptTitle, { timeout: 15_000 });
       await agentTab.click({ button: "right" });
       await expect(page.getByRole("menuitem", { name: "Rename", exact: true })).toBeVisible({

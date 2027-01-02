@@ -245,6 +245,11 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   会话配置中的 MCP 只接受 HTTP 项，随 ACP `session/new` 与 `session/resume` 的 `mcpServers` 交付，
   不以 AGY 声明 `mcpCapabilities.http` 为前提
   （[ADR-320](../decisions/providers/adr-320-antigravity-agent-mcp-over-acp.md)）。
+  支持 `sessionCapabilities.resume` 的会话在完全空闲时由 `AgentSession::release_idle` 关闭并回收
+  `agy acp` 子进程（若存在活动 `IsDaemon: true` 命令/定时任务则保持连接，同进程 harness 仍有后台任务
+  或运行中子代理时至多等待 5 秒收尾宽限；驻留释放期间保留 `supportsSteer` 能力宣告），下次输入时按同一
+  conversation UUID 自动经 `session/resume` 重连并重新绑定 harness；`/btw` 读取历史时同步释放未消费的
+  空闲辅助进程。
 - Claude Code 的 adapter 在 `crates/provider/claude`，生产依赖为 `provider-core`、`provider-native` 与
   `domain`（`model`、`persistence` 与带 `test-support` 的 `provider` 仅测试使用），只公开 `ClaudeClient`；
   `provider` 与 daemon 都不依赖它。`provider-builtin` 用 `Providers::with` 追加它，可执行文件默认 `claude`，
@@ -354,6 +359,9 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   的屏障执行（[ADR-091](../decisions/providers/adr-091-independent-session-execution.md)，修订
   [ADR-088](../decisions/providers/adr-088-provider-catalog-startup-isolation.md)、
   [ADR-032](../decisions/providers/adr-032-daemon-native-provider-execution.md) 的全局串行）。
+- Host 替换 Workspace 的文件时用 `pause_workspaces` 设置同样的屏障：有 Agent 正在运行或启动时放弃，否则关闭这些 Workspace
+  的空闲原生会话并保持屏障，直到返回的句柄被释放；期间的输入排队，随后由恢复流程重启会话
+  （[ADR-1278](../decisions/workspace/adr-1278-layerfs-turn-checkpoints-and-rewind.md)）。
 - 普通原生执行与 Timeline 请求在连接 worker 内同步接纳，再由受追踪的任务等待响应；
   慢速会话操作不占用该连接的 Provider worker。`agent.create.request` 的原生启动同样只占用执行
   响应槽，创建观察与订阅建立仍在各自入口完成，掉线不取消已接纳的创建（其收据照常结算）。
@@ -383,6 +391,13 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 - 会话 lane 后台排空原生 session 时暂存 Agent 事件：先存入运行时观测，再按原顺序发出事件，
   最后唤醒完成等待者。因此收到事件后的独立读取已能看到事件所描述的控制字段；前台请求期间的事件
   不暂存（[ADR-1224](../decisions/providers/adr-1224-agent-events-after-committed-observations.md)）。
+- 会话 lane 在排空事件与派发排队输入之后、提交状态之前，若无待处理的 lane 级请求或控制，通过
+  `AgentManager::release_idle_sessions` 为完全空闲的已注册会话先持久化最新句柄，再调用
+  `AgentSession::release_idle`（默认空操作）。支持会话恢复的 ACP adapter（Antigravity、MiniMax Code、
+  DeepSeek Harness ACP 模式与 OpenCode）在无活动后台守护进程或子会话时发送 `session/close` 并回收
+  空闲子进程，同时保留运行时活动注册、`idle` 状态与会话级启动覆盖层；下一次输入透明通过
+  `session/resume`（OpenCode 兼容仅支持 `loadSession` 时用 `session/load`）重连回同一原生对话
+  （[ADR-1282](../decisions/providers/adr-1282-idle-acp-transport-release.md)）。
 - 独立读取只在 Provider、原生持久句柄、配置和 runtime 信息完全一致时复用会话所有者发布的
   动态模式与功能；比较用的配置只存在内存中，不进入响应或事件
   （[ADR-205](../decisions/providers/adr-205-provider-execution-contracts.md)）。
@@ -473,6 +488,9 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   不计忽略文件、嵌套仓库与子模块。重叠轮次、无基线、冲突、脏文件需要过滤器或预算超限时放弃观察。
   宿主把完整结果存成一条随原生轮次保留的 Timeline plugin 记录，空列表清除本轮工作区内的工具估算。大补丁可省略，
   文件清单不截断。客户端保留工作区外的工具记录，点击文件查看该轮补丁。详见 [ADR-1092](../decisions/providers/adr-1092-turn-changes.md)。
+- LayerFS 工作树（含其子目录）中的轮次改用两端的检查点比较，记录带可选的 `checkpoint: { backend, commit }`。原生请求用户审批时、
+  没有留下这条记录的轮次结束时，在后台另存检查点，不阻塞审批或终态。保存失败只写日志
+  （[ADR-1278](../decisions/workspace/adr-1278-layerfs-turn-checkpoints-and-rewind.md)）。
 
 - 原生会话、认证与历史由原生程序持有；provider 的 Timeline SQLite 包含可重建的展示索引，
   也持有避免输入重复执行的收据和宿主记录的改动摘要。schema v9 在 v8 的预设创建首条输入收据标记基础上增加原生历史续读游标。旧数据库自动升级，
@@ -480,6 +498,11 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   与 plugin 条目，提交后才发布 `agent.timeline.replacement`
   （[ADR-040](../decisions/providers/adr-040-native-session-import-refresh-context.md)、
   [ADR-125](../decisions/providers/adr-125-durable-timeline-projection-pages.md)）。
+- 流式增量提交时只写入 `progress` 源行并发布事件，展示索引允许落后；分页读取和写入完成条目前，先在同一事务里把
+  `display_sources` 最大 seq 之后的增量行按连续片段合并进索引，读到的页面与逐条维护时一致。各 SQLite 连接缓存
+  编译好的语句，并启用 QPSG，避免绑定新值时重新编译。耗时用
+  `cargo bench -p provider --features test-support --bench timeline_stream` 跟踪
+  （[ADR-1249](../decisions/providers/adr-1249-deferred-stream-projection.md)）。
 - 原生程序丢弃已流出的输出时，adapter 发出 `AgentTurnEvent::Retracted` 列出条目 key，运行时删除对应的已提交行与
   增量行并按上一条换代；没有命中的 key 不换代。Claude Code 在无法解析的工具调用后丢弃整条回复重试，
   用重试提示的 `retracted_message_uuids` 和下一条回复的 `supersedes` 指明被丢弃的 assistant 记录；

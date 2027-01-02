@@ -1,6 +1,6 @@
 {
   "name": "@ait/mobile",
-  "version": "0.4.2",
+  "version": "0.4.5",
   "private": true,
   "main": "index.ts",
   "scripts": {
@@ -209,6 +209,7 @@
   },
   "reanimated": {
     "staticFeatureFlags": {
+      "ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS": true,
       "FORCE_REACT_RENDER_FOR_SETTLED_ANIMATIONS": false
     }
   }

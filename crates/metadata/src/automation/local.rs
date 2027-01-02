@@ -2,7 +2,7 @@
 //!
 //! Local `ait.json` setup and script process runtime.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -50,6 +50,42 @@ impl LocalWorkspaceAutomation {
         Self {
             inner: Arc::new(Inner::new(config_store)),
         }
+    }
+
+    /// Notify `changes` whenever managed Workspace setup or script activity starts or ends.
+    #[must_use]
+    pub fn with_activity_changes(self, changes: model::changes::Changes) -> Self {
+        *lock(&self.inner.activity_changes) = Some(changes);
+        self
+    }
+
+    /// Return the Workspace IDs that currently have an active setup run or running script.
+    ///
+    /// Refreshes tracked child processes before reporting so recently exited scripts do not
+    /// keep a Workspace marked busy.
+    #[must_use]
+    pub fn active_workspace_ids(&self) -> BTreeSet<String> {
+        let mut exited = false;
+        let active = {
+            let mut state = lock(&self.inner.state);
+            let mut active = state.setup_running.iter().cloned().collect::<BTreeSet<_>>();
+            for ((workspace_id, _), process) in &mut state.scripts {
+                let was_running = process.child.is_some();
+                if was_running && let Err(error) = refresh_process(process) {
+                    tracing::warn!(%error, "could not inspect Workspace script status");
+                }
+                if process.child.is_some() {
+                    active.insert(workspace_id.clone());
+                } else if was_running {
+                    exited = true;
+                }
+            }
+            active
+        };
+        if exited {
+            self.inner.notify_activity();
+        }
+        active
     }
 
     fn read_config(
@@ -108,6 +144,7 @@ struct Inner {
     state: Mutex<State>,
     sequence: AtomicU64,
     event_sink: Mutex<Option<AutomationEventSink>>,
+    activity_changes: Mutex<Option<model::changes::Changes>>,
 }
 
 impl Inner {
@@ -117,6 +154,13 @@ impl Inner {
             state: Mutex::default(),
             sequence: AtomicU64::default(),
             event_sink: Mutex::default(),
+            activity_changes: Mutex::default(),
+        }
+    }
+
+    fn notify_activity(&self) {
+        if let Some(changes) = lock(&self.activity_changes).clone() {
+            changes.notify();
         }
     }
 }
@@ -230,11 +274,14 @@ impl WorkspaceAutomationRuntime for LocalWorkspaceAutomation {
                 .then_with(|| left.name.cmp(&right.name))
         });
         drop(state);
-        if exited && let Some(sink) = lock(&self.inner.event_sink).clone() {
-            sink(AutomationEvent::Scripts {
-                workspace_id: workspace.workspace_id.clone(),
-                scripts: snapshots.clone(),
-            });
+        if exited {
+            self.inner.notify_activity();
+            if let Some(sink) = lock(&self.inner.event_sink).clone() {
+                sink(AutomationEvent::Scripts {
+                    workspace_id: workspace.workspace_id.clone(),
+                    scripts: snapshots.clone(),
+                });
+            }
         }
         Ok(snapshots)
     }
@@ -303,6 +350,7 @@ impl WorkspaceAutomationRuntime for LocalWorkspaceAutomation {
             runs::retain(&mut state.runs, &workspace.workspace_id, previous.run);
         }
         drop(state);
+        self.inner.notify_activity();
         let inner = Arc::downgrade(&self.inner);
         let workspace = workspace.clone();
         let name = script_name.to_owned();
@@ -335,7 +383,10 @@ impl WorkspaceAutomationRuntime for LocalWorkspaceAutomation {
         })?;
         process.child = None;
         process.run.finish(status.code(), ScriptRunOutcome::Stopped);
-        Ok(process.snapshot(script_name))
+        let snapshot = process.snapshot(script_name);
+        drop(state);
+        self.inner.notify_activity();
+        Ok(snapshot)
     }
 
     fn script_run(
@@ -715,6 +766,7 @@ fn monitor_script(
             continue;
         }
         drop(state);
+        inner.notify_activity();
         let Some(sink) = lock(&inner.event_sink).clone() else {
             return;
         };
@@ -1003,6 +1055,7 @@ fn publish_setup(inner: &Weak<Inner>, workspace: &WorkspacePlacement, progress: 
 }
 
 fn publish_setup_snapshot(inner: &Inner, workspace: &WorkspacePlacement) {
+    inner.notify_activity();
     let snapshot = lock(&inner.state)
         .setups
         .get(&workspace.workspace_id)

@@ -1485,6 +1485,60 @@ describe("Rust v1 connection", () => {
         type: "workspace.storage.scan.response",
         payload: { ...storage, requestId: "storage-1" },
       });
+
+      h.send({ type: "workspace.storage.compact.request", requestId: "storage-2", pool: "pool-1" });
+      expect(h.last(4)).toMatchObject({
+        method: "workspace.storage.compact.request",
+        request_id: "storage-2",
+        params: { pool: "pool-1" },
+      });
+      const compacted = { outcomes: [] };
+      h.sockets[4].message({ type: "response", request_id: "storage-2", result: compacted });
+      expect(h.received.at(-1)).toEqual({
+        type: "workspace.storage.compact.response",
+        payload: { ...compacted, requestId: "storage-2" },
+      });
+
+      h.send({ type: "workspace.storage.doctor.request", requestId: "storage-3" });
+      expect(h.last(4)).toMatchObject({
+        method: "workspace.storage.doctor.request",
+        request_id: "storage-3",
+        params: {},
+      });
+      const doctor = { outcomes: [{ pool: "pool-1", ok: true }] };
+      h.sockets[4].message({ type: "response", request_id: "storage-3", result: doctor });
+      expect(h.received.at(-1)).toEqual({
+        type: "workspace.storage.doctor.response",
+        payload: { ...doctor, requestId: "storage-3" },
+      });
+    } finally {
+      h.transport.close();
+    }
+  });
+  it("sends turn rewinds and forks on the fifth connection with flat parameters", () => {
+    const h = harness();
+    try {
+      h.ready();
+      const rewind = { workspaceId: "w1", commit: "c0ffee" };
+      h.send({ type: "workspace.turn.rewind.request", requestId: "turn-1", ...rewind });
+      expect(h.last(4)).toMatchObject({
+        method: "workspace.turn.rewind.request",
+        request_id: "turn-1",
+        params: rewind,
+      });
+      const rewound = { commit: "c0ffee", error: null };
+      h.sockets[4].message({ type: "response", request_id: "turn-1", result: rewound });
+      expect(h.received.at(-1)).toEqual({
+        type: "workspace.turn.rewind.response",
+        payload: { ...rewound, requestId: "turn-1" },
+      });
+      const fork = { sourceWorkspaceId: "w1", commit: "c0ffee", title: "Second try" };
+      h.send({ type: "workspace.turn.fork.request", requestId: "turn-2", ...fork });
+      expect(h.last(4)).toMatchObject({
+        method: "workspace.turn.fork.request",
+        request_id: "turn-2",
+        params: fork,
+      });
     } finally {
       h.transport.close();
     }
@@ -2389,4 +2443,40 @@ it("chunks canonical envelopes and consumes upload acknowledgements inside the S
     h.received.filter((entry) => JSON.stringify(entry).includes("connection.chunk.ack")),
   ).toEqual([]);
   h.transport.close();
+});
+
+it("negotiates pinned PR reads and retries without changing their target", () => {
+  const h = harness();
+  try {
+    h.ready();
+    const target = {
+      cwd: "/repo",
+      expectedUrl: "https://github.com/acme/app/pull/11",
+      headSha: "aaaa",
+    };
+    h.send({
+      type: "checkout.pr.diff.request",
+      requestId: "context",
+      ...target,
+      baseSha: "bbbb",
+      path: "a.rs",
+    });
+    expect(h.last(4)).toMatchObject({
+      method: "checkout.pr.diff.request",
+      params: { ...target, baseSha: "bbbb", path: "a.rs" },
+    });
+    h.send({
+      type: "checkout.pr.rerun.request",
+      requestId: "retry",
+      ...target,
+      runId: 44,
+      jobId: 51,
+    });
+    expect(h.last(4)).toMatchObject({
+      method: "checkout.pr.rerun.request",
+      params: { ...target, runId: 44, jobId: 51 },
+    });
+  } finally {
+    h.transport.close();
+  }
 });

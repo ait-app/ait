@@ -262,11 +262,15 @@ async fn permission_requested(
             agent.pending = Some(AgentTurnEvent::Failed);
             return Ok(false);
         }
-    } else if !super::child_permissions::Context::new(registry, timeline, events)
+        return Ok(true);
+    }
+    if !super::child_permissions::Context::new(registry, timeline, events)
         .requested(agent, request)?
     {
         super::controls::publish_permission(registry, timeline, events, &agent.record, request)?;
     }
+    // An approval can wait for hours.
+    agent.checkpoint = super::turn_changes::CheckpointState::Due;
     Ok(true)
 }
 

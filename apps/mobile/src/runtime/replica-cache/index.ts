@@ -19,6 +19,7 @@ import {
   MessageAuthorSchema,
   AgentTimelineItemPayloadSchema,
   CompactionTimelineItemPayloadSchema,
+  WorkspaceGithubSchema,
   WorkspaceGitHubRuntimePayloadSchema,
   WorkspaceSandboxSchema,
   UserMessageOriginSchema,
@@ -26,6 +27,7 @@ import {
   VoiceTimelineItemSchema,
 } from "@ait/protocol/messages";
 import { AgentProviderSchema } from "@ait/protocol/provider-manifest";
+import { IsolatedDirectorySchema } from "@ait/protocol/isolated-directory";
 import { SuperWorkspaceSchema } from "@ait/protocol/super-workspace";
 import { z } from "zod";
 import {
@@ -76,6 +78,7 @@ export interface CachedTimeline {
 }
 
 const PERSIST_DELAY_MS = 1_000;
+const TIMELINE_MAX_DELAY_MS = 5_000;
 const MAX_TIMELINE_ITEMS = 50;
 const MAX_CACHE_BYTES = 32 * 1024 * 1024;
 
@@ -367,6 +370,7 @@ const StoredWorkspaceSchema = z.strictObject({
   sandbox: WorkspaceSandboxSchema.optional(),
   readOnly: z.boolean().optional(),
   superWorkspace: SuperWorkspaceSchema.optional(),
+  isolatedDirectory: IsolatedDirectorySchema.optional(),
   name: z.string(),
   title: z.string().nullable(),
   pinnedAt: z.string().nullable(),
@@ -381,6 +385,7 @@ const StoredWorkspaceSchema = z.strictObject({
   diffStat: z.strictObject({ additions: z.number(), deletions: z.number() }).nullable(),
   scripts: z.array(WorkspaceScriptSchema),
   gitRuntime: WorkspaceGitRuntimeSchema,
+  github: WorkspaceGithubSchema.optional(),
   githubRuntime: WorkspaceGitHubRuntimePayloadSchema,
   forge: z.string().optional(),
 });
@@ -802,6 +807,7 @@ function serializeWorkspace(workspace: WorkspaceDescriptor): StoredWorkspace {
     sandbox: workspace.sandbox,
     readOnly: workspace.readOnly,
     superWorkspace: workspace.superWorkspace,
+    isolatedDirectory: workspace.isolatedDirectory,
     name: workspace.name,
     title: workspace.title ?? null,
     pinnedAt: workspace.pinnedAt ?? null,
@@ -822,6 +828,7 @@ function serializeWorkspace(workspace: WorkspaceDescriptor): StoredWorkspace {
       terminalId: script.terminalId,
     })),
     gitRuntime: workspace.gitRuntime,
+    github: workspace.github,
     githubRuntime: workspace.githubRuntime,
     forge: workspace.forge,
   };
@@ -1071,6 +1078,7 @@ export class ReplicaCache {
   private readonly onInvalidRow: (event: ReplicaCacheInvalidRowEvent) => void;
   private totalBytes = 0;
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
+  private timelineQuietAt: number | null = null;
   private writeQueue: Promise<void> = Promise.resolve();
   private preparePromise: Promise<void> | null = null;
   private storedIndexPromise: Promise<void> | null = null;
@@ -1387,7 +1395,7 @@ export class ReplicaCache {
     // Capture immutable tail/head references. Joining them on each stream flush allocates
     // an entire transcript even when this pending write is immediately superseded.
     this.queueUpsert({ serverId, kind: "timeline", id: agentId, value: timeline, head });
-    this.schedulePersist();
+    this.schedulePersist(true);
   }
 
   setHosts(serverIds: Iterable<string>): void {
@@ -1799,11 +1807,26 @@ export class ReplicaCache {
     return this.writeQueue;
   }
 
-  private schedulePersist(): void {
+  private schedulePersist(onlyTimeline = false): void {
+    // A streaming turn keeps replacing the same growing transcript. Wait for a
+    // quiet second, but checkpoint long streams and never delay directory writes.
+    if (!onlyTimeline) this.timelineQuietAt = null;
+    else if (!this.persistTimer || this.timelineQuietAt !== null) {
+      this.timelineQuietAt = Date.now() + PERSIST_DELAY_MS;
+    }
     if (this.persistTimer) return;
-    this.persistTimer = setTimeout(() => {
+    const deadline = Date.now() + TIMELINE_MAX_DELAY_MS;
+    const onTimer = () => {
+      if (this.timelineQuietAt !== null) {
+        const remaining = Math.min(deadline, this.timelineQuietAt) - Date.now();
+        if (remaining > 0) {
+          this.persistTimer = setTimeout(onTimer, Math.min(PERSIST_DELAY_MS, remaining));
+          return;
+        }
+      }
       this.persistTimer = null;
       void this.flushPending();
-    }, PERSIST_DELAY_MS);
+    };
+    this.persistTimer = setTimeout(onTimer, PERSIST_DELAY_MS);
   }
 }

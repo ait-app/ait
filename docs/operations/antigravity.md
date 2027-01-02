@@ -169,11 +169,19 @@ agy --conversation <conversation-id>
 ```
 
 取消发送 `session/cancel`，等待关联 prompt 的原生终态。在 AGY 1.5.15 及更新版本上，
-原生确认 `stopReason: "cancelled"` 后 Ait 复用当前 `agy acp` 连接与同进程 harness，
-将取消的工具卡显示为中性的 `canceled` 状态，并吸收连接上迟到的旧工具收尾更新而不污染下一轮；
+原生确认 `stopReason: "cancelled"` 后 Ait 将取消的工具卡显示为中性的 `canceled` 状态，
+并吸收连接上迟到的旧工具收尾更新而不污染下一轮；若有排队后续输入则直接复用当前 `agy acp`
+连接与同进程 harness，无后续任务且会话完全空闲时自动回收该空闲进程；
 取消超时、旧版（低于 1.5.15）或进程提前退出时则回收连接并显示失败，下一条用户消息仍可重连。
 原生错误、协议错误和进程崩溃同样会回收连接，避免重复结束事件；发送失败的消息不会自动重发。
 Windows ACP 的真实取消行为尚未验证。关闭仍会回收拥有的原生进程。
+
+支持 `session/resume` 的 AGY 会话在完全空闲（无进行中轮次、无排队输入、无待处理审批或提问、
+无运行中的 `IsDaemon: true` 命令或定时任务，且同进程 harness 后台任务与子代理已结算或超过 5 秒
+收尾宽限）时，Ait 会发送 `session/close` 并回收 `agy acp` 子进程，同时保留 Agent 的 `idle` 状态、
+会话注册、累计用量与持久 conversation UUID，避免长驻空闲进程占用原生实例或阻塞外部切号与升级。
+下一条用户输入到来时，Ait 会按同一 conversation UUID 自动通过 `session/resume` 重新连回原对话
+并重新接入同进程 harness（缺少 `session/resume` 能力的旧版 CLI 保持连接不释放）。
 
 ## 提问
 

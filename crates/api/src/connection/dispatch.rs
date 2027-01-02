@@ -12,6 +12,7 @@ enum Owner {
     WorkspaceCreation,
     WorkspaceArchive,
     WorkspaceMembers,
+    WorkspaceTurns,
     Shares,
     Publication,
     Schedule,
@@ -42,6 +43,7 @@ fn owner(method: &Method, params: &serde_json::Value) -> Option<Owner> {
             Owner::WorkspaceArchive
         }
         ("workspace", ("member", _)) => Owner::WorkspaceMembers,
+        ("workspace", ("turn", _)) => Owner::WorkspaceTurns,
         ("share" | "rules", _) => Owner::Shares,
         ("publication", _) => Owner::Publication,
         ("schedule", _) => Owner::Schedule,
@@ -91,6 +93,7 @@ pub(super) async fn request(
         Owner::WorkspaceCreation => super::workspace_creation::request(context, state).await,
         Owner::WorkspaceArchive => super::workspace_archive::request(method, context, state).await,
         Owner::WorkspaceMembers => super::workspace_members::request(&method, context, state),
+        Owner::WorkspaceTurns => super::workspace_turns::request(&method, context, state),
         Owner::Shares => crate::shares::rpc::request(&method, context, state).await,
         Owner::Publication => crate::publication::request(&method.rest(), context, state).await,
         Owner::Schedule => {

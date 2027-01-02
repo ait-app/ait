@@ -1,3 +1,4 @@
+import type { TurnCheckpoint } from "@ait/protocol/workspace-turn";
 import { describeToolCall } from "@/tool-calls/detail-level/grouping";
 import {
   overviewEditLineCounts,
@@ -28,6 +29,8 @@ export interface TurnChanges {
   files: readonly TurnFileChange[];
   additions: number;
   deletions: number;
+  /** Every file of the checkout as the turn left it, on hosts that save them. */
+  checkpoint?: TurnCheckpoint;
 }
 
 export interface TurnChangesIndex {
@@ -370,6 +373,7 @@ function summarizeFileEffects(
     files,
     additions: files.reduce((sum, file) => sum + file.additions, 0),
     deletions: files.reduce((sum, file) => sum + file.deletions, 0),
+    ...(snapshot?.checkpoint ? { checkpoint: snapshot.checkpoint } : {}),
   };
 }
 

@@ -17,8 +17,8 @@ use crate::workspace::records::PersistedWorkspaceRecord;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkspaceSandbox {
-    /// On a managed linked worktree: Agent processes may write only the worktree, its
-    /// Git metadata and provider state.
+    /// On a managed linked worktree or isolated directory: Agent processes may write only that
+    /// checkout, its Git metadata and provider state.
     WorktreeWrites,
     /// On an existing directory: Agent processes may write no project or user file, only
     /// provider state and temporary directories.
@@ -30,6 +30,7 @@ pub enum WorkspaceSandbox {
 pub struct WriteConfinement {
     level: WorkspaceSandbox,
     root: PathBuf,
+    isolated_directory: bool,
     daemon_state: Option<PathBuf>,
 }
 
@@ -52,6 +53,7 @@ impl WriteConfinement {
         workspace.sandbox.map(|level| Self {
             level,
             root: PathBuf::from(workspace.worktree_root.as_deref().unwrap_or(&workspace.cwd)),
+            isolated_directory: workspace.is_isolated_directory(),
             daemon_state: None,
         })
     }
@@ -68,6 +70,13 @@ impl WriteConfinement {
     #[must_use]
     pub fn daemon_state(&self) -> Option<&Path> {
         self.daemon_state.as_deref()
+    }
+
+    /// Whether [`Self::root`] is an isolated copy of a directory outside Git, which has no Git
+    /// directories to open.
+    #[must_use]
+    pub fn is_isolated_directory(&self) -> bool {
+        self.isolated_directory
     }
 
     /// Isolation level recorded with the Workspace.
@@ -225,6 +234,20 @@ impl WritePolicy {
             trees,
             protected,
             reopened,
+            ..Self::default()
+        }
+    }
+
+    /// Allow the isolated copy of a directory outside Git at real path `root`, and no other
+    /// project location: neither the original directory nor another copy.
+    ///
+    /// `.git` stays read-only. The copy has none, and a repository made there by a confined
+    /// process could name commands that unconfined Git runs later.
+    #[must_use]
+    pub fn isolated_directory(root: &Path) -> Self {
+        Self {
+            trees: vec![root.to_path_buf()],
+            protected: vec![root.join(".git")],
             ..Self::default()
         }
     }

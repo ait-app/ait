@@ -159,8 +159,25 @@ pub(super) fn configure(
     target: &ChangeRequestCheckout,
 ) -> Result<(), WorktreeError> {
     let remote = format!("paseo-pr-{}", target.number);
-    if let Some(url) = &target.push_remote_url {
+    // A single-branch clone can fetch a PR head explicitly, but Git refuses to
+    // track it outside origin's refspec. Keep the user's narrow fetch intact.
+    let narrow_origin = target.track_origin
+        && optional_git(cwd, &["config", "--get-all", "remote.origin.fetch"]).is_some_and(|spec| {
+            !spec.contains(['*', '\n'])
+                && spec.starts_with("+refs/heads/")
+                && !spec.ends_with(&format!(":refs/remotes/origin/{}", target.head_ref))
+        });
+    let source = narrow_origin
+        .then(|| optional_git(cwd, &["remote", "get-url", "origin"]))
+        .flatten();
+    if let Some(url) = target.push_remote_url.as_ref().or(source.as_ref()) {
         push_remote(cwd, branch, &remote, url, &target.head_ref)?;
+        if target.push_remote_url.is_none()
+            && let Some(push) = optional_git(cwd, &["remote", "get-url", "--push", "origin"])
+            && push != *url
+        {
+            set(cwd, &format!("remote.{remote}.pushurl"), &push)?;
+        }
         let fetch = format!(
             "+refs/heads/{}:refs/remotes/{remote}/{}",
             target.head_ref, target.head_ref

@@ -165,8 +165,10 @@ export const agentControls = {
   },
   backgroundTasks: {
     title: "백그라운드 작업",
-    waitingPill: "대기 중 ({{count}})",
-    activePill: "백그라운드 ({{count}})",
+    waitingPill_one: "{{count}}개 작업 대기 중",
+    waitingPill_other: "{{count}}개 작업 대기 중",
+    activePill_one: "백그라운드 작업 {{count}}개",
+    activePill_other: "백그라운드 작업 {{count}}개",
     waitingSingle: "대기 중 · {{summary}}",
     waitingMultiple: "{{count}}개 작업 대기 중 · {{summary}}",
     daemon: "상주",

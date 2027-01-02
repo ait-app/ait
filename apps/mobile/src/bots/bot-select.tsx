@@ -32,6 +32,7 @@ export function BotSelect({
       onChange={onChange}
       disabled={disabled}
       searchable
+      desktopPlacement="auto"
       placeholder={fallback}
       emptyText={placeholder ? t("common.empty.noResults") : fallback}
       testID={testID}

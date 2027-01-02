@@ -131,6 +131,7 @@ impl SideStore {
         } else if application != FAMILY || version != VERSION {
             return Err(crate::rpc::ErrorCode::AgentIo);
         }
+        super::reuse_statements(&connection).map_err(|_| crate::rpc::ErrorCode::AgentIo)?;
         Ok(Self {
             database: Arc::new(Mutex::new(connection)),
             directory: Some(path.with_extension("aux")),
@@ -528,7 +529,7 @@ impl SideStore {
             .lock()
             .map_err(|_| crate::rpc::ErrorCode::AgentIo)?;
         let mut statement = database
-            .prepare(
+            .prepare_cached(
                 "SELECT record FROM side_topics WHERE agent_id = ?1
                  ORDER BY created_at DESC, topic_id ASC LIMIT ?2",
             )

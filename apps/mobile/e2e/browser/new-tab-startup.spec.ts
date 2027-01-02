@@ -6,11 +6,11 @@ import { seedWorkspace } from "../support/helpers/seed-client";
 test("a workspace with an existing agent never presents New during startup", async ({ page }) => {
   const workspace = await seedWorkspace({ repoPrefix: "new-tab-startup-agent-" });
   const agent = await workspace.client.createAgent({
-    provider: "mock",
+    provider: "codex",
     cwd: workspace.repoPath,
     workspaceId: workspace.workspaceId,
     title: "Existing startup agent",
-    modeId: "load-test",
+    modeId: "auto",
     model: "ten-second-stream",
     initialPrompt: "ready",
   });

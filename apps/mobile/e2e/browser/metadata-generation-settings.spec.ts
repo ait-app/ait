@@ -41,7 +41,7 @@ test("chooses a metadata model and can return to automatic selection", async ({
   });
 
   await openManualMetadataModelPicker(page);
-  await page.getByText("Mock Load Test", { exact: true }).click();
+  await page.getByText("Codex", { exact: true }).click();
   await expect(page.getByText("Ten second stream", { exact: true })).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath("metadata-model-picker.png"),
@@ -79,8 +79,8 @@ test("replaces only the first configured metadata model", async ({ page }) => {
     await client.patchDaemonConfig({
       metadataGeneration: {
         providers: [
-          { provider: "mock", model: "five-minute-stream" },
-          { provider: "mock", model: "thirty-minute-stream" },
+          { provider: "codex", model: "five-minute-stream" },
+          { provider: "codex", model: "thirty-minute-stream" },
         ],
       },
     });
@@ -96,8 +96,8 @@ test("replaces only the first configured metadata model", async ({ page }) => {
     await expect
       .poll(async () => (await client.getDaemonConfig()).config.metadataGeneration.providers)
       .toEqual([
-        { provider: "mock", model: "ten-second-stream" },
-        { provider: "mock", model: "thirty-minute-stream" },
+        { provider: "codex", model: "ten-second-stream" },
+        { provider: "codex", model: "thirty-minute-stream" },
       ]);
   } finally {
     try {

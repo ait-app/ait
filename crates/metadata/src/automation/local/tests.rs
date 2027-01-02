@@ -449,10 +449,20 @@ fn setup_thread_does_not_retain_the_runtime_across_restart() {
     )
     .expect("config");
     let workspace = placement(directory.path(), "wks_restart");
-    let automation = automation();
+    let mut automation = automation();
     let inner = Arc::downgrade(&automation.inner);
+    // Publishing a snapshot temporarily upgrades the weak pointer. Wait for
+    // the last sink to drop, well before the setup command could complete.
+    let (released, receiver) = std::sync::mpsc::channel::<()>();
+    automation.set_event_sink(Arc::new(move |_| {
+        let _keep_alive = &released;
+    }));
     assert!(automation.start_setup(&workspace).expect("start"));
     drop(automation);
+    assert_eq!(
+        receiver.recv_timeout(Duration::from_secs(2)),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+    );
     assert!(inner.upgrade().is_none());
 }
 
@@ -486,4 +496,43 @@ fn script_config_reads_ait_json_saved_with_a_byte_order_mark() {
 
     assert_eq!(config.setup, ["npm ci"]);
     assert!(config.scripts.contains_key("dev"));
+}
+
+#[cfg(unix)]
+#[test]
+fn active_workspace_ids_tracks_running_scripts_and_notifies_activity_changes() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    fs::write(
+        directory.path().join("ait.json"),
+        r#"{"scripts":{"hold":{"command":"while :; do sleep 1; done"}}}"#,
+    )
+    .expect("write ait.json");
+    let changes = model::changes::Changes::default();
+    let mut observer = changes.subscribe();
+    let runtime = automation().with_activity_changes(changes);
+    let workspace = placement(directory.path(), "wks_busy_script");
+
+    assert!(runtime.active_workspace_ids().is_empty());
+
+    runtime
+        .start_script(&workspace, "hold", &[])
+        .expect("start script");
+    assert!(
+        observer.has_changed().expect("watch open"),
+        "starting a script notifies activity observers"
+    );
+    observer.borrow_and_update();
+    assert_eq!(
+        runtime.active_workspace_ids(),
+        BTreeSet::from(["wks_busy_script".to_owned()])
+    );
+
+    runtime
+        .stop_script(&workspace, "hold")
+        .expect("stop script");
+    assert!(
+        observer.has_changed().expect("watch open"),
+        "stopping a script notifies activity observers"
+    );
+    assert!(runtime.active_workspace_ids().is_empty());
 }

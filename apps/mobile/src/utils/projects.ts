@@ -27,8 +27,12 @@ export interface ProjectHostEntry {
   serverName: string;
   isOnline: boolean;
   repoRoot: string;
+  /**
+   * From the host's project record, so it is known as soon as the project is listed. Git
+   * runtime facts arrive later, and never for a project without a workspace.
+   */
+  projectKind: ProjectDescriptor["projectKind"];
   workspaces: WorkspaceSummary[];
-  gitRuntime?: WorkspaceDescriptor["gitRuntime"];
   customIconRevision?: string | null;
   iconRevision?: string;
 }
@@ -94,6 +98,7 @@ interface HostGroup {
   // The project record exists before its first workspace. Keep its editable
   // root at the project boundary instead of deriving it from child rows.
   projectRoot: string;
+  projectKind: ProjectDescriptor["projectKind"];
 }
 
 interface ProjectGroup {
@@ -178,8 +183,8 @@ function toHostEntry(group: HostGroup): ProjectHostEntry {
     serverName: group.serverName,
     isOnline: group.isOnline,
     repoRoot,
+    projectKind: group.projectKind,
     workspaces: group.workspaces.map(toWorkspaceSummary),
-    gitRuntime: canonical?.gitRuntime,
     customIconRevision: canonical?.projectCustomIconRevision ?? group.customIconRevision,
     iconRevision: group.iconRevision,
   };
@@ -209,8 +214,8 @@ function addHostProjects(
   host: ProjectHost,
   hostProjects: HostProjectListItem[],
 ): void {
-  const repoRootByProjectId = new Map(
-    host.projects.map((project) => [project.projectId, project.projectRootPath]),
+  const descriptorByProjectId = new Map(
+    host.projects.map((project) => [project.projectId, project]),
   );
 
   for (const hostProject of hostProjects) {
@@ -244,7 +249,8 @@ function addHostProjects(
         workspaces: [],
         customIconRevision: placement.customIconRevision,
         iconRevision: placement.iconRevision,
-        projectRoot: repoRootByProjectId.get(projectId) ?? "",
+        projectRoot: descriptorByProjectId.get(projectId)?.projectRootPath ?? "",
+        projectKind: descriptorByProjectId.get(projectId)?.projectKind ?? "non_git",
       });
     }
   }

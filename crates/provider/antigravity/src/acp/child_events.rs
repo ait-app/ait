@@ -13,6 +13,11 @@ pub(super) struct Pending {
 }
 
 impl Pending {
+    /// Whether no unattributed child events await harness resolution.
+    pub(super) fn is_empty(&self) -> bool {
+        self.events.is_empty()
+    }
+
     /// Hold racing observations instead of publishing them under an unverified parent.
     pub(super) fn admit(
         &mut self,

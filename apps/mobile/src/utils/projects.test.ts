@@ -41,6 +41,32 @@ function workspace(id: string, projectId: string, root: string): WorkspaceDescri
 }
 
 describe("buildProjects", () => {
+  test("reports each host project's kind before any workspace or Git status exists", () => {
+    const result = buildProjects({
+      hosts: [
+        {
+          serverId: "host-a",
+          serverName: "Host A",
+          isOnline: true,
+          projects: [
+            descriptor("prj_git", "git-key", "/a/app"),
+            { ...descriptor("prj_plain", "plain-key", "/a/notes"), projectKind: "non_git" },
+          ],
+          workspaces: [workspace("ws-a", "prj_git", "/a/app")],
+        },
+      ],
+    });
+
+    expect(
+      result.projects.flatMap((project) =>
+        project.hosts.map((host) => [host.projectId, host.projectKind]),
+      ),
+    ).toEqual([
+      ["prj_git", "git"],
+      ["prj_plain", "non_git"],
+    ]);
+  });
+
   test("lists the super workspace project first, and only while it holds a workspace", () => {
     const named = (id: string, key: string, name: string) => ({
       ...descriptor(id, key, `/${id}`),

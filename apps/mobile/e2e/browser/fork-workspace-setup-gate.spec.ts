@@ -63,7 +63,16 @@ test("fork workspace setup stays blocked until the user runs it", async ({ page 
     });
     if (!result.workspace || result.error)
       throw new Error(result.error ?? "Workspace creation failed");
-    expect(result.setupSkippedReason).toContain("Scripts are blocked for PR #2");
+    const { snapshot } = await client.fetchWorkspaceSetupStatus(result.workspace.id);
+    expect(snapshot).toMatchObject({
+      status: "blocked",
+      blockedSource: {
+        kind: "change_request",
+        forge: "github",
+        number: 2,
+        headRepository: "fork-owner/local-fixture",
+      },
+    });
 
     await openHomeWithProject(page, repo.path);
     await page.goto(buildHostWorkspaceRoute(getServerId(), result.workspace.id));
@@ -82,11 +91,16 @@ test("fork workspace setup stays blocked until the user runs it", async ({ page 
     await test.step("starting a script explains why it is blocked", async () => {
       await openWorkspaceScriptsMenu(page);
       await startWorkspaceScriptFromMenu(page, "dev");
-      await expect(page.getByText(/Scripts are blocked for PR #2/)).toBeVisible();
+      await expect(
+        page.getByText(/Workspace automation is blocked until setup is approved/),
+      ).toBeVisible();
       await page.screenshot({
         path: path.join(evidenceDir, "blocked-script-error.png"),
         fullPage: true,
       });
+      expect((await client.listWorkspaceScripts(result.workspace!.id)).scripts).toMatchObject([
+        { scriptName: "dev", lifecycle: "stopped" },
+      ]);
       await page.reload();
       await waitForWorkspaceTabsVisible(page);
       await expect(page.getByRole("button", { name: "Run setup" })).toBeVisible();

@@ -166,8 +166,10 @@ export const agentControls = {
   },
   backgroundTasks: {
     title: "バックグラウンドタスク",
-    waitingPill: "待機中（{{count}}）",
-    activePill: "バックグラウンド（{{count}}）",
+    waitingPill_one: "{{count}} 件のタスクを待機中",
+    waitingPill_other: "{{count}} 件のタスクを待機中",
+    activePill_one: "バックグラウンドタスク {{count}} 件",
+    activePill_other: "バックグラウンドタスク {{count}} 件",
     waitingSingle: "待機中 · {{summary}}",
     waitingMultiple: "{{count}} 件のタスクを待機中 · {{summary}}",
     daemon: "常駐",

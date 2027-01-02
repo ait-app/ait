@@ -551,7 +551,7 @@ export const settings = {
       },
       archiveMergedPr: {
         title: "Archive merged PR workspaces",
-        hint: "Automatically archive clean Ait workspaces after their pull request is merged",
+        hint: "Archive a clean, managed worktree five minutes after merge. Cancel from the sidebar. Restoring it prevents another automatic archive for that PR.",
         accessibilityLabel: "Archive merged PR workspaces",
         updateFailed: "Unable to update workspaces",
       },

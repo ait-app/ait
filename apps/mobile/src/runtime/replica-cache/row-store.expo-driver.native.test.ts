@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createReplicaRowStore, type ReplicaRow } from "./row-store.native";
 
 const sqlite = vi.hoisted(() => ({
+  writes: 0,
   opened: [] as string[],
   databases: new Map<string, unknown>(),
   failingRun: null as ((sql: string) => boolean) | null,
@@ -18,6 +19,7 @@ vi.mock("expo-sqlite", async () => {
         database.exec(sql);
       },
       runAsync: async (sql: string, params: SQLInputValue[]) => {
+        sqlite.writes++;
         if (sqlite.failingRun?.(sql)) throw new Error("disk I/O error");
         database.prepare(sql).run(...params);
       },
@@ -87,6 +89,24 @@ describe("native replica row store on expo-sqlite", () => {
       ["server-a", 2],
       ["server-b", 1],
     ]);
+  });
+
+  it("batches large directory commits and rolls back earlier batches on failure", async () => {
+    const store = await openStore();
+    const rows = Array.from({ length: 618 }, (_, i) => row("a", "agent", String(i), "{}"));
+    sqlite.writes = 0;
+    await store.apply({ upserts: rows, deletes: [] });
+    expect(sqlite.writes).toBe(7);
+    expect(await store.read("a", ["agent"])).toHaveLength(rows.length);
+    sqlite.writes = 0;
+    sqlite.failingRun = () => sqlite.writes === 3;
+    await expect(store.apply({ deletes: rows, upserts: [] })).rejects.toThrow("disk I/O error");
+    expect(await store.read("a", ["agent"])).toHaveLength(rows.length);
+    sqlite.failingRun = null;
+    sqlite.writes = 0;
+    await store.apply({ deletes: rows, upserts: [rows[0]!] });
+    expect(sqlite.writes).toBe(8);
+    expect(await store.read("a", ["agent"])).toEqual([rows[0]]);
   });
 
   it("reads only the requested ids", async () => {

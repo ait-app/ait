@@ -84,3 +84,26 @@ fn modern_and_legacy_pull_requests_preserve_the_explicit_checkout_source() {
         assert_eq!(input.checkout_source.unwrap().number, 123);
     }
 }
+
+#[test]
+fn automatic_archiving_keeps_only_a_workspace_whose_changes_exist_nowhere_else() {
+    let record = |kind: &str| -> PersistedWorkspaceRecord {
+        serde_json::from_value(json!({
+            "workspaceId": "wks_0123456789abcdef",
+            "projectId": "prj_1",
+            "cwd": "/managed/copy",
+            "kind": kind,
+            "displayName": "copy",
+            "worktreeRoot": "/managed/copy",
+            "isManagedWorktree": true,
+            "mainRepoRoot": "/notes",
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z",
+            "archivedAt": null,
+        }))
+        .unwrap()
+    };
+    assert!(outlives_agent(Some(&record("directory"))));
+    assert!(!outlives_agent(Some(&record("worktree"))));
+    assert!(!outlives_agent(None));
+}

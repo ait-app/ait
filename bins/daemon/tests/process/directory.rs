@@ -282,6 +282,20 @@ async fn assert_metadata_updates(client: &mut Socket) {
     )
     .await;
     assert_eq!(titled["result"]["title"], "Review");
+    let follow = request(
+        client,
+        "workspace.pr_follow.set.request",
+        json!({"workspaceId":"wks_a","mode":"notify"}),
+    )
+    .await;
+    assert_eq!(follow["result"]["accepted"], true, "{follow}");
+    let saved = request(
+        client,
+        "workspace.get.request",
+        json!({"workspaceId":"wks_a"}),
+    )
+    .await;
+    assert_eq!(saved["result"]["workspace"]["github"]["prFollow"], "notify");
 }
 
 async fn assert_legacy_names_are_rejected(client: &mut Socket, existing: &Path) {
@@ -398,6 +412,7 @@ fn workspace() -> PersistedWorkspaceRecord {
         created_at: "2026-09-20T00:00:00.000Z".to_owned(),
         updated_at: "2026-09-20T00:00:00.000Z".to_owned(),
         archived_at: None,
+        github: None,
         auto_archived_change_request_url: None,
         pinned_at: None,
         labels: None,

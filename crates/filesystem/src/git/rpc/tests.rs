@@ -592,6 +592,7 @@ impl CheckoutRuntime for FakeCheckout {
             has_remote: true,
             remote_url: Some("git@example.test:org/repo.git".to_owned()),
             is_managed_worktree: true,
+            can_isolate_directory: false,
         })
     }
 

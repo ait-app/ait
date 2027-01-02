@@ -198,11 +198,17 @@ export class AgentStoreProjection {
       new Map(Array.from(agents.values(), (agent) => [agent.id, agent.lastActivityAt])),
     );
     store.setPendingPermissions(this.serverId, new Map(pendingPermissions));
-    for (const agent of agents.values()) {
-      if (agent.inputQueue) {
-        store.setAgentInputQueue(this.serverId, agent.id, agent.inputQueue);
+    // A directory can carry an empty queue for every agent. Copy the map and
+    // notify session subscribers once per snapshot, not once per row.
+    store.setAgentInputQueues(this.serverId, (previous) => {
+      let next: typeof previous | undefined;
+      for (const { id, inputQueue } of agents.values()) {
+        if (!inputQueue || equal(previous.get(id), inputQueue)) continue;
+        next ??= new Map(previous);
+        next.set(id, inputQueue);
       }
-    }
+      return next ?? previous;
+    });
     store.setHasHydratedAgents(this.serverId, true);
     return agents;
   }

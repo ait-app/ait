@@ -14,6 +14,8 @@ export const workspace = {
       worktree: "Aucune limite supplémentaire hors de l’arbre",
       sandboxedWorktree:
         "Arbre de travail, données Git autorisées, fichiers temporaires et état du fournisseur",
+      isolatedDirectory: "Aucune limite supplémentaire hors de la copie",
+      sandboxedDirectory: "La copie, fichiers temporaires et état du fournisseur",
       readOnly: "Fichiers temporaires et état du fournisseur uniquement",
     },
     tools: "Outils MCP",
@@ -351,6 +353,18 @@ export const workspace = {
       },
     },
   },
+  applyDirectory: {
+    action: "Appliquer les modifications au dossier d’origine",
+    applying: "Application des modifications...",
+    applied:
+      "Modifications appliquées au dossier d’origine. Fichiers écrits : {{written}}, supprimés : {{deleted}}",
+    nothing: "Aucune modification à appliquer",
+    conflictTitle: "Écraser des fichiers du dossier d’origine ?",
+    conflictMessage:
+      "Ces fichiers ont aussi changé dans le dossier d’origine. Rien n’a encore été appliqué.\n\n{{files}}\n\nLes écraser les remplace par les versions de cet espace de travail.",
+    moreConflicts: "et {{count}} de plus",
+    overwrite: "Écraser",
+  },
   header: {
     actions: {
       workspaceActions: "Actions de l’espace de travail",
@@ -580,6 +594,8 @@ export const workspace = {
         unpushedCommits: "{{count}} commits non envoyés",
         superWorkspace:
           "Les arbres de travail de ces projets seront supprimés du disque, avec toutes les modifications non validées : {{projects}}\n\nLes commits déjà présents sur leurs branches restent dans chaque dépôt.",
+        isolatedDirectory:
+          "Cette copie isolée sera supprimée du disque. Les modifications non appliquées à {{directory}} seront perdues.",
       },
     },
     diff: {
@@ -636,6 +652,46 @@ export const workspace = {
       failedOpen: "Échec de l'ouverture de l'espace de travail",
     },
     pr: {
+      reviewPage: {
+        conversation: "Conversation",
+        files: "Fichiers",
+        comments: "Commentaires",
+        people: "Personnes",
+        bots: "Bots",
+        all: "Tous",
+        assignees: "Responsables",
+        reviewers: "Relecteurs",
+        labels: "Étiquettes",
+        issues: "Tickets liés",
+        blocked: "Bloquée",
+        approved: "Approuvée",
+        changes: "Modifications demandées",
+        pending: "En attente",
+        reviewed: "Relue",
+        viewed: "Vu",
+        unified: "Unifiée",
+        split: "Côte à côte",
+        expand: "Afficher {{count}} lignes",
+        expandUp: "Afficher les {{count}} lignes précédentes",
+        expandDown: "Afficher les {{count}} lignes suivantes",
+        allLines: "Afficher toutes les lignes",
+        inFiles: "Voir dans les fichiers",
+        failed: "Échec",
+        rerun: "Relancer les échecs",
+        rerunJob: "Relancer la tâche",
+        fix: "Corriger avec un agent",
+        delegate: "Confier à un agent",
+        newAgent: "Brouillon pour un nouvel agent",
+        sendAgent: "Envoyer à l’agent",
+        prompt: "Instructions",
+        noBody: "Aucune description",
+        unavailable: "Aperçu indisponible. Voir sur GitHub.",
+        logLines: "Lignes du journal {{count}}",
+        truncated: "Résultats partiels",
+        whitespacePr: "Masquer pour cette PR",
+        showDiff: "Afficher les différences",
+        hideDiff: "Masquer les différences",
+      },
       actions: {
         ready: "Prête à relire",
         close: "Fermer la {{noun}}",

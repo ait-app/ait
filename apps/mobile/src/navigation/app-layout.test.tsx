@@ -24,6 +24,7 @@ const h = vi.hoisted(() => {
   const storeListeners = new Set<() => void>();
   const serviceListeners = new Set<() => void>();
   return {
+    favicon: vi.fn(),
     platform: { isNative: false, isWeb: true, electron: false },
     compact: { current: false },
     viewportWidth: { current: 1440 },
@@ -245,7 +246,7 @@ vi.mock("@/hooks/use-keyboard-shortcuts", () => ({
 vi.mock("@/hooks/use-compact-web-viewport-zoom-lock", () => ({
   useCompactWebViewportZoomLock: () => {},
 }));
-vi.mock("@/hooks/use-favicon-status", () => ({ useFaviconStatus: () => {} }));
+vi.mock("@/hooks/use-favicon-status", () => ({ useFaviconStatus: h.favicon }));
 vi.mock("@/hooks/use-global-new-workspace-action", () => ({
   useGlobalNewWorkspaceAction: () => {},
 }));
@@ -773,6 +774,17 @@ describe("RootLayout app chrome", () => {
     h.mobilePanelActive.current = false;
     const inactive = await renderLayout();
     expect(inactive.getByTestId("left-sidebar").dataset.active).toBe("false");
+  });
+
+  it("does not mount web badge subscriptions on native", async () => {
+    h.favicon.mockClear();
+    h.platform = { isNative: true, isWeb: false, electron: false };
+    await renderLayout();
+    expect(h.favicon).not.toHaveBeenCalled();
+    cleanup();
+    h.platform = { isNative: false, isWeb: true, electron: false };
+    await renderLayout();
+    expect(h.favicon).toHaveBeenCalled();
   });
 
   it("enables the compact explorer on native only while a workspace is active", async () => {
