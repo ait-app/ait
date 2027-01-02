@@ -5,6 +5,11 @@
 - **MiniMax Code** plan reviews now show the plan you are asked to approve, above the Approve choice
   and the field for feedback. Before, Ait showed only the question. This needs MiniMax Code 0.9.3
   or newer, which sends the plan with the review. Update the Host daemon to use it.
+- The Host daemon does less work while agents reply. In a local test with eight agents streaming
+  at once, it wrote about half as much to disk and used about 30% less CPU. Update the Host
+  daemon to use it.
+- Fixed **Codex** rejecting the first message after a permission mode change. Update the Host daemon
+  to get the fix.
 - Keep reviews and CI logs tied to the selected PR revision. Send feedback to the linked
   workspace using your queue preference. Automatic fixes wait for an idle agent and keep their
   per-PR limit across notification history changes.
@@ -16,6 +21,8 @@
 - Keep new workspaces in progress while the first agent starts and retry checkout status
   after restoring an archived worktree. Detect uncommitted changes to setup commands.
 - Codex commands such as `/goal clear` now finish sending and remain visible after reload.
+- Fix an Android freeze that could leave the sidebar unresponsive in long conversations.
+  Reduce stutter when scrolling or switching chats during background sync.
 - Keep generated links out of copied inline code and reduce cache writes during long replies.
 - Reuse connections when loading GitHub.com pull requests, issues and check logs. The host uses your
   existing GitHub CLI sign-in and falls back to the CLI if it cannot connect directly.

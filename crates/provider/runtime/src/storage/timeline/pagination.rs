@@ -214,7 +214,7 @@ impl Timeline {
         if let Some(epoch) = replacement {
             self.publish_replacement(&db, agent, &epoch)
         } else {
-            self.publish(&db, agent, provider, &expected.epoch, &appended.entries)
+            self.publish(&db, agent, &expected.epoch, &appended.rows)
         }
     }
 
@@ -289,7 +289,7 @@ fn prepend(
         .filter(|seq| *seq > 0)
         .ok_or(ErrorCode::ResourceExhausted)?;
     let inserted = insert_rows(db, agent, provider, entries, start)?;
-    if inserted.entries.len() != count || (count == 0 && !entries.is_empty()) {
+    if inserted.rows.len() != count || (count == 0 && !entries.is_empty()) {
         return Err(ErrorCode::IdempotencyConflict);
     }
     Ok(())

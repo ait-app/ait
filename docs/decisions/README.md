@@ -175,6 +175,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 
 - [ADR-1282：ACP 会话完全空闲时回收原生进程并在下次输入透明重连](providers/adr-1282-idle-acp-transport-release.md)
 - [ADR-1260 恢复会话前由 adapter 校验配置与持久句柄的绑定](providers/adr-1260-saved-session-config-validation.md)
+- [ADR-1249：流式增量的展示投影延迟到读取或完成时](providers/adr-1249-deferred-stream-projection.md)
 - [ADR-1244：进程内调用 Agent 执行时直接传 `Operation`](providers/adr-1244-typed-in-process-agent-operations.md)
 - [ADR-1224：会话 lane 先提交运行时观测，再发出 Agent 事件](providers/adr-1224-agent-events-after-committed-observations.md)
 - [ADR-1207：排队输入投影暴露会话启动重试状态](providers/adr-1207-queued-input-start-retry-status.md)
@@ -268,7 +269,7 @@ PR 不提交生成部分，合并到 main 后由工作流重新生成，其间�
 - [ADR-135：OpenCode 目录就绪与配置确认](providers/adr-135-opencode-catalog-readiness.md)（经 [ADR-143](providers/adr-143-opencode-2-0-25-compatibility.md)、[ADR-153](providers/adr-153-opencode-acp-cold-start-budget.md) 修订）
 - [ADR-133：先显示持久 Timeline 页面，后台校验原生历史](providers/adr-133-cached-timeline-first.md)（经 [ADR-1062](providers/adr-1062-codex-on-demand-history.md) 修订）
 - [ADR-129：Agent Skills 能力组归 provider](providers/adr-129-provider-owned-skills.md)
-- [ADR-125：持久化展示投影索引与按页读取 Timeline](providers/adr-125-durable-timeline-projection-pages.md)（经 [ADR-209](providers/adr-209-observed-subagent-normalization.md)、[ADR-1062](providers/adr-1062-codex-on-demand-history.md) 修订）
+- [ADR-125：持久化展示投影索引与按页读取 Timeline](providers/adr-125-durable-timeline-projection-pages.md)（经 [ADR-209](providers/adr-209-observed-subagent-normalization.md)、[ADR-1062](providers/adr-1062-codex-on-demand-history.md)、[ADR-1249](providers/adr-1249-deferred-stream-projection.md) 修订）
 - [ADR-122：Codex Auto-review 的 computer use 工具批准](providers/adr-122-codex-computer-use-approval.md)（经 [ADR-149](providers/adr-149-codex-computer-use-access-auto-approval.md) 修订）
 - [ADR-121：ACP 轮次关联与原生历史结算](providers/adr-121-acp-turn-history-reconciliation.md)
 - [ADR-119：原生账号用量与 Codex 速度目录](providers/adr-119-native-account-usage-and-codex-speed.md)（经 [ADR-167](providers/adr-167-account-scoped-successful-usage.md) 修订）

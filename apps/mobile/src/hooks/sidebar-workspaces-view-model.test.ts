@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Agent, WorkspaceDescriptor } from "@/stores/session-store";
 import type { WorkspaceStructureProject } from "@/projects/workspace-structure";
 import { buildWorkspaceAgentActivityIndex } from "@/utils/workspace-agent-activity";
@@ -8,6 +8,7 @@ import {
   buildSidebarWorkspacePlacementModel,
   buildSidebarProjectsFromHostProjects,
   createSidebarWorkspaceEntry,
+  createProjectStatusSelector,
   deriveProjectStatusBucket,
   deriveSidebarLoadingState,
   selectSidebarWorkspaceSessions,
@@ -663,6 +664,20 @@ function projectWorkspace(id: string, status: WorkspaceDescriptor["status"]): Wo
     status,
   });
 }
+
+it("skips collapsed project scans on stream ticks and refreshes on index changes", () => {
+  const workspaces = [workspacePlacement({ workspaceId: "ws-1" })];
+  const session = sessionWith({ workspaces: [projectWorkspace("ws-1", "running")] });
+  const read = vi.spyOn(session.workspaces, "get");
+  const select = createProjectStatusSelector(workspaces, {});
+  expect(select({ sessions: { srv: session } })).toBe("running");
+  read.mockClear();
+  expect(select({ sessions: { srv: { ...session } } })).toBe("running");
+  expect(read).not.toHaveBeenCalled();
+  select({ sessions: { srv: { ...session, workspaceAgentActivity: new Map() } } });
+  expect(read).toHaveBeenCalled();
+  expect(select({ sessions: { srv: { ...session, workspaces: new Map() } } })).toBe("done");
+});
 
 describe("deriveProjectStatusBucket", () => {
   it("is done when the project has no workspaces", () => {
