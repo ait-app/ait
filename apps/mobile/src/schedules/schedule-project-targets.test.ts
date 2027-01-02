@@ -25,6 +25,7 @@ function makeHost(overrides: Partial<ProjectSummary["hosts"][number]>) {
     serverName: "Host 1",
     isOnline: true,
     repoRoot: "/tmp/project",
+    projectKind: "git" as const,
     workspaces: [],
     ...overrides,
   };
@@ -47,6 +48,23 @@ describe("buildScheduleProjectTargets", () => {
       cwd: "/tmp/alpha",
       projectName: "Alpha on Host 1",
     });
+  });
+
+  // Git runtime facts arrive after the directory, and a project with no workspace has none at
+  // all: neither says the project is not a Git repository.
+  it("takes Git support from the project kind, not from loaded Git status", () => {
+    const targets = buildScheduleProjectTargets([
+      makeProject({
+        hosts: [
+          makeHost({ projectKind: "git" }),
+          makeHost({ serverId: "host-2", projectKind: "non_git" }),
+        ],
+      }),
+    ]);
+    expect(targets.map((target) => [target.serverId, target.isGit])).toEqual([
+      ["host-1", true],
+      ["host-2", false],
+    ]);
   });
 
   it("skips offline hosts and blank repo roots", () => {

@@ -1229,7 +1229,7 @@ describe("MessageInput realtime voice", () => {
     expect(harness.ref.current?.runKeyboardAction("voice-toggle")).toBe(true);
     expect(onStartRealtimeVoice).toHaveBeenCalledTimes(1);
     expect(editingSession.getFullscreen()).toBe(false);
-    expect(harness.ref.current?.runKeyboardAction("voice-mute-toggle")).toBe(true);
+    expect(harness.ref.current?.runKeyboardAction("voice-mute-toggle")).toBe(false);
     expect(voice.toggleMute).not.toHaveBeenCalled();
 
     harness.rerender({ onStartRealtimeVoice: undefined });

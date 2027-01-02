@@ -366,3 +366,33 @@ it("renders sent Markdown and keeps XML examples inside code blocks", async () =
     .poll(() => host.querySelector('[data-paseo-markdown-language="xml"]')?.textContent)
     .toContain("<system-reminder>example</system-reminder>");
 });
+
+// Only a real browser shows this: the break after closing CJK punctuation is the browser's own,
+// and it disappears when the code that follows carries a bidi embedding.
+it.each([
+  ["an ideographic comma", "、"],
+  ["a full-width comma", "，"],
+  ["a full stop", "。"],
+  ["a full-width colon", "："],
+  ["a closing bracket", "）"],
+])("wraps inline code separated by %s inside the pane", async (_name, separator) => {
+  const names = ["alpha_beta", "gamma_delta", "epsilon_zeta", "eta_theta", "iota_kappa", "nu_xi"];
+  const host = document.body.appendChild(document.createElement("div"));
+  host.style.width = "320px";
+  root = createRoot(host);
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await act(async () =>
+    root!.render(
+      <QueryClientProvider client={client!}>
+        <MarkdownRenderer text={names.map((name) => `\`${name}\``).join(separator)} />
+      </QueryClientProvider>,
+    ),
+  );
+  await expect.poll(() => host.querySelectorAll("code").length).toBe(names.length);
+
+  const boxes = [...host.querySelectorAll("code")].map((code) => code.getBoundingClientRect());
+  const paneRight = host.getBoundingClientRect().right;
+  expect(Math.max(...boxes.map((box) => box.right))).toBeLessThanOrEqual(paneRight);
+  expect(new Set(boxes.map((box) => box.top)).size).toBeGreaterThan(1);
+  expect(host.scrollWidth).toBe(host.clientWidth);
+});

@@ -1044,7 +1044,7 @@ describe("Composer keyboard actions", () => {
     expect(keyboard().handle({ id: "message-input.dictation-toggle" })).toBe(true);
     expect(keyboard().handle({ id: "message-input.dictation-cancel" })).toBe(true);
     expect(keyboard().handle({ id: "message-input.voice-toggle" })).toBe(true);
-    expect(keyboard().handle({ id: "message-input.voice-mute-toggle" })).toBe(true);
+    expect(keyboard().handle({ id: "message-input.voice-mute-toggle" })).toBe(false);
     expect((h.editor.runKeyboardAction as ReturnType<typeof vi.fn>).mock.calls).toEqual([
       ["send"],
       ["dictation-confirm"],

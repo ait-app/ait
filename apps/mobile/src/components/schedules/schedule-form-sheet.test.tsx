@@ -375,6 +375,7 @@ describe("ScheduleFormSheet presentation", () => {
           serverName: "Host A",
           isOnline: true,
           repoRoot,
+          projectKind: "git" as const,
           workspaces: [],
         },
       ],
