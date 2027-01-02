@@ -3,6 +3,25 @@
 /// Project setup and script configuration file.
 pub const PROJECT_CONFIG_FILE_NAME: &str = "ait.json";
 
+const UTF8_BOM: &[u8] = b"\xEF\xBB\xBF";
+
+/// Returns the JSON text of a project configuration file read from disk.
+///
+/// Editors on Windows save `ait.json` with a leading UTF-8 byte order mark, which JSON
+/// parsers reject, so every reader of the file passes its bytes through here first.
+///
+/// # Arguments
+///
+/// * `bytes` - File content as read from disk.
+///
+/// # Returns
+///
+/// The content without a leading byte order mark; other bytes are returned unchanged.
+#[must_use]
+pub fn project_config_json(bytes: &[u8]) -> &[u8] {
+    bytes.strip_prefix(UTF8_BOM).unwrap_or(bytes)
+}
+
 /// A normalized directory and its lightweight Git placement.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Checkout {

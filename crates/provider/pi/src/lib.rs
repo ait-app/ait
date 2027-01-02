@@ -216,7 +216,14 @@ impl AgentClient for PiClient {
         if !provider_native::configuration::executable(&self.program) {
             return Ok(false);
         }
-        Ok(transport::version(self).await.is_ok())
+        match transport::version_info(self).await {
+            Ok(version) => Ok(version.supported),
+            // The probe never ran, so the installation is unknown, not absent.
+            Err(transport::VersionError::Resources) => Err(AgentSessionError::Failed),
+            Err(transport::VersionError::Spawn { .. } | transport::VersionError::Failed) => {
+                Ok(false)
+            }
+        }
     }
 
     async fn diagnostic(&self) -> Result<String, AgentSessionError> {

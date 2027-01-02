@@ -27,6 +27,50 @@ fn spawn_guidance_retains_only_safe_os_facts_with_an_optional_code() {
     );
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn exhausted_host_resources_leave_the_installation_unknown_instead_of_unavailable() {
+    use std::os::unix::fs::PermissionsExt;
+
+    use provider_core::ports::agent_session::AgentClient;
+
+    assert!(matches!(
+        VersionError::launch(&std::io::Error::from(std::io::ErrorKind::OutOfMemory)),
+        VersionError::Resources
+    ));
+    assert!(matches!(
+        VersionError::launch(&std::io::Error::from(std::io::ErrorKind::NotFound)),
+        VersionError::Spawn {
+            kind: std::io::ErrorKind::NotFound,
+            os_error: None
+        }
+    ));
+    let directory = tempfile::tempdir().unwrap();
+    let client = PiClient::new(directory.path().join("pi"));
+    std::fs::write(&client.program, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&client.program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let failure = &client.version.failure;
+
+    *failure.lock().await = Some((VersionError::Resources, tokio::time::Instant::now()));
+    assert_eq!(client.is_available().await, Err(AgentSessionError::Failed));
+    assert_eq!(version(&client).await, Err(AgentSessionError::Failed));
+    assert!(
+        client
+            .diagnostic()
+            .await
+            .unwrap()
+            .contains("ran out of processes, open files or memory")
+    );
+
+    let denied = VersionError::Spawn {
+        kind: std::io::ErrorKind::PermissionDenied,
+        os_error: Some(13),
+    };
+    *failure.lock().await = Some((denied, tokio::time::Instant::now()));
+    assert_eq!(client.is_available().await, Ok(false));
+    assert_eq!(version(&client).await, Err(AgentSessionError::Unavailable));
+}
+
 #[tokio::test]
 async fn writes_distinguish_closed_input_from_timeout_and_frame_limit() {
     let input = Mutex::new(None);

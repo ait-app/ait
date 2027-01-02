@@ -142,3 +142,55 @@ fn native_task_state_survives_restart_without_reparenting_or_rewriting_its_histo
         "native-root"
     );
 }
+
+#[test]
+fn settling_ends_only_running_children_of_the_selected_agents() {
+    let timeline = Timeline::memory().expect("timeline");
+    let descriptor = |id: &str, status: &str| json!({"id":id,"status":status,"updatedAt":"2026-10-30T01:00:00Z"});
+    for (parent, id, status) in [
+        ("root", "running", "running"),
+        ("root", "failed", "failed"),
+        ("other", "running", "running"),
+    ] {
+        let child = NativeSubagent {
+            persistence: None,
+            id: id.to_owned(),
+            parent_id: "native-root".to_owned(),
+            cwd: "/tmp".to_owned(),
+            descriptor: descriptor(id, status),
+        };
+        timeline.store_subagent(parent, &child).expect("descriptor");
+    }
+
+    assert_eq!(
+        timeline.settle_running_subagents(Some("root"), Ending::Canceled),
+        Ok(1)
+    );
+
+    let stored = timeline.subagents("root").expect("descriptors");
+    assert_eq!(stored[0].descriptor, descriptor("failed", "failed"));
+    assert_eq!(stored[1].descriptor, descriptor("running", "canceled"));
+    assert_eq!(
+        timeline
+            .running_subagent_activity()
+            .expect("activity")
+            .len(),
+        1
+    );
+
+    assert_eq!(
+        timeline.settle_running_subagents(None, Ending::Unknown),
+        Ok(1)
+    );
+
+    assert_eq!(timeline.running_subagent_activity(), Ok(vec![]));
+    assert_eq!(
+        timeline.subagents("other").expect("descriptors")[0].descriptor,
+        json!({"id":"running","status":"completed","outcomeKnown":false,
+            "updatedAt":"2026-10-30T01:00:00Z"})
+    );
+    assert_eq!(
+        timeline.settle_running_subagents(None, Ending::Unknown),
+        Ok(0)
+    );
+}

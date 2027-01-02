@@ -1,5 +1,7 @@
 //! Workspace placement and native launch translation without persistent MCP credentials.
 
+use std::path::Path;
+
 use domain::workspace::sandbox::WorkspaceSandbox;
 use model::ErrorCode;
 use model::methods::Method;
@@ -42,6 +44,23 @@ pub(super) async fn directory(
         return Err(ErrorCode::InvalidMessage);
     }
     Ok(())
+}
+
+/// Resolve a relative `cwd` in `arguments` against the directory of the `caller` Agent, as its
+/// shell would. Terminal methods accept absolute directories only, while an Agent names
+/// directories from where it runs. An absolute `cwd`, and any `cwd` without a caller directory,
+/// is left for the method to judge.
+pub(super) fn anchor(arguments: &mut Value, caller: Option<&Value>) {
+    let Some(cwd) = arguments.get("cwd").and_then(Value::as_str) else {
+        return;
+    };
+    if Path::new(cwd).is_absolute() {
+        return;
+    }
+    if let Some(base) = caller.and_then(|caller| caller["cwd"].as_str()) {
+        let resolved = Path::new(base).join(cwd);
+        arguments["cwd"] = Value::String(resolved.to_string_lossy().into_owned());
+    }
 }
 
 /// Return the directory of Workspace `id`.

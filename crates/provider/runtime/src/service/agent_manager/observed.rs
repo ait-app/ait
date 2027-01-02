@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use super::{AgentManager, AgentManagerError};
 use crate::service::agent_runtime::PARENT_AGENT_ID_LABEL;
 use crate::storage::timeline::Timeline;
+use crate::storage::timeline::subagents::Ending;
 use provider_core::ports::controls::NativeSubagent;
 
 struct RegistrationContext<'a> {
@@ -71,6 +72,42 @@ pub(crate) fn register_children(
     }
     ids.remove(&handle.session_id);
     Ok(ids)
+}
+
+/// Project the cached children of `root` into the registry. With `stale` they are marked as
+/// awaiting native confirmation. A tree whose ancestry or identity cannot be normalized is
+/// logged and left as it is.
+///
+/// # Errors
+///
+/// Returns storage failures.
+fn register_cached(
+    registry: &dyn AgentRuntimeRegistry,
+    timeline: &Timeline,
+    root: &PersistedAgentRuntimeRecord,
+    stale: bool,
+) -> Result<(), ErrorCode> {
+    let Some(handle) = &root.persistence else {
+        return Ok(());
+    };
+    let mut children = timeline.subagents(&root.id)?;
+    if stale {
+        for child in &mut children {
+            child.descriptor["observationStale"] = serde_json::Value::Bool(true);
+        }
+    }
+    let Ok(children) = super::controls::descendants(&handle.session_id, children) else {
+        tracing::warn!(agent_id = %root.id, "Cached native child ancestry could not be normalized");
+        return Ok(());
+    };
+    match register_children(registry, timeline, root, &children) {
+        Ok(_) => Ok(()),
+        Err(ErrorCode::InvalidMessage | ErrorCode::IdempotencyConflict) => {
+            tracing::warn!(agent_id = %root.id, "Cached native child identity could not be normalized");
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
 }
 
 fn register_child(
@@ -496,7 +533,52 @@ impl AgentManager {
         Ok(())
     }
 
-    /// Restore durable child registrations and mark cached state stale without opening writers.
+    /// End the cached children of Agent `id` that are still recorded as running, once its
+    /// native session has been stopped, and tell subscribers.
+    ///
+    /// An adapter that tracks its children ends them itself when it closes. This covers the
+    /// ones that do not: after a rewind replaces the native identity, no later session
+    /// reports those children again, so they would stay running for good.
+    ///
+    /// # Errors
+    ///
+    /// Returns storage failures; a child tree that cannot be normalized keeps its registry
+    /// records and is only ended in the cache.
+    pub(super) fn settle_children(&self, id: &str) -> Result<(), ErrorCode> {
+        let Some(timeline) = &self.timeline else {
+            return Ok(());
+        };
+        let running: std::collections::BTreeSet<_> = timeline
+            .subagents(id)?
+            .into_iter()
+            .filter(|child| child.descriptor["status"] == "running")
+            .map(|child| child.id)
+            .collect();
+        if running.is_empty() {
+            return Ok(());
+        }
+        timeline.settle_running_subagents(Some(id), Ending::Canceled)?;
+        let root = self.control_record(id)?;
+        register_cached(self.registry.as_ref(), timeline, &root, false)?;
+        let Some(handle) = &root.persistence else {
+            return Ok(());
+        };
+        for child in timeline.subagents(id)? {
+            if running.contains(&child.id) {
+                super::controls::announce_subagent(
+                    timeline,
+                    &self.events,
+                    id,
+                    &handle.session_id,
+                    &child,
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Restore durable child registrations, end children left running by a daemon that stopped
+    /// without closing its sessions, and mark cached state stale without opening writers.
     /// Each registry write replaces the whole file, so records already in their recovered state
     /// are left untouched and repeated restarts write nothing for them.
     /// Returns persistence failures; source confirmation happens on later native reads.
@@ -504,34 +586,19 @@ impl AgentManager {
         let Some(timeline) = &self.timeline else {
             return Ok(());
         };
+        // No session is live yet, so nothing observes a child that was running when the
+        // previous daemon stopped; the registrations below project the ended state.
+        timeline
+            .settle_running_subagents(None, Ending::Unknown)
+            .map_err(|_| AgentManagerError::Registry)?;
         let records = self.registry.snapshot().map_err(super::map_registry)?;
         for root in records
             .iter()
             .filter(|record| record.observation.is_none() && record.persistence.is_some())
         {
-            let native = &root
-                .persistence
-                .as_ref()
-                .ok_or(AgentManagerError::InvalidRequest)?
-                .session_id;
-            let mut children = timeline
-                .subagents(&root.id)
-                .map_err(|_| AgentManagerError::Registry)?;
             // Cached children await native confirmation, so project them as stale directly.
-            for child in &mut children {
-                child.descriptor["observationStale"] = serde_json::Value::Bool(true);
-            }
-            let Ok(children) = super::controls::descendants(native, children) else {
-                tracing::warn!(agent_id = %root.id, "Cached native child ancestry could not be normalized");
-                continue;
-            };
-            match register_children(self.registry.as_ref(), timeline, root, &children) {
-                Ok(_) => {}
-                Err(ErrorCode::InvalidMessage | ErrorCode::IdempotencyConflict) => {
-                    tracing::warn!(agent_id = %root.id, "Cached native child identity could not be normalized");
-                }
-                Err(_) => return Err(AgentManagerError::Registry),
-            }
+            register_cached(self.registry.as_ref(), timeline, root, true)
+                .map_err(|_| AgentManagerError::Registry)?;
         }
         let recovered = self.registry.snapshot().map_err(super::map_registry)?;
         for record in recovered.iter() {

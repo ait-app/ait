@@ -178,7 +178,7 @@ async fn run_with_input(command: &mut Command, prompt: &str) -> Result<String, A
     command.process_group(0);
     let child = command
         .spawn()
-        .map_err(|_| AgentSessionError::Unavailable)?;
+        .map_err(|error| provider_native::diagnostics::spawn_failure(&error))?;
     let mut process = ExecProcess {
         group: child.id(),
         child,

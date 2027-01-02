@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::created;
+use super::{anchor, created};
 
 fn snapshot() -> serde_json::Value {
     json!({
@@ -73,6 +73,37 @@ fn replay_of_a_failed_creation_keeps_its_error_and_uncertain_outcome() {
             "outcomeUnknown":true
         })
     );
+}
+
+#[test]
+fn a_relative_directory_resolves_against_the_caller_directory() {
+    let caller = json!({"id":"agent-1","cwd":"/work/app","workspaceId":"wks_1"});
+    for (given, expected) in [
+        ("packages/web", "/work/app/packages/web"),
+        ("../sibling", "/work/app/../sibling"),
+        (".", "/work/app/."),
+        ("/elsewhere", "/elsewhere"),
+    ] {
+        let mut arguments = json!({"cwd":given,"name":"shell"});
+
+        anchor(&mut arguments, Some(&caller));
+
+        assert_eq!(arguments, json!({"cwd":expected,"name":"shell"}), "{given}");
+    }
+}
+
+#[test]
+fn a_directory_without_a_caller_directory_is_left_unchanged() {
+    for caller in [None, Some(json!({"id":"agent-1"}))] {
+        let mut arguments = json!({"cwd":"packages/web"});
+
+        anchor(&mut arguments, caller.as_ref());
+
+        assert_eq!(arguments, json!({"cwd":"packages/web"}));
+    }
+    let mut absent = json!({"workspaceId":"wks_1"});
+    anchor(&mut absent, Some(&json!({"cwd":"/work"})));
+    assert_eq!(absent, json!({"workspaceId":"wks_1"}));
 }
 
 #[test]

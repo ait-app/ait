@@ -54,9 +54,29 @@ pub(super) enum VersionError {
         /// Native numeric error code when provided by the OS.
         os_error: Option<i32>,
     },
+    /// The Host had no free process, file descriptor or memory to launch the executable, which
+    /// says nothing about the installation.
+    #[error(
+        "Pi could not be started because the Host ran out of processes, open files or memory; try again shortly."
+    )]
+    Resources,
     /// The probe timed out or failed to return a valid version successfully.
     #[error("Pi version probe failed or timed out; requires Pi 1.2 or newer.")]
     Failed,
+}
+
+impl VersionError {
+    /// Classify the OS `error` of a probe that could not be launched.
+    fn launch(error: &std::io::Error) -> Self {
+        if provider_native::diagnostics::resources_exhausted(error) {
+            Self::Resources
+        } else {
+            Self::Spawn {
+                kind: error.kind(),
+                os_error: error.raw_os_error(),
+            }
+        }
+    }
 }
 
 /// Shared successful version, retry cooldown, and diagnostics for one configured client.
@@ -104,7 +124,7 @@ pub(super) async fn version_info(client: &PiClient) -> Result<&Version, VersionE
 pub(super) async fn version(client: &PiClient) -> Result<(), AgentSessionError> {
     let version = version_info(client).await.map_err(|error| match error {
         VersionError::Spawn { .. } => AgentSessionError::Unavailable,
-        VersionError::Failed => AgentSessionError::Failed,
+        VersionError::Resources | VersionError::Failed => AgentSessionError::Failed,
     })?;
     if version.supported {
         Ok(())
@@ -122,10 +142,7 @@ async fn probe_version(client: &PiClient) -> Result<Version, VersionError> {
     )
     .map_err(|error| {
         diagnostics.spawn_error(&error);
-        VersionError::Spawn {
-            kind: error.kind(),
-            os_error: error.raw_os_error(),
-        }
+        VersionError::launch(&error)
     })?;
     // Dropping the process on timeout or failure kills its whole process group.
     let result = tokio::time::timeout(

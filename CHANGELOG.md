@@ -56,6 +56,36 @@
 - Post comments, reply to threads, submit a review and mark files as viewed from the PR page.
   **Host settings** shows GitHub usage and lets you opt into PR notifications, local CI repairs
   and automatic archive after merge. Cancel a pending archive in the sidebar.
+- Fixed an `ait.json` saved with a UTF-8 byte order mark, as Notepad and some other Windows
+  editors do, being reported as invalid: setup commands and scripts were not read and the project
+  settings page could not open the file. Update the Host daemon to use it.
+- Fixed `aitd` refusing to start with "data directory must not be empty" when
+  `AIT_SERVER_DATA_DIR` is set but blank, as an unfilled line in a service file leaves it. A blank
+  value now means the default directory, and a blank `HOME` is reported as unavailable instead
+  of putting the data under the directory `aitd` was started from.
+- Fixed the Ait tools `terminal_create` and `terminal_list` rejecting a relative `cwd` such as
+  `packages/web` with "Invalid terminal parameters". An agent's relative directory now resolves
+  against the directory that agent runs in. Update the Host daemon to use it.
+- Fixed the Ait schedule and heartbeat tools rejecting durations given in days. `every` and
+  `expiresIn` now accept `d`, alone or combined as in `5d` and `1d12h`. Update the Host daemon to
+  use it.
+- Fixed an installed provider being reported as not installed or unsupported when the Host
+  briefly runs out of open files, processes or memory while starting it. The failure now says
+  that the Host ran out of resources and that the provider is installed, and **Pi** is no longer
+  listed as unavailable after such a failed version check. Update the Host daemon to use it.
+- Fixed **Antigravity** usage disappearing from the usage page and the composer when one quota
+  bucket is used beyond 100%. Such a bucket now shows as fully used and the other windows stay
+  visible. Update the Host daemon to use it.
+- Fixed native sub-agents, such as Codex sub-agents, staying shown as running for good, and
+  keeping their workspace marked as running, after the Host daemon crashed or was killed while
+  they worked. On the next start they are shown as ended with an unknown result. Update the Host
+  daemon to use it.
+- Fixed the "compacting" indicator of a **Claude Code** conversation spinning for good when the
+  start and the end of the compaction were loaded on different pages of the chat history. This
+  applies to compactions that run after the update. Update the Host daemon to use it.
+- Fixed background sub-agents of some providers, such as **Oh My Pi**, staying shown as running,
+  and keeping their workspace marked as running, after you rewind the conversation that started
+  them. Rewinding stops them, and they now show as canceled. Update the Host daemon to use it.
 
 ## 0.4.5 - 2027-01-02
 

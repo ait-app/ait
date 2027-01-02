@@ -27,6 +27,27 @@ fn reads_missing_and_existing_documents_and_rejects_invalid_json() {
 }
 
 #[test]
+fn reads_a_document_saved_with_a_byte_order_mark_and_writes_it_back_without_one() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().to_str().unwrap();
+    let path = fixture.path().join(PROJECT_CONFIG_FILE_NAME);
+    std::fs::write(&path, "\u{feff}{\"scripts\":{}}").unwrap();
+    let store = LocalProjectConfigStore;
+
+    let document = store.read(root).unwrap();
+
+    assert_eq!(document.config, Some(json!({"scripts":{}})));
+    let written = store
+        .write(root, &json!({"scripts":{}}), document.revision)
+        .unwrap();
+    assert!(matches!(written, ProjectConfigWrite::Written { .. }));
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "{\n  \"scripts\": {}\n}\n"
+    );
+}
+
+#[test]
 fn writes_atomically_and_rejects_stale_or_absent_revision_mismatches() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path().to_str().unwrap();

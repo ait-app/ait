@@ -35,7 +35,7 @@ impl Process {
         command.process_group(0);
         let mut child = provider_native::sandbox::spawn(command).map_err(|error| {
             tracing::warn!(kind = ?error.kind(), "could not start AGY");
-            AgentSessionError::Unavailable
+            provider_native::diagnostics::spawn_failure(&error)
         })?;
         let stderr = child.stderr.take().ok_or(AgentSessionError::Failed)?;
         let diagnostics = Diagnostics::default();

@@ -29,6 +29,8 @@ pub enum Category {
     Protocol,
     /// The native process could not be launched.
     Unavailable,
+    /// The Host had no free process, file descriptor or memory to launch the native process.
+    HostResources,
     /// The cause was not recognized safely.
     Unknown,
 }
@@ -61,6 +63,9 @@ impl Category {
             Self::Unavailable => {
                 "The provider could not start. Check that its native application is installed and available."
             }
+            Self::HostResources => {
+                "The Host ran out of processes, open files or memory while starting the provider. The provider is installed; close unused sessions or try again shortly."
+            }
             Self::Unknown => "Provider execution failed",
         }
     }
@@ -82,6 +87,7 @@ impl Category {
             Self::Closed => "connection_closed",
             Self::Protocol => "protocol",
             Self::Unavailable => "unavailable",
+            Self::HostResources => "host_resources",
             Self::Unknown => "unknown",
         }
     }

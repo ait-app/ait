@@ -352,7 +352,7 @@ impl AgentManager {
             }
         }
         self.close(id).await.map_err(|_| ErrorCode::AgentIo)?;
-        Ok(())
+        self.settle_children(id)
     }
 
     pub(crate) async fn refresh_native(&mut self, id: &str) -> Result<(), ErrorCode> {

@@ -98,7 +98,7 @@ impl Server {
         command.process_group(0);
         drop(reserved);
         let mut child = provider_native::sandbox::spawn(&mut command)
-            .map_err(|_| AgentSessionError::Unavailable)?;
+            .map_err(|error| provider_native::diagnostics::spawn_failure(&error))?;
         let group = child.id();
         let stdout = child.stdout.take().ok_or(AgentSessionError::Failed)?;
         let stderr = child.stderr.take().ok_or(AgentSessionError::Failed)?;

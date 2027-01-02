@@ -24,6 +24,7 @@ cargo run -p daemon --bin aitd -- --listen 127.0.0.1:7316
 | `--web-origin`，可重复 | 无                      | 无额外浏览器来源                       |
 
 启动配置优先级为命令行、环境变量、TOML、默认值。目录不接受 TOML 覆盖。
+空或只含空白的 `AIT_SERVER_DATA_DIR` 视为未设置，`HOME` 同理：此时须显式指定数据目录。
 显式 `--config` 指定的文件必须存在，未知字段和无效内容会拒绝启动：
 
 ```toml

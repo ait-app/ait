@@ -51,6 +51,31 @@ fn protobuf_defaults_read_as_an_exhausted_window_without_a_pending_reset() {
 }
 
 #[test]
+fn a_bucket_beyond_its_allowance_reads_as_the_nearest_bound_and_keeps_the_other_windows() {
+    let mut native = response();
+    native["command"]["data"]["groups"][0]["buckets"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"gemini-weekly","window":"weekly","remaining_fraction":0.5}));
+    for (fraction, remaining, used, tone) in [
+        (-0.07, 0.0, 100.0, "danger"),
+        (-12.0, 0.0, 100.0, "danger"),
+        (1.02, 100.0, 0.0, "ok"),
+    ] {
+        native["command"]["data"]["groups"][0]["buckets"][0]["remaining_fraction"] =
+            json!(fraction);
+
+        let report = project(&native).unwrap();
+
+        assert_eq!(report["status"], "available", "{fraction}");
+        assert_eq!(report["windows"][0]["remainingPct"], remaining);
+        assert_eq!(report["windows"][0]["usedPct"], used);
+        assert_eq!(report["windows"][0]["tone"], tone);
+        assert_eq!(report["windows"][1]["usedPct"], 50.0);
+    }
+}
+
+#[test]
 fn quota_projection_rejects_non_command_results_and_malformed_native_facts() {
     for (pointer, value) in [
         ("/status", json!("ERROR")),
@@ -62,14 +87,6 @@ fn quota_projection_rejects_non_command_results_and_malformed_native_facts() {
         ("/command/data/groups/0/buckets", Value::Null),
         ("/command/data/groups/0/buckets/0/id", json!("bad\nid")),
         ("/command/data/groups/0/buckets/0/window", json!("")),
-        (
-            "/command/data/groups/0/buckets/0/remaining_fraction",
-            json!(-0.1),
-        ),
-        (
-            "/command/data/groups/0/buckets/0/remaining_fraction",
-            json!(1.1),
-        ),
         (
             "/command/data/groups/0/buckets/0/remaining_fraction",
             json!("75%"),

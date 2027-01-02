@@ -216,8 +216,13 @@ async fn dispatch(
             Ok(created)
         }
         "terminal_create" => {
+            creation::anchor(&mut arguments, caller);
             creation::directory(state, &mut arguments, caller).await?;
             rpc::execute(state, Method::from("terminal.create.request"), arguments).await
+        }
+        "terminal_list" => {
+            creation::anchor(&mut arguments, caller);
+            rpc::execute(state, Method::from("terminal.list.request"), arguments).await
         }
         "agent_prompt" => {
             let params = prompt_arguments(arguments, waiter)?;

@@ -412,7 +412,11 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
   派生。带 `agentId` 的写操作在原生副作用前返回 `UnsupportedCapability`；未加载的 observed 历史
   路由到根 Agent 的 lane，打开子会话不会启动子 writer
   （[ADR-209](../decisions/providers/adr-209-observed-subagent-normalization.md)，修订 ADR-041/052
-  的子会话边界）。
+  的子会话边界）。子项的运行状态只由观测它的活动会话更新，会话关闭时自行结束仍在运行的子项。
+  daemon 未关闭会话就停止（崩溃或被杀）后，缓存里留下的 `running` 在下次启动时结算为结果未知的已结束
+  （与 Codex 报告 idle/notLoaded 时相同），否则它会一直让 Workspace 显示运行中；已确认的终态不变。
+  回退与原生会话刷新会停止原生会话：关闭后 adapter 仍报告为 `running` 的子项由宿主记为 `canceled`
+  并通知订阅者，因为回退换了原生身份后不再有会话报告它们。
 - 支持控制的活动父会话可引导或停止其当前运行的原生子 Agent：宿主先校验父子关系与观测版本，
   再通过父会话的单一 writer 发出类型化请求。等待原生回执不阻塞权限操作；结果不确定时不重放。
   observed 子项本身仍不可写。adapter 默认仅支持直接子项，显式支持后代时须沿当前 observed 链回溯
@@ -566,6 +570,8 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
     （不是错误，其后没有新的提示）且 sidecar 标 `finished: true` 的子 Agent 重放为 `completed`，其历史不再视为活动。
 - adapter 识别原生压缩开始/结束并输出 `compaction` 条目；原生执行结束时仍未关闭的压缩标为
   `failed`（[ADR-150](../decisions/providers/adr-150-provider-compaction-lifecycle.md)）。
+  开始与结束是两行，可能落在不同的时间线分页里，客户端只能靠相同的 `compactionId` 把加载标记收尾，
+  所以实时流里同一次压缩的两行必须带同一个 ID。Claude 的转录重放只有结束行，不带 ID。
 
 ## 错误与失败展示
 
@@ -577,6 +583,11 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 - 会话启动前就确认 Provider 自身未登录时，adapter 返回 `AgentSessionError::SignInRequired`：RPC 错误码为
   `provider_sign_in_required`，排队输入的失败说明、Provider 快照与额度页给出同一条登录提示。
   排队输入仍按启动重试处理，因为钥匙串可能稍后解锁。目前由 Antigravity 上报。
+- 启动原生进程失败时，按操作系统错误区分“程序不可用”和“Host 资源不足”：文件描述符、进程数或内存耗尽
+  （`EMFILE`、`ENFILE`、`EAGAIN`、`ENOMEM`）返回 `AgentSessionError::Failed`、分类为 `HostResources`，
+  不说明程序是否已安装；其余启动错误仍是 `Unavailable`。可用性探测本身要启动进程的 adapter
+  遇到资源不足时应让 `is_available` 返回错误，目录条目记为 `error` 而不是 `unavailable`；目前 Pi 这样处理
+  （[`spawn_failure`](../../crates/provider/native/src/diagnostics.rs)）。
 - 订阅额度拒绝只在轮次最终失败、没有后续排队输入且有可恢复身份时产生接力提示。优先使用
   adapter 上报的拒绝窗口。没有重置时间时，在关闭前限时读取该 Session 的用量，沿用账号退避，
   不用 Host 登录替代。多个适用窗口同时耗尽时取最晚的有效重置时间。仅有通用限流或余额错误时，

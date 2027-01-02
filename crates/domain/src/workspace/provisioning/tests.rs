@@ -1,4 +1,4 @@
-use super::{GithubClonePhase, GithubCloneProgress};
+use super::{GithubClonePhase, GithubCloneProgress, project_config_json};
 
 #[test]
 fn clone_progress_maps_each_phase_onto_the_overall_bar() {
@@ -48,5 +48,16 @@ fn clone_progress_clamps_out_of_range_percentages() {
     assert_eq!(
         GithubCloneProgress::new(GithubClonePhase::Receiving, Some(200)).overall_percent(),
         80
+    );
+}
+
+#[test]
+fn project_config_json_drops_only_a_leading_byte_order_mark() {
+    assert_eq!(project_config_json(b"\xEF\xBB\xBF{}"), b"{}");
+    assert_eq!(project_config_json(b"{}"), b"{}");
+    assert_eq!(project_config_json(b""), b"");
+    assert_eq!(
+        project_config_json("{\"a\":\"\u{feff}\"}".as_bytes()),
+        "{\"a\":\"\u{feff}\"}".as_bytes()
     );
 }

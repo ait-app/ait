@@ -462,6 +462,7 @@ Workspace，`project` 列与该 Workspace 同一项目键（`projectKey`）的�
 规则与取舍见 [ADR-338](../decisions/daemon/adr-338-agent-wait-notifications.md)。
 
 有调用者 Agent 的调用继承它的 cwd 和 Workspace 并记录父子关系；主机凭据的调用可发送 `X-Ait-Agent-Id: <agent-id>` 指明它。
+`terminal_create` 与 `terminal_list` 的相对 `cwd` 按调用者 Agent 的 cwd 解析；没有调用者 Agent 时仍须给绝对路径。
 传入另一个 `workspaceId` 可以将子 Agent 放在另一个 Workspace。需要隔离时先
 `workspace_create`，选择 `isolation: "worktree"`，再使用返回的 Workspace ID。
 不传 `path` 时，worktree 在给出 `projectId` 时从该 Project 的根目录切出，否则从调用者 cwd 所在仓库切出；
