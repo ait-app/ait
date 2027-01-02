@@ -391,6 +391,8 @@ Composer 的“功能”入口使用与模式选择相同的搜索下拉菜单�
 - 会话 lane 后台排空原生 session 时暂存 Agent 事件：先存入运行时观测，再按原顺序发出事件，
   最后唤醒完成等待者。因此收到事件后的独立读取已能看到事件所描述的控制字段；前台请求期间的事件
   不暂存（[ADR-1224](../decisions/providers/adr-1224-agent-events-after-committed-observations.md)）。
+  只处理了流式增量的排空不重建观测，最迟 250 ms 做一次完整提交
+  （[ADR-1292](../decisions/providers/adr-1292-observations-on-change.md)）。
 - 会话 lane 在排空事件与派发排队输入之后、提交状态之前，若无待处理的 lane 级请求或控制，通过
   `AgentManager::release_idle_sessions` 为完全空闲的已注册会话先持久化最新句柄，再调用
   `AgentSession::release_idle`（默认空操作）。支持会话恢复的 ACP adapter（Antigravity、MiniMax Code、
