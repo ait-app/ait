@@ -2,6 +2,8 @@
 //!
 //! Pure Agent values remain in `domain`; HTTP/WS transports belong to the host. This crate owns the bounded native Provider worker.
 
+#[cfg(test)]
+use criterion as _;
 mod installation;
 
 /// Complete crate-level service and its required composition inputs.
