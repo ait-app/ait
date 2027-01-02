@@ -30,6 +30,10 @@ impl Fixture {
             &executable,
             format!(
                 r#"#!/bin/sh
+if [ "$1 $2 $3 $4 $5" = "event listen --follow --resource https://github.com/acme/repo/pull/136" ]; then
+  echo '{{"type":"com.github.pull_request.state.changed.v1"}}'
+  exec cat "$0.fifo"
+fi
 if [ "$1 $2" = "pr view" ]; then
   printf 'read\n' >> '{root}/calls'
   response=$(cat '{root}/status.json')
@@ -531,4 +535,71 @@ fn workspace_runtime_reads_the_forge_again_after_a_push_without_waiting_out_its_
         !forge.dirty && forge.unchanged == 0,
         "the admitted read took the news and the backoff starts over"
     );
+}
+
+#[test]
+fn follow_reuses_directory_results_and_never_dispatches_stale_data_after_errors() {
+    let fixture = Fixture::new();
+    let cwd = fixture.repo.to_str().unwrap();
+    fixture.read(|forge| forge.pull_request.is_some());
+    assert_eq!(
+        fixture.source.follow_status(cwd, None).unwrap().status["number"],
+        136
+    );
+    assert_eq!(fixture.calls(), 1);
+    fs::write(fixture.root.path().join("fail"), "").unwrap();
+    expire(&fixture.source, &fixture.repo, true);
+    assert!(fixture.source.follow_status(cwd, None).is_none());
+    assert!(fixture.source.follow_status(cwd, None).is_none());
+    assert_eq!(fixture.calls(), 2);
+}
+
+#[tokio::test]
+async fn follow_event_refreshes_once_before_the_next_poll_and_releases_a_merged_pull() {
+    let fixture = Fixture::new();
+    assert!(
+        Command::new("mkfifo")
+            .arg(fixture.root.path().join("gh.fifo"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    let cwd = fixture.repo.to_str().unwrap();
+    let first = fixture.source.follow_status(cwd, None).unwrap();
+    let mut changes = first.changes.unwrap();
+    fixture.status(136, "MERGED", "COMPLETED", Some("SUCCESS"));
+    assert_eq!(
+        fixture.source.follow_status(cwd, None).unwrap().status["state"],
+        "open"
+    );
+    assert_eq!(fixture.calls(), 1);
+    tokio::time::timeout(Duration::from_secs(10), changes.changed())
+        .await
+        .unwrap()
+        .unwrap();
+    let at = *changes.borrow_and_update();
+    for _ in 0..2 {
+        let latest = fixture.source.follow_status(cwd, Some(at)).unwrap();
+        assert_eq!(latest.status["isMerged"], true);
+        assert!(latest.changes.is_none());
+    }
+    assert_eq!(fixture.calls(), 2);
+    assert_eq!(fixture.panel(true)["status"]["isMerged"], true);
+    assert_eq!(fixture.calls(), 2);
+}
+
+#[test]
+fn follow_event_displaces_a_pre_event_read_and_never_uses_stale_checks_on_error() {
+    let fixture = Fixture::new();
+    let cwd = fixture.repo.to_str().unwrap();
+    let source = &fixture.source;
+    assert!(source.follow_status(cwd, None).is_some());
+    let path = fixture.repo.canonicalize().unwrap();
+    let old = source.with_entry(&path, cwd, Entry::start_forge).unwrap();
+    let at = Instant::now();
+    fs::write(fixture.root.path().join("fail"), "").unwrap();
+    assert!(source.follow_status(cwd, Some(at)).is_none());
+    assert!(!old.current(&source.inner.cache.lock().unwrap()[&path]));
+    assert!(source.follow_status(cwd, Some(at)).is_none());
+    assert_eq!(fixture.calls(), 2);
 }

@@ -165,8 +165,10 @@ export const agentControls = {
   },
   backgroundTasks: {
     title: "Background tasks",
-    waitingPill: "Waiting ({{count}})",
-    activePill: "Background ({{count}})",
+    waitingPill_one: "{{count}} task waiting",
+    waitingPill_other: "{{count}} tasks waiting",
+    activePill_one: "{{count}} background task",
+    activePill_other: "{{count}} background tasks",
     waitingSingle: "Waiting on {{summary}}",
     waitingMultiple: "Waiting on {{count}} tasks · {{summary}}",
     daemon: "Daemon",

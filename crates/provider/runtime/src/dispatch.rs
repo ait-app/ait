@@ -69,6 +69,25 @@ pub async fn retire_workspaces(
     serde_json::from_value(value).map_err(|_| ErrorCode::AgentIo)
 }
 
+/// Hold all Agent work in `workspace_ids` while their files are replaced; see
+/// [`AgentExecution::pause_workspaces`](crate::service::agent_execution::AgentExecution::pause_workspaces).
+///
+/// # Returns
+/// The pause, which ends when it is dropped, or `None` when a turn runs there.
+///
+/// # Errors
+/// Returns registry, worker, or native close failures; nothing is paused then.
+pub async fn pause_workspaces(
+    state: &State,
+    workspace_ids: Vec<String>,
+) -> Result<Option<crate::service::agent_execution::WorkspacePause>, ErrorCode> {
+    state
+        .agent_execution
+        .pause_workspaces(workspace_ids)
+        .await
+        .map_err(Into::into)
+}
+
 /// Remaining composition work after provider dispatch has completed.
 pub enum Completion {
     /// Close requested Terminals after Agent closure, then send the combined response.

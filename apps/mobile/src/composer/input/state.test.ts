@@ -563,8 +563,28 @@ describe("composer state edges", () => {
     };
 
     expect(runMessageInputKeyboardAction("unknown-action" as never, actions)).toBe(false);
-    expect(runMessageInputKeyboardAction("voice-mute-toggle", actions)).toBe(true);
+  });
+
+  // The default key is a bare Space. Claiming it without a voice session to mute would keep
+  // Space from every focused button, checkbox and radio in the pane.
+  it("claims the mute shortcut only while realtime voice is active", () => {
+    const toggleRealtimeVoiceMute = vi.fn();
+    const actions = (isRealtimeVoiceActive: boolean) => ({
+      focusInput: vi.fn(),
+      isDictationRecording: () => false,
+      markTranscriptForSend: vi.fn(),
+      startDictation: vi.fn(),
+      confirmDictation: vi.fn(),
+      cancelDictation: vi.fn(),
+      toggleRealtimeVoice: vi.fn(),
+      isRealtimeVoiceActive,
+      toggleRealtimeVoiceMute,
+    });
+
+    expect(runMessageInputKeyboardAction("voice-mute-toggle", actions(false))).toBe(false);
     expect(toggleRealtimeVoiceMute).not.toHaveBeenCalled();
+    expect(runMessageInputKeyboardAction("voice-mute-toggle", actions(true))).toBe(true);
+    expect(toggleRealtimeVoiceMute).toHaveBeenCalledOnce();
   });
 
   it("stops nothing when realtime voice belongs to another agent", async () => {

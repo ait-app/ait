@@ -1,5 +1,5 @@
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo, type KeyboardEvent } from "react";
 import { View, Text, Pressable, type PressableStateCallbackType } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useIsCompactFormFactor } from "@/constants/layout";
@@ -68,6 +68,22 @@ function QuestionOptionRow({
   const handlePress = useCallback(() => {
     onToggle(qIndex, optIndex, multiSelect);
   }, [onToggle, qIndex, optIndex, multiSelect]);
+  // A radio and a checkbox are toggled with Space. react-native-web presses a focused element
+  // on Enter for every role, but on Space only for a button.
+  const webKeyboardProps = useMemo(
+    () =>
+      IS_WEB
+        ? {
+            onKeyDown: (event: KeyboardEvent) => {
+              if (event.key !== " " || isResponding) return;
+              // Space would also scroll the conversation.
+              event.preventDefault();
+              if (!event.repeat) handlePress();
+            },
+          }
+        : {},
+    [handlePress, isResponding],
+  );
 
   const pressableStyle = useCallback(
     ({ pressed, hovered }: PressableStateCallbackType & { hovered?: boolean }) => [
@@ -120,6 +136,7 @@ function QuestionOptionRow({
       accessibilityLabel={option.label}
       accessibilityState={accessibilityState}
       aria-checked={isSelected}
+      {...webKeyboardProps}
     >
       <View style={styles.optionItemContent}>
         <View style={controlStyle}>

@@ -34,6 +34,8 @@ workspace = true
 [dev-dependencies]
 # Drive the adapter through the runtime's execution worker and AgentManager test entry points.
 provider = { workspace = true, features = ["test-support"] }
+# Hold a conversation between the installed CLI and a loopback model.
+provider-native = { workspace = true, features = ["test-support"] }
 model.workspace = true
 persistence.workspace = true
 

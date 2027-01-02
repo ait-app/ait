@@ -66,10 +66,41 @@ export const workspaceStorage = {
     held: "Estas carpetas permanecen en el disco mientras haya otros espacios de trabajo en ellas. Sin ellos, al archivar se eliminan: {{names}}",
     unsaved:
       "Estos espacios de trabajo tienen cambios sin confirmar, que se eliminan con sus carpetas: {{names}}",
+    isolated:
+      "Estos espacios de trabajo son copias aisladas de carpetas. Los cambios que no se hayan aplicado a las carpetas originales se perderán: {{names}}",
     folders:
       "Estas carpetas se eliminan con todo su contenido, lo que incluye cada worktree con sus cambios sin confirmar y cualquier repositorio clonado allí con todas sus confirmaciones: {{names}}",
     repositories:
       "Estos son repositorios propios, no worktrees. Se eliminan con todas sus confirmaciones, incluidas las que nunca se enviaron: {{names}}",
     failed: "No se pudo archivar: {{names}}",
+  },
+  shared: {
+    title: "Almacenamiento compartido de espacios de trabajo",
+    subtitle: "{{workspaces}} espacio de trabajo usa almacenamiento deduplicado",
+    subtitlePlural: "{{workspaces}} espacios de trabajo usan almacenamiento deduplicado",
+    logicalTotal: "Tamaño lógico total",
+    physicalUsage: "Uso real en disco",
+    dedupSaved: "Ahorro por deduplicación",
+    dedupSavedWithPercent: "{{size}} ({{percent}}%)",
+    reclaimable: "Espacio recuperable",
+    needsCompactHint:
+      "Se recomienda compactar para recuperar el espacio de almacenamiento liberado.",
+    compact: "Compactar y recuperar espacio",
+    compacting: "Compactando…",
+    doctor: "Comprobación de estado",
+    checking: "Comprobando…",
+    sharedHint:
+      "Comparte almacenamiento deduplicado: archivar un espacio de trabajo no libera de inmediato todo su tamaño; compacta arriba para recuperar espacio",
+    compactFreed: "Compactación completada: {{freed}} liberados ({{before}} → {{after}}).",
+    compactAlreadyCompact:
+      "Compactación completada: el almacenamiento ya está compactado ({{after}}).",
+    compactBusy:
+      "Se omitieron {{busy}} espacio(s) de trabajo ocupados; cierra sesiones o terminales activos e inténtalo de nuevo.",
+    compactFreedWithBusy:
+      "{{freed}} liberados ({{before}} → {{after}}), {{busy}} espacio(s) de trabajo ocupados omitidos.",
+    doctorAllOk: "Comprobación de estado correcta.",
+    doctorIssues: "La comprobación de estado detectó problemas: {{details}}",
+    doctorIssuesUnspecified:
+      "La comprobación de estado detectó problemas. Consulta el registro del host para ver los detalles.",
   },
 };

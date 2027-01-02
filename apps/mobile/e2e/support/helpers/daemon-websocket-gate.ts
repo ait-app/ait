@@ -1,4 +1,6 @@
 import type { Page, WebSocketRoute } from "@playwright/test";
+import { createFrameReaders } from "./ait-frames";
+import { withoutHostQueue } from "./agent-message-gate";
 import { daemonWsRoutePattern } from "./daemon-port";
 
 export interface DirectoryBootstrapCounts {
@@ -17,6 +19,7 @@ interface ClientRequest {
   direction?: unknown;
   subscribe?: unknown;
   page?: { cursor?: unknown };
+  filter?: unknown;
   payload?: unknown;
   mode?: unknown;
   path?: unknown;
@@ -57,33 +60,18 @@ interface PendingServerMessageHold {
   blockAgentStreamFollowers?: boolean;
 }
 
-function readSessionMessage(message: string | Buffer): ClientRequest | null {
-  try {
-    const envelope = JSON.parse(typeof message === "string" ? message : message.toString()) as {
-      type?: unknown;
-      message?: ClientRequest;
-    };
-    return envelope.message ?? envelope;
-  } catch {
-    return null;
-  }
-}
-
-function readClientRequest(message: string | Buffer): ClientRequest | null {
-  if (typeof message !== "string") return null;
-  try {
-    const envelope = JSON.parse(message) as {
-      type?: unknown;
-      message?: ClientRequest;
-    };
-    return envelope.type === "session" ? (envelope.message ?? null) : envelope;
-  } catch {
-    return null;
-  }
-}
-
 function directoryForRequest(request: ClientRequest): keyof DirectoryBootstrapCounts | null {
+  // A scoped read for a newly mounted workspace does not bootstrap the global directory.
   if (request.page?.cursor) return null;
+  const filter = request.filter;
+  if (
+    filter &&
+    typeof filter === "object" &&
+    "workspaceIds" in filter &&
+    Array.isArray(filter.workspaceIds) &&
+    filter.workspaceIds.length
+  )
+    return null;
   if (request.type === "agent.list.request") return "agents";
   if (request.type === "workspace.list.request") return "workspaces";
   return null;
@@ -96,38 +84,20 @@ function stripAssistantMessageId(
 ): string | Buffer {
   if (!enabled || messageType !== "agent.stream" || typeof message !== "string") return message;
   const envelope = JSON.parse(message) as {
-    message?: { payload?: { event?: { type?: unknown; item?: Record<string, unknown> } } };
-    payload?: { event?: { type?: unknown; item?: Record<string, unknown> } };
+    params?: { event?: { type?: unknown; item?: Record<string, unknown> } };
   };
-  const event = (envelope.message?.payload ?? envelope.payload)?.event;
+  const event = envelope.params?.event;
   if (event?.type !== "timeline" || event.item?.type !== "assistant_message") return message;
   delete event.item.messageId;
-  return JSON.stringify(envelope);
-}
-
-function stripCanonicalSubmittedPrompts(
-  message: string | Buffer,
-  enabled: boolean,
-  messageType: unknown,
-): string | Buffer {
-  if (!enabled || messageType !== "status" || typeof message !== "string") return message;
-  const envelope = JSON.parse(message) as {
-    message?: { payload?: { status?: unknown; features?: Record<string, unknown> } };
-    payload?: { status?: unknown; features?: Record<string, unknown> };
-  };
-  const payload = envelope.message?.payload ?? envelope.payload;
-  if (payload?.status !== "server_info" || !payload.features) return message;
-  delete payload.features.canonicalSubmittedPrompts;
   return JSON.stringify(envelope);
 }
 
 function forceTimelineReset(message: string | Buffer, enabled: boolean): string | Buffer {
   if (!enabled || typeof message !== "string") return message;
   const envelope = JSON.parse(message) as {
-    message?: { payload?: Record<string, unknown> };
-    payload?: Record<string, unknown>;
+    result?: Record<string, unknown>;
   };
-  const payload = envelope.message?.payload ?? envelope.payload;
+  const payload = envelope.result;
   if (!payload) return message;
   payload.epoch = `playwright-reset-${Date.now()}`;
   payload.reset = true;
@@ -141,10 +111,9 @@ const TIMELINE_WRITER_CONFLICT_ERROR =
 function failTimelineResponse(message: string | Buffer, agentId: string | null): string | Buffer {
   if (!agentId || typeof message !== "string") return message;
   const envelope = JSON.parse(message) as {
-    message?: { payload?: Record<string, unknown> };
-    payload?: Record<string, unknown>;
+    result?: Record<string, unknown>;
   };
-  const payload = envelope.message?.payload ?? envelope.payload;
+  const payload = envelope.result;
   if (!payload || payload.agentId !== agentId) return message;
   payload.error = TIMELINE_WRITER_CONFLICT_ERROR;
   payload.entries = [];
@@ -157,10 +126,9 @@ function rewriteShellToolCommand(
 ): string | Buffer {
   if (!command || typeof message !== "string") return message;
   const envelope = JSON.parse(message) as {
-    message?: { payload?: { event?: { type?: unknown; item?: Record<string, unknown> } } };
-    payload?: { event?: { type?: unknown; item?: Record<string, unknown> } };
+    params?: { event?: { type?: unknown; item?: Record<string, unknown> } };
   };
-  const event = (envelope.message?.payload ?? envelope.payload)?.event;
+  const event = envelope.params?.event;
   if (event?.type !== "timeline" || event.item?.type !== "tool_call") return message;
   const detail = event.item.detail;
   if (!detail || typeof detail !== "object" || (detail as { type?: unknown }).type !== "shell") {
@@ -298,15 +266,17 @@ export async function installDaemonWebSocketGate(page: Page) {
   let acceptingConnections = true;
   let reconnectWithFreshClient = false;
   let suppressAgentStream = false;
+  let clientQueue = false;
+  let sendTurnStart = false;
   let forceTimelineEpochReset = false;
   let stripAssistantMessageIds = false;
-  let stripCanonicalSubmittedPromptsFeature = false;
   let shellToolCommandOverride: string | null = null;
   let failingTimelineAgentId: string | null = null;
   let holdingTimelineAgentId: string | null = null;
   const heldTimelineResponses: Array<() => void> = [];
   const heldTimelineResponseWaiters = new Set<() => void>();
   let heldClientRequestType: string | null = null;
+  let sendFailure: string | null = null;
   let heldClientRequest: { server: WebSocketRoute; message: string | Buffer } | null = null;
   let resolveHeldClientRequest: (() => void) | null = null;
   const pendingServerMessageHolds = new Map<string, PendingServerMessageHold>();
@@ -319,7 +289,7 @@ export async function installDaemonWebSocketGate(page: Page) {
   let blockedConnectionCount = 0;
   let blockedConnectionCountAtDrop = 0;
   const blockedConnectionWaiters = new Set<() => void>();
-  let latestServer: WebSocketRoute | null = null;
+  let requestTimeline: ((agentId: string) => void) | null = null;
   const directoryStarts: DirectoryRequestStartCounts = {
     subscribed: { agents: 0, workspaces: 0 },
     unsubscribed: { agents: 0, workspaces: 0 },
@@ -456,26 +426,48 @@ export async function installDaemonWebSocketGate(page: Page) {
 
     activeSockets.add(ws);
     const server = ws.connectToServer();
-    latestServer = server;
+    const frames = createFrameReaders();
+    requestTimeline = (agentId) => {
+      const message = JSON.stringify({
+        type: "request",
+        method: "agent.timeline.get.request",
+        request_id: `playwright-timeline-${Date.now()}`,
+        params: { agentId, direction: "tail", limit: 0, projection: "projected" },
+      });
+      frames.client(message);
+      server.send(message);
+    };
 
     ws.onMessage((message) => {
       if (!acceptingConnections) return;
       if (reconnectWithFreshClient && typeof message === "string") {
-        const hello = readClientRequest(message);
+        const hello = JSON.parse(message) as { type?: string; client_id?: string };
         if (hello?.type === "hello") {
-          const parsed = JSON.parse(message) as { clientId?: string };
-          parsed.clientId = `${parsed.clientId ?? "playwright"}-fresh-${Date.now()}`;
+          hello.client_id = `${hello.client_id ?? "playwright"}-fresh-${Date.now()}`;
           reconnectWithFreshClient = false;
-          server.send(JSON.stringify(parsed));
+          server.send(JSON.stringify(hello));
           return;
         }
       }
-      const request = readClientRequest(message);
+      const request = frames.client(message);
       recordClientRequest(request, clientRequestCounts, timelineRequestCounts, directoryStarts);
       if (typeof request?.type === "string") {
         const requests = clientRequests.get(request.type) ?? [];
         requests.push(request);
         clientRequests.set(request.type, requests);
+      }
+      if (request?.type === "agent.message.send.request" && sendFailure) {
+        // The caller must handle a correlated RPC failure without losing the active turn.
+        const rejection = JSON.stringify({
+          type: "error",
+          code: "operation_failed",
+          request_id: request.requestId,
+          message: sendFailure,
+        });
+        sendFailure = null;
+        frames.server(rejection);
+        ws.send(rejection);
+        return;
       }
       if (request?.type === heldClientRequestType) {
         heldClientRequest = { server, message };
@@ -501,7 +493,31 @@ export async function installDaemonWebSocketGate(page: Page) {
 
     server.onMessage((message) => {
       if (!acceptingConnections) return;
-      const serverMessage = readSessionMessage(message);
+      if (clientQueue) message = withoutHostQueue(message);
+      const serverMessage: ClientRequest | null = frames.server(message);
+      if (sendTurnStart && readAgentStreamItemType(serverMessage) === "user_message") {
+        // A local Codex turn doesn't repeat turn_started. Replay the adopted-turn
+        // notification for the same user event to test out-of-order delivery.
+        sendTurnStart = false;
+        const { params } = JSON.parse(message.toString());
+        const start = JSON.stringify({
+          type: "event",
+          method: "agent_stream",
+          params: {
+            agentId: params.agentId,
+            timestamp: params.timestamp,
+            subscriptionId: params.subscriptionId,
+            event: {
+              type: "turn_started",
+              provider: "codex",
+              turnId: params.event.turnId ?? params.event.item.turnId,
+            },
+          },
+        });
+        const parsed = frames.server(start);
+        recordServerMessage(parsed);
+        if (!holdServerMessage({ browser: ws, message: start, parsed })) ws.send(start);
+      }
       const fileMessage = serverMessage as ServerMessage | null;
       observeFileMessage(fileMessage);
       let outboundMessage = stripAssistantMessageId(
@@ -510,11 +526,6 @@ export async function installDaemonWebSocketGate(page: Page) {
         serverMessage?.type,
       );
       outboundMessage = rewriteShellToolCommand(outboundMessage, shellToolCommandOverride);
-      outboundMessage = stripCanonicalSubmittedPrompts(
-        outboundMessage,
-        stripCanonicalSubmittedPromptsFeature,
-        serverMessage?.type,
-      );
       const isTimelineResponse = serverMessage?.type === "agent.timeline.get.response";
       if (isTimelineResponse) {
         outboundMessage = failTimelineResponse(outboundMessage, failingTimelineAgentId);
@@ -546,6 +557,15 @@ export async function installDaemonWebSocketGate(page: Page) {
   });
 
   return {
+    simulateAdoptedTurn(): void {
+      sendTurnStart = true;
+    },
+    useLocalQueue(): void {
+      clientQueue = true;
+    },
+    rejectNextMessageSend(message: string): void {
+      sendFailure = message;
+    },
     waitForFileSubscription(path: string): Promise<void> {
       if (subscribedFilePaths.has(path)) return Promise.resolve();
       return new Promise((resolve) => fileSubscriptionWaiters.set(path, resolve));
@@ -742,26 +762,14 @@ export async function installDaemonWebSocketGate(page: Page) {
       }
     },
     requestTimelineTail(agentId: string): void {
-      if (!latestServer) throw new Error("No daemon WebSocket is connected");
-      latestServer.send(
-        JSON.stringify({
-          type: "session",
-          message: {
-            type: "agent.timeline.get.request",
-            agentId,
-            requestId: `playwright-timeline-${Date.now()}`,
-            direction: "tail",
-            limit: 0,
-            projection: "projected",
-          },
-        }),
-      );
+      if (!requestTimeline) throw new Error("No daemon WebSocket is connected");
+      requestTimeline(agentId);
     },
     getHeldTimelineLastItemType(): string | null {
       const heldServerMessage = heldServerMessages[0];
       if (!heldServerMessage) throw new Error("No held server message to inspect");
-      const response = readSessionMessage(heldServerMessage.message);
-      const payload = response?.payload;
+      const response = JSON.parse(heldServerMessage.message.toString()) as { result?: unknown };
+      const payload = response.result;
       if (!payload || typeof payload !== "object") return null;
       const entries = (payload as { entries?: unknown }).entries;
       if (!Array.isArray(entries)) return null;
@@ -774,10 +782,9 @@ export async function installDaemonWebSocketGate(page: Page) {
         throw new Error("No held text server message to truncate");
       }
       const envelope = JSON.parse(heldServerMessage.message) as {
-        message?: { payload?: Record<string, unknown> };
-        payload?: Record<string, unknown>;
+        result?: Record<string, unknown>;
       };
-      const payload = envelope.message?.payload ?? envelope.payload;
+      const payload = envelope.result;
       if (!payload) throw new Error("Held message has no payload");
       const entries = payload.entries;
       if (!Array.isArray(entries)) throw new Error("Held message is not a timeline response");
@@ -823,9 +830,6 @@ export async function installDaemonWebSocketGate(page: Page) {
     },
     setAssistantMessageIdsStripped(stripped: boolean): void {
       stripAssistantMessageIds = stripped;
-    },
-    setCanonicalSubmittedPromptsStripped(stripped: boolean): void {
-      stripCanonicalSubmittedPromptsFeature = stripped;
     },
     setShellToolCommandOverride(command: string | null): void {
       shellToolCommandOverride = command;

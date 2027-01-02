@@ -187,6 +187,34 @@ impl Bridge {
             && !self.task.is_finished()
     }
 
+    /// Whether observed harness events are still queued for host polling.
+    pub(crate) fn has_pending_events(&self) -> bool {
+        !self.events.is_empty()
+    }
+
+    /// Whether any verified native child is still observed as running.
+    pub(crate) fn has_running_children(&self) -> bool {
+        self.state
+            .lock()
+            .expect("harness state lock poisoned")
+            .children
+            .values()
+            .any(|child| {
+                child.descriptor["status"] == "running"
+                    && child.descriptor["observationState"] != "unknown"
+                    && child.descriptor["observationStale"] != true
+            })
+    }
+
+    /// Whether the root conversation still reports active background tasks or wait state.
+    pub(crate) fn has_active_background_tasks(&self) -> bool {
+        self.state
+            .lock()
+            .expect("harness state lock poisoned")
+            .background
+            .is_some()
+    }
+
     /// Resolve only a native-prefixed tool call independently observed in a verified child.
     pub(crate) fn requester(
         &self,

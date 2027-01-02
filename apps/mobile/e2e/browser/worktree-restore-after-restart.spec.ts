@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { metroTest as test } from "../support/fixtures";
+import { daemonTest as test } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import {
   createMockIdleAgent,
@@ -41,7 +41,11 @@ test.describe("Worktree restore after daemon restart", () => {
   test.describe.configure({ retries: 0, timeout: 180_000 });
 
   test.beforeEach(async () => {
-    daemon = await startIsolatedHostDaemon(`worktree-restart-${randomUUID()}`);
+    const codex = process.env.E2E_OFFLINE_CODEX_BIN;
+    if (!codex) throw new Error("The offline Codex fixture is required");
+    daemon = await startIsolatedHostDaemon(`worktree-restart-${randomUUID()}`, {
+      environment: { AIT_SERVER_CODEX_BIN: codex },
+    });
     serverId = daemon.serverId;
     client = await connectSeedClient({ port: daemon.port });
     worktreeClient = await connectNewWorkspaceDaemonClient({
@@ -96,12 +100,12 @@ test.describe("Worktree restore after daemon restart", () => {
     const worktreeSlug = `restart-restore-${randomUUID().slice(0, 8)}`;
 
     const project = await openProjectViaDaemon(worktreeClient, tempRepo.path);
-    createdProjectIds.add(project.projectKey);
+    createdProjectIds.add(project.projectId);
     const worktree = await createWorktreeViaDaemon(worktreeClient, {
       cwd: tempRepo.path,
       slug: worktreeSlug,
     });
-    createdProjectIds.add(worktree.projectKey);
+    createdProjectIds.add(worktree.projectId);
     createdWorktreeDirectories.add(worktree.workspaceDirectory);
 
     writeFileSync(join(worktree.workspaceDirectory, "restart-change.txt"), "persisted base\n");

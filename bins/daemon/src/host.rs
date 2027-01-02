@@ -6,10 +6,13 @@ use anyhow::Context;
 mod agent_notices;
 mod bot;
 mod follow;
+mod github;
 mod hub;
+mod layerfs_upkeep;
 #[cfg(unix)]
 mod mcp_socket;
 mod notifications;
+mod pr_follow;
 mod push;
 mod schedule;
 mod voice;
@@ -22,7 +25,8 @@ use filesystem::files::service::files::Files;
 use filesystem::forge::local::{forge::LocalForge, github_projects::LocalGithubProjects};
 use filesystem::forge::service::Forge;
 use filesystem::git::local::{
-    checkout::LocalCheckout, provisioning::LocalDirectorySource, worktrees::LocalManagedWorktrees,
+    checkout::LocalCheckout, provisioning::LocalDirectorySource, turn_changes::GitTurnChanges,
+    worktrees::LocalManagedWorktrees,
 };
 use filesystem::git::service::checkout::Checkout;
 use filesystem::git::service::git_fetch::changes::CheckoutChanges;
@@ -84,6 +88,8 @@ pub(super) struct Server {
     usage_ledger: Option<Arc<SqliteUsageLedger>>,
     /// Agent records closed, with their deferred status written, before the lease is released.
     agent_status: FileBackedAgentRuntimeRegistry,
+    /// Background `LayerFS` worktree upkeep task, stopped cleanly on shutdown or drop.
+    layerfs_upkeep: layerfs_upkeep::Handle,
 }
 
 /// Process-owned listener and data-directory lease, retained across runtime restarts and diagnostics.
@@ -177,33 +183,31 @@ impl Server {
             None => None,
         };
         let launch_instance = instance.clone();
-        let (services, sources, device, usage_ledger, agent_status) =
-            tokio::task::spawn_blocking(move || {
-                let device =
-                    crate::device::load_state(&config.data_dir, launch_instance.server_id)?;
-                let usage_ledger = open_usage_ledger(&config.data_dir);
-                let (mut services, sources, agent_status) = compose_services(
-                    &config,
-                    address,
-                    &launch_instance,
-                    launch_agent_tokens,
-                    usage_ledger.as_ref(),
-                )?;
-                if let Some(diagnostics) = diagnostics {
-                    let mut dependencies = services.metadata.into_dependencies();
-                    dependencies.daemon = dependencies.daemon.with_diagnostics(diagnostics);
-                    services.metadata = metadata::Service::new(dependencies);
-                }
-                Ok::<_, anyhow::Error>((services, sources, device, usage_ledger, agent_status))
-            })
-            .await
-            .context("join server initialization")??;
+        let (composed, device, usage_ledger) = tokio::task::spawn_blocking(move || {
+            let device = crate::device::load_state(&config.data_dir, launch_instance.server_id)?;
+            let usage_ledger = open_usage_ledger(&config.data_dir);
+            let mut composed = compose_services(
+                &config,
+                address,
+                &launch_instance,
+                launch_agent_tokens,
+                usage_ledger.as_ref(),
+            )?;
+            if let Some(diagnostics) = diagnostics {
+                let mut dependencies = composed.services.metadata.into_dependencies();
+                dependencies.daemon = dependencies.daemon.with_diagnostics(diagnostics);
+                composed.services.metadata = metadata::Service::new(dependencies);
+            }
+            Ok::<_, anyhow::Error>((composed, device, usage_ledger))
+        })
+        .await
+        .context("join server initialization")??;
         let mut api = Api::new(
             address,
             instance.server_id.to_string(),
             instance.instance_id.to_string(),
             token,
-            services,
+            composed.services,
         )?
         .with_agent_tokens(agent_tokens)?
         .with_browser_origins(web_origins)?
@@ -223,12 +227,13 @@ impl Server {
         api.set_publication_control(managed.handle())?;
         let publication = hub::start(
             &api,
-            sources,
+            composed.sources,
             &data_dir,
             instance.clone(),
             hub_notifications,
         )
         .await?;
+        composed.follower.start(api.clone());
         Ok(Self {
             listener,
             #[cfg(unix)]
@@ -238,7 +243,8 @@ impl Server {
             managed,
             publication,
             usage_ledger,
-            agent_status,
+            agent_status: composed.agent_status,
+            layerfs_upkeep: composed.layerfs_upkeep,
         })
     }
 
@@ -262,6 +268,7 @@ impl Server {
             publication,
             usage_ledger,
             agent_status,
+            layerfs_upkeep,
         } = self;
         let cancel = tokio_util::sync::CancellationToken::new();
         let manager_cancel = cancel.clone();
@@ -323,6 +330,7 @@ impl Server {
         }
         .await;
         cancel.cancel();
+        layerfs_upkeep.cancel();
         let manager_result = match tokio::time::timeout(Duration::from_secs(15), manager).await {
             Ok(joined) => joined.context("join publication manager"),
             Err(_) => Err(anyhow::anyhow!(
@@ -374,12 +382,15 @@ async fn persist_agent_status(agent_status: FileBackedAgentRuntimeRegistry, fini
         Err(_) => tracing::error!("Agent status write did not complete"),
     }
 }
-/// Installed services, Hub publication sources and the Agent registry the host closes on exit.
-type ComposedServices = (
-    Services,
-    hub::sources::Sources,
-    FileBackedAgentRuntimeRegistry,
-);
+
+/// Services and lifecycle handles assembled before the API starts accepting requests.
+struct ComposedServices {
+    services: Services,
+    sources: hub::sources::Sources,
+    agent_status: FileBackedAgentRuntimeRegistry,
+    layerfs_upkeep: layerfs_upkeep::Handle,
+    follower: pr_follow::Follower,
+}
 
 fn compose_services(
     config: &Config,
@@ -398,39 +409,33 @@ fn compose_services(
         names: workspace_names,
         presets: provider_presets,
     } = compose_providers(&config.data_dir, &storage, &adapters, usage_ledger);
-    let WorkspaceServices {
-        automation: workspace_automation,
-        state: workspace_state,
-        recovery: workspace_recovery,
-        storage: workspace_storage,
-        worktrees,
-    } = compose_workspace_services(&adapters, &storage, &server_id);
-    let worktrees = Arc::new(Mutex::new(
-        worktrees.with_workspace_names(Arc::new(workspace_names.clone())),
-    ));
+    let (workspace, upkeep) =
+        compose_workspace_services(&adapters, &storage, &server_id, &workspace_names);
     let (agent_mcp, scopes) = compose_agent_mcp(address, agent_tokens, &adapters.config);
     let daemon = compose_daemon(adapters.config.clone(), address, &server_id)?;
-    let workspace_automation = Arc::new(Mutex::new(workspace_automation));
     let timeline = open_timeline(&config.data_dir)?;
     let terminals = compose_terminals(&config.data_dir, &storage);
-    let (directory, forge) = compose_directory(
+    let (agent_activity, terminal_activity, layerfs_upkeep) =
+        compose_layerfs_upkeep(upkeep, &storage, &timeline, &terminals);
+    let (directory, runtime) = compose_active_directory(
         config,
         &adapters,
-        &storage.projects,
-        &storage.workspaces,
+        &storage,
         server_id,
-        (storage.changes.clone(), storage.checkout_changes.clone()),
+        DirectoryHooks {
+            worktrees: &workspace.worktrees,
+            workspace_names: &workspace_names,
+            activities: [agent_activity, terminal_activity],
+        },
     )?;
-    let directory = directory
-        .with_worktrees(Arc::new(WorkspaceWorktrees::new(worktrees.clone())))
-        .with_workspace_names(workspace_names.clone())
-        .with_activity_source(Arc::new(
-            AgentWorkspaceAttention::new(Box::new(storage.agents.clone()))
-                .with_timeline(timeline.clone()),
-        ))
-        .with_activity_source(Arc::new(terminals.activity_source()));
     let agent_execution = compose_provider(
-        (storage.agents.clone(), timeline, agent_mcp, usage_ledger),
+        (
+            storage.agents.clone(),
+            timeline.clone(),
+            agent_mcp,
+            usage_ledger,
+            adapters.turn_changes(),
+        ),
         (&storage.workspaces, &storage.projects, &config.data_dir),
         instance,
         providers,
@@ -438,7 +443,7 @@ fn compose_services(
             directory.clone(),
             summary_generator.clone(),
             workspace_names.clone(),
-            workspace_automation.clone(),
+            workspace.automation.clone(),
             provider_presets,
         ),
     )?;
@@ -446,10 +451,84 @@ fn compose_services(
         config,
         &agent_execution,
         (&storage.workspaces, &storage.projects, &storage.agents),
-        (&directory, &worktrees, scopes, &adapters),
+        (&directory, &workspace.worktrees, scopes, &adapters),
     )?;
-    let filesystem = compose_filesystem(config, &storage, forge, &adapters);
-    let metadata = metadata::Service::new(metadata::Dependencies {
+    let filesystem = compose_filesystem(config, &storage, &runtime, &adapters);
+    let follower = pr_follow::Follower {
+        config: adapters.config,
+        forge: adapters.forge,
+        workspaces: storage.workspaces.clone(),
+        agents: storage.agents.clone(),
+        execution: agent_execution.clone(),
+        timeline,
+        runtime,
+    };
+    let metadata = compose_metadata(
+        config,
+        &storage,
+        daemon,
+        directory,
+        workspace_names,
+        workspace,
+    )?;
+    let provider = provider::Service::new(provider::Dependencies {
+        execution: agent_execution.clone(),
+        summary_generator,
+        skills,
+    });
+    let voice = voice::compose(agent_execution, &config.data_dir)?;
+    let services = Services {
+        bot: bots,
+        metadata,
+        filesystem,
+        provider,
+        schedule: schedules,
+        browser: Broker::default(),
+        voice,
+        terminal: terminals,
+        wait_observer,
+    };
+    Ok(ComposedServices {
+        services,
+        sources: storage.publication_sources(),
+        agent_status: storage.agents,
+        layerfs_upkeep,
+        follower,
+    })
+}
+
+struct DirectoryHooks<'a> {
+    worktrees: &'a Arc<Mutex<Worktrees>>,
+    workspace_names: &'a WorkspaceNames,
+    activities: [Arc<dyn model::workspace::attention::WorkspaceActivitySource>; 2],
+}
+
+fn compose_active_directory(
+    config: &Config,
+    adapters: &LocalAdapters,
+    storage: &Registries,
+    server_id: String,
+    hooks: DirectoryHooks<'_>,
+) -> anyhow::Result<(Directory, WorkspaceRuntime)> {
+    let (directory, runtime) = compose_directory(config, adapters, storage, server_id)?;
+    let mut directory = directory
+        .with_worktrees(Arc::new(WorkspaceWorktrees::new(hooks.worktrees.clone())))
+        .with_workspace_names(hooks.workspace_names.clone());
+    for activity in hooks.activities {
+        directory = directory.with_activity_source(activity);
+    }
+    Ok((directory, runtime))
+}
+
+fn compose_metadata(
+    config: &Config,
+    storage: &Registries,
+    daemon: Daemon,
+    directory: Directory,
+    workspace_names: WorkspaceNames,
+    workspace: WorkspaceServices,
+) -> anyhow::Result<metadata::Service> {
+    Ok(metadata::Service::new(metadata::Dependencies {
         workspace_names,
         push_tokens: compose_push(&config.data_dir, Arc::new(storage.agents.clone()))?,
         daemon,
@@ -460,31 +539,12 @@ fn compose_services(
         directory,
         workspace_labels: compose_workspace_labels(config, &storage.workspaces)?,
         workspace_notepads: compose_workspace_notepads(config, &storage.workspaces),
-        workspace_automation,
-        workspace_state,
-        worktrees,
-        workspace_recovery,
-        workspace_storage,
-    });
-    Ok((
-        Services {
-            bot: bots,
-            metadata,
-            filesystem,
-            provider: provider::Service::new(provider::Dependencies {
-                execution: agent_execution.clone(),
-                summary_generator,
-                skills,
-            }),
-            schedule: schedules,
-            browser: Broker::default(),
-            voice: voice::compose(agent_execution, &config.data_dir)?,
-            terminal: terminals,
-            wait_observer,
-        },
-        storage.publication_sources(),
-        storage.agents,
-    ))
+        workspace_automation: workspace.automation,
+        workspace_state: workspace.state,
+        worktrees: workspace.worktrees,
+        workspace_recovery: workspace.recovery,
+        workspace_storage: workspace.storage,
+    }))
 }
 
 /// Rebuild input activity that deferred `agents.json` writes lost in a crash, then persist it.
@@ -643,9 +703,13 @@ fn compose_agent_notices(
 fn compose_filesystem(
     config: &Config,
     storage: &Registries,
-    forge: Forge,
+    runtime: &WorkspaceRuntime,
     adapters: &LocalAdapters,
 ) -> filesystem::Service {
+    let forge = runtime
+        .forge_service(Box::new(adapters.forge.clone()))
+        .with_review_cache(&config.data_dir)
+        .with_workspaces(Arc::new(storage.workspaces.clone()));
     let (checkout, git_fetch) = compose_git(adapters, &storage.workspaces);
     let git_fetch = git_fetch
         .with_agent_turns(Arc::new(storage.agents.clone()))
@@ -750,9 +814,20 @@ impl LocalAdapters {
             checkout: LocalCheckout::new(worktrees.clone())
                 .with_daemon_config(Arc::new(config.clone())),
             config,
-            forge: LocalForge::new(),
+            forge: github::forge(),
             worktrees,
         }
+    }
+
+    /// The managed worktrees with live configuration.
+    fn managed_worktrees(&self) -> LocalManagedWorktrees {
+        LocalManagedWorktrees::new(self.worktrees.clone(), Arc::new(self.forge.clone()))
+            .with_daemon_config(Arc::new(self.config.clone()))
+    }
+
+    /// The working tree change observer wired to live managed worktrees.
+    fn turn_changes(&self) -> GitTurnChanges {
+        GitTurnChanges::default().with_worktrees(self.managed_worktrees())
     }
 }
 
@@ -768,57 +843,75 @@ fn compose_git(
     (checkout, fetch)
 }
 
+struct UpkeepHooks {
+    managed_worktrees: LocalManagedWorktrees,
+    automation: LocalWorkspaceAutomation,
+    automation_changes: model::changes::Changes,
+}
+
 struct WorkspaceServices {
-    automation: WorkspaceAutomation,
+    automation: Arc<Mutex<WorkspaceAutomation>>,
     state: WorkspaceState,
     recovery: WorkspaceRecovery,
     storage: WorkspaceStorage,
-    worktrees: Worktrees,
+    worktrees: Arc<Mutex<Worktrees>>,
 }
 
 fn compose_workspace_services(
     adapters: &LocalAdapters,
     storage: &Registries,
     server_id: &str,
-) -> WorkspaceServices {
-    let managed =
-        LocalManagedWorktrees::new(adapters.worktrees.clone(), Arc::new(adapters.forge.clone()))
-            .with_daemon_config(Arc::new(adapters.config.clone()));
-    let worktrees = compose_worktrees(
-        managed.clone(),
-        &storage.projects,
-        &storage.workspaces,
-        server_id,
-    );
-    let workspace_automation = WorkspaceAutomation::new(
+    workspace_names: &WorkspaceNames,
+) -> (WorkspaceServices, UpkeepHooks) {
+    let managed = adapters.managed_worktrees();
+    let worktrees = Arc::new(Mutex::new(
+        compose_worktrees(
+            managed.clone(),
+            &storage.projects,
+            &storage.workspaces,
+            server_id,
+        )
+        .with_workspace_names(Arc::new(workspace_names.clone())),
+    ));
+    let automation_changes = model::changes::Changes::default();
+    let automation_runtime = LocalWorkspaceAutomation::new(Arc::new(LocalProjectConfigStore))
+        .with_activity_changes(automation_changes.clone());
+    let workspace_automation = Arc::new(Mutex::new(WorkspaceAutomation::new(
         Box::new(storage.workspaces.clone()),
-        Box::new(LocalWorkspaceAutomation::new(Arc::new(
-            LocalProjectConfigStore,
-        ))),
-    );
+        Box::new(automation_runtime.clone()),
+    )));
     let workspace_state = WorkspaceState::new(
         Box::new(AgentWorkspaceAttention::new(Box::new(
             storage.agents.clone(),
         ))),
         Box::new(storage.workspaces.clone()),
     );
+    let shared_storage = Arc::new(managed.clone());
     let workspace_storage = WorkspaceStorage::new(
         Box::new(storage.workspaces.clone()),
         Box::new(managed.clone()),
-        Arc::new(LocalDirectoryMeter::default()),
-    );
+        Arc::new(LocalDirectoryMeter::default().with_shared_storage(shared_storage.clone())),
+    )
+    .with_shared_storage(shared_storage);
     let workspace_recovery = WorkspaceRecovery::new(
         Box::new(storage.workspaces.clone()),
         Box::new(storage.projects.clone()),
-        Box::new(managed),
+        Box::new(managed.clone()),
     );
-    WorkspaceServices {
-        automation: workspace_automation,
-        state: workspace_state,
-        recovery: workspace_recovery,
-        storage: workspace_storage,
-        worktrees,
-    }
+    (
+        WorkspaceServices {
+            automation: workspace_automation,
+            state: workspace_state,
+            recovery: workspace_recovery,
+            storage: workspace_storage,
+            worktrees,
+        },
+        UpkeepHooks {
+            managed_worktrees: managed,
+            automation: automation_runtime,
+            automation_changes,
+        },
+    )
 }
 
 struct ProviderSetup {
@@ -880,17 +973,15 @@ fn compose_providers(
 fn compose_directory(
     config: &Config,
     adapters: &LocalAdapters,
-    project_registry: &FileBackedProjectRegistry,
-    workspace_registry: &FileBackedWorkspaceRegistry,
+    storage: &Registries,
     server_id: String,
-    (changes, checkout_changes): (model::changes::Changes, CheckoutChanges),
-) -> anyhow::Result<(Directory, Forge)> {
+) -> anyhow::Result<(Directory, WorkspaceRuntime)> {
     let creations =
         persistence::storage::creation::open(&data_layout::creation_receipts(&config.data_dir))
             .map_err(|_| anyhow::anyhow!("initialize creation receipts"))?;
     let directory = Directory::new(DirectoryDependencies {
-        projects: Box::new(project_registry.clone()),
-        workspaces: Box::new(workspace_registry.clone()),
+        projects: Box::new(storage.projects.clone()),
+        workspaces: Box::new(storage.workspaces.clone()),
         source: Box::new(LocalDirectorySource),
         config_store: Box::new(LocalProjectConfigStore),
         icon_store: Box::new(LocalProjectIconStore::new(
@@ -899,20 +990,22 @@ fn compose_directory(
         )),
         server_id,
     })
-    .with_changes(changes)
+    .with_changes(storage.changes.clone())
     .with_creations(creations);
     // Checkout facts wake only Workspace directory observers, not Agent or Hub projections.
     let runtime = WorkspaceRuntime::new(
         Box::new(adapters.checkout.clone()),
         Box::new(adapters.forge.clone()),
     )
-    .with_checkout_changes(checkout_changes);
+    .with_checkout_changes(storage.checkout_changes.clone());
     let runtime = match directory.workspace_changes() {
         Some(workspace_changes) => runtime.with_changes(workspace_changes),
         None => runtime,
     };
-    let forge = runtime.forge_service(Box::new(adapters.forge.clone()));
-    Ok((directory.with_runtime_source(Arc::new(runtime)), forge))
+    Ok((
+        directory.with_runtime_source(Arc::new(runtime.clone())),
+        runtime,
+    ))
 }
 
 /// How long daemon startup waits for `LayerFS` worktrees to be mounted again.
@@ -927,7 +1020,6 @@ fn compose_worktrees(
     managed.remount_worktrees_within(STARTUP_REMOUNT_LIMIT);
     adopt_saved_bases(&managed, workspaces);
     purge_removed_worktrees(managed.clone());
-    sync_layerfs_worktrees(managed.clone());
     let worktrees = Worktrees::new(
         Box::new(projects.clone()),
         Box::new(workspaces.clone()),
@@ -939,6 +1031,37 @@ fn compose_worktrees(
     worktrees
 }
 
+/// Shared Workspace activity sources and the background `LayerFS` upkeep handle built from them.
+type UpkeepSources = (
+    Arc<dyn model::workspace::attention::WorkspaceActivitySource>,
+    Arc<dyn model::workspace::attention::WorkspaceActivitySource>,
+    layerfs_upkeep::Handle,
+);
+
+fn compose_layerfs_upkeep(
+    hooks: UpkeepHooks,
+    storage: &Registries,
+    timeline: &provider::storage::timeline::Timeline,
+    terminals: &terminal::service::Terminals,
+) -> UpkeepSources {
+    let agent_activity: Arc<dyn model::workspace::attention::WorkspaceActivitySource> = Arc::new(
+        AgentWorkspaceAttention::new(Box::new(storage.agents.clone()))
+            .with_timeline(timeline.clone()),
+    );
+    let terminal_activity: Arc<dyn model::workspace::attention::WorkspaceActivitySource> =
+        Arc::new(terminals.activity_source());
+    let handle = layerfs_upkeep::spawn(layerfs_upkeep::UpkeepDependencies {
+        managed: hooks.managed_worktrees,
+        workspaces: Arc::new(storage.workspaces.clone()),
+        agents: Arc::new(storage.agents.clone()),
+        activity_sources: vec![agent_activity.clone(), terminal_activity.clone()],
+        automation: hooks.automation,
+        directory_changes: storage.changes.subscribe(),
+        automation_changes: hooks.automation_changes.subscribe(),
+    });
+    (agent_activity, terminal_activity, handle)
+}
+
 /// Delete, on a background thread, archived checkouts an earlier run did not finish deleting.
 fn purge_removed_worktrees(managed: LocalManagedWorktrees) {
     let spawned = std::thread::Builder::new()
@@ -946,25 +1069,6 @@ fn purge_removed_worktrees(managed: LocalManagedWorktrees) {
         .spawn(move || managed.purge_removed());
     if let Err(error) = spawned {
         tracing::warn!(%error, "could not start trashed worktree purge");
-    }
-}
-
-/// Periodically run built-in `LayerFS` worktree checkpointing and idle Store compaction.
-fn sync_layerfs_worktrees(managed: LocalManagedWorktrees) {
-    const INTERVAL: Duration = Duration::from_secs(120);
-    let spawned = std::thread::Builder::new()
-        .name("worktree-layerfs-sync".to_owned())
-        .spawn(move || {
-            let (_tx, rx) = std::sync::mpsc::channel::<()>();
-            while matches!(
-                rx.recv_timeout(INTERVAL),
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-            ) {
-                managed.sync_worktrees();
-            }
-        });
-    if let Err(error) = spawned {
-        tracing::warn!(%error, "could not start layerfs worktree sync loop");
     }
 }
 
@@ -1048,6 +1152,7 @@ fn compose_provider(
         provider::storage::timeline::Timeline,
         AgentMcp,
         Option<&Arc<SqliteUsageLedger>>,
+        GitTurnChanges,
     ),
     registries: (
         &FileBackedWorkspaceRegistry,
@@ -1065,7 +1170,7 @@ fn compose_provider(
     ),
 ) -> anyhow::Result<AgentExecution> {
     let (directory, generator, names, workspace_automation, presets) = metadata;
-    let (agent_runtime_registry, timeline, mcp, usage_ledger) = agent_runtime;
+    let (agent_runtime_registry, timeline, mcp, usage_ledger, turn_changes) = agent_runtime;
     recover_agent_status(&agent_runtime_registry, &timeline);
     let (workspace_registry, project_registry, data_dir) = registries;
     let mut manager = AgentManager::new(Box::new(agent_runtime_registry.clone()))
@@ -1075,9 +1180,7 @@ fn compose_provider(
         .with_timeline(timeline)
         .with_creations(directory.creations())
         .with_summary_generation(generator)
-        .with_turn_changes(Arc::new(
-            filesystem::git::local::turn_changes::GitTurnChanges::default(),
-        ))
+        .with_turn_changes(Arc::new(turn_changes))
         .with_workspace_names(Arc::new(names))
         .with_workspaces(Arc::new(workspace_registry.clone()))
         .with_data_directory(data_dir.to_path_buf())

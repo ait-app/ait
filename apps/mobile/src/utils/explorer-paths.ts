@@ -5,31 +5,34 @@ interface BuildAbsoluteExplorerPathInput {
   entryPath: string;
 }
 
+/**
+ * Joins an explorer entry path to its workspace root. The entry path is used as given: a name
+ * may begin or end with whitespace, and trimming it would name a different file.
+ */
 export function buildAbsoluteExplorerPath({
   workspaceRoot,
   entryPath,
 }: BuildAbsoluteExplorerPathInput): string {
   const trimmedWorkspaceRoot = workspaceRoot.trim();
   const normalizedWorkspaceRoot = trimmedWorkspaceRoot.replace(/[\\/]+$/, "");
-  const normalizedEntryPath = entryPath.trim();
   const isFilesystemRoot = !normalizedWorkspaceRoot && trimmedWorkspaceRoot.startsWith("/");
 
   if (!normalizedWorkspaceRoot && !isFilesystemRoot) {
-    return normalizedEntryPath;
+    return entryPath;
   }
 
   const workspaceRootPath = isFilesystemRoot ? "/" : normalizedWorkspaceRoot;
 
-  if (!normalizedEntryPath || normalizedEntryPath === ".") {
+  if (!entryPath || entryPath === ".") {
     return workspaceRootPath;
   }
 
-  if (isAbsolutePath(normalizedEntryPath)) {
-    return normalizedEntryPath;
+  if (isAbsolutePath(entryPath)) {
+    return entryPath;
   }
 
   const separator = normalizedWorkspaceRoot.includes("\\") ? "\\" : "/";
-  const segments = normalizedEntryPath.split(/[\\/]+/).filter(Boolean);
+  const segments = entryPath.split(/[\\/]+/).filter(Boolean);
   if (segments.length === 0) {
     return workspaceRootPath;
   }

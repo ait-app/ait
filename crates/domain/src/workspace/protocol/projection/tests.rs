@@ -22,6 +22,25 @@ fn project(kind: PersistedProjectKind) -> PersistedProjectRecord {
 }
 
 #[test]
+fn follower_receipts_stay_in_storage_and_out_of_workspace_descriptors() {
+    let mut record = workspace(PersistedWorkspaceKind::Worktree);
+    let github = record.github.get_or_insert_default();
+    github.archive_at = Some(10);
+    github.delivered.push("failure|pr|head".into());
+    github
+        .repair_heads
+        .entry("pr".into())
+        .or_default()
+        .insert("head".into());
+    let stored = serde_json::to_value(&record).unwrap();
+    assert_eq!(stored["github"]["repairHeads"]["pr"], json!(["head"]));
+    let public = serde_json::to_value(workspace_descriptor(&record, None)).unwrap();
+    assert_eq!(public["github"]["archiveAt"], 10);
+    assert!(public["github"].get("delivered").is_none());
+    assert!(public["github"].get("repairHeads").is_none());
+}
+
+#[test]
 fn descriptors_preserve_custom_fields_and_managed_worktree_placement() {
     let project = project(PersistedProjectKind::Git);
     let descriptor = project_descriptor(&project);
@@ -146,4 +165,30 @@ fn descriptors_list_super_workspace_members_without_their_host_placement() {
     );
     let decoded: WorkspaceDescriptorPayload = serde_json::from_value(wire).unwrap();
     assert_eq!(decoded.super_workspace, descriptor.super_workspace);
+}
+
+#[test]
+fn descriptors_name_the_original_of_an_isolated_directory_and_no_branch() {
+    let project = project(PersistedProjectKind::NonGit);
+    let record = workspace(PersistedWorkspaceKind::Directory);
+
+    let descriptor = workspace_descriptor(&record, Some(&project));
+    let wire = serde_json::to_value(&descriptor).unwrap();
+
+    assert_eq!(wire["workspaceKind"], "directory");
+    assert_eq!(wire["projectKind"], "non_git");
+    assert_eq!(wire["worktreeSlug"], "feature");
+    assert_eq!(
+        wire["isolatedDirectory"],
+        json!({"sourceDirectory": "/main"})
+    );
+    assert!(wire.get("initialBranch").is_none());
+    let decoded: WorkspaceDescriptorPayload = serde_json::from_value(wire).unwrap();
+    assert_eq!(decoded.isolated_directory, descriptor.isolated_directory);
+
+    let worktree = workspace(PersistedWorkspaceKind::Worktree);
+    assert_eq!(
+        workspace_descriptor(&worktree, None).isolated_directory,
+        None
+    );
 }

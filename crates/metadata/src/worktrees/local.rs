@@ -7,7 +7,9 @@ use std::io::ErrorKind;
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use model::workspace::worktrees::SharedWorkspaceStorage;
 use tokio_util::sync::CancellationToken;
 
 use crate::worktrees::ports::storage::{DirectoryMeter, DirectoryUsage, MeterError};
@@ -21,16 +23,30 @@ const CANCELLATION_INTERVAL: usize = 256;
 const BLOCK_BYTES: u64 = 512;
 
 /// Directory walk that stays on one filesystem and never follows symbolic links.
+///
+/// When configured with a shared storage adapter, workspaces backed by a shared pool report their
+/// logical size from that adapter instead of being walked.
 #[derive(Debug)]
 pub struct LocalDirectoryMeter {
     entry_budget: usize,
+    shared_storage: Option<Arc<dyn SharedWorkspaceStorage>>,
 }
 
 impl Default for LocalDirectoryMeter {
     fn default() -> Self {
         Self {
             entry_budget: ENTRY_BUDGET,
+            shared_storage: None,
         }
+    }
+}
+
+impl LocalDirectoryMeter {
+    /// Attach a shared storage adapter so workspaces backed by a shared pool are not walked.
+    #[must_use]
+    pub fn with_shared_storage(mut self, shared_storage: Arc<dyn SharedWorkspaceStorage>) -> Self {
+        self.shared_storage = Some(shared_storage);
+        self
     }
 }
 
@@ -40,6 +56,31 @@ impl DirectoryMeter for LocalDirectoryMeter {
         path: &Path,
         cancellation: &CancellationToken,
     ) -> Result<DirectoryUsage, MeterError> {
+        if cancellation.is_cancelled() {
+            return Err(MeterError::Stopped);
+        }
+        if let Some(shared_storage) = &self.shared_storage {
+            match shared_storage.workspace_usage(path) {
+                Ok(Some(usage)) => {
+                    return Ok(DirectoryUsage {
+                        bytes: usage.logical_bytes,
+                        truncated: false,
+                        shared_pool: Some(usage.pool),
+                    });
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(
+                        path = %path.display(),
+                        %error,
+                        "shared storage usage failed; falling back to directory walk"
+                    );
+                }
+            }
+            if cancellation.is_cancelled() {
+                return Err(MeterError::Stopped);
+            }
+        }
         // The Workspace path itself may be a link to its directory; links below it are not
         // followed.
         let root = std::fs::metadata(path).map_err(|error| unavailable(&error))?;
@@ -51,6 +92,7 @@ impl DirectoryMeter for LocalDirectoryMeter {
         let mut usage = DirectoryUsage {
             bytes: volume.allocated(&root).unwrap_or_default(),
             truncated: false,
+            shared_pool: None,
         };
         let mut pending: Vec<PathBuf> = Vec::new();
         let mut visited = 0_usize;

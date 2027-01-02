@@ -13,49 +13,14 @@ type WebSocketMessage = string | Buffer;
 const TRANSCRIPT = "Keep this spoken prompt visible while creating the workspace";
 const CREATE_FAILURE = "Synthetic workspace creation failure";
 
-function parseEnvelope(message: WebSocketMessage): {
-  type?: unknown;
-  message?: Record<string, unknown>;
+function readEnvelope(message: WebSocketMessage): {
+  type: string;
+  method?: string;
+  params?: Record<string, unknown>;
+  request_id?: string;
 } | null {
-  const raw = typeof message === "string" ? message : message.toString("utf8");
-  try {
-    return JSON.parse(raw) as { type?: unknown; message?: Record<string, unknown> };
-  } catch {
-    return null;
-  }
-}
-
-function sessionMessage(message: WebSocketMessage): Record<string, unknown> | null {
-  const envelope = parseEnvelope(message);
-  return envelope?.type === "session" && envelope.message ? envelope.message : null;
-}
-
-function sendSessionMessage(
-  ws: { send(message: string): void },
-  message: Record<string, unknown>,
-): void {
-  ws.send(JSON.stringify({ type: "session", message }));
-}
-
-function enableDictationCapability(message: WebSocketMessage): WebSocketMessage {
-  const envelope = parseEnvelope(message);
-  const payload = envelope?.message?.payload;
-  if (
-    envelope?.message?.type !== "status" ||
-    !payload ||
-    typeof payload !== "object" ||
-    (payload as { status?: unknown }).status !== "server_info"
-  ) {
-    return message;
-  }
-
-  (payload as Record<string, unknown>).capabilities = {
-    voice: {
-      dictation: { enabled: true, reason: "" },
-      voice: { enabled: false, reason: "Realtime voice is disabled in this test." },
-    },
-  };
-  return JSON.stringify(envelope);
+  if (typeof message !== "string" || !message.startsWith("{")) return null;
+  return JSON.parse(message);
 }
 
 async function installSyntheticMicrophone(page: Page): Promise<void> {
@@ -89,50 +54,41 @@ async function installDictationFailureHarness(page: Page) {
   await page.routeWebSocket(daemonWsRoutePattern(), (ws) => {
     const server = ws.connectToServer();
 
-    ws.onMessage((message) => {
-      const request = sessionMessage(message);
-      const type = request?.type;
-      const dictationId = typeof request?.dictationId === "string" ? request.dictationId : null;
+    // Preserve the host's actual v1 hello and advertised methods. Only the
+    // dictation stream and the pending workspace creation are synthetic.
+    function emit(method: string, params: Record<string, unknown>) {
+      ws.send(JSON.stringify({ type: "event", method, params }));
+    }
 
-      if (type === "dictation.stream.start" && dictationId) {
-        sendSessionMessage(ws, {
-          type: "dictation.stream.ack",
-          payload: { dictationId, ackSeq: -1 },
-        });
-        return;
+    ws.onMessage((message) => {
+      const request = readEnvelope(message);
+      const dictationId = request?.params?.dictationId;
+      if (request?.type === "event" && typeof dictationId === "string") {
+        switch (request.method) {
+          case "dictation.stream.start":
+            emit("dictation.stream.ack", { dictationId, ackSeq: -1 });
+            return;
+          case "dictation.stream.chunk":
+            emit("dictation.stream.ack", { dictationId, ackSeq: request.params?.seq });
+            resolveAudioChunk();
+            return;
+          case "dictation.stream.finish":
+            emit("dictation.stream.finish.accepted", { dictationId, timeoutMs: 5000 });
+            emit("dictation.stream.final", { dictationId, text: TRANSCRIPT });
+            return;
+          case "dictation.stream.cancel":
+            return;
+        }
       }
-      if (type === "dictation.stream.chunk" && dictationId) {
-        const seq = typeof request?.seq === "number" ? request.seq : 0;
-        sendSessionMessage(ws, {
-          type: "dictation.stream.ack",
-          payload: { dictationId, ackSeq: seq },
-        });
-        resolveAudioChunk();
-        return;
-      }
-      if (type === "dictation.stream.finish" && dictationId) {
-        sendSessionMessage(ws, {
-          type: "dictation.stream.finish.accepted",
-          payload: { dictationId, timeoutMs: 5_000 },
-        });
-        sendSessionMessage(ws, {
-          type: "dictation.stream.final",
-          payload: { dictationId, text: TRANSCRIPT },
-        });
-        return;
-      }
-      if (request && type === "workspace.create.request" && typeof request.requestId === "string") {
-        const requestId = request.requestId;
+      if (request?.type === "request" && request.method === "workspace.create.request") {
         failCreate = () => {
-          sendSessionMessage(ws, {
-            type: "workspace.create.response",
-            payload: {
-              requestId,
-              workspace: null,
-              setupTerminalId: null,
-              error: CREATE_FAILURE,
-            },
-          });
+          ws.send(
+            JSON.stringify({
+              type: "response",
+              request_id: request.request_id,
+              result: { workspace: null, setupTerminalId: null, error: CREATE_FAILURE },
+            }),
+          );
         };
         resolveCreateRequest();
         return;
@@ -140,8 +96,6 @@ async function installDictationFailureHarness(page: Page) {
 
       server.send(message);
     });
-
-    server.onMessage((message) => ws.send(enableDictationCapability(message)));
   });
 
   return {

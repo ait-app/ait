@@ -103,8 +103,11 @@ test("host selection stays pinned while offline and can resume following the wor
     });
     const trigger = page.getByTestId("status-bar-host");
     const cpu = page.getByTestId("status-bar-cpu");
+    // Wait for the workspace's connected status bar after the registry reload.
+    await expect(cpu).toContainText(/\d%/);
     await trigger.click();
     const detail = page.getByTestId("host-monitor-details").filter({ visible: true });
+    await expect(detail).toBeVisible();
     await detail.getByRole("button", { name: "Monitor host", exact: true }).click();
     await page
       .getByTestId("combobox-desktop-container")

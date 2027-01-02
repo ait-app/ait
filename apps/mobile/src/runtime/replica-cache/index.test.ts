@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { WorkspaceDescriptorPayload } from "@ait/protocol/messages";
 import {
   normalizeProjectDescriptor,
@@ -269,6 +269,49 @@ function deleteDirectory(cache: ReplicaCache, serverId: string): void {
 }
 
 describe("ReplicaCache", () => {
+  it("coalesces transient timeline writes, checkpoints long streams and flushes the final head", async () => {
+    vi.useFakeTimers();
+    try {
+      const storage = new MemoryStorage();
+      const writer = createCache(storage);
+      for (let i = 0; i < 10; i++) {
+        writer.commitTimeline(SERVER_ID, "agent-1", timeline(String(i)));
+        expect(storage.writes).toBe(0);
+        await vi.advanceTimersByTimeAsync(500); // virtual time
+      }
+      expect(storage.writes).toBe(1);
+      expect(await writer.readTimeline(SERVER_ID, "agent-1")).toEqual(timeline("9"));
+      writer.commitTimeline(SERVER_ID, "agent-1", timeline("Done"));
+      await vi.advanceTimersByTimeAsync(1000); // virtual time
+      expect(storage.writes).toBe(2);
+      expect(await writer.readTimeline(SERVER_ID, "agent-1")).toEqual(timeline("Done"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not debounce directory writes or explicit background flushes", async () => {
+    vi.useFakeTimers();
+    try {
+      const storage = new MemoryStorage();
+      const writer = createCache(storage);
+      writer.commitTimeline(SERVER_ID, "agent-1", timeline("Started"));
+      writer.replaceDirectoryBaseline(SERVER_ID, directory());
+      await vi.advanceTimersByTimeAsync(500); // virtual time
+      writer.commitTimeline(SERVER_ID, "agent-1", timeline("Streaming"));
+      await vi.advanceTimersByTimeAsync(500); // virtual time
+      expect(storage.writes).toBe(1);
+      writer.commitTimeline(SERVER_ID, "agent-1", timeline("Before backgrounding"));
+      await writer.flush();
+      expect(storage.writes).toBe(2);
+      expect(await writer.readTimeline(SERVER_ID, "agent-1")).toEqual(
+        timeline("Before backgrounding"),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("rejects pre-baseline-fix checkpoints without discarding cached rows or timelines", async () => {
     const storage = new MemoryStorage();
     const writer = createCache(storage);
@@ -547,6 +590,20 @@ describe("ReplicaCache", () => {
 
     const restored = await createCache(storage).readWorkspace(SERVER_ID, workspace.id);
     expect(restored?.workspace.superWorkspace).toEqual(superWorkspace);
+  });
+
+  it("restores the original directory of an isolated one", async () => {
+    const storage = new MemoryStorage();
+    const writer = createCache(storage);
+    const isolatedDirectory = { sourceDirectory: "/work/notes" };
+    const workspace = normalizeWorkspaceDescriptor({ ...workspacePayload(), isolatedDirectory });
+    writer.commitDirectoryMutations(SERVER_ID, [
+      { kind: "workspace", type: "upsert", id: workspace.id, value: workspace },
+    ]);
+    await writer.flush();
+
+    const restored = await createCache(storage).readWorkspace(SERVER_ID, workspace.id);
+    expect(restored?.workspace.isolatedDirectory).toEqual(isolatedDirectory);
   });
 
   it.each([

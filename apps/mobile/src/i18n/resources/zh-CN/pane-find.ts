@@ -2,6 +2,9 @@ export const paneFind = {
   searching: "搜索中…",
   loading: "加载中…",
   failed: "失败",
+  connectionFailure: "无法搜索此会话。请检查主机连接后重试。",
+  historyChangedFailure: "会话历史已更改，请重新搜索。",
+  revealFailure: "无法显示此匹配项，请重试。",
   retry: "重试",
 
   title: "查找",

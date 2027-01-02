@@ -14,6 +14,9 @@ use serde_json::json;
 
 use crate::git::local::worktrees::LocalManagedWorktrees;
 
+mod directory;
+mod turns;
+
 #[derive(Debug)]
 struct NoChangeRequests;
 
@@ -143,11 +146,23 @@ case "$cmd $sub" in
     rm -f "$STATE/workspaces/$name"
     printf '{{}}\n'
     ;;
+  "commit diff")
+    cat "{diff}"
+    ;;
   "branch remove")
     printf '{{}}\n'
     ;;
   "store compact")
     printf '{{"freed_bytes":4096}}\n'
+    ;;
+  "project stats")
+    printf '{{"size":1048576,"file_count":42}}\n'
+    ;;
+  "store get")
+    printf '{{"stats":{{"size":262144,"logical_bytes":1048576,"stored_bytes":131072,"reusable_bytes":4096}}}}\n'
+    ;;
+  "store doctor")
+    printf '{{"ok":true}}\n'
     ;;
   *)
     printf '{{"error":"Unsupported","message":"unexpected command: %s"}}\n' "$*" >&2
@@ -157,6 +172,7 @@ esac
 "#,
         log = log_path.display(),
         hang = dir.join("hang").display(),
+        diff = dir.join("commit-diff.json").display(),
         fail_mount = fail_mount.display(),
         busy_unmount = busy_unmount.display(),
     );
@@ -318,6 +334,264 @@ fn mock_layerfs_full_lifecycle_shares_base_switches_config_and_compacts_when_idl
 
     let log = std::fs::read_to_string(&log_path).expect("read mock log");
     assert_mock_layerfs_log(&log);
+}
+
+#[test]
+fn mock_layerfs_storage_usage_stores_compact_and_doctor_delegate_through_port() {
+    use model::workspace::worktrees::SharedWorkspaceStorage as _;
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let repo = init_repository(temp.path());
+    let managed_root = temp.path().join("worktrees");
+    let log_path = temp.path().join("layerfs.log");
+    let absent = temp.path().join("absent");
+    let mock = write_mock_layerfs(temp.path(), &log_path, &absent, &absent);
+
+    let config = Arc::new(FileDaemonConfigStore::with_defaults(
+        temp.path().join("config.json"),
+    ));
+    config
+        .patch(&json!({"gitWorktreeSubcommand": "layerfs"}))
+        .expect("configure layerfs");
+    let adapter = LocalManagedWorktrees::new(managed_root, Arc::new(NoChangeRequests))
+        .with_daemon_config(config)
+        .with_layerfs_program(mock);
+
+    let created = adapter
+        .create(&branch_off_input(&repo, "metrics"))
+        .expect("create layerfs worktree");
+    let usage = adapter
+        .workspace_usage(Path::new(&created.worktree_path))
+        .expect("workspace usage")
+        .expect("layerfs usage present");
+    assert_eq!(usage.logical_bytes, 1_048_576);
+    assert_eq!(usage.file_count, 42);
+    assert_ne!(usage.pool, "");
+
+    assert_eq!(
+        adapter
+            .workspace_usage(&repo)
+            .expect("plain repo returns None"),
+        None
+    );
+
+    let pools = adapter.pools().expect("store summaries");
+    assert_eq!(pools.len(), 1);
+    assert_eq!(pools[0].pool, usage.pool);
+    assert_eq!(pools[0].physical_bytes, 262_144);
+    assert_eq!(pools[0].logical_bytes, 1_048_576);
+    assert_eq!(pools[0].stored_bytes, 131_072);
+    assert_eq!(pools[0].reusable_bytes, 4_096);
+    assert!(pools[0].needs_compact);
+
+    let doctor = adapter.doctor(Some(&usage.pool)).expect("doctor store");
+    assert_eq!(doctor.len(), 1);
+    assert_eq!(doctor[0].pool, usage.pool);
+    assert!(doctor[0].ok);
+    assert_eq!(doctor[0].message, None);
+
+    // Without a real FUSE mount the non-empty mock directory reports busy_workspaces = 1 and
+    // skips compaction safely; once removed, compacting the idle Store frees 4096 bytes.
+    let busy = adapter
+        .compact(Some(&usage.pool))
+        .expect("compact while busy");
+    assert_eq!(busy.len(), 1);
+    assert_eq!(busy[0].pool, usage.pool);
+    assert_eq!(busy[0].busy_workspaces, 1);
+    assert_eq!(busy[0].freed_bytes, 0);
+
+    adapter
+        .remove(&adapter.owned(&created.worktree_path).expect("owned"))
+        .expect("remove layerfs worktree");
+
+    let compacted = adapter
+        .compact(Some(&usage.pool))
+        .expect("compact idle store");
+    assert_eq!(compacted.len(), 1);
+    assert_eq!(compacted[0].pool, usage.pool);
+    assert_eq!(compacted[0].busy_workspaces, 0);
+    assert_eq!(compacted[0].freed_bytes, 4_096);
+}
+
+#[test]
+fn unused_layerfs_storage_short_circuits_without_invoking_layerfs() {
+    use model::workspace::worktrees::SharedWorkspaceStorage as _;
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let repo = init_repository(temp.path());
+    let managed_root = temp.path().join("worktrees");
+    let log_path = temp.path().join("layerfs.log");
+    let absent = temp.path().join("absent");
+    let mock = write_mock_layerfs(temp.path(), &log_path, &absent, &absent);
+
+    let adapter = LocalManagedWorktrees::new(managed_root.clone(), Arc::new(NoChangeRequests))
+        .with_layerfs_program(mock);
+
+    assert_eq!(
+        adapter.workspace_usage(&repo).expect("unused repo usage"),
+        None
+    );
+    assert_eq!(
+        adapter
+            .workspace_usage(&managed_root.join("hash/wt"))
+            .expect("unused managed path usage"),
+        None
+    );
+    assert_eq!(adapter.pools().expect("unused stores"), Vec::new());
+    assert_eq!(adapter.compact(None).expect("unused compact"), Vec::new());
+    assert_eq!(adapter.doctor(None).expect("unused doctor"), Vec::new());
+    assert!(
+        !log_path.exists(),
+        "unused LayerFS must not invoke the layerfs program"
+    );
+}
+
+#[test]
+fn used_layerfs_skips_outside_paths_and_resolves_symlinks_into_managed_root() {
+    use model::workspace::worktrees::SharedWorkspaceStorage as _;
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let repo = init_repository(temp.path());
+    let managed_root = temp.path().join("worktrees");
+    let log_path = temp.path().join("layerfs.log");
+    let absent = temp.path().join("absent");
+    let mock = write_mock_layerfs(temp.path(), &log_path, &absent, &absent);
+
+    let config = Arc::new(FileDaemonConfigStore::with_defaults(
+        temp.path().join("config.json"),
+    ));
+    config
+        .patch(&json!({"gitWorktreeSubcommand": "layerfs"}))
+        .expect("configure layerfs");
+    let adapter = LocalManagedWorktrees::new(managed_root.clone(), Arc::new(NoChangeRequests))
+        .with_daemon_config(config)
+        .with_layerfs_program(mock);
+
+    let created = adapter
+        .create(&branch_off_input(&repo, "inside-wt"))
+        .expect("create layerfs worktree");
+    std::fs::write(&log_path, "").expect("reset mock log");
+
+    // Paths outside the managed root (or the managed root itself) short-circuit immediately.
+    assert_eq!(
+        adapter.workspace_usage(&repo).expect("outside repo usage"),
+        None
+    );
+    assert_eq!(
+        adapter
+            .workspace_usage(&managed_root)
+            .expect("managed root usage"),
+        None
+    );
+    assert_eq!(
+        std::fs::read_to_string(&log_path).expect("read log"),
+        "",
+        "outside paths must not invoke layerfs"
+    );
+
+    // Symlinks targeting a managed LayerFS worktree still resolve inside the managed root.
+    let symlink = temp.path().join("wt-link");
+    std::os::unix::fs::symlink(&created.worktree_path, &symlink).expect("create symlink");
+    let usage = adapter
+        .workspace_usage(&symlink)
+        .expect("symlinked usage")
+        .expect("layerfs usage via symlink");
+    assert_eq!(usage.logical_bytes, 1_048_576);
+    assert_ne!(usage.pool, "");
+}
+
+#[test]
+fn maintenance_messages_do_not_name_the_backend() {
+    use super::backend::user_message;
+
+    let shown = |message| user_message(message, Some("r-019a"));
+    assert_eq!(
+        shown("layerfs refused (Corrupt): pack checksum mismatch").as_deref(),
+        Some("pack checksum mismatch")
+    );
+    assert_eq!(shown("disk is full").as_deref(), Some("disk is full"));
+    assert_eq!(
+        shown("restored and stored files differ").as_deref(),
+        Some("restored and stored files differ")
+    );
+    for withheld in [
+        "",
+        "layerfs refused (Failed): ",
+        "layerfs refused (Failed): Store is locked",
+        "layerfs refused (Failed): StoreNotFound",
+        "layerfs refused (Failed): r-019a.sqlite is malformed",
+        "layerfs refused (TimedOut): `layerfs store doctor r-019a`: no answer within 120 seconds",
+        "cannot run `layerfs` (not found); install official LayerFS so that it is on `PATH`",
+        "LayerFS still has the Store open after a recent removal; try again in a minute (busy)",
+        "/home/user/.ait/worktrees/.layerfs/layerfs: permission denied",
+    ] {
+        assert_eq!(shown(withheld), None, "{withheld}");
+    }
+}
+
+/// Wrap `mock` so that `layerfs store <command>` fails with `message`.
+fn failing_store_command(directory: &Path, mock: &Path, command: &str, message: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+
+    let script = directory.join(format!("failing-{command}"));
+    let body = format!(
+        r#"#!/bin/sh
+if [ "${{1:-}} ${{2:-}}" = "store {command}" ]; then
+  printf '{{"error":"Failed","message":"{message}"}}\n' >&2
+  exit 1
+fi
+exec "{mock}" "$@"
+"#,
+        mock = mock.display()
+    );
+    std::fs::write(&script, body).expect("write failing mock");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+        .expect("make failing mock executable");
+    script
+}
+
+#[test]
+fn failed_doctor_and_compact_report_no_backend_details_through_port() {
+    use model::workspace::worktrees::SharedWorkspaceStorage as _;
+
+    let temp = tempfile::tempdir().expect("tempdir");
+    let repo = init_repository(temp.path());
+    let absent = temp.path().join("absent");
+    let mock = write_mock_layerfs(temp.path(), &temp.path().join("log"), &absent, &absent);
+    let adapter = |program: PathBuf| layerfs_adapter(temp.path()).with_layerfs_program(program);
+    let failing =
+        |command, message| adapter(failing_store_command(temp.path(), &mock, command, message));
+    let created = adapter(mock.clone())
+        .create(&branch_off_input(&repo, "unhealthy"))
+        .expect("create worktree");
+
+    for (message, shown) in [
+        ("pack checksum mismatch", Some("pack checksum mismatch")),
+        ("the Store is damaged", None),
+    ] {
+        let checked = failing("doctor", message).doctor(None).expect("doctor");
+        assert_eq!(checked.len(), 1);
+        assert!(!checked[0].ok);
+        assert_eq!(checked[0].message.as_deref(), shown);
+    }
+
+    // An idle pool is compacted; the mock's folder of a worktree counts as busy.
+    let owned = adapter(mock.clone())
+        .owned(&created.worktree_path)
+        .expect("owned");
+    adapter(mock.clone()).remove(&owned).expect("remove");
+    for (message, shown) in [
+        ("disk is full", "disk is full"),
+        (
+            "the Store is damaged",
+            "the storage backend failed; see the daemon log",
+        ),
+    ] {
+        assert_eq!(
+            failing("compact", message).compact(None),
+            Err(WorktreeError::Io(shown.to_owned()))
+        );
+    }
 }
 
 #[test]
@@ -723,4 +997,184 @@ fn official_layerfs_does_not_show_old_files_under_a_newer_commit() {
     adapter
         .remove(&adapter.owned(&created.worktree_path).expect("owned"))
         .expect("remove worktree");
+}
+
+#[test]
+fn sync_worktrees_idle_accepts_busy_roots_when_layerfs_is_unused_or_mocked() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let repo = init_repository(temp.path());
+    let log_path = temp.path().join("layerfs.log");
+    let absent = temp.path().join("absent");
+    let mock = write_mock_layerfs(temp.path(), &log_path, &absent, &absent);
+    let adapter = layerfs_adapter(temp.path()).with_layerfs_program(mock);
+
+    // Unused home is a quiet no-op even with busy roots supplied.
+    assert!(!adapter.is_layerfs_used());
+    adapter.sync_worktrees_idle(&[temp.path().join("busy-nowhere")]);
+
+    let first = adapter
+        .create(&branch_off_input(&repo, "idle-mock"))
+        .expect("create mock worktree");
+    assert!(adapter.is_layerfs_used());
+    let first_path = PathBuf::from(&first.worktree_path);
+    adapter.sync_worktrees_idle(&[first_path]);
+    adapter
+        .remove(&adapter.owned(&first.worktree_path).expect("owned"))
+        .expect("remove mock worktree");
+    assert!(repo.join(".git/layerfs/needs-compact").is_file());
+
+    // Compaction still runs when busy roots only name unrelated paths.
+    adapter.sync_worktrees_idle(&[temp.path().join("other-busy")]);
+    assert!(!repo.join(".git/layerfs/needs-compact").exists());
+}
+
+fn read_base_warm(repo: &Path) -> bool {
+    let bytes = std::fs::read(repo.join(".git/layerfs/base.json")).expect("read base.json");
+    let value: serde_json::Value = serde_json::from_slice(&bytes).expect("parse base.json");
+    value["warm"].as_bool().unwrap_or(false)
+}
+
+fn seed_fake_build_artifacts(worktree: &Path) {
+    std::fs::create_dir_all(worktree.join("target/debug/deps")).expect("deps dir");
+    std::fs::create_dir_all(worktree.join("target/debug/.fingerprint/demo-0123456789abcdef"))
+        .expect("workspace crate fingerprint dir");
+    std::fs::create_dir_all(worktree.join("target/debug/.fingerprint/serde-abcdef0123456789"))
+        .expect("registry crate fingerprint dir");
+    std::fs::create_dir_all(worktree.join("target/debug/incremental")).expect("incremental dir");
+    std::fs::write(
+        worktree.join("target/debug/deps/libcached.rlib"),
+        "precompiled-dependency",
+    )
+    .expect("write cached artifact");
+    std::fs::write(
+        worktree.join("target/debug/.fingerprint/demo-0123456789abcdef/stamp"),
+        "ws",
+    )
+    .expect("write workspace fingerprint");
+    std::fs::write(
+        worktree.join("target/debug/.fingerprint/serde-abcdef0123456789/stamp"),
+        "dep",
+    )
+    .expect("write registry fingerprint");
+    std::fs::write(
+        worktree.join("target/debug/incremental/session"),
+        "transient",
+    )
+    .expect("write incremental file");
+    std::fs::write(worktree.join("target/.cargo-lock"), "").expect("write cargo lock");
+    std::fs::write(worktree.join("README.md"), "dirty edit in builder\n").expect("dirty edit");
+    std::fs::write(worktree.join("scratch.txt"), "untracked scratch\n").expect("untracked file");
+}
+
+fn assert_inherited_warm_cache(second_path: &Path) {
+    assert_eq!(
+        std::fs::read_to_string(second_path.join("target/debug/deps/libcached.rlib"))
+            .expect("inherited artifact"),
+        "precompiled-dependency"
+    );
+    assert!(
+        second_path
+            .join("target/debug/.fingerprint/serde-abcdef0123456789/stamp")
+            .is_file(),
+        "third-party dependency fingerprint stays reusable"
+    );
+    assert!(
+        !second_path
+            .join("target/debug/.fingerprint/demo-0123456789abcdef")
+            .exists(),
+        "workspace crate fingerprint is dropped when tree differs"
+    );
+    assert!(!second_path.join("target/debug/incremental").exists());
+    assert!(!second_path.join("target/.cargo-lock").exists());
+    assert_eq!(
+        std::fs::read_to_string(second_path.join("README.md")).expect("clean README"),
+        "advanced main\n"
+    );
+    assert!(!second_path.join("scratch.txt").exists());
+    assert_eq!(run_git(second_path, &["status", "--porcelain"]), "");
+}
+
+#[test]
+#[ignore = "requires official layerfs 2.0.1+ binary via AIT_LAYERFS_PROGRAM (or PATH)"]
+fn official_layerfs_auto_warms_build_cache_when_idle_and_skips_busy_worktree() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let root = temp.path().canonicalize().expect("canonical tempdir");
+    let repo = init_repository(&root);
+    std::fs::write(repo.join(".gitignore"), "target/\n").expect("write .gitignore");
+    std::fs::create_dir_all(repo.join("crates/demo")).expect("create workspace crate dir");
+    std::fs::write(
+        repo.join("crates/demo/Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    )
+    .expect("write crate manifest");
+    run_git(&repo, &["add", "."]);
+    run_git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Ait Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "--quiet",
+            "-m",
+            "add gitignore and workspace crate",
+        ],
+    );
+
+    let adapter = layerfs_adapter(&root);
+    let first = adapter
+        .create(&branch_off_input(&repo, "builder"))
+        .expect("create first layerfs worktree");
+    let first_path = PathBuf::from(&first.worktree_path);
+    assert!(!read_base_warm(&repo), "initial base starts cold");
+
+    seed_fake_build_artifacts(&first_path);
+
+    // While `first_path` is reported busy, repeated maintenance passes checkpoint its files but
+    // must never promote its build cache into the shared warm base.
+    adapter.sync_worktrees_idle(std::slice::from_ref(&first_path));
+    adapter.sync_worktrees_idle(std::slice::from_ref(&first_path));
+    assert!(
+        !read_base_warm(&repo),
+        "busy worktree must not be promoted to a warm base"
+    );
+
+    // Once `first_path` is idle (and quiescent since the prior checkpoint), maintenance
+    // automatically promotes a clean warm base carrying ignored build artifacts.
+    adapter.sync_worktrees_idle(&[]);
+    assert!(
+        read_base_warm(&repo),
+        "quiescent idle worktree with target/ should promote a warm base"
+    );
+
+    // Advance main so the next worktree checks out a different tree and exercises automatic
+    // workspace-crate Cargo fingerprint invalidation.
+    std::fs::write(repo.join("README.md"), "advanced main\n").expect("advance main");
+    run_git(&repo, &["add", "README.md"]);
+    run_git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Ait Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "--quiet",
+            "-m",
+            "advance main",
+        ],
+    );
+
+    let second = adapter
+        .create(&branch_off_input(&repo, "consumer"))
+        .expect("create second layerfs worktree");
+    assert_inherited_warm_cache(Path::new(&second.worktree_path));
+
+    adapter
+        .remove(&adapter.owned(&first.worktree_path).expect("owned first"))
+        .expect("remove first");
+    adapter
+        .remove(&adapter.owned(&second.worktree_path).expect("owned second"))
+        .expect("remove second");
 }

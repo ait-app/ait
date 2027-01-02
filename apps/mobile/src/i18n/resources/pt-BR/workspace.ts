@@ -14,6 +14,8 @@ export const workspace = {
       worktree: "Sem limites extras fora da árvore",
       sandboxedWorktree:
         "Árvore de trabalho, dados Git permitidos, arquivos temporários e estado do provedor",
+      isolatedDirectory: "Sem limites extras fora da cópia",
+      sandboxedDirectory: "A cópia, arquivos temporários e estado do provedor",
       readOnly: "Apenas arquivos temporários e estado do provedor",
     },
     tools: "Ferramentas MCP",
@@ -347,6 +349,18 @@ export const workspace = {
       },
     },
   },
+  applyDirectory: {
+    action: "Aplicar alterações à pasta original",
+    applying: "Aplicando alterações...",
+    applied:
+      "Alterações aplicadas à pasta original. Arquivos gravados: {{written}}, excluídos: {{deleted}}",
+    nothing: "Nenhuma alteração para aplicar",
+    conflictTitle: "Substituir arquivos da pasta original?",
+    conflictMessage:
+      "Estes arquivos também mudaram na pasta original. Nada foi aplicado ainda.\n\n{{files}}\n\nSubstituir troca-os pelas versões deste workspace.",
+    moreConflicts: "e mais {{count}}",
+    overwrite: "Substituir",
+  },
   header: {
     actions: {
       workspaceActions: "Ações do workspace",
@@ -575,6 +589,8 @@ export const workspace = {
         unpushedCommits: "{{count}} commits não enviados",
         superWorkspace:
           "As árvores de trabalho destes projetos serão removidas do disco, junto com as alterações sem commit: {{projects}}\n\nOs commits que já estão nas branches permanecem em cada repositório.",
+        isolatedDirectory:
+          "Esta cópia isolada será removida do disco. As alterações não aplicadas a {{directory}} serão perdidas.",
       },
     },
     diff: {
@@ -631,6 +647,46 @@ export const workspace = {
       failedOpen: "Falha ao abrir workspace",
     },
     pr: {
+      reviewPage: {
+        conversation: "Conversa",
+        files: "Arquivos",
+        comments: "Comentários",
+        people: "Pessoas",
+        bots: "Bots",
+        all: "Todos",
+        assignees: "Responsáveis",
+        reviewers: "Revisores",
+        labels: "Etiquetas",
+        issues: "Issues vinculadas",
+        blocked: "Bloqueado",
+        approved: "Aprovado",
+        changes: "Alterações solicitadas",
+        pending: "Aguardando revisão",
+        reviewed: "Revisado",
+        viewed: "Visto",
+        unified: "Unificado",
+        split: "Dividido",
+        expand: "Mostrar {{count}} linhas",
+        expandUp: "Expandir {{count}} linhas acima",
+        expandDown: "Expandir {{count}} linhas abaixo",
+        allLines: "Mostrar todas as linhas",
+        inFiles: "Ver nos arquivos",
+        failed: "Falha",
+        rerun: "Repetir falhas",
+        rerunJob: "Repetir tarefa",
+        fix: "Corrigir com agente",
+        delegate: "Enviar ao agente",
+        newAgent: "Rascunho de novo agente",
+        sendAgent: "Enviar ao agente",
+        prompt: "Instruções",
+        noBody: "Sem descrição",
+        unavailable: "Prévia indisponível. Veja no GitHub.",
+        logLines: "Linhas do log {{count}}",
+        truncated: "Resultados parciais",
+        whitespacePr: "Ocultar neste PR",
+        showDiff: "Mostrar diferenças",
+        hideDiff: "Ocultar diferenças",
+      },
       actions: {
         ready: "Marcar para revisão",
         close: "Fechar {{noun}}",

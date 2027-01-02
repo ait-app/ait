@@ -8,7 +8,8 @@ import { WorkspaceHeaderMenuDesktop, WorkspaceHeaderMenuMobile } from "./workspa
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock("@/stores/navigation-active-workspace-store", () => ({ navigateToWorkspace: navigate }));
 
-const { archiveState, scriptsMenu } = vi.hoisted(() => ({
+const { applyState, archiveState, scriptsMenu } = vi.hoisted(() => ({
+  applyState: { apply: vi.fn(), isAvailable: false, isApplying: false },
   archiveState: { archive: vi.fn(), canArchive: true, isArchiving: false },
   scriptsMenu: {
     input: null as unknown,
@@ -18,6 +19,7 @@ const { archiveState, scriptsMenu } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("@/workspace/use-apply-directory", () => ({ useApplyDirectory: () => applyState }));
 vi.mock("@/workspace/use-workspace-screen-archive", () => ({
   useWorkspaceScreenArchive: () => archiveState,
 }));
@@ -109,6 +111,9 @@ function renderMenu() {
 
 beforeEach(() => {
   vi.stubGlobal("React", React);
+  applyState.apply.mockReset();
+  applyState.isAvailable = false;
+  applyState.isApplying = false;
   archiveState.archive.mockReset();
   navigate.mockClear();
   scriptsMenu.input = null;
@@ -132,6 +137,24 @@ describe("workspace header menu", () => {
       workspaceId: "workspace-1",
       target: { kind: "settings" },
     });
+  });
+
+  it("offers to apply changes only on an isolated directory", () => {
+    renderMenu();
+    expect(screen.queryByTestId("workspace-apply-directory-action")).toBeNull();
+
+    cleanup();
+    applyState.isAvailable = true;
+    renderMenu();
+    fireEvent.click(screen.getByTestId("workspace-apply-directory-action"));
+    expect(applyState.apply).toHaveBeenCalledOnce();
+
+    cleanup();
+    applyState.isApplying = true;
+    renderMenu();
+    const item = screen.getByTestId("workspace-apply-directory-action");
+    expect(item.getAttribute("data-status")).toBe("pending");
+    expect(item.hasAttribute("disabled")).toBe(true);
   });
 
   it("archives the workspace from the last menu item", () => {

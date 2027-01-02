@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
 import {
+  CheckoutGithubCheckDetailsSchema,
   CheckoutPrStatusResponseSchema,
   PullRequestTimelineRequestSchema,
   PullRequestTimelineResponseSchema,
@@ -9,6 +10,31 @@ import {
 } from "./messages.js";
 
 describe("pull request timeline message schemas", () => {
+  test("keeps the selected successful job log separate from failures", () => {
+    const job = { checkRunId: 91, name: "lint", logTail: "done", logTruncated: true };
+    expect(CheckoutGithubCheckDetailsSchema.parse(job)).toMatchObject({ ...job, failedJobs: [] });
+  });
+
+  test("preserves a positive repository PR selector for review requests", () => {
+    const target = {
+      cwd: "/repo",
+      requestId: "request",
+      prNumber: 7,
+      expectedUrl: "https://github.com/o/r/pull/7",
+      headSha: "abc",
+    };
+    for (const request of [
+      { ...target, type: "checkout.pr.diff.request", baseSha: "def" },
+      { ...target, type: "checkout.pr.rerun.request", runId: 44 },
+      { ...target, type: "checkout.github.change.request", action: "comment", body: "ok" },
+    ]) {
+      expect(SessionInboundMessageSchema.parse(request)).toMatchObject({ prNumber: 7 });
+      expect(SessionInboundMessageSchema.safeParse({ ...request, prNumber: 0 }).success).toBe(
+        false,
+      );
+    }
+  });
+
   test("requires request identity fields", () => {
     expect(() =>
       PullRequestTimelineRequestSchema.parse({
@@ -434,4 +460,39 @@ describe("checkout PR status compatibility", () => {
       },
     });
   });
+});
+
+test("preserves pinned review metadata and rejects unbound retries", () => {
+  const summary = {
+    url: "https://github.com/acme/app/pull/11",
+    headSha: "a",
+    baseSha: "b",
+    author: "dev",
+    body: "description",
+    updatedAt: "2026-01-01",
+    additions: 1,
+    deletions: 0,
+    changedFiles: 1,
+    assignees: ["dev"],
+    reviewers: { peer: "PENDING" },
+    issues: [],
+    labels: [],
+    bots: [],
+    threads: { x: { side: "LEFT", patch: "-old" } },
+  };
+  const message = { type: "checkout.pr.timeline.response", payload: { summary, items: [] } };
+  expect(PullRequestTimelineResponseSchema.parse(message).payload.summary).toEqual(summary);
+  expect(
+    PullRequestTimelineResponseSchema.parse({ ...message, payload: { summary: {} } }).payload
+      .summary,
+  ).toBeUndefined();
+  const retry = { type: "checkout.pr.rerun.request", cwd: "/repo", requestId: "id", runId: 123 };
+  expect(SessionInboundMessageSchema.safeParse(retry).success).toBe(false);
+  expect(
+    SessionInboundMessageSchema.safeParse({
+      ...retry,
+      expectedUrl: summary.url,
+      headSha: summary.headSha,
+    }).success,
+  ).toBe(true);
 });

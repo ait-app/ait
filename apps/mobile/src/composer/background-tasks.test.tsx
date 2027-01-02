@@ -50,7 +50,8 @@ describe("BackgroundTasksTrack", () => {
   it("renders waiting tasks, daemon badges, and steer hint when steering is supported", async () => {
     render(<BackgroundTasksTrack backgroundTasks={waitingSnapshot} supportsSteer />);
     const pill = screen.getByTestId("agent-background-tasks-pill");
-    expect(pill.textContent).toContain("等待后台任务（2）");
+    expect(pill.textContent).toContain("等待 2 个后台任务");
+    expect(pill.textContent).not.toMatch(/[()（）]/);
 
     fireEvent.click(pill);
     expect(await screen.findByText("Autonomous 60-min check")).toBeTruthy();
@@ -74,10 +75,40 @@ describe("BackgroundTasksTrack", () => {
         supportsSteer
       />,
     );
-    expect(screen.getByTestId("agent-background-tasks-pill").textContent).toContain(
-      "后台任务（2）",
-    );
+    expect(screen.getByTestId("agent-background-tasks-pill").textContent).toContain("2 个后台任务");
     expect(screen.queryByTestId("background-tasks-steer-hint")).toBeNull();
+  });
+
+  it("formats singular and plural pill counts naturally without parentheses", async () => {
+    const singleWaiting = { waiting: true, tasks: [waitingSnapshot.tasks[0]] };
+    const singleActive = { waiting: false, tasks: [waitingSnapshot.tasks[1]] };
+    const { rerender } = render(<BackgroundTasksTrack backgroundTasks={singleWaiting} />);
+    expect(screen.getByTestId("agent-background-tasks-pill").textContent).toContain(
+      "等待 1 个后台任务",
+    );
+
+    rerender(<BackgroundTasksTrack backgroundTasks={singleActive} />);
+    expect(screen.getByTestId("agent-background-tasks-pill").textContent).toContain("1 个后台任务");
+
+    await i18n.changeLanguage("en");
+    rerender(<BackgroundTasksTrack backgroundTasks={singleWaiting} />);
+    expect(screen.getByTestId("agent-background-tasks-pill").textContent).toContain(
+      "1 task waiting",
+    );
+    rerender(<BackgroundTasksTrack backgroundTasks={waitingSnapshot} />);
+    expect(screen.getByTestId("agent-background-tasks-pill").textContent).toContain(
+      "2 tasks waiting",
+    );
+    rerender(<BackgroundTasksTrack backgroundTasks={singleActive} />);
+    expect(screen.getByTestId("agent-background-tasks-pill").textContent).toContain(
+      "1 background task",
+    );
+    rerender(
+      <BackgroundTasksTrack backgroundTasks={{ waiting: false, tasks: waitingSnapshot.tasks }} />,
+    );
+    expect(screen.getByTestId("agent-background-tasks-pill").textContent).toContain(
+      "2 background tasks",
+    );
   });
 });
 

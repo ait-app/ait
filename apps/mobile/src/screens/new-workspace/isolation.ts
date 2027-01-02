@@ -5,7 +5,9 @@ import type { WorkspaceStructureHostPlacement } from "@/projects/workspace-struc
 export type WorktreeSupport = WorkspaceStructureHostPlacement["worktreeSupport"];
 
 /** The facts of a live checkout status that decide whether its directory can host a worktree. */
-export type WorktreeProbe = Pick<CheckoutStatusPayload, "isGit" | "error" | "branchStatus">;
+export type WorktreeProbe = Pick<CheckoutStatusPayload, "isGit" | "error" | "branchStatus"> & {
+  canIsolateDirectory?: boolean;
+};
 
 /**
  * Whether the selected project can host a worktree. The live status of its directory decides
@@ -26,7 +28,16 @@ export function resolveWorktreeSupport(
   return probe.branchStatus?.headSha === null ? "unsupported" : "supported";
 }
 
+/**
+ * Whether the selected directory is outside Git and its host can make an isolated copy of it.
+ * The worktree levels then create that copy, with no branch to pick.
+ */
+export function copiesDirectory(probe: WorktreeProbe | null): boolean {
+  return probe !== null && !probe.error && !probe.isGit && probe.canIsolateDirectory === true;
+}
+
 export interface IsolationAvailability {
+  /** The project can host a Git worktree or, outside Git, an isolated copy. */
   canCreateWorktree: boolean;
   canSandboxWorktree: boolean;
   /** The host can create super workspaces and has a Git project to put in one. */

@@ -33,10 +33,21 @@ pub(super) enum ChildOutput {
     Deferred,
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) enum TurnSettlement {
+    #[default]
+    Manual,
+    AutoComplete,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct State {
     pub(super) cancellations: usize,
     pub(super) closes: usize,
+    pub(super) start_calls: usize,
+    pub(super) release_idle_calls: usize,
+    pub(super) release_at_turns: Vec<usize>,
+    pub(super) turn_settlement: TurnSettlement,
     pub(super) history_reads: usize,
     pub(super) child_output: ChildOutput,
     events: VecDeque<AgentTurnEvent>,
@@ -293,6 +304,18 @@ impl AgentSession for Session {
             descriptor: json!({"id":"native-child", "status":"running", "updatedAt":NOW}),
         };
         let mut state = self.state.lock().unwrap();
+        state.start_calls += 1;
+        if state.turn_settlement == TurnSettlement::AutoComplete {
+            if prompt.text != "hang" {
+                state
+                    .events
+                    .push_back(AgentTurnEvent::Completed(Some(format!(
+                        "Echo: {}",
+                        prompt.text
+                    ))));
+            }
+            return Ok(format!("native-turn-{}", state.start_calls));
+        }
         state.child = Some(child.clone());
         state
             .events
@@ -336,6 +359,14 @@ impl AgentSession for Session {
         let mut state = self.state.lock().unwrap();
         state.cancellations += 1;
         state.events.push_back(AgentTurnEvent::Cancelled);
+        Ok(())
+    }
+
+    async fn release_idle(&mut self) -> Result<(), AgentSessionError> {
+        let mut state = self.state.lock().unwrap();
+        state.release_idle_calls += 1;
+        let turns = state.start_calls;
+        state.release_at_turns.push(turns);
         Ok(())
     }
 

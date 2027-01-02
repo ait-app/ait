@@ -184,12 +184,82 @@ pub struct WorkspaceMemberRequest {
     pub project_id: String,
 }
 
-/// Outcome of a member change.
+/// Replace the files of a Workspace with those a turn left behind.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceTurnRewindRequest {
+    /// Workspace whose checkout to change.
+    pub workspace_id: String,
+    /// Checkpoint commit of the turn, as its Timeline entry names it.
+    pub commit: String,
+}
+
+/// Outcome of a rewind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WorkspaceTurnRewindResult {
+    /// Checkpoint the files now are at; null after a failure.
+    pub(crate) commit: Option<String>,
+    /// Inline error text.
+    pub(crate) error: Option<String>,
+    /// Stable error category, present with `error`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) error_code: Option<&'static str>,
+}
+
+/// Create a Workspace with the files a turn of another one left behind.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WorkspaceTurnForkRequest {
+    /// Workspace that ran the turn.
+    pub(crate) source_workspace_id: String,
+    /// Checkpoint commit of the turn, as its Timeline entry names it.
+    pub(crate) commit: String,
+    /// New branch name; derived from the source's branch when absent.
+    #[serde(default)]
+    pub(crate) branch_name: Option<String>,
+    /// Title of the new Workspace.
+    #[serde(default)]
+    pub(crate) title: Option<String>,
+}
+
+/// Outcome of a request that changed or created one workspace.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct WorkspaceMemberResult {
-    /// Updated workspace descriptor; null after a failure.
+pub(crate) struct WorkspaceResult {
+    /// Workspace descriptor; null after a failure.
     pub(crate) workspace: Option<Value>,
+    /// Inline error text.
+    pub(crate) error: Option<String>,
+    /// Stable error category, present with `error`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) error_code: Option<&'static str>,
+}
+
+/// Write the changes of an isolated directory to its original directory.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WorkspaceDirectoryApplyRequest {
+    /// Workspace on the isolated directory.
+    pub(crate) workspace_id: String,
+    /// Overwrite files that also changed in the original directory.
+    #[serde(default)]
+    pub(crate) force: bool,
+}
+
+/// Outcome of writing an isolated directory's changes back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WorkspaceDirectoryApplyResult {
+    /// Echoed Workspace identity.
+    pub(crate) workspace_id: String,
+    /// Files written to the original directory.
+    pub(crate) written: usize,
+    /// Files deleted from the original directory.
+    pub(crate) deleted: usize,
+    /// Paths relative to the original directory that changed on both sides; when there are any,
+    /// nothing was written.
+    pub(crate) conflicts: Vec<String>,
     /// Inline error text.
     pub(crate) error: Option<String>,
     /// Stable error category, present with `error`.

@@ -3,6 +3,10 @@ use std::sync::Mutex;
 use domain::workspace::records::{
     PersistedWorkspaceKind, PersistedWorkspaceRecord, SuperWorkspace,
 };
+use domain::workspace::worktrees::{
+    SharedStorageCompactOutcome, SharedStorageDoctorOutcome, SharedStoragePoolUsage,
+    SharedWorkspaceUsage, WorktreeError,
+};
 use model::{Lifecycle, Limits, ServerInfo};
 use tokio::sync::oneshot;
 
@@ -139,6 +143,7 @@ fn used(bytes: u64) -> DirectoryUsage {
     DirectoryUsage {
         bytes,
         truncated: false,
+        shared_pool: None,
     }
 }
 
@@ -185,6 +190,7 @@ async fn a_scan_publishes_each_directory_as_it_finishes_and_then_completes() {
     one.send(Ok(DirectoryUsage {
         bytes: 1,
         truncated: true,
+        shared_pool: None,
     }))
     .unwrap();
     let complete = fixture.complete().await;
@@ -249,7 +255,7 @@ async fn archived_workspaces_are_left_out_and_nothing_to_measure_completes_at_on
     let complete = fixture.scan();
 
     assert_eq!(complete.state, ScanState::Complete);
-    assert!(complete.entries.is_empty());
+    assert_eq!(complete.entries, Vec::new());
     assert!(complete.started_at.is_some());
     assert_eq!(complete.completed_at, complete.started_at);
     assert!(fixture.measured().is_empty());
@@ -509,4 +515,207 @@ async fn draining_stops_the_walks_and_refuses_another_scan() {
         Err(StorageError::Draining)
     );
     assert_eq!(idle.storage.snapshot(), StorageSnapshot::default());
+}
+
+#[derive(Debug)]
+struct StubSharedStorage {
+    pools: Mutex<Vec<SharedStoragePoolUsage>>,
+    compact_result: Mutex<Result<Vec<SharedStorageCompactOutcome>, WorktreeError>>,
+    doctor_result: Mutex<Result<Vec<SharedStorageDoctorOutcome>, WorktreeError>>,
+    after_compact_pools: Mutex<Option<Vec<SharedStoragePoolUsage>>>,
+    compact_filters: Mutex<Vec<Option<String>>>,
+    doctor_filters: Mutex<Vec<Option<String>>>,
+}
+
+impl StubSharedStorage {
+    fn with_pools(pools: Vec<SharedStoragePoolUsage>) -> Self {
+        Self {
+            pools: Mutex::new(pools),
+            compact_result: Mutex::new(Ok(Vec::new())),
+            doctor_result: Mutex::new(Ok(Vec::new())),
+            after_compact_pools: Mutex::new(None),
+            compact_filters: Mutex::new(Vec::new()),
+            doctor_filters: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl SharedWorkspaceStorage for StubSharedStorage {
+    fn workspace_usage(&self, _path: &Path) -> Result<Option<SharedWorkspaceUsage>, WorktreeError> {
+        Ok(None)
+    }
+
+    fn pools(&self) -> Result<Vec<SharedStoragePoolUsage>, WorktreeError> {
+        Ok(self.pools.lock().expect("pools lock").clone())
+    }
+
+    fn compact(
+        &self,
+        pool: Option<&str>,
+    ) -> Result<Vec<SharedStorageCompactOutcome>, WorktreeError> {
+        self.compact_filters
+            .lock()
+            .expect("filter lock")
+            .push(pool.map(str::to_owned));
+        let result = self.compact_result.lock().expect("compact lock").clone();
+        if result.is_ok()
+            && let Some(updated) = self
+                .after_compact_pools
+                .lock()
+                .expect("after compact lock")
+                .take()
+        {
+            *self.pools.lock().expect("pools lock") = updated;
+        }
+        result
+    }
+
+    fn doctor(&self, pool: Option<&str>) -> Result<Vec<SharedStorageDoctorOutcome>, WorktreeError> {
+        self.doctor_filters
+            .lock()
+            .expect("doctor filter lock")
+            .push(pool.map(str::to_owned));
+        self.doctor_result.lock().expect("doctor lock").clone()
+    }
+}
+
+#[tokio::test]
+async fn scan_records_shared_pool_summaries_and_entry_pool_ids() {
+    let pool_before = SharedStoragePoolUsage {
+        pool: "pool-alpha".to_owned(),
+        physical_bytes: 2_000,
+        logical_bytes: 10_000,
+        stored_bytes: 1_500,
+        reusable_bytes: 500,
+        active_workspaces: 2,
+        needs_compact: true,
+    };
+    let pool_after = SharedStoragePoolUsage {
+        physical_bytes: 1_500,
+        reusable_bytes: 0,
+        needs_compact: false,
+        ..pool_before.clone()
+    };
+    let shared_storage = Arc::new(StubSharedStorage::with_pools(vec![pool_before.clone()]));
+    *shared_storage.compact_result.lock().expect("compact lock") =
+        Ok(vec![SharedStorageCompactOutcome {
+            pool: "pool-alpha".to_owned(),
+            freed_bytes: 500,
+            physical_bytes_before: 2_000,
+            physical_bytes_after: 1_500,
+            busy_workspaces: 0,
+        }]);
+    *shared_storage
+        .after_compact_pools
+        .lock()
+        .expect("after lock") = Some(vec![pool_after.clone()]);
+    *shared_storage.doctor_result.lock().expect("doctor lock") =
+        Ok(vec![SharedStorageDoctorOutcome {
+            pool: "pool-alpha".to_owned(),
+            ok: true,
+            message: None,
+        }]);
+
+    let (workspaces, managed) = (Workspaces::default(), Managed::default());
+    workspaces
+        .records
+        .lock()
+        .expect("records")
+        .push(workspace("wt", TOPIC, TOPIC, "prj"));
+    let meter = Arc::new(Meter::default());
+    let (sender, receiver) = oneshot::channel();
+    meter
+        .outcomes
+        .lock()
+        .expect("outcomes")
+        .insert(TOPIC.to_owned(), receiver);
+    sender
+        .send(Ok(DirectoryUsage {
+            bytes: 5_000,
+            truncated: false,
+            shared_pool: Some("pool-alpha".to_owned()),
+        }))
+        .expect("send outcome");
+
+    let storage = WorkspaceStorage::new(Box::new(workspaces), Box::new(managed), meter)
+        .with_shared_storage(shared_storage.clone());
+    let runtime = runtime();
+    storage.scan(&runtime).expect("start scan");
+    let complete = storage
+        .progress
+        .subscribe()
+        .wait_for(|progress| progress.snapshot.state == ScanState::Complete)
+        .await
+        .expect("wait complete")
+        .snapshot
+        .clone();
+
+    assert_eq!(
+        complete.entries[0].shared_pool.as_deref(),
+        Some("pool-alpha")
+    );
+    assert_eq!(
+        complete.shared_pools,
+        vec![SharedPoolEntry::from(pool_before)]
+    );
+
+    let compacted = storage.compact(Some("pool-alpha")).expect("compact");
+    assert_eq!(
+        *shared_storage.compact_filters.lock().expect("filter"),
+        vec![Some("pool-alpha".to_owned())]
+    );
+    assert_eq!(compacted.outcomes.len(), 1);
+    assert_eq!(compacted.outcomes[0].freed_bytes, 500);
+    assert_eq!(
+        compacted.shared_pools,
+        vec![SharedPoolEntry::from(pool_after.clone())]
+    );
+    assert_eq!(
+        storage.snapshot().shared_pools,
+        vec![SharedPoolEntry::from(pool_after)]
+    );
+
+    let checked = storage.doctor(None).expect("doctor");
+    assert_eq!(
+        *shared_storage.doctor_filters.lock().expect("doctor filter"),
+        vec![None]
+    );
+    assert_eq!(checked.outcomes.len(), 1);
+    assert!(checked.outcomes[0].ok);
+}
+
+#[tokio::test]
+async fn scan_with_no_workspaces_still_collects_idle_shared_pools() {
+    let idle_pool = SharedStoragePoolUsage {
+        pool: "idle-pool".to_owned(),
+        physical_bytes: 4_096,
+        logical_bytes: 0,
+        stored_bytes: 0,
+        reusable_bytes: 4_096,
+        active_workspaces: 0,
+        needs_compact: true,
+    };
+    let shared_storage = Arc::new(StubSharedStorage::with_pools(vec![idle_pool.clone()]));
+    let storage = WorkspaceStorage::new(
+        Box::new(Workspaces::default()),
+        Box::new(Managed::default()),
+        Arc::new(Meter::default()),
+    )
+    .with_shared_storage(shared_storage);
+    let runtime = runtime();
+    storage.scan(&runtime).expect("start scan");
+    let complete = storage
+        .progress
+        .subscribe()
+        .wait_for(|progress| progress.snapshot.state == ScanState::Complete)
+        .await
+        .expect("wait complete")
+        .snapshot
+        .clone();
+
+    assert_eq!(complete.entries, Vec::new());
+    assert_eq!(
+        complete.shared_pools,
+        vec![SharedPoolEntry::from(idle_pool)]
+    );
 }

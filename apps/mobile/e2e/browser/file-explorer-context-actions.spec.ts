@@ -1,3 +1,4 @@
+import { readClientRequest } from "../support/helpers/ait-frames";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, type Page } from "@playwright/test";
@@ -14,28 +15,21 @@ async function failNextDeleteRequest(page: Page): Promise<void> {
   await page.routeWebSocket(daemonWsRoutePattern(), (browserSocket) => {
     const serverSocket = browserSocket.connectToServer();
     browserSocket.onMessage((message) => {
-      if (typeof message === "string") {
-        const envelope = JSON.parse(message) as {
-          message?: { type?: string; cwd?: string; path?: string; requestId?: string };
-        };
-        if (envelope.message?.type === "fs.entry.delete.request") {
-          browserSocket.send(
-            JSON.stringify({
-              type: "session",
-              message: {
-                type: "fs.entry.delete.response",
-                payload: {
-                  cwd: envelope.message.cwd,
-                  path: envelope.message.path,
-                  success: false,
-                  error: "Injected delete failure",
-                  requestId: envelope.message.requestId,
-                },
-              },
-            }),
-          );
-          return;
-        }
+      const request = readClientRequest(message);
+      if (request?.type === "fs.entry.delete.request") {
+        browserSocket.send(
+          JSON.stringify({
+            type: "response",
+            request_id: request.requestId,
+            result: {
+              cwd: request.cwd,
+              path: request.path,
+              success: false,
+              error: "Injected delete failure",
+            },
+          }),
+        );
+        return;
       }
       serverSocket.send(message);
     });
@@ -52,22 +46,12 @@ async function hideContextActionCapabilities(page: Page): Promise<void> {
         browserSocket.send(message);
         return;
       }
-      const envelope = JSON.parse(message) as {
-        message?: {
-          type?: string;
-          payload?: { status?: string; features?: Record<string, unknown> };
-        };
-      };
-      if (
-        envelope.message?.type === "status" &&
-        envelope.message.payload?.status === "server_info"
-      ) {
-        envelope.message.payload.features = {
-          ...envelope.message.payload.features,
-          fsEntryOps: false,
-          fsEntryDuplicate: false,
-          checkoutDiscardChanges: false,
-        };
+      const envelope = JSON.parse(message);
+      if (envelope.type === "server_info") {
+        envelope.info.implemented_capabilities = envelope.info.implemented_capabilities.filter(
+          (name: string) =>
+            !name.startsWith("fs.entry.") && name !== "checkout.discard_changes.request",
+        );
       }
       browserSocket.send(JSON.stringify(envelope));
     });
@@ -84,8 +68,7 @@ async function disconnectNextContextAction(page: Page): Promise<{ wait: () => Pr
     const serverSocket = browserSocket.connectToServer();
     browserSocket.onMessage((message) => {
       if (typeof message === "string") {
-        const envelope = JSON.parse(message) as { message?: { type?: string } };
-        const type = envelope.message?.type;
+        const type = readClientRequest(message)?.type;
         if (type?.startsWith("fs.entry.") || type === "checkout.discard_changes.request") {
           resolveRequest?.();
           void browserSocket.close({
@@ -294,9 +277,9 @@ test("creates, renames, copies, and deletes entries through the file explorer", 
 
   await entry("renamed.txt").click({ button: "right" });
   const deleteAction = page.getByTestId(/file-explorer-row-\d+-delete$/);
-  const deleteLabelColor = await deleteAction
-    .getByText("Delete", { exact: true })
-    .evaluate((element) => getComputedStyle(element).color);
+  const deleteLabel = deleteAction.getByText("Delete", { exact: true });
+  await expect(deleteLabel).toBeVisible();
+  const deleteLabelColor = await deleteLabel.evaluate((element) => getComputedStyle(element).color);
   await expect(deleteAction.locator("svg")).toHaveCSS("stroke", deleteLabelColor);
   const cancelledConfirmation = new Promise<string>((resolve) => {
     page.once("dialog", async (dialog) => {

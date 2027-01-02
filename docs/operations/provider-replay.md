@@ -17,6 +17,25 @@ cargo test -p provider-antigravity --lib acp::tests::native::replay_native_acp
 回放离线运行，需要 `python3`。失败信息给出第一条不符的帧（原因、录制帧与实际帧），
 或某次启动收到的帧数少于录制。
 
+## 用真实 CLI 和本地模型对话
+
+回放只能说明 adapter 与录制时的 CLI 相符，发现不了新版 CLI 的变化。`provider_native::scripted_model`
+为此让已安装的真实 CLI 与本机假模型对话：列出模型、回复、执行一次需要审批的工具、关闭后重新打开并继续。
+测试不需要账号，也不产生模型费用：
+
+```sh
+AIT_SERVER_CLAUDE_BIN="$(command -v claude)" \
+  cargo test -p provider-claude --lib installed_claude_holds_ -- --ignored
+AIT_SERVER_CODEX_BIN="$(command -v codex)" \
+  cargo test -p provider-codex --lib installed_codex_holds_ -- --ignored
+AIT_TEST_DSH_BIN="$(command -v dsh)" \
+  cargo test -p provider-deepseek-harness --lib installed_dsh_holds_ -- --ignored
+```
+
+[Provider smoke](../../.github/workflows/provider-smoke.yml) 每天对各 CLI 的 npm 发布通道运行这些测试。
+MiniMax Code 和 Antigravity 需要登录，不在其中。Codex 测试使用 CLI 不认识的模型名，因此只覆盖默认工具集，
+不覆盖按模型启用的工具。
+
 ## 录制或刷新 Codex 文本对话
 
 在 adapter 改变发给 CLI 的帧、或要对新版 CLI 复核时重新录制。录制会运行真实 CLI 并产生一次小额模型请求

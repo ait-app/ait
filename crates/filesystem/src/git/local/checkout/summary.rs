@@ -6,9 +6,17 @@
 //! recorded base branch is a file read in the layout's Git directory, not a command.
 
 use std::collections::BTreeMap;
+#[cfg(target_os = "linux")]
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Read;
+#[cfg(target_os = "linux")]
+use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
+#[cfg(target_os = "linux")]
+use std::path::PathBuf;
+#[cfg(target_os = "linux")]
+use std::sync::Mutex;
 
 use domain::workspace::runtime::{WorkspaceDiffStat, WorkspaceGitSnapshot};
 
@@ -18,11 +26,261 @@ use super::{
     comparison_base_with, default_branch_from, diff_head, expanded_directory, git_optional,
     git_required, main_repo_root, path_text, ref_exists, run_git, validate_relative_path,
 };
+#[cfg(target_os = "linux")]
+use crate::git::local::worktrees::layerfs::LayerFs;
 use crate::git::ports::checkout::{AheadBehind, CheckoutStatus};
 use crate::git::ports::summary::{CheckoutIdentity, GitDirs, GitSummary, SummaryRuntime};
 use crate::support::process::CURRENT_BRANCH_ARGUMENTS;
 
 const ORIGIN_HEAD: &str = "refs/remotes/origin/HEAD";
+#[cfg(target_os = "linux")]
+const CLEAN_SUMMARY_CACHE_CAPACITY: usize = 256;
+
+/// Bounded cache of clean `LayerFS` worktree summaries for Linux polling.
+///
+/// Linux lacks macOS `FSEvents`, so the runtime cache polls Git status every 2 to 30 seconds.
+/// When a `LayerFS` worktree was clean on its previous read, none of its Git metadata or
+/// `layerfs.json` stamps changed, and `LayerFS` reports no uncommitted overlay edits, the
+/// cached summary is reused without spawning Git subprocesses on the mount.
+#[derive(Debug, Default)]
+pub(super) struct CleanSummaryCache {
+    #[cfg(target_os = "linux")]
+    entries: Mutex<HashMap<PathBuf, CachedCleanSummary>>,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone)]
+struct CachedCleanSummary {
+    work_tree: PathBuf,
+    fingerprint: GitFingerprint,
+    summary: GitSummary,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FileStamp {
+    dev: u64,
+    ino: u64,
+    len: u64,
+    mtime: i64,
+    mtime_nsec: i64,
+    ctime: i64,
+    ctime_nsec: i64,
+}
+
+#[cfg(target_os = "linux")]
+impl FileStamp {
+    fn of(path: &Path) -> Option<Self> {
+        let meta = fs::symlink_metadata(path).ok()?;
+        Some(Self {
+            dev: meta.dev(),
+            ino: meta.ino(),
+            len: meta.len(),
+            mtime: meta.mtime(),
+            mtime_nsec: meta.mtime_nsec(),
+            ctime: meta.ctime(),
+            ctime_nsec: meta.ctime_nsec(),
+        })
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct GitFingerprint {
+    stamps: Vec<(PathBuf, Option<FileStamp>)>,
+}
+
+#[cfg(target_os = "linux")]
+impl GitFingerprint {
+    fn capture(paths: impl IntoIterator<Item = PathBuf>) -> Self {
+        let stamps = paths
+            .into_iter()
+            .map(|path| {
+                let stamp = FileStamp::of(&path);
+                (path, stamp)
+            })
+            .collect();
+        Self { stamps }
+    }
+
+    fn matches(&self) -> bool {
+        self.stamps
+            .iter()
+            .all(|(path, expected)| FileStamp::of(path) == *expected)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn core_paths(cwd: &Path, git_dirs: &GitDirs) -> Vec<PathBuf> {
+    vec![
+        cwd.to_path_buf(),
+        git_dirs.work_tree.clone(),
+        git_dirs.work_tree.join(".git"),
+        git_dirs.git_dir.join("HEAD"),
+        git_dirs.git_dir.join("index"),
+        git_dirs.git_dir.join("ait-base"),
+        git_dirs.git_dir.join("layerfs.json"),
+    ]
+}
+
+#[cfg(target_os = "linux")]
+fn full_fingerprint(cwd: &Path, git_dirs: &GitDirs, summary: &GitSummary) -> GitFingerprint {
+    let mut paths = core_paths(cwd, git_dirs);
+    paths.extend([
+        git_dirs.common_dir.join("config"),
+        git_dirs.common_dir.join("packed-refs"),
+        git_dirs.common_dir.join("info/exclude"),
+        git_dirs.common_dir.join("reftable/tables.list"),
+        git_dirs.common_dir.join(ORIGIN_HEAD),
+        git_dirs.common_dir.join("refs/heads/main"),
+        git_dirs.common_dir.join("refs/heads/master"),
+        git_dirs.common_dir.join("refs/remotes/origin/main"),
+        git_dirs.common_dir.join("refs/remotes/origin/master"),
+    ]);
+    if let Some(branch) = summary
+        .git
+        .as_ref()
+        .and_then(|git| git.current_branch.as_deref())
+    {
+        paths.push(git_dirs.common_dir.join(format!("refs/heads/{branch}")));
+        paths.push(git_dirs.common_dir.join(tracking_ref(branch)));
+    }
+    if let Some(base_ref) = summary.base_ref.as_deref() {
+        paths.push(git_dirs.common_dir.join(format!("refs/heads/{base_ref}")));
+        paths.push(
+            git_dirs
+                .common_dir
+                .join(format!("refs/remotes/origin/{base_ref}")),
+        );
+    }
+    GitFingerprint::capture(paths)
+}
+
+impl CleanSummaryCache {
+    #[cfg(target_os = "linux")]
+    fn lookup(
+        &self,
+        cwd: &Path,
+        worktrees_root: &Path,
+        program: Option<&Path>,
+    ) -> Option<GitSummary> {
+        self.lookup_with(cwd, |work_tree| {
+            LayerFs::new(worktrees_root, program).is_dirty(work_tree)
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn lookup_with<E>(
+        &self,
+        cwd: &Path,
+        check_dirty: impl FnOnce(&Path) -> Result<Option<bool>, E>,
+    ) -> Option<GitSummary> {
+        let candidate = self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(cwd)
+            .cloned()?;
+        if candidate.fingerprint.matches()
+            && matches!(check_dirty(&candidate.work_tree), Ok(Some(false)))
+        {
+            return Some(candidate.summary);
+        }
+        self.remove(cwd);
+        None
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[allow(clippy::unused_self, reason = "Linux polling fast-path only")]
+    fn lookup(
+        &self,
+        _cwd: &Path,
+        _worktrees_root: &Path,
+        _program: Option<&Path>,
+    ) -> Option<GitSummary> {
+        None
+    }
+
+    #[cfg(target_os = "linux")]
+    fn begin_probe(cwd: &Path, git_dirs: &GitDirs) -> Option<GitFingerprint> {
+        git_dirs
+            .git_dir
+            .join("layerfs.json")
+            .is_file()
+            .then(|| GitFingerprint::capture(core_paths(cwd, git_dirs)))
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn begin_probe(_cwd: &Path, _git_dirs: &GitDirs) -> Option<()> {
+        None
+    }
+
+    #[cfg(target_os = "linux")]
+    fn record(
+        &self,
+        cwd: &Path,
+        pre_probe: Option<GitFingerprint>,
+        git_dirs: &GitDirs,
+        summary: &GitSummary,
+    ) {
+        let clean = summary
+            .git
+            .as_ref()
+            .is_some_and(|git| git.is_dirty == Some(false))
+            && summary.head.is_some();
+        if !clean {
+            self.remove(cwd);
+            return;
+        }
+        let Some(pre) = pre_probe else {
+            self.remove(cwd);
+            return;
+        };
+        if !pre.matches() {
+            self.remove(cwd);
+            return;
+        }
+        let fingerprint = full_fingerprint(cwd, git_dirs, summary);
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !entries.contains_key(cwd) && entries.len() >= CLEAN_SUMMARY_CACHE_CAPACITY {
+            entries.clear();
+        }
+        entries.insert(
+            cwd.to_path_buf(),
+            CachedCleanSummary {
+                work_tree: git_dirs.work_tree.clone(),
+                fingerprint,
+                summary: summary.clone(),
+            },
+        );
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[allow(clippy::unused_self, reason = "Linux polling fast-path only")]
+    fn record(
+        &self,
+        _cwd: &Path,
+        _pre_probe: Option<()>,
+        _git_dirs: &GitDirs,
+        _summary: &GitSummary,
+    ) {
+    }
+
+    #[cfg(target_os = "linux")]
+    fn remove(&self, cwd: &Path) {
+        self.entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(cwd);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[allow(clippy::unused_self, reason = "Linux polling fast-path only")]
+    fn remove(&self, _cwd: &Path) {}
+}
 
 impl SummaryRuntime for LocalCheckout {
     fn identity(&self, cwd: &Path) -> Result<CheckoutIdentity, CheckoutRuntimeError> {
@@ -35,13 +293,23 @@ impl SummaryRuntime for LocalCheckout {
 
     fn sidebar_summary(&self, cwd: &str) -> Result<GitSummary, CheckoutRuntimeError> {
         let cwd = expanded_directory(cwd)?;
+        if let Some(cached) = self.clean_summary.lookup(
+            &cwd,
+            &self.managed_worktrees_root,
+            self.layerfs_program.as_deref(),
+        ) {
+            return Ok(cached);
+        }
         let Some((git_dirs, prefix)) = layout(&cwd)? else {
+            self.clean_summary.remove(&cwd);
             return Ok(GitSummary::default());
         };
+        let pre_probe = CleanSummaryCache::begin_probe(&cwd, &git_dirs);
         let main_repo_root = main_repo_root(&git_dirs.common_dir);
         let is_managed_worktree =
             self.is_managed_worktree(&git_dirs.work_tree, main_repo_root.as_ref());
         let Some(status) = WorkingStatus::read(&cwd)? else {
+            self.clean_summary.remove(&cwd);
             return self.oversized_summary(&cwd, git_dirs);
         };
         let remote_url = preferred_remote_url(&cwd)?;
@@ -83,7 +351,7 @@ impl SummaryRuntime for LocalCheckout {
             .as_deref()
             .and_then(|branch| refs.commit(&tracking_ref(branch)))
             .map(str::to_owned);
-        Ok(GitSummary {
+        let summary = GitSummary {
             git: Some(WorkspaceGitSnapshot {
                 current_branch: status.branch,
                 remote_url,
@@ -97,8 +365,11 @@ impl SummaryRuntime for LocalCheckout {
             head: status.head,
             base_ref,
             tracking_head,
-            git_dirs: Some(git_dirs),
-        })
+            git_dirs: Some(git_dirs.clone()),
+        };
+        self.clean_summary
+            .record(&cwd, pre_probe, &git_dirs, &summary);
+        Ok(summary)
     }
 }
 

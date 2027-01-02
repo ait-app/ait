@@ -127,6 +127,7 @@ export interface WorkspaceDescriptor {
   sandbox?: WorkspaceDescriptorPayload["sandbox"];
   readOnly?: WorkspaceDescriptorPayload["readOnly"];
   superWorkspace?: WorkspaceDescriptorPayload["superWorkspace"];
+  isolatedDirectory?: WorkspaceDescriptorPayload["isolatedDirectory"];
   name: string;
   title?: string | null;
   pinnedAt?: string | null;
@@ -137,6 +138,7 @@ export interface WorkspaceDescriptor {
   diffStat: { additions: number; deletions: number } | null;
   scripts: WorkspaceDescriptorPayload["scripts"];
   gitRuntime?: WorkspaceDescriptorPayload["gitRuntime"];
+  github?: WorkspaceDescriptorPayload["github"];
   githubRuntime?: WorkspaceDescriptorPayload["githubRuntime"];
   forge?: WorkspaceDescriptorPayload["forge"];
   project?: ProjectPlacementPayload;
@@ -168,6 +170,7 @@ export function normalizeWorkspaceDescriptor(
     sandbox: payload.sandbox,
     readOnly: payload.readOnly,
     superWorkspace: payload.superWorkspace,
+    isolatedDirectory: payload.isolatedDirectory,
     name: payload.name,
     title: payload.title ?? null,
     pinnedAt: payload.pinnedAt ?? null,
@@ -179,6 +182,7 @@ export function normalizeWorkspaceDescriptor(
     diffStat: payload.diffStat ?? null,
     scripts: (payload.scripts ?? []).map((s) => Object.assign({}, s)),
     gitRuntime: payload.gitRuntime,
+    github: payload.github,
     githubRuntime: payload.githubRuntime,
     forge: payload.forge,
     project: payload.project,
@@ -597,6 +601,7 @@ interface SessionStoreActions {
 
   // Queued messages
   setQueuedMessages: (serverId: string, value: SessionFieldUpdate<"queuedMessages">) => void;
+  setAgentInputQueues: (serverId: string, queues: SessionFieldUpdate<"agentInputQueues">) => void;
   setAgentInputQueue: (serverId: string, agentId: string, queue: AgentInputQueue) => void;
   removeAgentInputQueue: (serverId: string, agentId: string) => void;
 
@@ -1547,6 +1552,9 @@ export const useSessionStore = create<SessionStore>()(
       // Queued messages
       setQueuedMessages: (serverId, value) => {
         set((prev) => updateSessionField(prev, serverId, "queuedMessages", value));
+      },
+      setAgentInputQueues: (serverId, queues) => {
+        set((prev) => updateSessionField(prev, serverId, "agentInputQueues", queues));
       },
       setAgentInputQueue: (serverId, agentId, queue) => {
         set((prev) => {

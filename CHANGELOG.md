@@ -5,23 +5,119 @@
 - **Pull** no longer aborts a merge or rebase that was already in progress, which discarded its
   staged conflict resolutions. It is refused until that operation is finished or aborted.
   Update the Host daemon to use it.
-
 - **Commit** no longer commits files that still hold conflict markers. While files are unmerged,
   committing all changes is refused: resolve them and stage them with `git add` first. Update
   the Host daemon to use it.
-
 - In a repository where a tag has the same name as a branch, the workspace shows the branch's
   name instead of `heads/<name>`, push follows the branch's upstream, and a pull request is
   opened from the branch. Merging the branch into its base branch, or the base branch into it,
   merges the branch instead of the tag, and the ahead and behind counts, the commit history and
   the base diff are measured against the base branch. Update the Host daemon to use it.
-
 - With Git's `diff.relative` turned on, the commit history of a workspace opened in a
   subdirectory lists full paths and the files outside that directory again.
-
 - Workspace diffs show the content of a file instead of the output of a `textconv` driver
   configured for it. A Git directory that only sits inside a project, without a work tree of its
   own, is no longer read as a repository.
+- **MiniMax Code** plan reviews now show the plan you are asked to approve, above the Approve choice
+  and the field for feedback. Before, Ait showed only the question. This needs MiniMax Code 0.9.3
+  or newer, which sends the plan with the review. Update the Host daemon to use it.
+- The Host daemon does less work while agents reply. In a local test with eight agents streaming
+  at once, it wrote about half as much to disk and used about 30% less CPU. Update the Host
+  daemon to use it.
+- Fixed **Codex** rejecting the first message after a permission mode change. Update the Host daemon
+  to get the fix.
+- Keep reviews and CI logs tied to the selected PR revision. Send feedback to the linked
+  workspace using your queue preference. Automatic fixes wait for an idle agent and keep their
+  per-PR limit across notification history changes.
+- Run the usual agent, bot and worktree cleanup when automatically archiving a merged PR.
+- Read Actions logs for jobs beyond the first 100 in a run and honor rate limits on CLI reads.
+  Return to linked PRs from issue references and jump from an issue’s comment count to the discussion.
+- Create a workspace from a GitHub pull request even when Git uses a local mirror or
+  the checkout was cloned with only the default branch.
+- Keep new workspaces in progress while the first agent starts and retry checkout status
+  after restoring an archived worktree. Detect uncommitted changes to setup commands.
+- Codex commands such as `/goal clear` now finish sending and remain visible after reload.
+- Fix an Android freeze that could leave the sidebar unresponsive in long conversations.
+  Reduce stutter when scrolling or switching chats during background sync.
+- Keep generated links out of copied inline code and reduce cache writes during long replies.
+- Reuse connections when loading GitHub.com pull requests, issues and check logs. The host uses your
+  existing GitHub CLI sign-in and falls back to the CLI if it cannot connect directly.
+  Forks with several remotes follow the CLI’s repository selection even without a configured default.
+  Slow credential rotation only sends the waiting request to the CLI.
+- Prefetch the first GitHub commits page, keep short hashes monospaced and return to the previous discussion from a reference. Slow repeated failures of the optional event listener.
+- Open same-repository PR and Issue references in Ait and link commit hashes in GitHub discussions.
+- Preserve concurrent GitHub edits, request reviews from collaborators and reconnect PR event streams.
+- Keep GitHub reviews in place on resize, distinguish pending data from empty results and reuse completed Actions logs.
+- Interleave GitHub activity and grouped changes with PR discussions and reviews.
+- Browse PR commits by date with per-commit checks, copyable SHAs and cursor pagination.
+- Pick reviewers, assignees and colored labels in searchable GitHub sidebar menus.
+- Show PR creation time, commit counts, branch owners and author roles on GitHub reviews.
+- Share GitHub event streams between open reviews and background PR follow-up. Opening a fourth PR
+  keeps the other listeners running. Polling covers missed events, subscription limits and older gh versions.
+- Prefetch GitHub reviews and file changes within a bounded queue and a GraphQL quota budget.
+- Open the saved GitHub list and recent discussions in one host read while the host refreshes them.
+  Stale snapshots are read-only.
+- Review and confirm GitHub merges from Tasks or a workspace. Choose an allowed merge method,
+  edit the commit message, or update a behind branch. A changed head requires a fresh review.
+- Open a GitHub pull request in its workspace to review the conversation, inspect failing
+  checks and compare committed files side by side or in one column. Expand hidden lines or
+  a review thread’s original patch, rerun failed jobs, or select feedback and logs to preview
+  before sending them to an agent. Update the Host daemon to use the new view.
+- In **Tasks → GitHub**, filter open issues and pull requests by project, attach an item to a chat
+  or use it to start a worktree. Choose whether to assign the issue to yourself and include a
+  closing reference when opening a pull request.
+- Post comments, reply to threads, submit a review and mark files as viewed from the PR page.
+  **Host settings** shows GitHub usage and lets you opt into PR notifications, local CI repairs
+  and automatic archive after merge. Cancel a pending archive in the sidebar.
+
+## 0.4.5 - 2027-01-02
+
+- No user-visible changes since 0.4.4. This release only updates version numbers, lockfiles and
+  the committed iOS native metadata; the source is identical to 0.4.4.
+
+## 0.4.4 - 2027-01-01
+
+- **ACP providers (Antigravity, MiniMax Code, DeepSeek Harness ACP mode, and OpenCode)** now
+  close and reap idle native ACP child processes (`session/close`) once a session is completely
+  idle (no active turn, queued input, pending approvals/questions, running `IsDaemon: true`
+  daemons, or active background subagents), while keeping the Agent registered as `idle` and
+  transparently reconnecting to the same native conversation (`session/resume` or `session/load`)
+  on the next message. This prevents idle `agy acp` and other ACP processes from staying resident
+  and blocking account switching or upgrades. Update the Host daemon to use it.
+
+## 0.4.3 - 2026-12-31
+
+- **LayerFS** workspaces now save their files at both ends of every turn and when an agent asks for
+  approval. Expand a turn's changed files in the conversation to **rewind files to this turn** or
+  **fork the workspace from this turn**. A rewind replaces all files of the workspace, including
+  ignored ones, and leaves Git commits and the conversation alone; it needs idle agents and closed
+  terminals. A fork opens a new workspace on its own branch. Update the Host daemon and clients to
+  use it.
+- Projects outside Git can now have isolated workspaces. When a Linux or macOS Host uses
+  **LayerFS** for Git worktrees, **New workspace** offers **Isolated copy** and **Sandboxed copy**
+  for a plain folder: agents work on a copy-on-write copy, and the sandboxed one keeps them from
+  writing to the original. **Apply changes to original folder** in the workspace menu writes the
+  changes back. If a file also changed in the original folder, nothing is written until you review
+  the list and confirm. Archiving deletes only the copy, and asks first because changes that were
+  not applied are lost. The MCP tool `workspace_create` accepts these folders too. Update the Host
+  daemon and clients to use it.
+- **LayerFS worktrees** now automatically share build and dependency caches across worktrees of the
+  same repository. Once a workspace finishes compiling and becomes idle—with no active Agent turn,
+  running script, setup, or foreground terminal command—the Host updates the repository's shared
+  cache in the background so new worktrees start with pre-warmed builds right away while keeping
+  their source files clean, with no extra settings or manual steps required. Update the Host daemon
+  to use it.
+- **Workspace storage**: when workspaces share deduplicated storage, Host Settings → Storage now
+  opens with a summary of their logical size, actual disk usage, savings and reclaimable space,
+  with **Compact & reclaim space** (`workspace.storage.compact.request`) and **Health check**
+  (`workspace.storage.doctor.request`). A workspace in shared storage says that archiving it alone
+  does not free its full size at once, and is measured without walking its files. Linux hosts also
+  spend less on polling the Git status of such workspaces while they are clean and unchanged.
+  Update the Host daemon and clients to use it.
+- Updated the composer background tasks pill to show natural localized counts (for example,
+  `1 task waiting` / `等待 1 个后台任务` and `1 background task` / `1 个后台任务`) instead of
+  parenthesized numbers like `Waiting (1)` or `等待后台任务（1）`, matching the sibling track
+  pills. Update clients to use it.
 
 ## 0.4.2 - 2026-12-30
 

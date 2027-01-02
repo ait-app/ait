@@ -30,6 +30,18 @@ import type { Theme } from "@/styles/theme";
 import { MermaidFence } from "./fence/mermaid";
 import { markdownLinkSource } from "./source";
 
+// The library styles inline code with `direction: ltr; unicode-bidi: embed`. Chromium then gives
+// no line break between closing CJK punctuation and the code after it, so "`a`、`b`、`c`" is one
+// unbreakable run that overflows the pane. The embedding only changes how code sits next to
+// right-to-left text, and an inline style can be overridden from a style sheet only this way.
+const INLINE_CODE_WRAP_STYLE_ID = "ait-markdown-inline-code-wrap";
+if (typeof document !== "undefined" && !document.getElementById(INLINE_CODE_WRAP_STYLE_ID)) {
+  const style = document.createElement("style");
+  style.id = INLINE_CODE_WRAP_STYLE_ID;
+  style.textContent = ".enrm-text code { unicode-bidi: normal !important; }";
+  document.head.append(style);
+}
+
 const ThemedCodeBlock = withUnistyles(HighlightedCodeBlock);
 const codeStyle = (theme: Theme) => ({
   inheritedStyles: {
@@ -82,6 +94,9 @@ function MarkdownLink({
         <InlineLinkTrigger>
           <a
             {...anchorProps}
+            data-paseo-markdown-unwrap={
+              link.sourceType === "inline-code" || link.sourceType === "text" ? "true" : undefined
+            }
             style={anchorStyle}
             onMouseEnter={handleMouseEnter}
             onMouseLeave={handleMouseLeave}
@@ -197,3 +212,14 @@ const styles = StyleSheet.create((theme) => ({
 }));
 
 export const WEB_RENDERERS: MarkdownRenderers = { codeBlock: WebCodeBlock, link: WebLink };
+
+const githubCodeStyle = (theme: Theme) => ({
+  ...codeStyle(theme),
+  inheritedStyles: { ...codeStyle(theme).inheritedStyles, fontSize: 12, lineHeight: 18 },
+  diffColors: { added: theme.colors.statusSuccess, removed: theme.colors.statusDanger },
+});
+function GithubCodeBlock({ code, language }: CodeBlockRendererProps) {
+  if (language?.toLowerCase() === "mermaid") return <MermaidFence code={code} />;
+  return <ThemedCodeBlock code={code} language={language} uniProps={githubCodeStyle} />;
+}
+export const GITHUB_RENDERERS: MarkdownRenderers = { ...WEB_RENDERERS, codeBlock: GithubCodeBlock };

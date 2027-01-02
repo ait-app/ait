@@ -934,6 +934,7 @@ describe("workspace message schemas", () => {
           scriptName: "web",
           script: {
             scriptName: "web",
+            runId: "run-1",
             type: "service",
             hostname: "web--repo.localhost",
             port: 3000,
@@ -946,7 +947,7 @@ describe("workspace message schemas", () => {
       }),
     ).toMatchObject({
       type: "workspace.script.start.response",
-      payload: { script: { terminalId: "terminal-1", lifecycle: "running" } },
+      payload: { script: { runId: "run-1", terminalId: "terminal-1", lifecycle: "running" } },
     });
   });
 
@@ -1391,6 +1392,88 @@ describe("workspace message schemas", () => {
     const parsed = WorkspaceDescriptorPayloadSchema.parse({ ...base, superWorkspace });
     expect(parsed.superWorkspace).toEqual(superWorkspace);
     expect(parsed.workspaceKind).toBe("directory");
+  });
+
+  test("parses an isolated directory and the RPC that applies it", () => {
+    const isolatedDirectory = { sourceDirectory: "/work/notes" };
+    const parsed = WorkspaceDescriptorPayloadSchema.parse({
+      id: "ws-copy",
+      projectId: "proj-notes",
+      projectDisplayName: "notes",
+      projectRootPath: "/work/notes",
+      workspaceDirectory: "/data/worktrees/hash/brave-otter",
+      projectKind: "non_git",
+      workspaceKind: "directory",
+      name: "brave-otter",
+      status: "done",
+      activityAt: null,
+      scripts: [],
+      isolatedDirectory,
+    });
+    expect(parsed.isolatedDirectory).toEqual(isolatedDirectory);
+
+    const request = {
+      type: "workspace.directory.apply.request",
+      requestId: "req-apply",
+      workspaceId: "ws-copy",
+    };
+    expect(SessionInboundMessageSchema.parse(request)).toEqual(request);
+    expect(SessionInboundMessageSchema.parse({ ...request, force: true })).toMatchObject({
+      force: true,
+    });
+    expect(SessionInboundMessageSchema.safeParse({ ...request, workspaceId: "" }).success).toBe(
+      false,
+    );
+
+    const payload = {
+      requestId: "req-apply",
+      workspaceId: "ws-copy",
+      written: 0,
+      deleted: 0,
+      conflicts: ["notes.md"],
+    };
+    const type = "workspace.directory.apply.response";
+    expect(SessionOutboundMessageSchema.parse({ type, payload })).toEqual({
+      type,
+      payload: { ...payload, error: null },
+    });
+  });
+
+  test("parses turn checkpoint rewinds and forks", () => {
+    const rewind = {
+      type: "workspace.turn.rewind.request",
+      requestId: "req-turn",
+      workspaceId: "ws-1",
+      commit: "c0ffee",
+    };
+    const fork = {
+      type: "workspace.turn.fork.request",
+      requestId: "req-turn",
+      sourceWorkspaceId: "ws-1",
+      commit: "c0ffee",
+    };
+    for (const request of [rewind, fork, { ...fork, branchName: "again", title: "Again" }]) {
+      expect(SessionInboundMessageSchema.parse(request)).toEqual(request);
+      expect(SessionInboundMessageSchema.safeParse({ ...request, commit: "" }).success).toBe(false);
+    }
+
+    const requestId = "req-turn";
+    for (const response of [
+      {
+        type: "workspace.turn.rewind.response",
+        payload: { requestId, commit: "c0ffee", error: null },
+      },
+      {
+        type: "workspace.turn.rewind.response",
+        payload: { requestId, commit: null, error: "Busy", errorCode: "workspace_busy" },
+      },
+      {
+        type: "workspace.turn.fork.response",
+        payload: { requestId, workspace: null, error: "Unknown", errorCode: "unknown_workspace" },
+      },
+    ]) {
+      expect(SessionOutboundMessageSchema.parse(response)).toEqual(response);
+    }
   });
 
   test.each(["add", "remove"])("parses the super workspace member %s RPC", (operation) => {

@@ -48,6 +48,17 @@ impl Approvals {
         }
     }
 
+    /// Rebuild approval state for a reconnected process, preserving the last listed `.mcp.json`
+    /// stamp so unchanged files do not emit duplicate notices.
+    pub(super) fn reconnected(&self, initialize_meta: &Value) -> Self {
+        Self {
+            queues_prompts: initialize_meta["promptQueueing"]["supported"] == true,
+            offered: None,
+            listed: self.listed,
+            listing: None,
+        }
+    }
+
     /// State of the `.mcp.json` in `cwd` that no listing has covered; `None` when none is needed
     /// or the agent could not queue one ahead of a prompt.
     pub(super) async fn unlisted(&self, cwd: &str) -> Option<Stamp> {

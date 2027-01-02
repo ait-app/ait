@@ -1,3 +1,4 @@
+import { TurnCheckpointSchema } from "@ait/protocol/workspace-turn";
 import { z } from "zod";
 import type { PluginTimelineStreamItem, StreamItem } from "@/types/stream";
 
@@ -19,6 +20,8 @@ const snapshotSchema = z.object({
       patch: z.string().optional(),
     }),
   ),
+  // An unreadable checkpoint only costs its actions, not the recorded files.
+  checkpoint: TurnCheckpointSchema.optional().catch(undefined),
 });
 
 export function isTurnSnapshot(item: StreamItem): item is PluginTimelineStreamItem {
@@ -35,7 +38,7 @@ export function readTurnSnapshot(item: StreamItem): TurnSnapshot | null {
   const existing = snapshots.get(item);
   if (existing !== undefined) return existing;
   const result = snapshotSchema.safeParse(item.data);
-  const snapshot = result.success ? { anchor: item.id, files: result.data.files } : null;
+  const snapshot = result.success ? { anchor: item.id, ...result.data } : null;
   snapshots.set(item, snapshot);
   return snapshot;
 }

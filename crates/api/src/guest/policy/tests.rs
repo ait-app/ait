@@ -149,6 +149,12 @@ async fn methods_are_classified_by_default_deny() {
         ("terminal.subscribe.request", Rule::Terminal),
         ("checkout.push.request", Rule::GitPush),
         ("checkout.pr.update.request", Rule::GitRemote),
+        ("checkout.pr.diff.request", Rule::Git),
+        ("github.account.request", Rule::Owner),
+        ("workspace.pr_follow.set.request", Rule::Owner),
+        ("checkout.github.browse.request", Rule::Git),
+        ("checkout.github.change.request", Rule::GitRemote),
+        ("checkout.pr.rerun.request", Rule::GitRemote),
         ("fs.file.download_token.request", Rule::Download),
     ] {
         assert_eq!(classify(method), rule, "{method}");
@@ -202,6 +208,8 @@ async fn workspace_management_rules_obey_share_scope() {
         ("workspace.create.request", Rule::WorkspaceCreate),
         ("workspace.archive.request", Rule::WorkspaceManage),
         ("workspace.worktree.create.request", Rule::WorktreeCreate),
+        ("workspace.turn.rewind.request", Rule::WorkspaceManage),
+        ("workspace.turn.fork.request", Rule::WorkspaceFork),
         ("workspace.worktree.archive.request", Rule::WorktreeArchive),
         ("workspace.worktree.list.request", Rule::WorktreePaths),
         ("workspace.open.request", Rule::WorkspaceOpen),
@@ -214,8 +222,11 @@ async fn workspace_management_rules_obey_share_scope() {
         ("workspace.setup.run.request", Rule::HostOperator),
         ("workspace.member.add.request", Rule::Node),
         ("workspace.member.remove.request", Rule::Node),
+        ("workspace.directory.apply.request", Rule::HostOperator),
         ("workspace.storage.get.request", Rule::HostOperator),
         ("workspace.storage.scan.request", Rule::HostOperator),
+        ("workspace.storage.compact.request", Rule::HostOperator),
+        ("workspace.storage.doctor.request", Rule::HostOperator),
     ] {
         assert_eq!(classify(method), rule, "{method}");
         assert!(!advertises(&workspace.session, method), "{method}");

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { useTaskBoard } from "./use-task-board";
+import { useSessionStore, type Agent, type WorkspaceDescriptor } from "@/stores/session-store";
+import { useTaskBoard, useTaskBoardModel } from "./use-task-board";
 
 const state = vi.hoisted(() => ({
   hosts: [{ serverId: "local", label: "Local" }],
@@ -9,7 +10,7 @@ const state = vi.hoisted(() => ({
   listeners: new Set<() => void>(),
   snapshot: {
     connectionStatus: "online" as const,
-    agentDirectoryStatus: "ready" as const,
+    agentDirectoryStatus: "ready" as "ready" | "revalidating",
     agentDirectoryError: null,
     workspaceDirectoryError: null as string | null,
   },
@@ -40,6 +41,17 @@ vi.mock("@/runtime/host-runtime", () => ({
 
 afterEach(cleanup);
 
+it("shares one task tree across the sidebar and status bar until a directory changes", () => {
+  const sidebar = renderHook(useTaskBoardModel);
+  const status = renderHook(useTaskBoardModel);
+  const first = sidebar.result.current.roots;
+  expect(status.result.current.roots).toBe(first);
+  act(() => useSessionStore.getState().initializeSession("local", null));
+  expect(sidebar.result.current.roots).not.toBe(first);
+  expect(status.result.current.roots).toBe(sidebar.result.current.roots);
+  act(() => useSessionStore.getState().clearSession("local"));
+});
+
 it("reports and retries workspace-directory failures while the agent directory stays online", () => {
   const { result } = renderHook(useTaskBoard);
   expect(result.current.unavailableHosts).toEqual([]);
@@ -66,4 +78,32 @@ it("reports and retries workspace-directory failures while the agent directory s
   });
   expect(result.current.unavailableHosts).toEqual([]);
   expect(result.current.allUnavailable).toBe(false);
+});
+
+it("keeps the empty board while revalidating agents of an archiving workspace", () => {
+  const store = useSessionStore.getState();
+  const ready = state.snapshot;
+  state.snapshot = { ...ready, agentDirectoryStatus: "revalidating" };
+  const { result } = renderHook(useTaskBoard);
+  expect(result.current.isInitialLoad).toBe(true);
+
+  act(() => {
+    store.initializeSession("local", null);
+    const agent = {
+      id: "agent",
+      workspaceId: "ws",
+      archivedAt: null,
+      status: "idle",
+      turn: { phase: "idle", cancellationRequestId: null },
+      pendingPermissions: [],
+    } as unknown as Agent;
+    store.setAgents("local", new Map([[agent.id, agent]]));
+    const workspace = { id: "ws", archivingAt: "2027-01-01T00:00:00Z" } as WorkspaceDescriptor;
+    store.setWorkspaces("local", new Map([[workspace.id, workspace]]));
+  });
+  expect(result.current.roots).toEqual([]);
+  expect(result.current.isInitialLoad).toBe(false);
+
+  act(() => store.clearSession("local"));
+  state.snapshot = ready;
 });

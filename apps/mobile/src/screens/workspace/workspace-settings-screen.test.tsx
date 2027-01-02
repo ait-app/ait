@@ -130,6 +130,7 @@ beforeEach(async () => {
 afterEach(cleanup);
 
 const SUPER_WORKSPACE: WorkspaceDescriptor["superWorkspace"] = { members: [] };
+const ISOLATED_DIRECTORY = { sourceDirectory: "/work/notes" };
 
 describe("workspace settings", () => {
   it.each([
@@ -141,6 +142,20 @@ describe("workspace settings", () => {
       "sandboxedWorktree",
     ],
     [{ workspaceKind: "directory", superWorkspace: SUPER_WORKSPACE }, "Super workspace", "local"],
+    [
+      { workspaceKind: "directory", isolatedDirectory: ISOLATED_DIRECTORY },
+      "Isolated copy",
+      "isolatedDirectory",
+    ],
+    [
+      {
+        workspaceKind: "directory",
+        isolatedDirectory: ISOLATED_DIRECTORY,
+        sandbox: "worktree_writes",
+      },
+      "Sandboxed copy",
+      "sandboxedDirectory",
+    ],
     [{ readOnly: true }, "Read-only", "readOnly"],
     [{ readOnly: true, sandbox: "worktree_writes" }, "Read-only", "readOnly"],
   ] as const)(
@@ -156,7 +171,7 @@ describe("workspace settings", () => {
       expect(screen.getByText(label)).toBeTruthy();
       expect(screen.getByText(i18n.t(`workspace.settings.policy.${policy}`))).toBeTruthy();
       expect(Boolean(screen.queryByText("MCP tools"))).toBe(
-        policy === "sandboxedWorktree" || policy === "readOnly",
+        policy === "sandboxedWorktree" || policy === "sandboxedDirectory" || policy === "readOnly",
       );
       expect(await screen.findByText("Not shared")).toBeTruthy();
     },

@@ -563,8 +563,10 @@ fn placement(
     workspace: &PersistedWorkspaceRecord,
     project: &PersistedProjectRecord,
 ) -> AgentPlacement {
-    let is_git = project.kind == PersistedProjectKind::Git
-        || workspace.kind != PersistedWorkspaceKind::Directory;
+    // An isolated directory stays outside Git even when its original has become a repository.
+    let is_git = !workspace.is_isolated_directory()
+        && (project.kind == PersistedProjectKind::Git
+            || workspace.kind != PersistedWorkspaceKind::Directory);
     AgentPlacement {
         active: !workspace.is_archived() && !project.is_archived(),
         project_key: project
@@ -582,8 +584,8 @@ fn placement(
                 .clone()
                 .unwrap_or_else(|| workspace.cwd.clone())
         }),
-        is_managed_worktree: workspace.is_managed_worktree,
-        main_repo_root: workspace.main_repo_root.clone(),
+        is_managed_worktree: is_git && workspace.is_managed_worktree,
+        main_repo_root: workspace.main_repo_root.clone().filter(|_| is_git),
     }
 }
 

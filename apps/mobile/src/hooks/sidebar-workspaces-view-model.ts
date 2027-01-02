@@ -50,7 +50,9 @@ export interface SidebarWorkspaceEntry extends SidebarStatusWorkspacePlacement {
   prHint: PrHint | null;
   archiveHasUncommittedChanges: boolean | null;
   archiveUnpushedCommitCount: number | null;
+  github?: WorkspaceDescriptor["github"];
   superWorkspace?: WorkspaceDescriptor["superWorkspace"];
+  isolatedDirectory?: WorkspaceDescriptor["isolatedDirectory"];
   scripts: WorkspaceDescriptor["scripts"];
   hasRunningScripts: boolean;
 }
@@ -186,7 +188,9 @@ export function createSidebarWorkspaceEntry(input: {
     ),
     archiveHasUncommittedChanges: input.workspace.gitRuntime?.isDirty ?? null,
     archiveUnpushedCommitCount: input.workspace.gitRuntime?.aheadOfOrigin ?? null,
+    github: input.workspace.github,
     superWorkspace: input.workspace.superWorkspace,
+    isolatedDirectory: input.workspace.isolatedDirectory,
     scripts: input.workspace.scripts,
     hasRunningScripts: input.workspace.scripts.some((script) => script.lifecycle === "running"),
   };
@@ -253,6 +257,27 @@ function getPendingInitialAgentCreateStartedAt(input: {
 export interface ProjectStatusSession {
   workspaces: Map<string, WorkspaceDescriptor>;
   workspaceAgentActivity: Map<string, WorkspaceAgentActivity>;
+}
+
+/**
+ * A session also changes for every streamed token. Only the workspace and
+ * activity indexes can change a project's dot. Keep the primitive subscription
+ * so a change to another project still doesn't render this row.
+ */
+export function createProjectStatusSelector(
+  workspaces: readonly SidebarWorkspacePlacement[],
+  pendingCreateAttempts: Record<string, PendingCreateAttempt>,
+) {
+  const serverIds = [...new Set(workspaces.map((workspace) => workspace.serverId))];
+  let previous: SidebarWorkspaceSession[] | undefined;
+  let bucket: SidebarStateBucket = "done";
+  return ({ sessions }: { sessions: Record<string, ProjectStatusSession | undefined> }) => {
+    const selected = selectSidebarWorkspaceSessions(sessions, serverIds);
+    if (previous && areSidebarWorkspaceSessionsEqual(previous, selected)) return bucket;
+    bucket = deriveProjectStatusBucket({ workspaces, sessions, pendingCreateAttempts });
+    previous = selected;
+    return bucket;
+  };
 }
 
 /**

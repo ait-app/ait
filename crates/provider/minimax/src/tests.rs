@@ -6,6 +6,7 @@ use provider_core::protocol::prompt::AgentPrompt;
 mod discovery;
 mod execution;
 mod file_changes;
+mod idle_release;
 mod live;
 mod mcp;
 mod project_mcp;

@@ -184,3 +184,128 @@ async fn cancellation_during_final_replay_returns_without_rewriting_the_native_o
     );
     session.close().await.unwrap();
 }
+
+fn assert_opencode_pid_stopped(pid: &str) {
+    let output = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", pid.trim()])
+        .output()
+        .unwrap();
+    assert!(output.status.success() || output.status.code() == Some(1));
+    let state = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        state.trim().is_empty() || state.trim().starts_with('Z'),
+        "OpenCode ACP process {pid} is still running with state {state:?}"
+    );
+}
+
+#[tokio::test]
+async fn release_idle_closes_process_and_reconnects_via_resume_and_load() {
+    for (scenario, reconnect_method) in
+        [("normal", "session/resume"), ("load-only", "session/load")]
+    {
+        let (root, client, spec) = fixture(scenario);
+        let mut session = open(&client, &spec, None).await.unwrap();
+        session.start_turn("first", &spec.config).await.unwrap();
+        complete(&mut session).await;
+
+        let pids_before: Vec<String> = std::fs::read_to_string(root.path().join("pids.txt"))
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        assert!(!pids_before.is_empty(), "{scenario}");
+
+        session.release_idle().await.unwrap();
+        assert!(session.connection.is_none(), "{scenario}");
+        assert!(session.parked.is_some(), "{scenario}");
+        assert!(session.accepts_images(), "{scenario}");
+        for pid in &pids_before {
+            assert_opencode_pid_stopped(pid);
+        }
+
+        // Idempotent when already parked.
+        session.release_idle().await.unwrap();
+
+        session.start_turn("second", &spec.config).await.unwrap();
+        complete(&mut session).await;
+        let pids_after: Vec<String> = std::fs::read_to_string(root.path().join("pids.txt"))
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(pids_after.len(), pids_before.len() + 1, "{scenario}");
+        assert_ne!(pids_before.last(), pids_after.last(), "{scenario}");
+
+        session.release_idle().await.unwrap();
+        assert_opencode_pid_stopped(pids_after.last().unwrap());
+        let frames = requests(&root);
+        assert!(
+            frames
+                .iter()
+                .any(|frame| frame["method"] == reconnect_method),
+            "expected {reconnect_method} for {scenario}: {frames:?}"
+        );
+        assert_eq!(
+            frames
+                .iter()
+                .filter(|frame| frame["method"] == "session/close")
+                .count(),
+            2,
+            "{scenario}"
+        );
+        session.close().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn release_idle_waits_for_running_background_children_before_closing() {
+    let (root, client, spec) = fixture("normal");
+    let mut session = open(&client, &spec, None).await.unwrap();
+    session
+        .children
+        .lock()
+        .unwrap()
+        .consume(&json!({
+            "method": "opencode/session/child_update",
+            "params": {
+                "rootSessionId": session.id,
+                "childSessionId": "child",
+                "parentSessionId": session.id,
+                "depth": 1,
+                "type": "status",
+                "status": "running"
+            }
+        }))
+        .unwrap();
+
+    session.release_idle().await.unwrap();
+    assert!(session.connection.is_some());
+    assert!(session.parked.is_none());
+
+    session
+        .children
+        .lock()
+        .unwrap()
+        .consume(&json!({
+            "method": "opencode/session/child_update",
+            "params": {
+                "rootSessionId": session.id,
+                "childSessionId": "child",
+                "parentSessionId": session.id,
+                "depth": 1,
+                "type": "status",
+                "status": "completed"
+            }
+        }))
+        .unwrap();
+    session.release_idle().await.unwrap();
+    assert!(session.connection.is_none());
+    assert!(session.parked.is_some());
+    let pids: Vec<String> = std::fs::read_to_string(root.path().join("pids.txt"))
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    assert_opencode_pid_stopped(pids.last().unwrap());
+    session.close().await.unwrap();
+}

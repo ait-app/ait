@@ -12,14 +12,15 @@ import {
   WorkspaceHeaderMenuDesktop,
   WorkspaceHeaderMenuMobile,
 } from "@/screens/workspace/workspace-header-menu";
-import { normalizeWorkspaceDescriptor } from "@/stores/session-store";
+import { normalizeWorkspaceDescriptor, type WorkspaceDescriptor } from "@/stores/session-store";
 
 /**
- * Archiving a super workspace deletes its member worktrees, so every place that offers it has to
- * ask first. These tests use the real archive hooks below each of those places.
+ * Archiving a super workspace deletes its member worktrees, and archiving an isolated directory
+ * deletes changes that may exist nowhere else, so every place that offers it has to ask first.
+ * These tests use the real archive hooks below each of those places.
  */
 const mocks = vi.hoisted(() => ({
-  workspace: null as unknown,
+  workspace: null as unknown as WorkspaceDescriptor,
   confirmDialog: vi.fn(),
   archiveOptimistically: vi.fn(),
   keyboard: null as null | { enabled: boolean; handle: () => boolean },
@@ -140,9 +141,15 @@ const superWorkspace = normalizeWorkspaceDescriptor({
   scripts: [],
 });
 
+const isolatedDirectory: WorkspaceDescriptor = {
+  ...superWorkspace,
+  superWorkspace: undefined,
+  isolatedDirectory: { sourceDirectory: "/work/notes" },
+};
+
 function SidebarRow() {
   const { actions } = useSidebarWorkspaceRowActions({
-    workspace: createSidebarWorkspaceEntry({ serverId: "host", workspace: superWorkspace }),
+    workspace: createSidebarWorkspaceEntry({ serverId: "host", workspace: mocks.workspace }),
     selected: true,
     canCopyBranchName: false,
     canPin: false,
@@ -269,4 +276,25 @@ describe.each(entryPoints)("archiving a super workspace from %s", (_name, show) 
     expect(mocks.confirmDialog).toHaveBeenCalledTimes(1);
     expect(mocks.archiveOptimistically).not.toHaveBeenCalled();
   });
+});
+
+describe.each(entryPoints)("archiving an isolated directory from %s", (_name, show) => {
+  it.each([true, false])(
+    "asks about changes that were not applied (answer: %s)",
+    async (answer) => {
+      mocks.workspace = isolatedDirectory;
+      mocks.confirmDialog.mockResolvedValue(answer);
+
+      const archive = show();
+      await act(async () => archive());
+
+      expect(mocks.confirmDialog).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          destructive: true,
+          message: expect.stringContaining("not applied to /work/notes are lost"),
+        }),
+      );
+      expect(mocks.archiveOptimistically).toHaveBeenCalledTimes(answer ? 1 : 0);
+    },
+  );
 });

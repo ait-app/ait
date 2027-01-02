@@ -6,6 +6,8 @@ export const newWorkspace = {
     local: "Local",
     worktree: "Nouveau worktree",
     sandboxedWorktree: "Worktree isolé",
+    isolatedDirectory: "Copie isolée",
+    sandboxedDirectory: "Copie en bac à sable",
     superWorkspace: "Super-espace de travail",
     readOnly: "Lecture seule",
     label: "Isolation",
