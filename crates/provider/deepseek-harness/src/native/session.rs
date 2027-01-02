@@ -38,6 +38,9 @@ pub(crate) struct Session {
     permissions: BTreeMap<String, Pending>,
     tools: BTreeMap<String, Value>,
     waiting_approvals: BTreeMap<String, Value>,
+    /// Running tool calls made by a `run_code` program, by sub-call id. Only approvals use them:
+    /// the timeline shows the program itself.
+    program_calls: BTreeMap<String, Value>,
     delegations: JoinSet<Result<Value, AgentSessionError>>,
     closed: bool,
     images: provider_native::images::ImageStore,
@@ -130,6 +133,7 @@ pub(crate) async fn open(
         permissions: BTreeMap::new(),
         tools: BTreeMap::new(),
         waiting_approvals: BTreeMap::new(),
+        program_calls: BTreeMap::new(),
         delegations: JoinSet::new(),
         closed: false,
         images: client.images.clone(),
@@ -346,7 +350,7 @@ impl Session {
                 }
                 let tool = frame["request"]["callId"]
                     .as_str()
-                    .and_then(|id| self.tools.get(id));
+                    .and_then(|id| self.tools.get(id).or_else(|| self.program_calls.get(id)));
                 if frame["event"] == "approval/request"
                     && frame["request"]["callId"].is_string()
                     && tool.is_none()
@@ -411,22 +415,36 @@ impl Session {
                     self.finish(event);
                 }
             }
-            Some("tool/call") => {
-                let id = text(data, "callId")?;
-                let ready: Vec<_> = self
-                    .waiting_approvals
-                    .iter()
-                    .filter(|(_, frame)| frame["request"]["callId"] == id)
-                    .map(|(key, _)| key.clone())
-                    .collect();
-                for key in ready {
-                    if let Some(frame) = self.waiting_approvals.remove(&key) {
-                        self.interaction(&frame)?;
-                    }
-                }
+            Some("tool/call") => self.release_approvals(text(data, "callId")?)?,
+            Some("tool/ptc-dispatch-start") => {
+                let id = text(data, "subCallId")?;
+                self.program_calls.insert(
+                    id.to_owned(),
+                    json!({"name":text(data, "name")?,"input":data["arguments"]}),
+                );
+                self.release_approvals(id)?;
+            }
+            Some("tool/ptc-dispatch") => {
+                self.program_calls.remove(text(data, "subCallId")?);
             }
             Some("turn/end") => self.turn_ended(data)?,
             _ => {}
+        }
+        Ok(())
+    }
+
+    /// Publish the approvals that arrived before the record of the call they ask about.
+    fn release_approvals(&mut self, call: &str) -> Result<(), AgentSessionError> {
+        let ready: Vec<_> = self
+            .waiting_approvals
+            .iter()
+            .filter(|(_, frame)| frame["request"]["callId"] == call)
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in ready {
+            if let Some(frame) = self.waiting_approvals.remove(&key) {
+                self.interaction(&frame)?;
+            }
         }
         Ok(())
     }
@@ -437,6 +455,7 @@ impl Session {
         }
         self.stream.flush();
         self.waiting_approvals.clear();
+        self.program_calls.clear();
         for id in std::mem::take(&mut self.permissions).into_keys() {
             self.stream
                 .events

@@ -128,6 +128,8 @@ DSH `0.2.1-rc.2` 的全新 profile 在未配置凭据时可返回空模型目录
 模式菜单从 DSH 的 `agentPresets/list` 读取当前 profile 的插件情景模式，包括用户自定义预设；不硬编码内置名称。权限单独显示为 Permissions，选项来自原生权限目录，在下一次输入前应用。
 工具审批保留一次性允许或拒绝，question 支持单选、多选与自由文本，回答会完成原生待决请求。通过现有
 `agent.permission.resolve.request` 回答；`agent.cancel.request` 取消当前工作。
+Agent Mode（`ptc` 预设）把工具放进一个 `run_code` 程序执行：程序内部调用的审批显示该调用自身的工具名和参数，
+时间线只显示程序本身，不逐条列出内部调用。
 服务重启后 `agent.resume.request` 恢复已登记 handle。原生模式读取展示历史时，从 DSH 的完整记录
 恢复用户消息、助手消息和工具时间线；旧版本遗漏的用户气泡会在 daemon 重启后的首次历史加载时修复。
 此过程只读，不重新发送用户输入。记录不完整时保留 Ait 现有历史并报告读取失败。
