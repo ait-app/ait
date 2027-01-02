@@ -15,8 +15,10 @@
       配置更新，`usage_update` 等会使回合失败，子会话的权限请求在 `capture` 与 `poll_idle`
       中也会被拒绝。需先用真实 OpenCode 确认加载后是否会发送这些通知。
       2026-11-04：本机 OpenCode 为 2.0.32，早于 ADR-206 所需的子会话扩展版本，不能据此关闭该项。
-      2026-11-10：本机 OpenCode 已升级到 2.2.5，晚于 ADR-206 引用的 2.1.4 子会话事件，版本不再是阻碍；
-      尚未用真实会话复现 `reload` 后的子会话通知，仍不能关闭。
+      2026-11-10：本机 OpenCode 已升级到 2.2.5，晚于 ADR-206 引用的 2.1.4 子会话事件，版本不再是阻碍。
+      [真实 CLI 用例](../../crates/provider/opencode/src/tests/installed/subagents.rs)在子项完成后恢复父会话并继续对话。
+      [空闲重连用例](../../crates/provider/opencode/src/session/tests.rs)覆盖有活动子项时延后回收。仍需捕获
+      [`reload`](../../crates/provider/opencode/src/session.rs) 后以子会话 ID 发来的更新或权限请求，区别于 `opencode/session/child_update`。
 
 - [ ] **（待确认）被拒访客可能在下一次结果中被重新放行。**
       [Host](../../crates/api/src/shares.rs) 每次用中心的新结果替换 `book.denied`，被拒授权又已从发布的
@@ -77,8 +79,10 @@
 
 - [ ] **DSH 的 `cancel_turn` 在回合真正结束前就返回。**
       [DSH 原生会话](../../crates/provider/deepseek-harness/src/native/session.rs)收到 `session/cancel` 回执后仍需
-      `turn/end` 才能清空 `self.active`。[取消用例](../../crates/provider/deepseek-harness/src/native/tests/session.rs)会补发该事件。
-      若事件一直未到，排队输入触发的中断会因 `interruption_requested` 跳过重试，后续轮次无法启动。
+      对应回合的 `turn/end` 才能正常结算。[取消用例](../../crates/provider/deepseek-harness/src/native/tests/session.rs)会补发该事件。
+      [自主回合用例](../../crates/provider/deepseek-harness/src/native/tests/autonomous.rs)覆盖原生后台回合中止后撤回等待中的输入，
+      同样提供了 `turn/end`。仍需覆盖只收到取消回执的情况。此时 `self.active` 可能一直保留，
+      [排队输入触发的中断](../../crates/provider/runtime/src/service/agent_manager/delivery.rs)会因 `interruption_requested` 跳过重试，后续轮次无法启动。
       建议：在有界超时内等待回合结束，超时后清空 `self.active` 并给出取消事件。
 
 - [ ] **ACP 未答复的权限请求被丢弃，却告诉宿主已经解决。**
