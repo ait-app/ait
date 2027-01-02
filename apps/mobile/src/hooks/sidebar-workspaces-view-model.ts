@@ -260,6 +260,27 @@ export interface ProjectStatusSession {
 }
 
 /**
+ * A session also changes for every streamed token. Only the workspace and
+ * activity indexes can change a project's dot. Keep the primitive subscription
+ * so a change to another project still doesn't render this row.
+ */
+export function createProjectStatusSelector(
+  workspaces: readonly SidebarWorkspacePlacement[],
+  pendingCreateAttempts: Record<string, PendingCreateAttempt>,
+) {
+  const serverIds = [...new Set(workspaces.map((workspace) => workspace.serverId))];
+  let previous: SidebarWorkspaceSession[] | undefined;
+  let bucket: SidebarStateBucket = "done";
+  return ({ sessions }: { sessions: Record<string, ProjectStatusSession | undefined> }) => {
+    const selected = selectSidebarWorkspaceSessions(sessions, serverIds);
+    if (previous && areSidebarWorkspaceSessionsEqual(previous, selected)) return bucket;
+    bucket = deriveProjectStatusBucket({ workspaces, sessions, pendingCreateAttempts });
+    previous = selected;
+    return bucket;
+  };
+}
+
+/**
  * Most urgent status among a project's workspaces. Backs the status dot on a collapsed
  * project row, which otherwise hides every workspace-level signal it contains.
  *
