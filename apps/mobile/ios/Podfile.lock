@@ -278,7 +278,7 @@ PODS:
     - ExpoModulesCore
   - ExpoSystemUI (6.0.9):
     - ExpoModulesCore
-  - ExpoTwoWayAudio (0.4.5):
+  - ExpoTwoWayAudio (0.4.6):
     - ExpoModulesCore
   - ExpoWebBrowser (15.0.11):
     - ExpoModulesCore
@@ -2953,7 +2953,7 @@ SPEC CHECKSUMS:
   ExpoSplashScreen: bc3cffefca2716e5f22350ca109badd7e50ec14d
   ExpoSQLite: 7eedbe476870a5f18d6b89c817c4ac6f299830ad
   ExpoSystemUI: 2ad325f361a2fcd96a464e8574e19935c461c9cc
-  ExpoTwoWayAudio: aa6805283a8f9db5ff0b2541821f993a9e6fd982
+  ExpoTwoWayAudio: daa2f0146e3eb999da4edfa766a12c30eec19775
   ExpoWebBrowser: 970dd4c64c29c955c3af664c8058ba768a4c9187
   EXUpdatesInterface: 5adf50cb41e079c861da6d9b4b954c3db9a50734
   FBLazyVector: e95a291ad2dadb88e42b06e0c5fb8262de53ec12
@@ -3036,7 +3036,7 @@ SPEC CHECKSUMS:
   RNCAsyncStorage: 3a4f5e2777dae1688b781a487923a08569e27fe4
   RNCMaskedView: d2578d41c59b936db122b2798ba37e4722d21035
   RNGestureHandler: 2914750df066d89bf9d8f48a10ad5f0051108ac3
-  RNReanimated: bbad357bbe1fcdb2d98e47a4844817bb38dcad25
+  RNReanimated: 6710b6f8d3acadb59e54c543b1bd7f1998a6e8cc
   RNScreens: d8d6f1792f6e7ac12b0190d33d8d390efc0c1845
   RNSVG: 7612f5bc575eab5da3364d44abe9f0d5db2cde03
   RNWorklets: ec8221675ddecdd47e5747d61c17b28faed91c1f

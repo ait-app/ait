@@ -1,6 +1,6 @@
 # Ait changelog
 
-## Unreleased
+## 0.4.6 - 2027-01-03
 
 - Fixed **Codex** rejecting the first message after a permission mode change. Update the Host daemon
   to get the fix.
